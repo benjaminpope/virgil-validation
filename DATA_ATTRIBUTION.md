@@ -108,3 +108,21 @@ live in `$M87_DATA` (default `~/data/m87_eht/`).
   a2780931ea0e4ad18ad5ac7426bbecfe). Their code runs only in `.venv-basis` through `src/external_bridge/` workers and is
   not copied into this repository. Cite Lai, Thyagarajan, Wong & Diakogiannis 2026, Nature 659, 317, and the Zenodo
   records.
+
+## DSHARP and ALMA HL Tau: public ALMA images and measurement sets
+
+Used by `docs/imaging/dsharp.md`. Scripts: `scripts/dsharp_fetch.py`, `scripts/dsharp_hltau_applycal.py`,
+`scripts/dsharp_ms_info.py`, `scripts/dsharp_fit.py`, `scripts/dsharp_compare.py`; code in
+`src/crosscheck/dsharp.py`.
+
+Nothing from these releases is committed except `data/dsharp/checksums.json`, the SHA-256 of each downloaded tarball.
+The measurement sets (0.7 to 1.9 GB each) and the released images are fetched to `~/data/dsharp/` (and, for the
+fits, to /fred on the cluster) and never enter the repository. The archive publishes no checksums, so they are
+recorded on the first fetch and verified on every later one (trust on first use).
+
+| Item | Source | Terms and acknowledgement |
+|---|---|---|
+| DSHARP continuum measurement sets (self-calibrated; `CORRECTED_DATA`) and fiducial CLEAN images of IM Lup, HD 163296, RU Lup and AS 209 | ALMA large programme 2016.1.00484.L (with the earlier per-target programmes), <https://almascience.eso.org/almadata/lp/DSHARP> | The release states no licence. Cite Andrews et al. 2018, ApJ 869, L41 (DSHARP I). The images are used as the comparison, with the released beam, and are not redistributed here |
+| HL Tau 2014 Long Baseline Campaign science verification: Band 6 and Band 7 calibrated measurement sets (`HLTau_B6cont.calavg`, `HLTau_B7cont.calavg`), the self-calibration tables and the released images | ALMA science verification data, <https://almascience.eso.org/almadata/sciver> | ADS/JAO.ALMA#2011.0.00015.SV. Cite ALMA Partnership et al. 2015, ApJ 808, L3; authors from North America add the NRAO acknowledgement for ALMA data |
+
+The standard ALMA acknowledgement used elsewhere in this file applies, with the project codes above.
