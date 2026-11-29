@@ -211,6 +211,26 @@ def test_the_optimiser_is_behind_an_interface_and_resolves_a_name_or_module_func
 
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_g2s_optimisers_are_registered_and_the_run_modes_default_to_the_production_pick():
+    """S3 runs G2's pick (Newton-CG) with lbfgsb_newton as C4's runner-up, and certifies by default; neither is a copy of the S2 code, both resolve ``alma_optim``'s methods."""
+    import virgil_bridge.alma_certify as ac
+    import virgil_bridge.alma_optim as ao
+
+    assert fit.PRODUCTION_OPTIMISER == "newton_cg" and fit.RUNNER_UP == "lbfgsb_newton"
+    assert {fit.PRODUCTION_OPTIMISER, fit.RUNNER_UP} <= set(fit.OPTIMISERS) and {fit.PRODUCTION_OPTIMISER, fit.RUNNER_UP} <= set(ao.METHODS)
+    assert fit.resolve_callable(fit.CERTIFY) is ac.certify
+    assert ac.TUNED["newton_cg"] == dict(cg_tol=1e-3) and ac.TUNED["lbfgsb_newton"] == dict(phase1=0.1, cg_tol=1e-2)  # S2's tuned.json
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_gate_g3_stops_the_chain_when_c1_fails_in_s3_only():
+    assert fit.g3_exit(dict(mode="s3", certified=dict(C1=dict(passed=True)))) == 0
+    assert fit.g3_exit(dict(mode="s3", certified=dict(C1=dict(passed=False)))) == 4
+    assert fit.g3_exit(dict(mode="s5", certified=dict(C1=dict(passed=False)))) == 0  # S5 names the failure in its report instead (plan G5)
+    assert fit.g3_exit(dict(mode="s3", certified=None)) == 0 and fit.g3_exit(None) == 0
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_the_problem_builder_refuses_chi2_auto():
     with pytest.raises(ValueError, match="never uses 'auto'"):
         fit.build_production_problem(None, npix=8, pixel_mas=5.0, weight=1.0, ref_obs=0, chi2="auto")
@@ -260,6 +280,32 @@ def test_the_engines_agree_on_a_tiny_problem_at_the_pinned_virgil():
     z["vis"] = np.exp(-(np.hypot(z["u"], z["v"]) / 2e4) ** 2) * np.ones(len(z["u"]), complex)
     e = fit.engine_agreement(va.load_npz([z]), dict(npix=16, pixel_mas=40.0, weight=1.0, ref_obs=0, box_mas=20.0, flux=1.0), log=lambda *a: None)
     assert e["engine_toeplitz"] == "toeplitz" and e["engine_direct"] == "direct" and e["pass_loss"] and e["pass_grad"]
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+@pytest.mark.parametrize("name", ["newton_cg", "lbfgsb_newton"])
+def test_a_rung_runs_through_the_driver_with_g2s_optimisers_and_certifies_on_a_tiny_problem(name):
+    """The smoke test of S3's wiring, CPU, 16^2 pixels: ``fit_rung`` (the driver's own call) with the S2 optimiser returns values the ladder can warm-start from and a certified stop."""
+    pytest.importorskip("virgil.radio_toeplitz")
+    import types
+
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    import virgil_bridge.alma as va
+
+    rng = np.random.default_rng(0)
+    z = _window(rng, 0, 0, s=1.0, n_ant=8, n_t=4)
+    z["u"], z["v"] = z["u"] / 20, z["v"] / 20
+    z["vis"] = np.exp(-(np.hypot(z["u"], z["v"]) / 2e4) ** 2) * np.ones(len(z["u"]), complex)
+    data = va.load_npz([z])
+    kw = dict(npix=16, pixel_mas=40.0, weight=1.0, ref_obs=0, box_mas=20.0, flux=1.0)
+    args = types.SimpleNamespace(max_steps=20000, time_limit=30.0)
+    prob, vals, info, traj, why, wall = fit.fit_rung(kw, data, None, None, fit.s2_optimiser(name, check_s=2.0), args, lambda *a: None, lambda *a: None)
+    assert why in fit.CONVERGED_WHY and info["steps"] > 0, (why, info)
+    assert vals["pixels"].shape == (16, 16) and np.all(vals["pixels"] > 0)
+    prob2, vals2, info2, _, why2, _ = fit.fit_rung(dict(kw, weight=0.5), data, vals, None, fit.s2_optimiser(name, check_s=2.0), args, lambda *a: None, lambda *a: None)  # a warm rung
+    assert why2 in fit.CONVERGED_WHY
 
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")

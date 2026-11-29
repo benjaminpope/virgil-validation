@@ -17,7 +17,8 @@ engines on the production model, and the timings. The run modes read it (``--pro
 Run modes fit the lambda ladder (strongest first, each rung warm-started from the last), the held-out folds (fold 0 is the test fold and tunes nothing;
 folds 1-3 tune, one left out each) and pick lambda by the one-standard-error rule. Every round checkpoints (``values.npz``) and the result records both commits.
 Certification (the tests of plan section 5.3 and checks C1-C6) is PR-B's ``alma_certify``: ``--certify module:function`` plugs it in; without it a result says
-``certified: null``. The optimiser is behind ``OPTIMISERS`` (``--optimiser name`` or ``module:function``); the default is virgil's L-BFGS until S2 picks.
+``certified: null``. The optimiser is behind ``OPTIMISERS`` (``--optimiser name`` or ``module:function``); the default is G2's pick, truncated Newton-CG (``alma_optim.newton_cg``, run to the stop test by ``alma_certify.production_optimiser``; ``lbfgsb_newton`` is C4's runner-up, ``lbfgs`` virgil's L-BFGS).
+S3 and S5 certify by default (``--certify`` omitted: ``alma_certify:certify``).
 """
 
 import argparse
@@ -48,6 +49,8 @@ ALPHA_SIGMA = 2.0  # decision 8: fix alpha at the model-free value when it diffe
 SHIFT_QCUT = 4e5  # wavelengths: below this a 50 mas shift is under 0.5 rad of phase, so the phase slope needs no unwrapping
 SHIFT_CELL = 5e3  # wavelengths: the uv cell in which two observations' visibilities are compared
 MAS = np.pi / 180.0 / 3600.0 / 1000.0  # radians per mas
+PRODUCTION_OPTIMISER, RUNNER_UP = "newton_cg", "lbfgsb_newton"  # gate G2 (S2 tier A, ~/data/alma_optim_s2/g2-readout.md): production and C4's independent path
+CERTIFY = "virgil_bridge.alma_certify:certify"
 CONVERGED_WHY = ("c8", "converged")  # an optimiser stop that is not a cap; any other stop is a failed fit
 CHI2_ENGINES = ("direct", "toeplitz")  # never "auto"
 GATE_LOSS_REL, GATE_GRAD_REL, GATE_HVP_COST = 1e-10, 1e-8, 4.0  # G1
@@ -360,7 +363,19 @@ def lbfgs_optimiser(prob, init, *, max_steps, time_limit, log, on_round):
     return va.run_fit_c8(prob, init, max_steps=max_steps, time_limit=time_limit, log=log, on_round=on_round)
 
 
-OPTIMISERS = {"lbfgs": lbfgs_optimiser}
+def s2_optimiser(method, **kw):
+    """G2's production optimiser (``newton_cg``) or its runner-up (``lbfgsb_newton``): the S2 implementations of ``alma_optim``, run to the section 5.3 stop test by ``alma_certify``."""
+
+    def optimiser(prob, init, **run):
+        import virgil_bridge.alma_certify as ac
+
+        return ac.production_optimiser(method, **kw)(prob, init, **run)
+
+    optimiser.__name__ = f"{method}_optimiser"
+    return optimiser
+
+
+OPTIMISERS = {"lbfgs": lbfgs_optimiser, "newton_cg": s2_optimiser("newton_cg"), "lbfgsb_newton": s2_optimiser("lbfgsb_newton")}
 
 
 def resolve_callable(spec, table=None):
@@ -755,6 +770,12 @@ def run_restarts(prob_kw, data, sel, ref_values, optimiser, args, on_round):
     return out
 
 
+def g3_exit(res):
+    """Gate G3 (plan section 6): an s3 fit whose C1 does not pass exits 4 after writing its result, so the next stage (afterok) does not start. Anything else exits 0."""
+    cert = res.get("certified") if isinstance(res, dict) and res.get("mode") == "s3" else None
+    return 4 if isinstance(cert, dict) and not (cert.get("C1") or {}).get("passed") else 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("mode", choices=("probe", "s3", "s4", "s5"))
@@ -771,8 +792,8 @@ def main(argv=None):
     p.add_argument("--start", choices=("flat", "gaussian"), default="flat")
     p.add_argument("--rungs", type=float, nargs="*", default=None, help="the weights of the ladder (default: the plan's six)")
     p.add_argument("--ref-obs", default="auto")
-    p.add_argument("--optimiser", default="lbfgs", help="name in OPTIMISERS or module:function (the S2 winner)")
-    p.add_argument("--certify", default=None, help="module:function of alma_certify (PR-B)")
+    p.add_argument("--optimiser", default=PRODUCTION_OPTIMISER, help="name in OPTIMISERS or module:function (default: G2's pick, truncated Newton-CG)")
+    p.add_argument("--certify", default=None, help=f"module:function of alma_certify (default for s3 and s5: {CERTIFY}; ALMA_CERTIFY_RUNNER_UP names C4's optimiser, G2's {RUNNER_UP})")
     p.add_argument("--max-steps", type=int, default=20000)
     p.add_argument("--time-limit", type=float, default=18000.0)
     args = p.parse_args(argv)
@@ -783,10 +804,13 @@ def main(argv=None):
         return run_probe(args, zs, out)
     if not args.probe:
         raise SystemExit(f"mode {args.mode} needs --probe (the S1 probe.json): it holds the weights, the shifts and alpha")
-    return run_mode(args, zs, json.loads(pathlib.Path(args.probe).read_text()), out)
+    if args.certify is None and args.mode in ("s3", "s5"):
+        args.certify = CERTIFY
+    res = run_mode(args, zs, json.loads(pathlib.Path(args.probe).read_text()), out)
+    return res
 
 
 if __name__ == "__main__":
     res = main()
     # a failed G1 stops the afterok chain of the next stages (plan section 3: stop and return to Ben)
-    raise SystemExit(3 if isinstance(res, dict) and res.get("mode") == "probe" and not res["gate"]["G1"] else 0)
+    raise SystemExit(3 if isinstance(res, dict) and res.get("mode") == "probe" and not res["gate"]["G1"] else g3_exit(res))
