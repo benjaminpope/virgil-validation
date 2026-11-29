@@ -87,3 +87,41 @@ def test_core_halo_fit_recovers_a_compact_core_and_a_halo():
     (f1, s1), (f2, s2) = P.core_halo_components(data)
     assert s1 < s2 and f1 > 0 and f2 > 0
     assert f1 + f2 == pytest.approx(0.40, rel=0.5)
+
+
+def test_hole_beams_sets_the_hole_radius_in_beams_and_zeroes_the_support(monkeypatch):
+    monkeypatch.setattr(P, "compare_beam", lambda d: types.SimpleNamespace(minor_mas=1.2))
+    env = types.SimpleNamespace(log_brightness=np.zeros((41, 41)), pixel_scale_mas=0.3, support=None)
+    cfg = dict(ud_fix=0.1, hole_mas=0.37, mask_mas=6.0)
+    _, r0 = P.hole_mask(cfg, env, None)
+    assert r0 == pytest.approx(0.37)
+    for f in (0.5, 1.0):
+        mask, r = P.hole_mask(cfg | dict(hole_beams=f), env, None)
+        assert r == pytest.approx(f * 1.2)
+        yy, xx = np.mgrid[:41, :41]
+        rad = np.hypot(xx - 20, yy - 20) * 0.3
+        assert not mask[rad <= r - 0.3].any() and mask[(rad > r + 0.3) & (rad < 5.5)].all()
+
+
+def test_hole_beams_option_is_tagged_and_validated():
+    base = dict(target="PS_Gem", stage="image", strategy="gp-polar", noise="current", binary="paper", white=None, geometry=None,
+                hole_scale=None, companion=None, companion_start=None, companion_box=None, min_length_r=None, m_max=None,
+                n_theta=P.POLAR_N_THETA, report_corner=False, polar_rmax=None, fstar="free", fstar_night=False, binary_v_sigma=None,
+                inject=None, inject_noise=None, inject_fstar_sine=None, seed=0, drop_nights=None)
+    ns = lambda **kw: types.SimpleNamespace(**(base | kw))  # noqa: E731
+    assert P.option_suffix(ns(hole_beams=0.5)) == "_holeb0.5"
+    P.check_options(ns(hole_beams=1.0, m_max=8))
+    for bad in (dict(hole_beams=0.0), dict(hole_beams=1.0, hole_scale=0.5)):
+        with pytest.raises(SystemExit):
+            P.check_options(ns(**bad))
+
+
+def test_ncc_outside_masks_the_core_out_of_both_images():
+    n = 33
+    yy, xx = np.mgrid[:n, :n]
+    rad = np.hypot(xx - 16, yy - 16) * 0.5
+    ring = np.exp(-0.5 * ((rad - 5.0) / 1.0) ** 2)
+    a, b = ring + 50.0 * (rad < 1.0), ring + 50.0 * (rad < 1.0) * (xx > 16)  # same ring, a core that differs only inside 1 mas
+    mask = rad < 8.0
+    out = P.ncc_outside(a, b, mask, rad, (0.5, 1.0), 1.5)  # beam 1.5 mas: 0.75 and 1.5 mas
+    assert P.ncc(a, b, mask) < 0.9 and out[1.0] > 0.999 and out[0.5] > 0.999

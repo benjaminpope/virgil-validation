@@ -48,6 +48,7 @@ whose chi2 per point is closest to 1, ties broken by the Laplace evidence;
 V^2 and closure-phase errors scaled by kind, gains per telescope and baseline, closure-phase offsets; no bandwidth smearing, which virgil does not support for pixel Images) and
 ``--mean flat`` gives the GaussianField / MultipoleField a flat template inside the support instead of the Gaussian start blob;
 ``--mean core-halo`` gives it two concentric Gaussians fitted to the data with the star (a compact core survives a free f*);
+``--hole-beams F`` sets the hole (the GP's zero window around the star) to F comparison beams; ``compare`` always adds ``ncc_zero_shift_out0.5beam`` and ``..._out1beam`` (r < 0.5 / 1 beam masked out of both images);
 ``--length-theta RAD[,RAD]`` pins gp-polar's azimuthal length(s) (``_lt<a>-<b>``); outputs carry ``_vlti`` / ``_flat`` / ``_core-halo`` in their names. ``--noise night`` adds calibration terms shared by the frames of a night
 (``night_noise``; outputs ``_night``), and ``--unbounded`` lifts gp-polar's prior bounds (outputs ``_unbounded``). ``--chrom`` adds a chromatic ring (index linear in radius) and frees the star index
 (design/gp_polar_hyperparameters.md §11; outputs ``_chrom``). ``--binary free|motion|epoch`` frees the secondary and moves the stars against the disc (design §12; outputs ``_bin<mode>``);
@@ -340,6 +341,8 @@ def cfg_of(args):
         cfg = cfg | dict(bg_index_fixed=args.bg_index)
     if getattr(args, "hole_scale", None) is not None:
         cfg = cfg | dict(hole_scale=args.hole_scale)
+    if getattr(args, "hole_beams", None) is not None:
+        cfg = cfg | dict(hole_beams=args.hole_beams)
     if getattr(args, "star_index", None) is not None:
         cfg = cfg | dict(img_star_index=args.star_index, star_index_source=f"one-off override ({args.star_index:g})")
     if getattr(args, "binary", "paper") == "none":  # --binary none: the scene without the secondary (stage 2 B-none)
@@ -388,6 +391,8 @@ def check_options(args):
         raise SystemExit("--geometry: the inclination must lie in [0, 90] degrees")
     if getattr(args, "hole_scale", None) is not None and args.hole_scale <= 0:
         raise SystemExit("--hole-scale must be positive")
+    if getattr(args, "hole_beams", None) is not None and (args.hole_beams <= 0 or getattr(args, "hole_scale", None) is not None):
+        raise SystemExit("--hole-beams must be positive (comparison beams) and replaces --hole-scale: give one of them")
     if (comp is None) != (getattr(args, "companion_start", None) is None):
         raise SystemExit("--companion and --companion-start go together (the start, or the fixed position, is E,N in mas from the primary)")
     if getattr(args, "companion_box", None) is not None and (comp != "free" or args.companion_box <= 0):
@@ -447,6 +452,8 @@ def option_suffix(args):
         sfx += f"_minlr{args.min_length_r:g}"
     if getattr(args, "hole_scale", None) is not None:
         sfx += f"_holex{args.hole_scale:g}"
+    if getattr(args, "hole_beams", None) is not None:
+        sfx += f"_holeb{args.hole_beams:g}"
     if getattr(args, "geometry", None) is not None:
         sfx += f"_geo{args.geometry[0]:g}-{args.geometry[1]:g}"
     if getattr(args, "white", None) is not None:
@@ -909,6 +916,8 @@ def hole_mask(cfg, env, data, rot_deg=0.0):
     only a secondary left in the image (``secondary=False``) is not masked.
     """
     radius = (cfg.get("hole_mas") or max(compare_beam(data).minor_mas, cfg["ud_fix"])) * cfg.get("hole_scale", 1.0)  # --hole-scale
+    if cfg.get("hole_beams") is not None:  # --hole-beams: a radius of this many comparison beams, whatever the target's own hole is
+        radius = cfg["hole_beams"] * compare_beam(data).minor_mas
     ny, nx = np.shape(env.log_brightness)
     scale = float(env.pixel_scale_mas)
     mask = np.ones((ny, nx), bool) if env.support is None else np.asarray(env.support, bool).copy()
@@ -2819,6 +2828,11 @@ def flux_within(img, scale, radius):
     return float(img[np.hypot(xx - (n - 1) / 2, yy - (n - 1) / 2) * scale < radius].sum() / img.sum())
 
 
+def ncc_outside(ours_c, pub_c, mask, rad, beams, minor_mas):
+    """``{beams: NCC}`` of the two beam-convolved images with every pixel within ``beams`` x ``minor_mas`` of the star masked out of both."""
+    return {f: ncc(ours_c, pub_c, mask & (rad > f * minor_mas)) for f in beams}
+
+
 def compare_extras(grid, pub, ours_c, pub_c, scale, bm, ij, hdr, cfg, mask):
     """The WP-07 metrics of ``compare``: ours against the reference (both on one grid of pixel ``scale``, unit sum, ``grid`` and ``pub`` native,
     ``*_c`` at the comparison beam ``bm``); ``ij`` is ``image.json``; ``hdr`` the ORGANIC header (None when the reference is an injected file)."""
@@ -2913,6 +2927,7 @@ def compare_one(args, out):
         published_orientation_chi2=flips, smoke=img_json["smoke"],
         ncc_beam=ncc(ours_c, pub_c, mask), common_field_half_mas=float(common_half),
     )
+    res |= {f"ncc_zero_shift_out{f:g}beam": v for f, v in ncc_outside(ours_c, pub_c, mask, rad, (0.5, 1.0), bm.minor_mas).items()}  # the core compared nowhere
     res |= compare_extras(grid, pub, ours_c, pub_c, pub_scale, bm, img_json, hdr, cfg, mask)  # an npz injection keeps the header's stars (inject_truth)
     phys, m_comp = sec_physical(args.target, img_json.get("sec_sep_mas")) if img_json.get("binary", "paper") == "paper" else (None, None)
     res |= dict(sec_physical=phys, sec_implied_companion_mass_msun=m_comp, sec_mass_ceiling_msun=SEC_MASS_CEILING if phys is not None else None)
@@ -3383,6 +3398,9 @@ def main():
     p.add_argument("--min-length-r", type=float, default=None, metavar="BEAMS",
                    help="gp-polar: no radial length below this many beams, so the image is smooth and a compact source needs a companion; "
                         "written as ..._minlr<beams>_*")
+    p.add_argument("--hole-beams", type=float, default=None, metavar="F",
+                   help="radius of the hole around the star(s), in comparison beams (lambda_min / 2 B_max), instead of the target's own hole: the GP is zero inside it, "
+                        "so all unresolved central flux is the star's; written as ..._holeb<F>_*")
     p.add_argument("--hole-scale", type=float, default=None, help="multiply the hole around the star(s) by this (0.5: half); written as ..._holex<f>_*")
     p.add_argument("--geometry", type=pair_arg, default=None, metavar="INC,PA",
                    help="gp-polar: deproject with this inclination and position angle (deg) in place of the scale stage's fit (no scale stage "
