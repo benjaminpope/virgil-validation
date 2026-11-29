@@ -47,7 +47,8 @@ whose chi2 per point is closest to 1, ties broken by the Laplace evidence;
 ``--noise vlti`` swaps the independent errors and MacKay ``error_scale`` for virgil-vlti's PIONIER error model (``VLTI_NOISE``:
 V^2 and closure-phase errors scaled by kind, gains per telescope and baseline, closure-phase offsets; no bandwidth smearing, which virgil does not support for pixel Images) and
 ``--mean flat`` gives the GaussianField / MultipoleField a flat template inside the support instead of the Gaussian start blob;
-outputs carry ``_vlti`` / ``_flat`` in their names. ``--noise night`` adds calibration terms shared by the frames of a night
+``--mean core-halo`` gives it two concentric Gaussians fitted to the data with the star (a compact core survives a free f*);
+``--length-theta RAD[,RAD]`` pins gp-polar's azimuthal length(s) (``_lt<a>-<b>``); outputs carry ``_vlti`` / ``_flat`` / ``_core-halo`` in their names. ``--noise night`` adds calibration terms shared by the frames of a night
 (``night_noise``; outputs ``_night``), and ``--unbounded`` lifts gp-polar's prior bounds (outputs ``_unbounded``). ``--chrom`` adds a chromatic ring (index linear in radius) and frees the star index
 (design/gp_polar_hyperparameters.md §11; outputs ``_chrom``). ``--binary free|motion|epoch`` frees the secondary and moves the stars against the disc (design §12; outputs ``_bin<mode>``);
 ``--noise nightw`` keeps the MacKay white errors and adds night terms of 3 % and 2 deg (``NIGHTW``; outputs ``_nightw``), and ``--wide-field`` sets the field half-widths
@@ -106,12 +107,12 @@ from virgil.fitting import fit  # noqa: E402
 from virgil import gp_priors  # noqa: E402
 from virgil.fields import GaussianField, MultipoleField  # noqa: E402
 from virgil.imaging import (  # noqa: E402
-    MaxEntropy, beam, convolve_beam, error_scale, image_priors, l_curve, log_evidence, nyquist_pixel_scale,
+    MaxEntropy, beam, field_of_view, convolve_beam, error_scale, image_priors, l_curve, log_evidence, nyquist_pixel_scale,
     starting_image, whitened_residuals,
 )
 from virgil.imaging import _evidence_latents, _log_norm, _residual_jacobian  # noqa: E402  (scene_evidence; private, so pinned)
 from virgil.models import (  # noqa: E402
-    Component, GaussianRing, Harmonics, Image, ModulatedGaussianRim, MultipoleDisk, MultipoleKernel, PointSource, RadialGP, RadialLinear, Resolved,
+    Component, GaussianDisk, GaussianRing, Harmonics, Image, ModulatedGaussianRim, MultipoleDisk, MultipoleKernel, PointSource, RadialGP, RadialLinear, Resolved,
     System, UniformDisk,
 )
 from virgil.spectra import PowerLaw, flux_at  # noqa: E402
@@ -395,9 +396,12 @@ def check_options(args):
         raise SystemExit("--min-length-r must be positive (beams)")
     if (comp or geo is not None or getattr(args, "min_length_r", None) is not None) and getattr(args, "strategy", "gp-polar") != "gp-polar":
         raise SystemExit("--companion and --geometry are for --strategy gp-polar only")
-    polar_only = [o for o in ("m_max", "n_theta", "report_corner", "polar_rmax") if getattr(args, o, None) not in (None, False) and not (o == "n_theta" and args.n_theta == POLAR_N_THETA)]
+    lt = getattr(args, "length_theta", None)
+    if lt is not None and (not lt or min(lt) <= 0):
+        raise SystemExit("--length-theta takes positive azimuthal correlation lengths (rad), e.g. 0.5 or 0.25,0.5")
+    polar_only = [o for o in ("m_max", "n_theta", "report_corner", "polar_rmax", "length_theta") if getattr(args, o, None) not in (None, False) and not (o == "n_theta" and args.n_theta == POLAR_N_THETA)]
     if polar_only and getattr(args, "stage", "image") in ("image", "compare") and getattr(args, "strategy", "gp-polar") not in ("gp-polar", "all"):
-        raise SystemExit("--m-max, --n-theta, --report-corner and --polar-rmax are for --strategy gp-polar only")
+        raise SystemExit("--m-max, --n-theta, --length-theta, --report-corner and --polar-rmax are for --strategy gp-polar only")
     m_max = getattr(args, "m_max", None)
     if m_max is not None and m_max > 0 and getattr(args, "stage", "image") in ("image", "compare") and m_max >= getattr(args, "n_theta", POLAR_N_THETA) // 2:
         raise SystemExit(f"--m-max {m_max} needs --n-theta above {2 * m_max + 1} (the cap must lie below n_theta / 2)")
@@ -458,6 +462,8 @@ def option_suffix(args):
         sfx += f"_m{'all' if args.m_max < 0 else args.m_max}"
     if getattr(args, "n_theta", POLAR_N_THETA) != POLAR_N_THETA:
         sfx += f"_nt{args.n_theta}"
+    if getattr(args, "length_theta", None) is not None:
+        sfx += "_lt" + "-".join(f"{v:g}" for v in args.length_theta)
     if getattr(args, "fstar", "free") != "free":
         sfx += f"_fs{args.fstar}"
     if getattr(args, "polar_rmax", None):
@@ -1302,6 +1308,34 @@ def continue_blob(b0, n_want):
     return out
 
 
+def core_halo_components(data):
+    """``[(flux, sigma_mas), ...]`` of two concentric Gaussians (core first, by width), fitted with an unresolved star to ``data``.
+
+    The same fit as the single-Gaussian start (``virgil.imaging.starting_image``), with a second envelope component; three starts
+    (widths in units of the beam) and the lowest chi^2 wins. Fluxes are ratios to the star."""
+    res = beam(data).major_mas
+    widest = field_of_view(data, largest_mas=np.inf)
+    priors = {f"{c}.{k}": (dist.LogUniform(1e-3 * res, widest) if k == "sigma" else dist.LogUniform(1e-4, 100.0)) for c in ("core", "halo") for k in ("sigma", "flux")}
+    best = None
+    for w_core, w_halo in ((0.25, 2.0), (0.5, 4.0), (1.0, 8.0)):
+        s_core, s_halo = (min(w * res, widest / 6.0) / 2.3548 for w in (w_core, w_halo))
+        model = System(star=PointSource(), core=GaussianDisk(s_core, flux=0.05), halo=GaussianDisk(s_halo, flux=0.05))
+        result = fit(model, priors, data)
+        if best is None or sum(result.info["chi2"]) < sum(best.info["chi2"]):
+            best = result
+    comps = [(float(best.model.get(f"{c}.flux")), float(best.model.get(f"{c}.sigma"))) for c in ("core", "halo")]
+    return sorted(comps, key=lambda c: c[1])
+
+
+def core_halo_env(components, npix, scale):
+    """The envelope image of ``components`` (``core_halo_components``) on an ``npix`` grid of ``scale`` mas: each Gaussian at its fitted
+    share of the envelope flux (centred as the start image's Gaussian is, a width under one pixel taken as one pixel), and the
+    envelope flux ratio their sum."""
+    total = sum(f for f, _ in components)
+    b = sum(f / total * np.asarray(Image.from_model(GaussianDisk(max(s, scale)), npix, scale).brightness) for f, s in components)
+    return Image.from_brightness(b / b.sum(), scale, floor=1e-3, flux=total)
+
+
 def grid_setup(cfg, data, args, rot=0.0):
     """The paper's pixel grid, the window around the star(s), and the Gaussian start image."""
     # the paper's pixel, or the finer of that and a quarter of the comparison beam (lambda_min / 2 B_max), so that the beam spans four pixels or more
@@ -1318,6 +1352,10 @@ def grid_setup(cfg, data, args, rot=0.0):
         # The blob is continued analytically (every padded target): zero padding left a hard template edge at the data's field of view.
         env = Image.from_brightness(continue_blob(b0, n_want),start.env.pixel_scale_mas, floor=1e-3, flux=start.env.flux)
         start = System(star=start.star, env=env)
+    if getattr(args, "mean", "blob") == "core-halo":  # --mean core-halo: the template is the fitted core plus halo, not one Gaussian
+        comps = core_halo_components(data)
+        print("core-halo mean: " + ", ".join(f"flux {f:.4g} sigma {s:.3g} mas" for f, s in comps), flush=True)
+        start = System(star=start.star, env=core_halo_env(comps, start.env.log_brightness.shape[0], float(start.env.pixel_scale_mas)))
     half = start.env.log_brightness.shape[0] * float(start.env.pixel_scale_mas) / 2
     if not args.smoke and half < cfg.get("mask_mas", half) - float(start.env.pixel_scale_mas):  # smoke halves the field on purpose; the saved field and support radii are config values, so check the grid itself
         raise SystemExit(f"{cfg['key']}: the grid reaches only +-{half:.1f} mas but the support radius is {cfg['mask_mas']:.1f} mas; raise fov_override")
@@ -1769,7 +1807,8 @@ def polar_cells(cfg, scene, start_env, support, priors, data, args, geo, r_min, 
         lr_beams = (0.5, *POLAR_LR_BEAMS) if getattr(args, "unbounded", False) else POLAR_LR_BEAMS  # unbounded: the grid before §8
         lens_r = [m * unit_ for m in cfg.get("polar_lr_beams", lr_beams) if m * unit_ >= lr_min * (1 - 1e-9)]
         capped = m_max is not None and m_max <= POLAR_M_MAX  # above the m <= 3 cap the shorter length 0.125 rad matters (plan 1.5)
-        axes = [lens_r, list(POLAR_LT if capped else POLAR_LT_UNCAPPED), [s for s in POLAR_SIGMAS if s <= sg_max]]
+        lens_t = sorted(args.length_theta) if getattr(args, "length_theta", None) is not None else list(POLAR_LT if capped else POLAR_LT_UNCAPPED)
+        axes = [lens_r, lens_t, [s for s in POLAR_SIGMAS if s <= sg_max]]
     if args.smoke:
         axes = [a[:1] for a in axes]
     mp_scene = polar_scene_fn(cfg, scene, start_env, support, args, geo, r_min, m_max)
@@ -1790,7 +1829,8 @@ def polar_cells(cfg, scene, start_env, support, priors, data, args, geo, r_min, 
     # lengths in radius go up by doubles and never below the bound; in azimuth, 2 rad is nearly one lobe, so an upper edge is a
     # constant ring, and under the cap a shorter length than the grid's adds nothing; sigma goes down by halves, never above its bound
     lt_lower = None if m_max is not None else (lambda v: v / 2.0)
-    extenders = [(lambda v: v / 2.0 if v / 2.0 >= lr_min * (1 - 1e-9) else None, lambda v: 2.0 * v), (lt_lower, lambda v: 2.0 * v),
+    lt_ext = (None, None) if getattr(args, "length_theta", None) is not None else (lt_lower, lambda v: 2.0 * v)  # --length-theta pins the axis
+    extenders = [(lambda v: v / 2.0 if v / 2.0 >= lr_min * (1 - 1e-9) else None, lambda v: 2.0 * v), lt_ext,
                  (lambda v: v / 2.0, lambda v: 2.0 * v if 2.0 * v <= sg_max else None)]
     return grid_search(axes, run, extenders, smoke=args.smoke or not extend)
 
@@ -3372,8 +3412,11 @@ def main():
     p.add_argument("--drop-nights", type=lambda t: tuple(int(x) for x in t.split(",")), default=None, metavar="N,N",
                    help="drop the data of these nights (0 = the first night, as `inspect` lists them): a diagnostic, flagged in the JSON; written as ..._drop<a>-<b>")
     p.add_argument("--binary-v-sigma", type=float, default=None, metavar="MAS/DAY", help="--binary motion: the velocity prior sd; written as ..._vs<x>")
-    p.add_argument("--mean", default="blob", choices=("blob", "flat"),
-                   help="GaussianField / MultipoleField mean: the Gaussian start blob, or flat inside the support; written as ..._flat_*")
+    p.add_argument("--mean", default="blob", choices=("blob", "flat", "core-halo"),
+                   help="GaussianField / MultipoleField mean: the Gaussian start blob, flat inside the support, or core-halo (two concentric "
+                        "Gaussians fitted to the data with the star, so a compact core survives a free f*); written as ..._flat / ..._core-halo")
+    p.add_argument("--length-theta", type=lambda t: tuple(float(x) for x in t.split(",")), default=None, metavar="RAD[,RAD]",
+                   help="gp-polar: pin the azimuthal correlation length(s) of the evidence grid (rad), no extension; written as ..._lt<a>-<b>")
     p.add_argument("--cold", action="store_true", help="never warm-start the scene parameters from an earlier <target>_image.json")
     p.add_argument("--files", type=int, default=None, help="use only the first N files")
     p.add_argument("--arm", default="white", choices=CAL_ARMS, help="calibrate: noise of the simulated data (see simulate)")
