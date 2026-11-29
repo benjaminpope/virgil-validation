@@ -350,8 +350,9 @@ def g2_select(rows, tol=0.2):
     return dict(winner=close[0], runner_up=runner, median_t=cand)
 
 
-def cmd_summary(args):
-    out = pathlib.Path(args.out)
+def scored_runs(out):
+    """``(table lines, tier-B rows)`` of the scored runs under ``out``: the rows ``g2_select`` takes."""
+    out = pathlib.Path(out)
     lines, tier_b = ["| run | certified | t to cert (s) | grad-eq | final J-J* | image vs ref | steps | reason | peak GB |", "|---|---|---|---|---|---|---|---|---|"], []
     for d in sorted(p for p in out.iterdir() if p.is_dir() and (p / "scores.json").exists()):
         s, r = json.loads((d / "scores.json").read_text()), json.loads((d / "result.json").read_text())
@@ -360,14 +361,33 @@ def cmd_summary(args):
         lines.append(f"| {d.name} | {s['certified']} | {s['series']['t']} | {s['series']['geq']} | {fin.get('J_minus_Jstar')} | {s['image_vs_reference']} | {r['steps']} | {r['reason']} | {r['peak_gpu_gb']:.1f} |")
         if r["tier"] == "B":
             tier_b.append(dict(method=r["method"], weight_mult=r["weight_mult"], certified=s["certified"], t=s["series"]["t"], matches_reference=bool(ok_ref)))
+    return lines, tier_b
+
+
+def cmd_summary(args):
+    out = pathlib.Path(args.out)
+    lines, tier_b = scored_runs(out)
     text = "\n".join(lines) + "\n\nG2: " + json.dumps(jsonable(g2_select(tier_b)))
     (out / "summary.md").write_text(text + "\n")
     say(text)
 
 
+def cmd_gate(args):
+    """The tier-B half of gate G2 (plan section 4.3) as an exit code, read-only: 0 if ``--method`` is G2's winner on the tier-B rows (certified at both weights with an answer that matches the
+    tier-B reference, within the 20% tie rule), else 5 with the verdict printed. S3's first stage runs it, so a tier B that does not confirm the provisional pick stops S3 before any fit."""
+    lines, tier_b = scored_runs(args.out)
+    verdict = g2_select(tier_b)
+    say("\n".join(lines) + "\n\nG2 on tier B: " + json.dumps(jsonable(verdict)))
+    if verdict is not None and verdict["winner"] == args.method:
+        say(f"gate G2 holds: {args.method} is the winner on tier B (runner-up {verdict['runner_up']})")
+        return
+    say(f"gate G2 does NOT hold: the winner on tier B is {None if verdict is None else verdict['winner']}, not {args.method}; stop and return to Ben (plan sections 4.3 and 6)")
+    raise SystemExit(5)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=("plan", "tune", "reference", "run", "score", "summary"))
+    p.add_argument("stage", choices=("plan", "tune", "reference", "run", "score", "summary", "gate"))
     p.add_argument("--data")
     p.add_argument("--out", required=True)
     p.add_argument("--probe", default=None, help="the S1 probe.json of the target: the data are prepared exactly as dsharp_fit does (weights, pre-alignment, alpha, reference observation)")
@@ -398,7 +418,7 @@ def main(argv=None):
         p.error("run needs --method")
     if args.stage == "score" and not args.run:
         p.error("score needs --run")
-    {"plan": cmd_plan, "tune": cmd_tune, "reference": cmd_reference, "run": cmd_run, "score": cmd_score, "summary": cmd_summary}[args.stage](args)
+    {"plan": cmd_plan, "tune": cmd_tune, "reference": cmd_reference, "run": cmd_run, "score": cmd_score, "summary": cmd_summary, "gate": cmd_gate}[args.stage](args)
 
 
 if __name__ == "__main__":

@@ -463,3 +463,70 @@ def test_prepared_data_follow_the_probe_exactly(virgil_chain, tmp_path):
     assert ref == 1 and alpha == 2.0 and flux > 0
     assert np.allclose(np.sort(np.asarray(data.weight)), np.sort(cols["weight"] / 2.0))
     assert np.asarray(data.vis).size == cols["vis"].size
+
+
+@pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
+@pytest.mark.parametrize("method", ["newton_cg", "lbfgsb_newton"])
+def test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver(virgil_chain, method):
+    """``dsharp_fit``'s optimiser contract on a namespace shaped like ``build_production_problem``'s: warm start from ``init``, joint nuisances, ``why`` is ``converged`` only if certified."""
+    import types
+
+    prob, obj = virgil_chain
+    ns = types.SimpleNamespace(npix=prob.npix, pixel_mas=prob.pixel_mas, scene=prob.scene, nuis=prob.nuisance, priors=prob.priors, init={"pixels": obj.flat().reshape(prob.npix, prob.npix) ** 0.5},
+                               terms=[prob.term], regs=[], model=prob.model, lam=obj.weight, flux=prob.flux, offset_bound_mas=20.0, offset_bound_obs=None, offset_bound_requested=20.0)
+    logs, rounds = [], []
+    vals, info, traj, why = ac.production_optimiser(method, check_s=3.0)(ns, dict(ns.init), max_steps=20000, time_limit=40.0, log=logs.append, on_round=lambda *a: rounds.append(a))
+    assert why == info["stop"] == "converged" and info["certified"], (info, logs[-2:])
+    assert vals["pixels"].shape == (prob.npix, prob.npix) and np.all(vals["pixels"] > 0) and info["steps"] > 0 and rounds and logs
+    f = np.asarray(vals["pixels"], float).ravel() ** 2
+    assert ac.Evaluator(ac.production_objective(ns, vals)).evaluate(f)["certified"]  # the returned point passes the stop test on its own
+    # a budget too short to certify is a failed rung, not a result
+    _, info2, _, why2 = ac.production_optimiser(method, check_s=0.01)(ns, dict(ns.init), max_steps=20000, time_limit=0.01, log=lambda *a: None, on_round=None)
+    assert why2 == "budget" and not info2["certified"]
+
+
+def _s2_driver():
+    import importlib.util
+    import pathlib
+
+    spec = importlib.util.spec_from_file_location("alma_optim_s2", pathlib.Path(__file__).resolve().parents[1] / "scripts" / "alma_optim_s2.py")
+    drv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(drv)
+    return drv
+
+
+def _scored(out, method, mult, t, certified=True, tier="B"):
+    import json
+
+    d = out / f"{tier}_{method}_w{mult}_flat"
+    d.mkdir(parents=True)
+    fin = dict(J_minus_Jstar=0.0, decrement_threshold=1.0)
+    (d / "scores.json").write_text(json.dumps(dict(certified=certified, series=dict(t=t, geq=1), final=fin, image_vs_reference=0.0)))
+    (d / "result.json").write_text(json.dumps(dict(tier=tier, method=method, weight_mult=mult, steps=1, reason="budget", peak_gpu_gb=1.0)))
+
+
+def test_the_s3_gate_passes_only_when_the_production_method_wins_tier_b(tmp_path, capsys):
+    """``gate`` is G2's tier-B verdict as an exit code: S3's first stage runs it, so a tier B that fails to certify the provisional pick (or is beaten by more than the 20% tie rule) stops S3."""
+    drv = _s2_driver()
+    gate = lambda out, m: drv.cmd_gate(type("A", (), dict(out=str(out), method=m)))  # noqa: E731
+    ok = tmp_path / "ok"
+    for m, t1, t30 in (("newton_cg", 100.0, 90.0), ("lbfgsb_newton", 270.0, 70.0), ("mirror_accel", 260.0, 90.0)):
+        _scored(ok, m, 1, t1)
+        _scored(ok, m, 30, t30)
+    _scored(ok, "newton_cg", 1, 5.0, tier="A")  # tier A rows never enter
+    gate(ok, "newton_cg")  # no exit: it holds
+    with pytest.raises(SystemExit) as e:
+        gate(ok, "lbfgsb_newton")
+    assert e.value.code == 5
+    bad = tmp_path / "bad"  # newton_cg fails to certify at w0 in tier B
+    for m, t1, c1 in (("newton_cg", 100.0, False), ("lbfgsb_newton", 270.0, True)):
+        _scored(bad, m, 1, t1, certified=c1)
+        _scored(bad, m, 30, 80.0)
+    with pytest.raises(SystemExit) as e:
+        gate(bad, "newton_cg")
+    cap = capsys.readouterr()
+    assert e.value.code == 5 and "does NOT hold" in cap.err + cap.out
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(SystemExit):
+        gate(empty, "newton_cg")  # no tier B yet: S3 does not start

@@ -455,15 +455,20 @@ def _flux_pixels(values):
     return np.asarray(values["pixels"], float).ravel() ** 2
 
 
-def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s):
-    """Reconverge to the stop test from ``f0`` at ``theta0`` with S2 method ``method``: the method runs in slices of ``check_s``, a Newton-CG polish and the evaluator follow each, and the
-    run ends at the first certified slice or at ``budget_s``. Returns ``(f, theta, record, seconds)``."""
+# G2's tuned options (S2 tuned.json, plan section 4.3): the production optimiser and its runner-up. ``_converge`` uses them unless ``options`` says otherwise.
+TUNED = {"newton_cg": dict(cg_tol=1e-3), "lbfgsb_newton": dict(phase1=0.1, cg_tol=1e-2)}
+
+
+def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s, options=None, on_slice=None):
+    """Reconverge to the stop test from ``f0`` at ``theta0`` with S2 method ``method`` (``options``, default ``TUNED[method]``): the method runs in slices of ``check_s``, a Newton-CG polish and
+    the evaluator follow each, and the run ends at the first certified slice or at ``budget_s``. ``on_slice(res, f, theta, record)`` is called after each slice. Returns ``(f, theta, record, seconds)``."""
+    options = TUNED.get(method, {}) if options is None else options
     obj.set_theta(theta0)
     f, rec = np.asarray(f0, float), None
     t0 = time.perf_counter()
     spent = 0.0  # wall clock of everything below (method, polish, nuisance step, evaluation), so a method that stalls at once cannot loop uncharged
     while spent < budget_s:
-        res = ao.run(method, obj, f, budget_s=min(check_s, budget_s - spent))
+        res = ao.run(method, obj, f, budget_s=min(check_s, budget_s - spent), **options)
         f = res.f
         obj.set_theta(res.theta)
         f, _ = ao.polish(obj, f, rounds=20)
@@ -471,9 +476,43 @@ def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s):
             ao.newton_nuisance(obj, f, max_steps=5)  # the polished image moved: bring the nuisances to it
         rec = ev.evaluate(f, np.array(obj.theta, float))
         spent = time.perf_counter() - t0
+        if on_slice is not None:
+            on_slice(res, f, np.array(obj.theta, float), rec)
         if rec["certified"]:
             break
     return f, np.array(obj.theta, float), rec, spent
+
+
+def production_optimiser(method, *, check_s=30.0):
+    """The ``dsharp_fit.py`` optimiser of S2 method ``method`` (G2's pick, ``newton_cg``): ``(prob, init, *, max_steps, time_limit, log, on_round) -> (values, info, traj, why)``.
+    It reconverges ``_converge``-style, in slices of ``check_s`` seconds (S2's snapshot interval; a method never stops itself, so a slice always runs its full length) with a polish, until the section 5.3 stop test (``Evaluator``, tests 1-4) passes or ``time_limit``: ``why`` is ``"converged"``
+    only for a certified iterate, otherwise ``"budget"`` (a failed rung, as for a cap). The nuisances present in ``init`` (gains, offsets) are fitted jointly; ``max_steps`` is not used (the
+    time limit is the safety cap)."""
+
+    def optimise(prob, init, *, max_steps, time_limit, log, on_round):
+        values = {k: np.asarray(v) for k, v in init.items()}
+        obj = production_objective(prob, values)
+        ev = Evaluator(obj)
+        f0 = _flux_pixels(values)
+        steps = [0]
+
+        def merged(f):
+            return dict(values, **{k: np.asarray(v) for k, v in obj.values(f).items()})
+
+        def on_slice(res, f, theta, rec):
+            steps[0] += res.steps
+            log(f"    {method}: {res.steps} steps, kkt_w {rec['kkt_w']:.3g}, decrement {rec['decrement']:.3g} / {rec['decrement_threshold']:.3g}, certified {rec['certified']}")
+            if on_round is not None:
+                on_round(merged(f), dict(steps=steps[0], stop="converged" if rec["certified"] else "budget", loss=rec["J"]), [], steps[0])
+
+        f, theta, rec, spent = _converge(obj, method, f0, np.array(obj.theta, float), ev, budget_s=time_limit, check_s=min(check_s, time_limit), on_slice=on_slice)
+        obj.set_theta(theta)
+        certified = bool(rec is not None and rec["certified"])
+        info = dict(steps=steps[0], stop="converged" if certified else "budget", loss=None if rec is None else rec["J"], certified=certified, seconds=spent,
+                    record=None if rec is None else {k: rec[k] for k in ("kkt_w", "decrement", "decrement_threshold", "nuisance_decrement", "tests")})
+        return merged(f), info, [], info["stop"]
+
+    return optimise
 
 
 def _restart_row(ev, f_ref, th_ref, f, th, rec, spent):
@@ -497,7 +536,7 @@ def certify(prob, values, data, result, out):
     C1 the stop test (section 5.3 tests 1-4) at ``values``; C2 test 2 (far-field classes) plus the flux beyond ``ALMA_CERTIFY_APERTURE_MAS`` (default 0.8 of the half field) with its radial profile;
     C3 three restarts (the 1 arcsec Gaussian with floor image start, offsets +/-10 mas and gains +/-5% with opposite signs), taken from ``values_restart_<name>.npz`` in ``out`` when the driver
     wrote them (s5) and otherwise run here with the method named by ``result['args']['optimiser']`` if it is an S2 method, else ``lbfgsb``; C4 the converged image perturbed by 0.5 dex of
-    log-normal noise and reconverged with G2's runner-up (``ALMA_CERTIFY_RUNNER_UP``, default ``lbfgsb``); C5 the direct NUFFT at eps 1e-12 against the Toeplitz loss (1e-10 relative);
+    log-normal noise and reconverged with G2's runner-up (``ALMA_CERTIFY_RUNNER_UP``, default ``lbfgsb_newton``); C5 the direct NUFFT at eps 1e-12 against the Toeplitz loss (1e-10 relative);
     C6 ``at_bound_report`` and ``offset_bound_report``. Returns a JSON-able dict with ``certified`` (all of C1 to C6) and one entry per check; reconvergence is bounded by ``ALMA_CERTIFY_BUDGET_S``
     (default 1200 s) per restart. A failed check never raises: it is recorded and ``certified`` is false."""
     import os
@@ -508,7 +547,7 @@ def certify(prob, values, data, result, out):
     out = pathlib.Path(out)
     args = (result or {}).get("args", {}) or {}
     budget = float(os.environ.get(ENV_BUDGET, 1200.0))
-    runner_up = os.environ.get(ENV_RUNNER_UP, "lbfgsb")
+    runner_up = os.environ.get(ENV_RUNNER_UP, "lbfgsb_newton")  # G2's runner-up
     main_method = args.get("optimiser") if args.get("optimiser") in ao.METHODS else "lbfgsb"
     for m in (runner_up, main_method):
         if m not in ao.METHODS:
