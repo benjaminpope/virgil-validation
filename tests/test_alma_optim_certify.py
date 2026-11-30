@@ -583,3 +583,42 @@ def test_tier_b_reference_run_score_and_summary_run_end_to_end_with_gains_and_of
         assert (tmp_path / name / "scores.json").exists() and (tmp_path / name / "final.npz").exists()
     drv.main(["summary", "--out", str(tmp_path)])
     assert "B_newton_cg_w30_flat" in (tmp_path / "summary.md").read_text()
+
+
+@pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
+def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, tmp_path, monkeypatch):
+    """The cluster's refb chain: one ``reference --methods m`` job per (weight, family) writes ``_fit.npz`` and ``_polished.npz`` (and nothing else of the reference); a rerun skips the finished family;
+    a family killed after its run warm-starts from ``_fit.npz``; ``--combine`` writes the reference record from the two polished files, and refuses while one is missing."""
+    path, _, _ = _free_nuisance_problem()
+    drv = _s2_driver()
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    common = ["--data", str(path), "--out", str(tmp_path), "--w0", "20", "--budget", "4", "--snap-every", "1", "--tier", "B", "--weight-mult", "30"]
+    drv.main(["reference", "--methods", "newton_cg", *common])
+    assert (tmp_path / "reference_B_w30_newton_cg_polished.npz").exists() and not (tmp_path / "reference_B_w30.json").exists()
+    with pytest.raises(SystemExit, match="missing"):
+        drv.main(["reference", "--combine", "--methods", "lbfgsb_newton,newton_cg", *common])
+    (tmp_path / "reference_B_w30_newton_cg_polished.npz").rename(tmp_path / "keep.npz")  # killed in the polish: only the run's end is left
+    drv.main(["reference", "--methods", "newton_cg", *common])  # warm start from _fit.npz
+    assert (tmp_path / "reference_B_w30_newton_cg_polished.npz").exists()
+    drv.main(["reference", "--methods", "lbfgsb_newton", *common])
+    mt = (tmp_path / "reference_B_w30_lbfgsb_newton_polished.npz").stat().st_mtime_ns
+    drv.main(["reference", "--methods", "lbfgsb_newton", *common])  # finished: skipped
+    assert (tmp_path / "reference_B_w30_lbfgsb_newton_polished.npz").stat().st_mtime_ns == mt
+    try:
+        drv.main(["reference", "--combine", "--methods", "lbfgsb_newton,newton_cg", *common])
+    except SystemExit as e:  # the 4 s toy may not agree: the record is written either way
+        assert "disagree" in str(e)
+    import json
+
+    rec = json.loads((tmp_path / "reference_B_w30.json").read_text())
+    assert rec["methods"] == ["lbfgsb_newton", "newton_cg"] and "both_certified" in rec
+
+
+def test_polish_stops_on_the_decrement_tolerance(problem):
+    """``decrement_tol`` ends the polish before the round cap, at an image whose Newton decrement is below it."""
+    obj = problem[0]
+    D0 = ac.newton_decrement(obj, obj.flat(), obj.value_grad(obj.flat())[1])[0]
+    f, k = ao.polish(obj, obj.flat(), rounds=60, decrement_tol=1e-3 * D0)
+    assert 0 < k < 60
+    assert ac.newton_decrement(obj, f, obj.value_grad(f)[1])[0] < 1e-2 * D0

@@ -242,15 +242,69 @@ def reference_stem(tier, mult):
     return f"reference_{tier}_w{mult}"
 
 
-def cmd_reference(args):
-    """The reference of each weight (``reference_<tier>_w<mult>.npz``, with the weight and, for tier B, the nuisances): two families at 3x the budget, polished, kept only if they agree.
-    Tier A (default) holds the nuisances at S1's; tier B (``--tier B``) fits them jointly, so tier-B runs are scored against a tier-B optimum, never tier A's."""
+POLISH_MARGIN = 0.1  # tier B's polish stops at a tenth of the certificate's decrement threshold, for both blocks; the certificate itself (both_certified) is unchanged
+
+
+def _fit_and_polish(args, obj, mult, m, out):
+    """One reference family at one weight: ``ao.run`` at 3x the budget, then the polish (tier B: image and nuisances together, stopped on the certificate's own decrements, at most
+    6 alternations). Resumable: ``<stem>_<m>_fit.npz`` (the run's end) and ``<stem>_<m>_polished.npz`` (the result) are written as soon as they exist and read back if present, so a job killed
+    in the polish does not redo the run, and a finished family is not redone (``--force`` redoes it). Returns ``(f, theta)``."""
     import virgil_bridge.alma_certify as ac
     import virgil_bridge.alma_optim as ao
+
+    stem = f"{reference_stem(args.tier, mult)}_{m}"
+    done, fitf = out / f"{stem}_polished.npz", out / f"{stem}_fit.npz"
+    if done.exists() and not args.force:
+        z = np.load(done)
+        say(f"reference {args.tier} w{mult} {m}: already polished ({int(z['rounds'])} Newton rounds, {str(z['reason'])}); skipping")
+        return z["f"], z["theta"]
+    if fitf.exists() and not args.force:
+        z = np.load(fitf)
+        f, reason, wall = z["f"], str(z["reason"]), float(z["wall"])
+        obj.set_theta(z["theta"])
+        say(f"reference {args.tier} w{mult} {m}: warm start from the finished run ({reason}, {wall:.0f} s)")
+    else:
+        res = ao.run(m, obj, obj.flat(), budget_s=3 * args.budget, out=out / stem, snap_every=args.snap_every, **tuned(args, m))
+        f, reason, wall = res.f, res.reason, res.wall
+        obj.set_theta(res.theta)
+        np.savez(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall)
+    joint_ref = bool(np.size(obj.theta))
+    tol = POLISH_MARGIN * ac.decrement_threshold(obj.weight) if joint_ref else None
+    f, k = ao.polish(obj, f, decrement_tol=tol)
+    if joint_ref:  # alternate until the nuisance block and the image are both stationary at the tolerance
+        for _ in range(6):
+            th0 = np.array(obj.theta, float)
+            ao.newton_nuisance(obj, f, max_steps=10)
+            f, k2 = ao.polish(obj, f, decrement_tol=tol)
+            k += k2
+            Dn, _ = ac.nuisance_decrement(obj, f)
+            if (k2 == 0 and Dn < tol) or np.max(np.abs(np.array(obj.theta, float) - th0)) < 1e-9:
+                break
+    theta = np.array(obj.theta, float)
+    np.savez(done, f=f, theta=theta, rounds=k, reason=reason, wall=wall)
+    say(f"reference {args.tier} w{mult} {m}: {reason} {wall:.0f} s, polished in {k} Newton rounds")
+    return f, theta
+
+
+def cmd_reference(args):
+    """The reference of each weight (``reference_<tier>_w<mult>.npz``, with the weight and, for tier B, the nuisances): two families at 3x the budget, polished, kept only if they agree.
+    Tier A (default) holds the nuisances at S1's; tier B (``--tier B``) fits them jointly, so tier-B runs are scored against a tier-B optimum, never tier A's.
+    Split for the cluster: ``--methods m`` (one family) fits and polishes that family only, one job per (weight, family); ``--combine`` reads both families' ``_polished.npz`` and writes the
+    agreement and the reference (no fitting; the agreement test and the both-certified test are those of the one-job path)."""
+    import virgil_bridge.alma_certify as ac
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     args.start = "flat"
+    methods = args.methods.split(",")
+    if not args.combine and len(methods) == 1:
+        for mult in ((args.weight_mult,) if args.weight_mult else WEIGHT_MULTS):
+            args.weight_mult = mult
+            obj, _, _ = load(args)
+            _fit_and_polish(args, obj, mult, methods[0], out)
+        return
+    if len(methods) != 2:
+        raise SystemExit("the reference takes two families (--methods a,b), or one to fit it alone")
     failed = []
     for mult in ((args.weight_mult,) if args.weight_mult else WEIGHT_MULTS):
         args.weight_mult = mult
@@ -258,21 +312,16 @@ def cmd_reference(args):
         beam = beam_of(obj.prob.npix, obj.prob.pixel_mas, args.beam_mas)
         ev = ac.Evaluator(obj, beam=beam)
         polished = []
-        joint_ref = bool(np.size(obj.theta))
-        for m in args.methods.split(","):  # two families: one quasi-Newton, one Newton
-            res = ao.run(m, obj, obj.flat(), budget_s=3 * args.budget, out=out / f"{reference_stem(args.tier, mult)}_{m}", snap_every=args.snap_every, **tuned(args, m))
-            obj.set_theta(res.theta)
-            f, k = ao.polish(obj, res.f)
-            if joint_ref:  # tier B: the image and the nuisances are polished together, alternating until the nuisance step stops moving
-                for _ in range(6):
-                    th0 = np.array(obj.theta, float)
-                    ao.newton_nuisance(obj, f, max_steps=10)
-                    f, k2 = ao.polish(obj, f)
-                    k += k2
-                    if np.max(np.abs(np.array(obj.theta, float) - th0)) < 1e-9:
-                        break
-            polished.append((m, f, np.array(obj.theta, float)))
-            say(f"reference {args.tier} w{mult} {m}: {res.reason} {res.wall:.0f} s, polished in {k} Newton rounds")
+        for m in methods:  # two families: one quasi-Newton, one Newton
+            if args.combine:
+                p = out / f"{reference_stem(args.tier, mult)}_{m}_polished.npz"
+                if not p.exists():
+                    raise SystemExit(f"{p.name} is missing: its (weight, family) job has not finished; nothing to combine")
+                z = np.load(p)
+                f, theta = z["f"], z["theta"]
+            else:
+                f, theta = _fit_and_polish(args, obj, mult, m, out)
+            polished.append((m, f, np.array(theta, float)))
         (ma, fa, ta), (mb, fb, tb) = polished
         obj.set_theta(ta)
         ev.set_reference(fb, tb)
@@ -398,6 +447,8 @@ def main(argv=None):
     p.add_argument("--method", choices=METHODS)
     p.add_argument("--methods", default="lbfgsb_newton,newton_cg", help="the reference's two families (reference stage)")
     p.add_argument("--weight-mult", type=int, choices=WEIGHT_MULTS, default=None, help="run/score: the weight multiplier (default 1); reference: both weights unless given")
+    p.add_argument("--combine", action="store_true", help="reference: only combine the two families' finished _polished.npz files (agreement and the reference), no fitting")
+    p.add_argument("--force", action="store_true", help="reference: redo a family even if its _fit/_polished files exist")
     p.add_argument("--tier", choices=("A", "B"), default="A")
     p.add_argument("--start", choices=("flat", "gaussian"), default="flat")
     p.add_argument("--budget", type=float, default=BUDGET_S)

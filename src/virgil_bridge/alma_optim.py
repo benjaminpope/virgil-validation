@@ -694,8 +694,10 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
     return RunResult(name, meter.last, reason, meter.elapsed(), meter.grads, meter.hvps, meter.geq, meter.steps, opts, meter.snaps, meter.trace, np.asarray(obj.theta, float).copy())
 
 
-def polish(obj, f, *, rounds=60, cg_tol=1e-6):
-    """Newton-CG to a tight tolerance with no budget (the reference's polish): in flux coordinates, fraction-to-boundary, Armijo; returns the polished flux and the iterations used."""
+def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None):
+    """Newton-CG to a tight tolerance with no budget (the reference's polish): in flux coordinates, fraction-to-boundary, Armijo; returns the polished flux and the iterations used.
+    ``decrement_tol`` (default None: off) stops once the Newton decrement of the step, ``-1/2 g.df``, is below it: the certificate's own statistic (``alma_certify.newton_decrement``).
+    Without it the usual way out is the cap ``rounds``: the relative-step test below needs 1e-13, which a 1028^2 problem rarely reaches."""
     ob = obj
     f = np.array(f, float)
     J, g = ob.value_grad(f)
@@ -703,6 +705,8 @@ def polish(obj, f, *, rounds=60, cg_tol=1e-6):
         matvec, b, pre = newton_system(ob, f, g)
         delta, _, _, _ = _cg(matvec, b, pre, cg_tol, 2000)
         df = 2.0 * np.sqrt(f) * delta
+        if decrement_tol is not None and -0.5 * float(g @ df) < decrement_tol:
+            return f, k
         alpha = _boundary_step(f, df)
         for _ in range(40):
             fn = f + alpha * df
