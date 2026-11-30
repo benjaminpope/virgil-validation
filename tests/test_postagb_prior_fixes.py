@@ -125,3 +125,76 @@ def test_ncc_outside_masks_the_core_out_of_both_images():
     mask = rad < 8.0
     out = P.ncc_outside(a, b, mask, rad, (0.5, 1.0), 1.5)  # beam 1.5 mas: 0.75 and 1.5 mas
     assert P.ncc(a, b, mask) < 0.9 and out[1.0] > 0.999 and out[0.5] > 0.999
+
+
+def _grid_setup_args(**kw):
+    return types.SimpleNamespace(**(dict(smoke=True, mean="core-halo", mean_fit_noise="data", noise="night") | kw))
+
+
+def test_grid_setup_under_night_noise_fits_the_mean_to_the_data_the_option_names(monkeypatch):
+    import jax
+    from virgil.coverage import ami_grid_record
+    from virgil.oidata import OIData
+
+    scene = P.System(star=P.PointSource(), env=P.GaussianDisk(6.0, flux=0.3))
+    white = OIData(ami_grid_record(pitch_m=0.5)).with_model(scene, key=jax.random.PRNGKey(1))
+    night = white.with_error_scale(1.5)  # stands in for the night-noise data of a --noise night run: another object
+    seen = []
+    monkeypatch.setattr(P, "core_halo_components", lambda d: seen.append(d) or [(0.05, 0.4), (0.15, 6.0)])
+    cfg = dict(key="x", pixel_mas=1.0, fov_mas=40.0, mask_mas=15.0, ud_fix=0.3)
+    for opt, want in (("data", night), ("white", white)):
+        args = _grid_setup_args(mean_fit_noise=opt)
+        start, _, _ = P.grid_setup(cfg, night, args, mean_data=white)
+        assert seen[-1] is want
+        assert args._core_halo["mean_fit_noise"] == opt and args._core_halo["core_fraction"] == pytest.approx(0.25)
+        assert float(np.asarray(start.env.flux)) == pytest.approx(0.20)
+    args = _grid_setup_args(mean_fit_noise="white")  # no mean_data given (a stage that has none): falls back to the run's data
+    P.grid_setup(cfg, night, args)
+    assert seen[-1] is night and args._core_halo["mean_fit_noise"] == "data"
+
+
+def test_a_core_under_one_percent_warns_and_is_recorded(monkeypatch):
+    import jax
+    from virgil.coverage import ami_grid_record
+    from virgil.oidata import OIData
+
+    data = OIData(ami_grid_record(pitch_m=0.5)).with_model(P.System(star=P.PointSource(), env=P.GaussianDisk(6.0, flux=0.3)), key=jax.random.PRNGKey(1))
+    monkeypatch.setattr(P, "core_halo_components", lambda d: [(1.2e-4, 0.003), (0.142, 6.8)])  # what task 12 found under night noise
+    args = _grid_setup_args()
+    with pytest.warns(UserWarning, match="no distinct core"):
+        P.grid_setup(dict(key="x", pixel_mas=1.0, fov_mas=40.0, mask_mas=15.0, ud_fix=0.3), data, args)
+    assert args._core_halo["core_fraction"] < 0.01
+
+
+def test_mean_fit_data_scales_the_quoted_errors_by_the_white_pair_only_when_given():
+    import jax
+    from virgil.coverage import ami_grid_record
+    from virgil.oidata import OIData
+
+    data = OIData(ami_grid_record(pitch_m=0.5)).with_model(P.System(star=P.PointSource(), env=P.GaussianDisk(6.0, flux=0.3)), key=jax.random.PRNGKey(1))
+    assert P.mean_fit_data(types.SimpleNamespace(white=None), data) is data
+    scaled = P.mean_fit_data(types.SimpleNamespace(white=(2.0, 3.0)), data)
+    np.testing.assert_allclose(np.asarray(scaled.d_vis), 2.0 * np.asarray(data.d_vis))
+
+
+def test_mean_fit_noise_is_tagged_and_needs_core_halo():
+    base = dict(target="PS_Gem", stage="image", strategy="gp-polar", noise="night", binary="paper", white=None, geometry=None, hole_scale=None,
+                companion=None, companion_start=None, companion_box=None, min_length_r=None, m_max=None, n_theta=P.POLAR_N_THETA, report_corner=False,
+                polar_rmax=None, fstar="free", fstar_night=False, binary_v_sigma=None, inject=None, inject_noise=None, inject_fstar_sine=None,
+                seed=0, drop_nights=None, mean="core-halo")
+    ns = lambda **kw: types.SimpleNamespace(**(base | kw))  # noqa: E731
+    assert P.option_suffix(ns()) == "" and P.option_suffix(ns(mean_fit_noise="white")) == "_mfnwhite"
+    P.check_options(ns(mean_fit_noise="white"))
+    with pytest.raises(SystemExit):
+        P.check_options(ns(mean_fit_noise="white", mean="blob"))
+
+
+def test_two_equal_gaussians_also_count_as_no_core(monkeypatch):
+    import jax
+    from virgil.coverage import ami_grid_record
+    from virgil.oidata import OIData
+
+    data = OIData(ami_grid_record(pitch_m=0.5)).with_model(P.System(star=P.PointSource(), env=P.GaussianDisk(6.0, flux=0.3)), key=jax.random.PRNGKey(1))
+    monkeypatch.setattr(P, "core_halo_components", lambda d: [(0.0104, 8.242), (0.1303, 8.242)])  # the night-noise fit of the real PS Gem data
+    with pytest.warns(UserWarning, match="no distinct core"):
+        P.grid_setup(dict(key="x", pixel_mas=1.0, fov_mas=40.0, mask_mas=15.0, ud_fix=0.3), data, _grid_setup_args())
