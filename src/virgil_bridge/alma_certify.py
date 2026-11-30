@@ -336,7 +336,10 @@ class VirgilObjective(ao.Objective):
                 if bound is None:  # a Problem: the box is the prior's support
                     pr = self.prob.priors.get("cal.offset")
                     bound = np.inf if pr is None else np.maximum(np.abs(np.asarray(pr.low, float)), np.abs(np.asarray(pr.high, float)))
-                bound = np.broadcast_to(np.asarray(bound, float), (b - a,))
+                bound = np.asarray(bound, float)
+                while bound.ndim < len(self._shapes[k]):  # a per-observation bound against offsets of shape (n_obs, 2) (tier B crashed here on OzSTAR: the bound was not flat)
+                    bound = bound[..., None]
+                bound = np.broadcast_to(bound, self._shapes[k]).ravel()
                 lo[a:b], hi[a:b] = -bound, bound
         return lo, hi
 
