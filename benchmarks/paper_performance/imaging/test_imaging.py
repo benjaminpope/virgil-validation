@@ -187,7 +187,9 @@ def test_time_to_target_on_a_synthetic_history():
     assert target.time_to_target(stamps, j, 10.6) == (4, pytest.approx(0.4))       # first iterate at or below, not the lowest
     assert target.time_to_target(stamps, j, 10.0) == (None, None)                   # never reached
     assert target.time_to_target(stamps, j, 100.0) == (1, pytest.approx(0.1))       # reached at once
-    assert target.target_from_converged({"virgil": 10.0, "ehtim": 10.4}, 1e-3) == pytest.approx(10.4 * 1.001)
+    # worse converged J + tol_frac * (J_start - worse converged J)
+    assert target.target_from_converged({"virgil": 10.0, "ehtim": 10.4}, 1e-3, 1010.4) == pytest.approx(10.4 + 1.0)
+    assert target.tol_key(1e-3) == "0.001" and target.tol_key(1e-5) == "1e-05"      # the keys of alma's t_at_tol_frac
 
 
 def test_first_iterate_reaching_scores_in_chunks_and_stops():
@@ -213,17 +215,92 @@ def test_iterate_recorder_stamps_and_keeps_only_the_requested_iterates():
     assert list(rec.x) == [2] and np.all(rec.x[2] == 1.0)                           # a copy: later changes to x do not leak
 
 
+def test_iterate_recorder_wall_limit_and_check_stop_the_fit_and_take_the_check_off_the_clock():
+    rec = target.IterateRecorder(target.time.perf_counter(), wall_limit=-1.0)
+    with pytest.raises(StopIteration):
+        rec.add(np.zeros(2))
+    assert rec.stop_reason == "wall" and len(rec) == 1
+    seen = []
+
+    def check(x):
+        seen.append(len(seen))
+        target.time.sleep(0.05)
+        return len(seen) == 2
+
+    rec = target.IterateRecorder(target.time.perf_counter(), check=(2, check), dtype=np.float32)
+    for i in range(10):
+        try:
+            rec.add(np.full(2, i))
+        except StopIteration:
+            break
+    assert rec.stop_reason == "targets" and len(rec) == 4 and rec.x[1].dtype == np.float32
+    assert rec.paused >= 0.1 and rec.t[-1] < 0.05                               # the two 50 ms checks are not in the stamps
+
+
+def test_run_protocol_times_each_tol_frac_from_its_own_iterate_and_nulls_the_unreached():
+    class SW:
+        times, lists = {}, {}
+
+    scorer = type("S", (), {"objective": staticmethod(lambda im: im[:, 0])})()      # J of an "image" = its first pixel
+    j_by_iter = [100.0, 50.0, 20.0, 9.0, 8.0, 7.0, 6.0, 5.5, 5.2, 5.1] + [5.0] * 40
+    fits = []
+
+    def fit(max_steps, rec):
+        fits.append(max_steps)
+        rec.t0 = target.time.perf_counter()
+        for v in j_by_iter[:max_steps]:
+            try:
+                rec.add(np.array([v, 0.0]))
+            except StopIteration:
+                break
+        return np.array([rec_last(rec), 0.0]), 0.01, {}
+
+    def rec_last(rec):
+        return rec.x[len(rec)][0] if len(rec) in rec.x else 5.0
+
+    args = {"targets": {"a": 10.0, "b": 6.1, "c": 1.0}, "primary": "a", "cap_steps": 50, "wall_limit_s": 60, "check_every": 1, "reps": 2}
+    sw, images = SW(), []
+    sw.times, sw.lists = {}, {}
+    acc, k = target.run_protocol(args, scorer, fit, lambda x: np.asarray(x, float), sw, images)
+    assert k == 4 and acc["target_iterates"] == {"a": 4, "b": 7, "c": None} and fits[0] == 50
+    assert acc["target_reached"] == {"a": True, "b": True, "c": False}
+    assert acc["cold_stop"] == "wall" or acc["n_iterates_cold"] == 50                # c is never reached: the cold fit runs to its cap
+    assert fits[1:] == [int(np.ceil(1.02 * 7)) + 5] * 2                              # warm fits to the largest reached iterate + margin
+    t = acc["t_at_tol_frac"]
+    assert t["c"] is None and 0 <= t["a"] <= t["b"] and len(sw.lists["t_warm"]) == 2 and acc["matched_objective"] is True
+    assert acc["objective_reached"] <= 10.0 and set(acc["t_at_tol_frac_cold"]) == {"a", "b", "c"}
+
+
 def test_maxent_task_args_follow_cases_yml():
     cfg = compare.cases_yml()
     assert cfg["maxent"]["weight"] == 1e3 and "I-sim-large" not in cfg["maxent"]["cases"]
     a = compare._task_args("virgil", "I-sim-24", "maxent", "full", cfg, target=123.0)
-    assert (a["target"], a["weight"], a["cap_steps"], a["reps"]) == (123.0, 1e3, 5000, 5)
-    assert a["method"] == "lbfgsb" and a["memory"] == 50 and a["gtol"] == 0.0
+    assert (a["target"], a["weight"], a["cap_steps"], a["reps"]) == (123.0, 1e3, 50000, 5)
+    assert a["wall_limit_s"] == 1800 and a["check_every"] > 0 and a["targets"] == {"given": 123.0}
+    assert a["method"] == "lbfgsb" and a["memory"] == 50 and a["gtol"] == 0.0 and "flux_weight" not in a
     a = compare._task_args("ehtim", "I-sim-ring", "maxent", "tiny", cfg, target=1.0)
-    assert (a["cap_steps"], a["reps"], a["stop"]) == (150, 1, 1e-14)
+    assert (a["cap_steps"], a["reps"], a["stop"]) == (150, 1, 1e-14) and a["maxfun_factor"] == 3
+    assert a["flux_weight"] == compare.maxent_flux_weight(cfg) >= 1e10                # soft flux term pinned: |F - 1| ~ 1e-6 or less
+    assert cfg["maxent"]["converged_run"]["virgil"]["max_steps"] > cfg["stopping_rows"]["tight"]["virgil"]["max_steps"]
     assert compare.CONFIG_OF_TASK["maxent"] == "maxent"
+    t = cfg["maxent"]["target"]
+    assert t["tol_fracs"] == [1e-3, 1e-4, 1e-5] and t["primary_tol_frac"] in t["tol_fracs"]
+    assert cfg["maxent"]["timed"]["cap_steps"] == 50000                               # the one cap of both codes
     with pytest.raises(SystemExit):
         compare._task_args("virgil", "I-sim-large", "maxent", "full", cfg, target=1.0)
+
+
+def test_maxent_agreement_needs_convergence_and_j_within_tol_of_the_drop():
+    jc = {"virgil": 2000.0, "ehtim": 2000.4}
+    ok = compare.maxent_agreement(10000.0, jc, {"virgil": True, "ehtim": True}, 1e-3)    # drop 7999.6, allowed 8.0
+    assert ok["passed"] and ok["drop"] == pytest.approx(7999.6) and ok["diff_over_drop"] == pytest.approx(0.4 / 7999.6)
+    far = compare.maxent_agreement(10000.0, {"virgil": 2000.0, "ehtim": 2010.0}, {"virgil": True, "ehtim": True}, 1e-3)
+    assert not far["passed"] and not far["j_agree"] and far["both_converged"]            # 10 nats against 8.0 allowed
+    tight = compare.maxent_agreement(2010.0, jc, {"virgil": True, "ehtim": True}, 1e-3)  # scaled by the drop (9.6), not by J (2000)
+    assert not tight["passed"]                                                           # 0.4 nats > 1e-3 * 9.6, though 2e-4 of J
+    unconv = compare.maxent_agreement(10000.0, jc, {"virgil": False, "ehtim": True}, 1e-3)
+    assert not unconv["passed"] and unconv["j_agree"] and not unconv["both_converged"]
+    assert not compare.maxent_agreement(100.0, {"virgil": 100.0, "ehtim": 100.0}, {"virgil": True, "ehtim": True}, 1e-3)["passed"]  # no drop
 
 
 def test_maxent_row_fields_require_every_fit_to_reach_and_the_driver_to_agree():

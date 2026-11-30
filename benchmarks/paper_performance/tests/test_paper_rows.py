@@ -79,3 +79,16 @@ def test_a_failed_process_unmatches_the_group(tmp_path):
         common.write_row(r, out_dir=tmp_path)
     row = paper_rows.build(tmp_path, "r3")["rows"][0]
     assert row["n_ok"] == 1 and row["n_processes"] == 2 and row["matched_objective"] is False
+
+
+def test_time_to_tolerance_fields_pass_through(tmp_path):
+    acc = {"t_at_tol_frac": {"0.001": 0.5, "0.0001": 2.0, "1e-05": None}, "j_start": 2.8e6, "j_conv": {"virgil": 2152.8, "ehtim": 2156.8},
+           "j_target": {"0.001": 5000.0}, "tol_frac": "0.001", "target_reached": {"0.001": True}, "objective_target": 5000.0}
+    _row(tmp_path, "virgil", [1.0], acc=acc)
+    _row(tmp_path, "pmoired", [10.0])
+    res = paper_rows.build(tmp_path, "r3")
+    row = next(r for r in res["rows"] if r["package"] == "virgil")
+    assert row["t_at_tol_frac"] == acc["t_at_tol_frac"] and row["j_conv"] == acc["j_conv"] and row["j_start"] == 2.8e6
+    assert row["j_target"] == acc["j_target"] and row["tol_frac"] == "0.001"
+    other = next(r for r in res["rows"] if r["package"] == "pmoired")
+    assert "t_at_tol_frac" not in other

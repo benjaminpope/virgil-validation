@@ -117,14 +117,35 @@ def maxent_weight(cfg=None):
     return float((cfg or cases_yml())["maxent"]["weight"])
 
 
-def maxent_target(case, size="full", path=None):
-    """The neutral J a ``maxent`` fit must reach: from the gate step's file (``compare.py gate-report --regulariser
-    maxent``), full or tiny tolerance."""
+def maxent_flux_weight(cfg=None):
+    """eht-imaging's soft flux-term weight of the ``maxent`` task."""
+    return float((cfg or cases_yml())["maxent"]["regulariser"]["ehtim"]["flux_term_weight"])
+
+
+def maxent_gate_entry(case, path=None):
+    """The gate step's entry of ``case`` (``compare.py gate-report --regulariser maxent``): J_start, J_converged, targets."""
     path = Path(path) if path else GATE_RESULTS_MAXENT
     if not path.exists():
         raise SystemExit(f"{path.name} is missing: run both codes' `gate --regulariser maxent` and `compare.py gate-report "
                          "--regulariser maxent` first")
-    return json.loads(path.read_text())["cases"][case]["target_tiny" if size == "tiny" else "target"]
+    return json.loads(path.read_text())["cases"][case]
+
+
+def maxent_target(case, size="full", path=None):
+    """The neutral J a ``maxent`` fit must reach (the primary tol_frac, or the tiny one): from the gate step's file."""
+    return maxent_gate_entry(case, path)["target_tiny" if size == "tiny" else "target"]
+
+
+def maxent_targets(case, size="full", path=None, cfg=None):
+    """``(primary key, {tol_frac key: J target})`` of a ``maxent`` fit: every declared tol_frac (full size) or the tiny one."""
+    import target
+
+    cfg = cfg or cases_yml()
+    if size == "tiny":
+        key = target.tol_key(cfg["maxent"]["target"]["tol_frac_tiny"])
+        return key, {key: maxent_target(case, "tiny", path)}
+    e = maxent_gate_entry(case, path)
+    return target.tol_key(cfg["maxent"]["target"]["primary_tol_frac"]), dict(e["targets"])
 
 
 def _task_args(code, case, task, size, cfg, method=None, target=None):
@@ -138,12 +159,17 @@ def _task_args(code, case, task, size, cfg, method=None, target=None):
             raise SystemExit(f"{case} is not a maxent case ({m['cases']})")
         t = m["timed"]
         a.update(reps=t["reps_by_size"]["tiny" if size == "tiny" else "full"], weight=maxent_weight(cfg),
-                 target=target if target is not None else maxent_target(case, size),
-                 cap_steps=t["cap_steps_tiny"] if size == "tiny" else t["cap_steps"])
+                 cap_steps=t["cap_steps_tiny"] if size == "tiny" else t["cap_steps"],
+                 wall_limit_s=t["wall_limit_s"], check_every=t["check_every"])
+        if target is not None:       # a given target (tests): the primary only
+            a.update(target=target, primary="given", targets={"given": target})
+        else:
+            primary, targets = maxent_targets(case, size, cfg=cfg)
+            a.update(target=targets[primary], primary=primary, targets=targets)
         if code == "virgil":
             a.update(gtol=t["virgil_gtol"], memory=t["memory"], method="lbfgsb")
         else:
-            a.update(stop=t["ehtim_stop"])
+            a.update(stop=t["ehtim_stop"], flux_weight=maxent_flux_weight(cfg), maxfun_factor=t["maxfun_factor"])
     elif task == "ladder":
         a["budgets"] = lad["budgets_tiny"] if size == "tiny" else lad["budgets"]
         if code == "virgil":
@@ -174,6 +200,9 @@ def drive(code, case, task, size="full", threads=1, wrapper=None, method=None, t
     cfg = cases_yml()
     config = CONFIG_OF_TASK[task]
     args = _task_args(code, case, task, size, cfg, method)
+    if task == "maxent" and size != "tiny":
+        # a cold fit and `reps` warm fits, each up to wall_limit_s, plus load and scoring (the default 1800 s is one fit)
+        timeout = max(timeout, int((args["reps"] + 1) * args["wall_limit_s"] + 1800))
     bad = make_data.check_manifest()
     if bad:
         raise SystemExit(f"data manifest mismatch: {bad} (run make_data.py)")
@@ -204,6 +233,10 @@ def drive(code, case, task, size="full", threads=1, wrapper=None, method=None, t
             row["accuracy"]["score"] = scores[0]
         if task == "maxent":
             _maxent_row_fields(row, scores[0], args["target"])
+            if size != "tiny":
+                ge = maxent_gate_entry(case)
+                row["accuracy"].update(j_start=ge["j_start"], j_conv=ge["j_converged"], j_target=args["targets"],
+                                       tol_frac=args["primary"], t_at_tol_frac_basis="warm, JIT excluded (median of the warm fits)")
     gate_file = GATE_RESULTS_MAXENT if task == "maxent" else GATE_RESULTS
     gate = json.loads(gate_file.read_text())["cases"].get(case) if gate_file.exists() else None
     if gate is not None and not gate["passed"] and config != "native" and row["status"] == "ok":
@@ -243,11 +276,12 @@ def gate_run(code, case, out_dir=GATE_DIR, regulariser="tv2"):
     args = {"case": case, "task": "gate"}
     if regulariser == "maxent":
         cfg = cases_yml()
-        tight = cfg["stopping_rows"]["tight"]["virgil" if code == "virgil" else "ehtim"]
         args["weight"] = maxent_weight(cfg)
-        args["converged_run"] = ({"max_steps": tight["max_steps"], "gtol": tight["gtol"], "memory": 50} if code == "virgil"
-                                 else {"maxit": tight["maxit"], "stop": tight["stop"]})
-    res = common.timed_process(_worker_cmd(code, args), threads=1, timeout=3600 if regulariser == "maxent" else 900)
+        spec = cfg["maxent"]["converged_run"]["virgil" if code == "virgil" else "ehtim"]
+        args["converged_run"] = dict(spec)
+        if code != "virgil":
+            args["flux_weight"] = maxent_flux_weight(cfg)
+    res = common.timed_process(_worker_cmd(code, args), threads=1, timeout=4 * 3600 if regulariser == "maxent" else 900)
     if res["status"] != "ok" and res.get("inner") is None:
         raise SystemExit(f"gate worker failed: {res['stderr_tail']}")
     gate = res["inner"]["gate"]
@@ -292,6 +326,19 @@ def gate_report(cases):
     return report
 
 
+def maxent_agreement(j_start, j_converged, converged, rel_tol):
+    """Do the two codes' converged runs agree? Both must report convergence, and their neutral ``J`` must differ by at most
+    ``rel_tol`` times the objective drop ``j_start - max(J_conv)`` (not the total ``J``, which carries a large constant).
+    Returns the numbers and the verdict."""
+    top = max(j_converged.values())
+    drop = j_start - top
+    diff = max(j_converged.values()) - min(j_converged.values())
+    both = all(bool(c) for c in converged.values())
+    return {"j_start": j_start, "drop": drop, "abs_diff": diff, "diff_over_drop": diff / drop if drop > 0 else float("inf"),
+            "rel_tol": rel_tol, "converged": {k: bool(v) for k, v in converged.items()}, "both_converged": both,
+            "j_agree": bool(drop > 0 and diff <= rel_tol * drop), "passed": bool(both and drop > 0 and diff <= rel_tol * drop)}
+
+
 def gate_report_maxent(cases):
     """The MaxEnt gate: both codes' objectives against ``neutral.image_objective(regulariser="mem")`` at the start and the
     truth (same tolerance as ``gate_report``), each code's converged neutral J, and the target of the ``maxent`` task
@@ -300,8 +347,9 @@ def gate_report_maxent(cases):
 
     cfg = cases_yml()
     tol, w, rel = cfg["gate"]["tolerance_rel"], maxent_weight(cfg), cfg["maxent"]["target"]
-    report = {"tolerance_rel": tol, "weight": w, "target_rel_tol": rel["rel_tol"], "target_rel_tol_tiny": rel["rel_tol_tiny"],
-              "cases": {}}
+    fracs, primary, tiny = rel["tol_fracs"], rel["primary_tol_frac"], rel["tol_frac_tiny"]
+    report = {"tolerance_rel": tol, "weight": w, "tol_fracs": fracs, "primary_tol_frac": primary, "tol_frac_tiny": tiny,
+              "target_rule": "J_conv_max + tol_frac * (J_start - J_conv_max)", "cases": {}}
     for case in cases:
         dataset, d, data, npix, pixel = _case_data(case)
         scene = make_data.DATASETS[dataset]["scene"]
@@ -318,13 +366,20 @@ def gate_report_maxent(cases):
         worst = max(max(p["rel_diff_ehtim"], p["rel_diff_virgil"]) for p in entry["points"].values())
         entry["worst_rel_diff"] = worst
         entry["counts_match"] = entry["ehtim_counts"] == [entry["n_amp"], entry["n_cp"]]
-        entry["passed"] = bool(worst < tol and entry["counts_match"])
+        entry["objective_passed"] = bool(worst < tol and entry["counts_match"])
         jc = {"virgil": v["converged"]["J"], "ehtim": e["converged"]["J"]}
         entry["j_converged"] = jc
         entry["converged_run"] = {"virgil": {k: v["converged"].get(k) for k in ("steps", "converged", "stop")},
-                                  "ehtim": {k: e["converged"].get(k) for k in ("n_objfunc", "n_objgrad", "flux")}}
-        entry["target"] = target.target_from_converged(jc, rel["rel_tol"])
-        entry["target_tiny"] = target.target_from_converged(jc, rel["rel_tol_tiny"])
+                                  "ehtim": {k: e["converged"].get(k) for k in ("n_objfunc", "n_objgrad", "nit", "converged", "message", "flux", "flux_weight")}}
+        entry["converged_agreement"] = maxent_agreement(
+            entry["points"]["start"]["neutral_J"], jc,
+            {"virgil": v["converged"]["converged"], "ehtim": e["converged"]["converged"]}, primary)
+        entry["passed"] = bool(entry["objective_passed"] and entry["converged_agreement"]["passed"])
+        j0 = entry["points"]["start"]["neutral_J"]
+        entry["j_start"] = j0
+        entry["targets"] = {target.tol_key(f): target.target_from_converged(jc, f, j0) for f in fracs}
+        entry["target"] = entry["targets"][target.tol_key(primary)]
+        entry["target_tiny"] = target.target_from_converged(jc, tiny, j0)
         entry["target_set_by"] = max(jc, key=jc.get)
         report["cases"][case] = entry
     GATE_RESULTS_MAXENT.write_text(json.dumps(report, indent=1) + "\n")
@@ -453,7 +508,11 @@ if __name__ == "__main__":
         for case, e in rep["cases"].items():
             print(case, "PASS" if e["passed"] else "FAIL", f"worst rel diff {e['worst_rel_diff']:.3e}", e["points"])
             if a.regulariser == "maxent":
+                ag = e["converged_agreement"]
                 print("   converged J", e["j_converged"], "target", e["target"], "set by", e["target_set_by"])
+                print(f"   converged (virgil, ehtim) {ag['converged']['virgil']}, {ag['converged']['ehtim']}; |dJ| {ag['abs_diff']:.3g} "
+                      f"= {ag['diff_over_drop']:.2e} of the drop {ag['drop']:.4g} (limit {ag['rel_tol']:g}): "
+                      f"{'agree' if ag['j_agree'] else 'DISAGREE'}")
     else:
         rows = {"virgil": [json.loads(Path(a.virgil).read_text())], "ehtim": [json.loads(Path(a.ehtim).read_text())]}
         if a.virgil_lm:

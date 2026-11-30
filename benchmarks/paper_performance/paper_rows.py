@@ -63,6 +63,11 @@ def counted(g: dict) -> bool:
     return summarise.counted(g["key"]) and g["key"][1] != "O-A-real"
 
 
+# accuracy fields of the time-to-target rows (imaging maxent, ALMA) copied to the entry as they are: the time to each declared
+# tolerance, the objective at the start and at convergence of each code, the targets
+PASS_THROUGH = ("t_at_tol_frac", "j_start", "j_conv", "j_target", "tol_frac", "target_reached")
+
+
 def row_entry(g: dict, hardware: str) -> dict:
     comp, case, task, config, threads = g["key"]
     first = g["rows"][0]
@@ -83,6 +88,7 @@ def row_entry(g: dict, hardware: str) -> dict:
         "n_processes": g["n_proc"], "n_ok": g["n_ok"],
         "matched_objective": matched_objective(g), "counted": counted(g),
         "objective_target": acc.get("objective_target"), "objective_reached": acc.get("objective_reached"),
+        **{k: acc[k] for k in PASS_THROUGH if k in acc},
         "status": g["status"], "flags": g["flags"], "run": g["run"],
         "script": "benchmarks/paper_performance/" + SCRIPT.get((comp, g["code"]), "?"),
         "script_repo": "benjaminpope/virgil-validation", "script_commit": prov.get("vv_commit"),

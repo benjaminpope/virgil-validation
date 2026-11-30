@@ -51,15 +51,35 @@ same MaxEnt regulariser**, as the time each code takes to reach that goodness of
   start, exact Fourier sum and L-BFGS-B (50 corrections) as `matched`; J = 1/2 sum r_amp^2 + 1/2 sum r_cp^2 + w R.
 * **Gate** (both codes' objectives against `neutral.image_objective(regulariser="mem")` at the start and the truth,
   tolerance 1e-9): I-sim-24, -48, -96, -ring agree to 1.6e-15, 1.4e-15, 2.2e-15, 6.7e-16 (`gate_results_maxent.json`). The same
-  gate step runs each code once to tight convergence (the `stop_tight` rule) and stores its neutral J.
-* **Target.** `J_target = (1 + 1e-3) * max(J_conv virgil, J_conv eht-imaging)` (`gate_results_maxent.json`). eht-imaging's
-  optimum (log pixels, soft flux term, flux only about 1) sits about 1 % above virgil's, so it sets the target on every case.
+  gate step runs each code once to convergence (`cases.yml: maxent.converged_run`: the `tight` tolerances with the step caps
+  raised until each code stops on its own tolerance: virgil 80k-314k L-BFGS-B steps, eht-imaging 280k-895k iterations with
+  scipy's 15000-evaluation cap lifted) and stores its neutral J. `passed` also requires both runs to report convergence and
+  the two converged J to agree within `primary_tol_frac` (1e-3) times the objective drop `J_start - max(J_conv)`: the same
+  fraction of the same drop as the primary target below, so the codes' optima agree to the tolerance the timing is read at
+  (the drop is ~2.85e6, ~1.2e6 for the ring: far looser than 1e-3 of J itself); the agreement is recorded in each entry
+  (`converged_agreement`).
+* **eht-imaging's flux term.** The soft flux term is held at weight 1e10 (`flux_term_weight`), so the converged flux is
+  1 + 2e-7 on every case (at 1e6 it was 1.0016-1.0020 and eht-imaging's neutral J sat 0.5-1.2 % above virgil's, a
+  formulation difference, not convergence). The price is stiffness: eht-imaging needs 3e5-9e5 iterations (I-sim-24: 135 s, I-sim-96: 2.3 h) to
+  converge, against 5000 iterations that stopped it at 1e6 and 12k at 1e8 (scipy's evaluation cap).
+* **Target.** `J_target(f) = max(J_conv) + f * (J_start - max(J_conv))`, the worse converged J plus a fraction `f` (`tol_frac`)
+  of the objective drop from the common start (the rule of the ALMA task), for the declared `tol_fracs` 1e-3, 1e-4, 1e-5; the
+  primary, which sets `t_warm` and `matched_objective`, is 1e-3 and is **provisional** (Ben to choose). `J_start`, `J_conv` and
+  the targets are in `gate_results_maxent.json`. The earlier rule `(1 + 1e-3) * max(J_conv)` sat 2 nats above eht-imaging's
+  optimum, which eht-imaging at flux weight 1e10 does not reach within a timed fit. I-sim-24: targets 5011 / 2442 / 2185 nats
+  (J_conv 2152.78 virgil, 2156.78 eht-imaging). The worse converged J is eht-imaging's on I-sim-24, -48 (3-4 nats above
+  virgil) and the ring (28 nats above), and virgil's on I-sim-96 (2152.74 against eht-imaging's 2148.10): the two optima
+  differ by 1e-6 to 2e-5 of the drop, from each code's stopping point with the flux pinned, not from the formulation.
 * **Timed fit.** A fresh process runs the fit from the common start once cold (records virgil's compile) and `reps` times
   warm. A callback on scipy's L-BFGS-B stamps every iterate (one `perf_counter` and one array copy; nothing is scored while
   the clock runs, so there is no interpolation and no step ladder); the neutral J of the stored iterates is computed after the
   fit. Time to target = the stamp of the first iterate with J <= target, from the start of the fit call (eht-imaging: from
-  building the Imager). The cold fit runs up to `cap_steps` (5000); warm fits stop at `ceil(1.02 K) + 5` steps, K = the
-  cold fit's target iterate. Row: `t_cold` (time to target of the cold fit, incl. JIT), `t_warm` (list), `accuracy.objective_target`,
+  building the Imager). The cold fit runs up to `cap_steps` (50000, both codes; eht-imaging with scipy's `maxfun` lifted to
+  3 x the cap) or `wall_limit_s` (1800 s per fit), and ends early once the tightest target is reached (checked every 100
+  iterates; the check is taken off the stamps). Warm fits stop at `ceil(1.02 K) + 5` steps, K = the latest of the cold fit's
+  target iterates. Row: `accuracy.t_at_tol_frac` (time to each tol_frac: median of the warm fits, null if not reached),
+  `t_at_tol_frac_cold`, `j_start`, `j_conv` (both codes), `j_target` (all targets), `tol_frac` (the primary), `target_reached`,
+  all copied to `paper_rows.json`; `t_cold` (time to the primary target of the cold fit, incl. JIT), `t_warm` (list, primary), `accuracy.objective_target`,
   `objective_reached` (neutral J at the target iterate of the last timed fit), `objective_final`, `matched_objective` (True
   only if every timed fit reached the target and the driver's own score of the final image agrees with the worker's),
   `t_to_target_basis` ("warm, JIT excluded"), `iterate_image_check_rel` (the x -> image mapping check). Neutral J is not monotone

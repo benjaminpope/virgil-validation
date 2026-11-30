@@ -148,9 +148,7 @@ def softmax(x):
 
 
 def maxent_task(pb, args, sw, images):
-    """Cold fit, then warm repeats, each to the first iterate whose neutral J is at or below the target (``target.py``)."""
-    import math
-
+    """Cold fit, then warm repeats, each to the first iterate whose neutral J is at or below each target (``target.run_protocol``)."""
     import numpy as np
     import neutral
     import target
@@ -159,43 +157,17 @@ def maxent_task(pb, args, sw, images):
     d = make_data.load(make_data.CASES[case][0])
     with sw("t_scorer"):
         scorer = neutral.ImageScorer(make_data.neutral_data(d, pb.npix, pb.pixel), float(args["weight"]), sign=-1, regulariser="mem")
-    goal, cap, gtol, memory = float(args["target"]), int(args["cap_steps"]), float(args["gtol"]), args["memory"]
+    gtol, memory = float(args["gtol"]), args["memory"]
 
-    def timed_fit(max_steps, keep):
-        rec = target.IterateRecorder(0.0, keep)
+    def fit(max_steps, rec):
         with record_iterates(rec):
             rec.t0 = time.perf_counter()
             res = pb.fit(max_steps, "lbfgsb", gtol, memory)
             common.block(res.model.brightness)
-        return rec, res, time.perf_counter() - rec.t0
+        return np.asarray(res.model.brightness), time.perf_counter() - rec.t0, {"steps": int(res.info["steps"])}
 
-    rec, res, t_fit = timed_fit(cap, None)
-    k, scored = target.first_iterate_reaching(scorer.objective, {n: softmax(x) for n, x in rec.x.items()}, goal)
-    acc = {"objective_target": goal, "t_to_target_basis": "warm, JIT excluded", "target_iterate": k, "cap_steps": cap,
-           "n_iterates_cold": len(rec), "t_cold_fit_total": t_fit, "best_objective_cold": min(scored)}
-    last = float(scorer.objective((softmax(rec.x[len(rec)]))[None])[0])
-    acc["iterate_image_check_rel"] = abs(last - float(scorer.objective(np.asarray(res.model.brightness)[None])[0])) / last   # the last iterate's J against the returned image's: the x -> image mapping
-    if k is None:   # the cold fit never reached the target: no warm repeats, the row says so
-        sw.times["t_cold"] = t_fit
-        images.append(np.asarray(res.model.brightness))
-        acc.update(matched_objective=False, objective_reached=acc["best_objective_cold"], objective_final=float(scorer.objective(images[-1][None])[0]),
-                   reason="target not reached within cap_steps")
-        return acc, {"steps": int(res.info["steps"])}
-    sw.times["t_cold"] = rec.t[k - 1]
-    steps, t_warm, j_at_k, reached = int(res.info["steps"]), [], [], [True]
-    for _ in range(int(args["reps"])):
-        rec, res, _ = timed_fit(math.ceil(1.02 * k) + 5, {k})
-        if len(rec) < k:
-            reached.append(False)
-            continue
-        t_warm.append(rec.t[k - 1])
-        j_at_k.append(float(scorer.objective(softmax(rec.x[k])[None])[0]))
-        reached.append(j_at_k[-1] <= goal)
-    sw.lists["t_warm"] = t_warm
-    images.append(np.asarray(res.model.brightness))
-    acc.update(matched_objective=bool(all(reached) and len(t_warm) == int(args["reps"])), j_at_target_iterate=j_at_k,
-               objective_reached=j_at_k[-1] if j_at_k else None, objective_final=float(scorer.objective(images[-1][None])[0]), n_iterates_warm=len(rec))
-    return acc, {"steps": steps, "target_iterate": k}
+    acc, k = target.run_protocol(args, scorer, fit, softmax, sw, images)
+    return acc, {"target_iterate": k}
 
 
 def bench_worker(args):

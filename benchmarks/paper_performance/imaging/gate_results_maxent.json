@@ -1,8 +1,14 @@
 {
  "tolerance_rel": 1e-09,
  "weight": 1000.0,
- "target_rel_tol": 0.001,
- "target_rel_tol_tiny": 0.5,
+ "tol_fracs": [
+  0.001,
+  0.0001,
+  1e-05
+ ],
+ "primary_tol_frac": 0.001,
+ "tol_frac_tiny": 0.5,
+ "target_rule": "J_conv_max + tol_frac * (J_start - J_conv_max)",
  "cases": {
   "I-sim-24": {
    "n_amp": 234,
@@ -29,25 +35,50 @@
    },
    "worst_rel_diff": 1.5543122344752192e-15,
    "counts_match": true,
-   "passed": true,
+   "objective_passed": true,
    "j_converged": {
-    "virgil": 2159.8709141589893,
-    "ehtim": 2179.78715759086
+    "virgil": 2152.783281118783,
+    "ehtim": 2156.784990061371
    },
    "converged_run": {
     "virgil": {
-     "steps": 5000,
-     "converged": false,
-     "stop": "limit"
+     "steps": 80195,
+     "converged": true,
+     "stop": null
     },
     "ehtim": {
-     "n_objfunc": 5559,
-     "n_objgrad": 5559,
-     "flux": 1.0016181048866373
+     "n_objfunc": 427199,
+     "n_objgrad": 427199,
+     "nit": 333090,
+     "converged": true,
+     "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+     "flux": 1.0000002296646373,
+     "flux_weight": 10000000000.0
     }
    },
-   "target": 2181.9669447484503,
-   "target_tiny": 3269.68073638629,
+   "converged_agreement": {
+    "j_start": 2856302.2896994357,
+    "drop": 2854145.504709374,
+    "abs_diff": 4.001708942587811,
+    "diff_over_drop": 1.4020690031341933e-06,
+    "rel_tol": 0.001,
+    "converged": {
+     "virgil": true,
+     "ehtim": true
+    },
+    "both_converged": true,
+    "j_agree": true,
+    "passed": true
+   },
+   "passed": true,
+   "j_start": 2856302.2896994357,
+   "targets": {
+    "0.001": 5010.930494770745,
+    "0.0001": 2442.1995405323087,
+    "1e-05": 2185.3264451084647
+   },
+   "target": 5010.930494770745,
+   "target_tiny": 1429229.5373447484,
    "target_set_by": "ehtim"
   },
   "I-sim-48": {
@@ -75,25 +106,50 @@
    },
    "worst_rel_diff": 1.4432899320127035e-15,
    "counts_match": true,
-   "passed": true,
+   "objective_passed": true,
    "j_converged": {
-    "virgil": 2159.939125334086,
-    "ehtim": 2179.8696892935054
+    "virgil": 2152.759070013562,
+    "ehtim": 2155.717318138502
    },
    "converged_run": {
     "virgil": {
-     "steps": 5000,
-     "converged": false,
-     "stop": "limit"
+     "steps": 96827,
+     "converged": true,
+     "stop": null
     },
     "ehtim": {
-     "n_objfunc": 5599,
-     "n_objgrad": 5599,
-     "flux": 1.0016134166623816
+     "n_objfunc": 670306,
+     "n_objgrad": 670306,
+     "nit": 522505,
+     "converged": true,
+     "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+     "flux": 1.000000239253814,
+     "flux_weight": 10000000000.0
     }
    },
-   "target": 2182.0495589827988,
-   "target_tiny": 3269.804533940258,
+   "converged_agreement": {
+    "j_start": 2856163.2194332276,
+    "drop": 2854007.502115089,
+    "abs_diff": 2.958248124939928,
+    "diff_over_drop": 1.0365242988140664e-06,
+    "rel_tol": 0.001,
+    "converged": {
+     "virgil": true,
+     "ehtim": true
+    },
+    "both_converged": true,
+    "j_agree": true,
+    "passed": true
+   },
+   "passed": true,
+   "j_start": 2856163.2194332276,
+   "targets": {
+    "0.001": 5009.724820253591,
+    "0.0001": 2441.1180683500106,
+    "1e-05": 2184.257393159653
+   },
+   "target": 5009.724820253591,
+   "target_tiny": 1429159.468375683,
    "target_set_by": "ehtim"
   },
   "I-sim-96": {
@@ -121,26 +177,51 @@
    },
    "worst_rel_diff": 2.220446049250313e-15,
    "counts_match": true,
-   "passed": true,
+   "objective_passed": true,
    "j_converged": {
-    "virgil": 2159.9451856416886,
-    "ehtim": 2185.7962354493784
+    "virgil": 2152.744806705792,
+    "ehtim": 2148.0965131563626
    },
    "converged_run": {
     "virgil": {
-     "steps": 5000,
-     "converged": false,
-     "stop": "limit"
+     "steps": 113783,
+     "converged": true,
+     "stop": null
     },
     "ehtim": {
-     "n_objfunc": 5594,
-     "n_objgrad": 5594,
-     "flux": 1.0017484500892773
+     "n_objfunc": 1156994,
+     "n_objgrad": 1156994,
+     "nit": 894694,
+     "converged": true,
+     "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+     "flux": 1.0000002588381174,
+     "flux_weight": 10000000000.0
     }
    },
-   "target": 2187.9820316848277,
-   "target_tiny": 3278.6943531740676,
-   "target_set_by": "ehtim"
+   "converged_agreement": {
+    "j_start": 2856127.666808998,
+    "drop": 2853974.9220022922,
+    "abs_diff": 4.648293549429582,
+    "diff_over_drop": 1.6287086174423814e-06,
+    "rel_tol": 0.001,
+    "converged": {
+     "virgil": true,
+     "ehtim": true
+    },
+    "both_converged": true,
+    "j_agree": true,
+    "passed": true
+   },
+   "passed": true,
+   "j_start": 2856127.666808998,
+   "targets": {
+    "0.001": 5006.719728708084,
+    "0.0001": 2438.1422989060216,
+    "1e-05": 2181.284555925815
+   },
+   "target": 5006.719728708084,
+   "target_tiny": 1429140.2058078519,
+   "target_set_by": "virgil"
   },
   "I-sim-ring": {
    "n_amp": 234,
@@ -167,25 +248,50 @@
    },
    "worst_rel_diff": 6.661338147750939e-16,
    "counts_match": true,
-   "passed": true,
+   "objective_passed": true,
    "j_converged": {
-    "virgil": 1971.7978850123827,
-    "ehtim": 1982.0796681790687
+    "virgil": 1943.7151388349812,
+    "ehtim": 1972.0093515360415
    },
    "converged_run": {
     "virgil": {
-     "steps": 5000,
-     "converged": false,
-     "stop": "limit"
+     "steps": 313704,
+     "converged": true,
+     "stop": null
     },
     "ehtim": {
-     "n_objfunc": 5223,
-     "n_objgrad": 5223,
-     "flux": 1.0020333252393232
+     "n_objfunc": 354361,
+     "n_objgrad": 354361,
+     "nit": 278469,
+     "converged": true,
+     "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+     "flux": 1.0000002306760016,
+     "flux_weight": 10000000000.0
     }
    },
-   "target": 1984.0617478472475,
-   "target_tiny": 2973.119502268603,
+   "converged_agreement": {
+    "j_start": 1197609.5567623873,
+    "drop": 1195637.5474108513,
+    "abs_diff": 28.29421270106036,
+    "diff_over_drop": 2.3664540112788674e-05,
+    "rel_tol": 0.001,
+    "converged": {
+     "virgil": true,
+     "ehtim": true
+    },
+    "both_converged": true,
+    "j_agree": true,
+    "passed": true
+   },
+   "passed": true,
+   "j_start": 1197609.5567623873,
+   "targets": {
+    "0.001": 3167.646898946893,
+    "0.0001": 2091.5731062771265,
+    "1e-05": 1983.96572701015
+   },
+   "target": 3167.646898946893,
+   "target_tiny": 599790.7830569617,
    "target_set_by": "ehtim"
   }
  }

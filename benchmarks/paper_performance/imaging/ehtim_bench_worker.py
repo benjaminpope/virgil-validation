@@ -112,8 +112,26 @@ def gate_maxent(task, br, d, npix, images, out):
     if "converged_run" in task:
         spec = task["converged_run"]
         t0 = time.perf_counter()
-        img, _, counter = _one_run(br, d, npix, images[0], spec["maxit"], spec["stop"], maxent_weight=weight)
+        import scipy.optimize as so
+
+        orig, box = so.minimize, {}
+
+        def minimize(*a, **k):      # keep scipy's result (the Imager discards it; ``success`` is the convergence flag) and
+            if "maxfun" in spec:    # lift scipy's default 15000-evaluation cap, which the Imager's options leave in force
+                k["options"] = dict(k["options"], maxfun=int(spec["maxfun"]))
+            box["res"] = orig(*a, **k)
+            return box["res"]
+
+        so.minimize = minimize
+        try:
+            img, _, counter = _one_run(br, d, npix, images[0], spec["maxit"], spec["stop"], maxent_weight=weight,
+                                       flux_weight=float(task["flux_weight"]))
+        finally:
+            so.minimize = orig
+        res = box["res"]
         out["converged"] = {"image": img.tolist(), "n_objfunc": counter.f, "n_objgrad": counter.g, "flux": float(img.sum()),
+                            "nit": int(res.nit), "converged": bool(res.success) and int(res.nit) < int(spec["maxit"]),
+                            "message": str(res.message), "flux_weight": float(task["flux_weight"]),
                             "wall": time.perf_counter() - t0}
     return out
 
@@ -171,12 +189,12 @@ def _record_iterates(imager, rec):
     imager.plotcur = plotcur
 
 
-def _one_run(br, d, npix, start, budget, stop, maxent_weight=None, rec=None):
+def _one_run(br, d, npix, start, budget, stop, maxent_weight=None, rec=None, flux_weight=FLUX_WEIGHT):
     counter = _Counter()
     t0 = time.perf_counter()
     if rec is not None:
         rec.t0 = t0
-    imager = _make_runner(br, d, npix, start, budget, stop, counter, maxent_weight=maxent_weight)
+    imager = _make_runner(br, d, npix, start, budget, stop, counter, flux_weight=flux_weight, maxent_weight=maxent_weight)
     if rec is not None:
         _record_iterates(imager, rec)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -229,39 +247,27 @@ def maxent_task(br, d, npix, pixel, start, args, sw, images):
     weight = float(args["weight"])
     with sw("t_scorer"):
         scorer = neutral.ImageScorer(make_data.neutral_data(d, npix, pixel), weight, sign=-1, regulariser="mem")
-    goal, cap, stop = float(args["target"]), int(args["cap_steps"]), float(args["stop"])
+    stop = float(args["stop"])
+    import scipy.optimize as so
 
-    def timed_fit(maxit, keep):
-        rec = target.IterateRecorder(0.0, keep)
-        img, dt, _ = _one_run(br, d, npix, start, maxit, stop, maxent_weight=weight, rec=rec)
-        return rec, img, dt
+    def fit(maxit, rec):
+        # scipy's default 15000-evaluation cap (left in force by Imager.make_image_I) would end a fit at about 12k
+        # iterations: lifted to a multiple of the step cap, as in the gate step
+        orig = so.minimize
 
-    rec, img, t_fit = timed_fit(cap, None)
-    k, scored = target.first_iterate_reaching(scorer.objective, {n: np.exp(x) for n, x in rec.x.items()}, goal)
-    acc = {"objective_target": goal, "t_to_target_basis": "warm, JIT excluded", "target_iterate": k, "cap_steps": cap,
-           "n_iterates_cold": len(rec), "t_cold_fit_total": t_fit, "best_objective_cold": min(scored)}
-    last = float(scorer.objective((np.exp(rec.x[len(rec)]))[None])[0])
-    acc["iterate_image_check_rel"] = abs(last - float(scorer.objective(img[None])[0])) / last   # the last iterate's J against the returned image's: the x -> image mapping
-    if k is None:   # the cold fit never reached the target: no warm repeats, the row says so
-        sw.times["t_cold"] = t_fit
-        images.append(img)
-        acc.update(matched_objective=False, objective_reached=acc["best_objective_cold"], objective_final=float(scorer.objective(img[None])[0]),
-                   reason="target not reached within cap_steps")
-        return acc, {"iterates": len(rec)}
-    sw.times["t_cold"] = rec.t[k - 1]
-    t_warm, j_at_k, reached = [], [], [True]
-    for _ in range(int(args["reps"])):
-        rec, img, _ = timed_fit(math.ceil(1.02 * k) + 5, {k})
-        if len(rec) < k:
-            reached.append(False)
-            continue
-        t_warm.append(rec.t[k - 1])
-        j_at_k.append(float(scorer.objective(np.exp(rec.x[k])[None])[0]))
-        reached.append(j_at_k[-1] <= goal)
-    sw.lists["t_warm"] = t_warm
-    images.append(img)
-    acc.update(matched_objective=bool(all(reached) and len(t_warm) == int(args["reps"])), j_at_target_iterate=j_at_k,
-               objective_reached=j_at_k[-1] if j_at_k else None, objective_final=float(scorer.objective(img[None])[0]), n_iterates_warm=len(rec))
+        def minimize(*a, **k):
+            k["options"] = dict(k["options"], maxfun=int(args["maxfun_factor"]) * int(maxit))
+            return orig(*a, **k)
+
+        so.minimize = minimize
+        try:
+            img, dt, _ = _one_run(br, d, npix, start, maxit, stop, maxent_weight=weight, rec=rec,
+                                  flux_weight=float(args["flux_weight"]))
+        finally:
+            so.minimize = orig
+        return img, dt, {}
+
+    acc, k = target.run_protocol(args, scorer, fit, np.exp, sw, images)
     return acc, {"target_iterate": k}
 
 
