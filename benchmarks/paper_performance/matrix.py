@@ -39,6 +39,7 @@ TEST = {"tiny": False, "no_wrapper": False, "out": None}   # test-only switches 
 B_CASES = ["B-sim-6", "B-sim-60", "B-sim-600", "B-sim-ud", "B-real-pionier"]
 B_T3 = ["B-sim-6", "B-sim-60", "B-real-pionier"]
 I_FACTOR = {"I-sim-24": 1.0, "I-sim-48": 2.5, "I-sim-96": 6.0, "I-sim-ring": 2.5, "I-sim-large": 15.0}
+I_MAXENT = ("I-sim-24", "I-sim-48", "I-sim-96", "I-sim-ring")    # the matched-MaxEnt cases (I-sim-large: its gate fails)
 # ladder pass (all 8 budgets, 6375 steps) seconds at 1 thread, from imaging/README.md
 I_PASS = {"I-sim-24": (11, 50), "I-sim-48": (30, 130), "I-sim-96": (70, 280), "I-sim-ring": (30, 130),
           "I-sim-large": (115, 2100)}
@@ -163,6 +164,9 @@ def build():
                   ["bash", "-c", " && ".join(
                       f"{PY} {HERE}/imaging/run_{c}.py gate --case {k}" for k in I_FACTOR for c in ("virgil", "ehtim"))
                    + f" && {PY} {HERE}/imaging/compare.py gate-report"], runner="untimed"))
+    # matched MaxEnt: NO gate step on the node. The common target is the committed imaging/gate_results_maxent.json
+    # (predeclared, from the laptop gate on the manifest-checked data), so the CPU shards and the GPU arm all chase the
+    # same number; rerunning the gate per node would give each arm its own target.
     s.append(Spec(1, "orbit", "all", "both", "gate", 300, 0, 1,
                   ["bash", "-c", f"cd {HERE}/orbit && {PY} gates.py prepare && julia -t 1 --project=julia gate_octofitter.jl "
                    f"&& {PY} gates.py virgil && {PY} gates.py compare"], runner="untimed"))
@@ -203,6 +207,8 @@ def build():
         add_pair(s, 3, "imaging", c, "stop_default", 100 * f / 2, 150 * f, 10, 15 * f,
                  lambda code, c=c: i_args(code, c, "stop_default"))
         add_pair(s, 3, "imaging", c, "native", 200 * f / 2, 200 * f, 20, 20 * f, lambda code, c=c: i_args(code, c, "native"))
+        # matched MaxEnt, time to the common target (warm = time to target, JIT excluded); virgil also on the GPU arm
+        add_pair(s, 3, "imaging", c, "maxent", 60 * f, 90 * f, 5 * f, 8 * f, lambda code, c=c: i_args(code, c, "maxent"))
     b_t3(3, "native", 1)
     # ---- priority 4 ----
     add_pair(s, 4, "orbit", "O-B-sim", "matched", 1800, 1800, 600, 600, lambda code: [code, "O-B-sim", "matched", 1, None])
@@ -529,7 +535,8 @@ def select(specs, a):
             load[i] += sum(total_est(s) for s in xs)
             if i == k - 1:
                 mine.add(bk)
-        specs = [x for x in specs if (x.comp, x.case, x.label.split("/")[0], x.threads, x.prio) in mine]
+        # the untimed gate steps run in EVERY shard: their outputs (gate files) decide the status of rows in all shards
+        specs = [x for x in specs if (x.comp, x.case, x.label.split("/")[0], x.threads, x.prio) in mine or x.runner == "untimed"]
         print(f"shard {k}/{n}: {len(specs)} specs, est {load[k - 1] / 3600:.1f} h (all shards: {[round(v / 3600, 1) for v in load]})", file=sys.stderr)
     return specs
 
@@ -569,6 +576,13 @@ def main():
         st = common.machine_state()      # the node's own load and exclusivity; there is no bypass
         if not st["ok"]:
             raise SystemExit(f"refusing: node not idle: {st['problems']}")
+        if common.DEVICE != "gpu":       # every worker kind must hold 1 and 2 threads under the pin, or nothing is timed
+            import thread_probe
+            ok, probes = thread_probe.preflight()
+            if not ok:
+                bad = [(p["kind"], p["n"], p.get("cpu_over_wall"), p.get("affinity_n")) for p in probes
+                       if p["threads_held"] is False]
+                raise SystemExit(f"refusing: thread preflight failed (kind, threads, cpu/wall, cores): {bad}")
     if a.budget_h:
         BUDGET_S = int(a.budget_h * 3600)
     if a.out_dir:

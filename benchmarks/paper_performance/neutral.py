@@ -9,7 +9,9 @@ Functions
 ``binary_vis``         complex visibility of a point (or uniform-disk) primary plus a point companion.
 ``chi2_v2_cp``         independent-Gaussian chi-squared of V2 and closure phases, wrapped closure-phase residual.
 ``astrometry_loglike`` bivariate-Gaussian log-likelihood of relative astrometry (Level A of the orbit comparison).
-``image_objective``    ``J = 1/2 sum r_amp^2 + 1/2 sum r_cp^2 + beta * sum (db)^2`` on the unit-flux image.
+``image_objective``    ``J = 1/2 sum r_amp^2 + 1/2 sum r_cp^2 + beta * sum (db)^2`` on the unit-flux image (``regulariser="tv2"``), or
+                       with the MaxEnt term ``beta * sum b ln(b N)`` in place of the difference term (``regulariser="mem"``).
+``ImageScorer``        the same ``J`` for many images at once (iterate histories), with the Fourier matrices built once.
 
 Conventions (as in ``docs/method/ehtim.md`` and ``crosscheck``): x = East, y = North, row 0 of an image is North and
 column 0 is East; the model visibility is exp(-2 pi i (u x + v y)) (``sign=-1``); eht-imaging's is the conjugate
@@ -139,12 +141,33 @@ def tv2_cost(image, edges="ehtim"):
     return float(out)
 
 
+def mem_cost(image):
+    """Relative entropy of a unit-flux image against the flat image of the same flux: ``sum b ln(b / q)`` with
+    ``q = 1/N`` on the ``N`` pixels (zero pixels contribute zero).
+
+    This is eht-imaging's ``"simple"`` regulariser with ``norm_reg=False`` and a flat prior of flux 1
+    (``-ssimple = sum I ln(I / P)``, ``imager_utils.py`` v1.3.2) and virgil's ``MaxEntropy(prior=None)``
+    (``sum b ln(b / q)``, ``b`` and ``q`` unit-sum). Its gradient is ``ln(b N) + 1`` per pixel.
+    """
+    b = np.asarray(image, float)
+    b = b / b.sum()
+    pos = b > 0
+    return float(np.sum(b[pos] * np.log(b[pos] * b.size)))
+
+
+def mem_gradient(image):
+    """Gradient of ``mem_cost`` with respect to the pixel values of a unit-flux image taken as free: ``ln(b N) + 1``."""
+    b = np.asarray(image, float)
+    return np.log(b * b.size) + 1.0
+
+
 def image_terms(image, data, sign=+1):
     """Data terms of ``J`` for a 2-D image (any total flux; it is normalised to 1 first).
 
     ``data`` keys: ``npix``, ``pixel_mas``, ``wavel_amp``/``u_amp``/``v_amp`` (baselines in metres) with ``amp`` and
     ``sigma_amp``; for closure phases ``u1,v1,u2,v2,u3,v3,wavel_cp`` (three baselines of each triangle, summing to
-    zero) with ``cphase_deg`` and ``sigma_cp_deg``. Returns ``half_chi2_amp``, ``half_chi2_cp``, ``tv2`` and ``flux``.
+    zero) with ``cphase_deg`` and ``sigma_cp_deg``. Returns ``half_chi2_amp``, ``half_chi2_cp``, ``tv2``, ``mem``
+    (``mem_cost``) and ``flux``.
     """
     b = np.asarray(image, float)
     flux = float(b.sum())
@@ -162,19 +185,62 @@ def image_terms(image, data, sign=+1):
         delta = np.deg2rad(data["cphase_deg"]) - np.angle(vis[0] * vis[1] * vis[2])
         out["half_chi2_cp"] = float(np.sum((1.0 - np.cos(delta)) / np.deg2rad(data["sigma_cp_deg"]) ** 2))
     out["tv2"] = tv2_cost(b)
+    out["mem"] = mem_cost(b)
     return out
 
 
-def image_objective(image, data, beta, sign=+1, edges="ehtim"):
-    """The common score ``J = 1/2 sum r_amp^2 + 1/2 sum r_cp^2 + beta * sum (db)^2`` on the unit-flux image.
+def image_objective(image, data, beta, sign=+1, edges="ehtim", regulariser="tv2"):
+    """The common score ``J = 1/2 sum r_amp^2 + 1/2 sum r_cp^2 + beta * R`` on the unit-flux image.
 
     ``1/2 r_cp^2 = (1 - cos(Delta)) / sigma^2`` is the sine-chord form; with ``alpha_d = N_d / 2`` it equals
-    eht-imaging's ``alpha_d (chi2_d - 1)`` up to the constant. ``edges`` selects the difference-term convention
-    (``tv2_cost``); the benchmark scores both codes' images with ``"ehtim"``.
+    eht-imaging's ``alpha_d (chi2_d - 1)`` up to the constant. ``regulariser="tv2"``: ``R = sum (db)^2``, ``edges``
+    selects the difference-term convention (``tv2_cost``); the benchmark scores both codes' images with ``"ehtim"``.
+    ``regulariser="mem"``: ``R = sum b ln(b N)`` (``mem_cost``), no edge convention.
     """
     t = image_terms(image, data, sign)
-    tv = tv2_cost(np.asarray(image, float) / t["flux"], edges)
-    return t["half_chi2_amp"] + t["half_chi2_cp"] + beta * tv
+    if regulariser == "mem":
+        reg = t["mem"]
+    elif regulariser == "tv2":
+        reg = tv2_cost(np.asarray(image, float) / t["flux"], edges)
+    else:
+        raise ValueError("regulariser must be 'tv2' or 'mem'")
+    return t["half_chi2_amp"] + t["half_chi2_cp"] + beta * reg
+
+
+class ImageScorer:
+    """``image_objective`` (``regulariser="mem"`` or ``"tv2"`` with ehtim edges) for many images at once.
+
+    The Fourier matrices of ``image_terms`` are built once; ``objective(images)`` takes an array of images (``n`` x
+    ``npix`` x ``npix`` or ``n`` x ``npix**2``, any positive flux) and returns the ``n`` values of ``J``, in chunks so
+    that the memory stays at a few tens of MB. Used for iterate histories (``imaging/target.py``)."""
+
+    def __init__(self, data, beta, sign=-1, regulariser="mem"):
+        self.data, self.beta, self.regulariser = data, beta, regulariser
+        x, y = pixel_grid(data["npix"], data["pixel_mas"])
+        self.A_amp = dft_matrix(data["u_amp"], data["v_amp"], data["wavel_amp"], x, y, sign)
+        self.A_cp = [dft_matrix(data[f"u{i}"], data[f"v{i}"], data["wavel_cp"], x, y, sign) for i in (1, 2, 3)]
+        self.sigma_cp = np.deg2rad(data["sigma_cp_deg"])
+        self.cp = np.deg2rad(data["cphase_deg"])
+
+    def objective(self, images, chunk=128):
+        d = self.data
+        flat = np.asarray(images, float).reshape(len(images), -1)
+        out = np.empty(len(flat))
+        for a in range(0, len(flat), chunk):
+            b = flat[a:a + chunk]
+            b = (b / b.sum(axis=1, keepdims=True)).T          # pixels x chunk, unit flux
+            r = (d["amp"][:, None] - np.abs(self.A_amp @ b)) / d["sigma_amp"][:, None]
+            vis = [A @ b for A in self.A_cp]
+            delta = self.cp[:, None] - np.angle(vis[0] * vis[1] * vis[2])
+            j = 0.5 * np.sum(r**2, axis=0) + np.sum((1.0 - np.cos(delta)) / self.sigma_cp[:, None] ** 2, axis=0)
+            if self.regulariser == "mem":
+                pos = b > 0
+                reg = np.sum(np.where(pos, b * np.log(np.where(pos, b, 1.0) * b.shape[0]), 0.0), axis=0)
+            else:
+                n = d["npix"]
+                reg = np.array([tv2_cost(b[:, k].reshape(n, n)) for k in range(b.shape[1])])
+            out[a:a + chunk] = j + self.beta * reg
+        return out
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -269,6 +335,17 @@ def _selftest() -> int:
     delta = np.deg2rad(data["cphase_deg"]) - np.angle(vis[0] * vis[1] * vis[2])
     chord = 2.0 * np.sin(delta / 2.0) / np.deg2rad(1.0)
     check("image half_chi2_cp equals half the chord chi2", abs(t["half_chi2_cp"] - 0.5 * np.sum(chord**2)) < 1e-8)
+
+    # MaxEnt term: hand value, flat image is the minimum (zero), gradient, objective and scorer agree
+    b2 = np.array([[0.5, 0.25], [0.125, 0.125]])
+    hand = 0.5 * np.log(0.5 * 4) + 0.25 * np.log(0.25 * 4) + 2 * 0.125 * np.log(0.125 * 4)
+    check("mem_cost hand value", abs(mem_cost(b2) - hand) < 1e-14 and abs(mem_cost(7.0 * b2) - hand) < 1e-14)
+    check("mem_cost flat image is zero", abs(mem_cost(np.ones((5, 5)))) < 1e-14)
+    check("image_objective mem adds beta * mem_cost",
+          abs(image_objective(img, data, 3.0, regulariser="mem") - 3.0 * mem_cost(unit)) < 1e-9)
+    sc = ImageScorer(data, 3.0, sign=+1, regulariser="mem")
+    check("ImageScorer equals image_objective",
+          np.allclose(sc.objective(np.stack([img, pert])), [image_objective(im, data, 3.0, regulariser="mem") for im in (img, pert)], rtol=1e-12))
 
     print("selftest passed" if ok else "selftest FAILED")
     return 0 if ok else 1

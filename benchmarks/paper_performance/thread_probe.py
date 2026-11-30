@@ -1,16 +1,24 @@
-"""Does a process stay on the stated thread count? Run on an IDLE machine before the timed rerun.
+"""Does each kind of worker stay on the stated thread count? The matrix runs this before any timed row (``preflight``).
 
-Each flag set runs a JAX compile + a few warm calls of a small FFT/matmul program in a fresh process (via
-``timed_process``-style env from common.thread_env) and reports peak thread count, CPU seconds / wall seconds, and wall.
-A set holds 1 thread if cpu/wall stays near 1 and the peak thread count is low and stable.
+One small program per runtime the benchmarks use, each in a fresh process with exactly the environment and CPU pinning
+that ``common.timed_process`` gives a timed row:
 
-  ~/.claude/bin/pyslot $BENCH_PYTHON thread_probe.py            # prints a table, writes results/thread_probe.json
+  jax     a jitted FFT + matmul loop (virgil workers);
+  numpy   BLAS matmuls (PMOIRED and eht-imaging workers);
+  julia   a threaded loop over a BLAS matmul (Octofitter workers; skipped if ``julia`` is not on PATH).
+
+Each probe's CPU time over wall comes from ``os.wait4`` (the whole process, every thread); the Python probes also report
+the cores they may run on (``sched_getaffinity``). ``common.thread_verdict`` decides ``threads_held``. A run whose preflight
+fails is refused (``matrix.py`` exits before the first timed row).
+
+  $BENCH_PYTHON thread_probe.py [--threads 1 2]     # prints a table, writes results/thread_probe.json, exit 1 if any fails
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
-import subprocess
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -18,50 +26,98 @@ from pathlib import Path
 import common
 
 HERE = Path(__file__).resolve().parent
-WORKER = r"""
-import os, resource, subprocess, sys, time, json
+
+_PY_TAIL = r"""
+wall = time.perf_counter() - t0; r1 = resource.getrusage(resource.RUSAGE_SELF)
+cpu = (r1.ru_utime + r1.ru_stime) - (r0.ru_utime + r0.ru_stime)
+aff = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+print("PROBE", json.dumps({"wall": wall, "cpu": cpu, "cpu_over_wall": cpu / wall, "affinity_n": aff}))
+"""
+JAX_WORKER = r"""
+import os, resource, time, json
 import jax, jax.numpy as jnp
 @jax.jit
 def f(x):
     for _ in range(6):
         x = jnp.fft.ifft2(jnp.fft.fft2(x) * 0.99).real + 0.01 * (x @ x.T) / x.shape[0]
     return x.sum()
-x = jnp.ones((256, 256))
+x = jnp.ones((384, 384))
 t0 = time.perf_counter(); r0 = resource.getrusage(resource.RUSAGE_SELF)
 f(x).block_until_ready()
-for _ in range(20): f(x).block_until_ready()
-wall = time.perf_counter() - t0; r1 = resource.getrusage(resource.RUSAGE_SELF)
-cpu = (r1.ru_utime + r1.ru_stime) - (r0.ru_utime + r0.ru_stime)
-nthr = int(subprocess.run(["ps", "-M", "-p", str(os.getpid())], capture_output=True, text=True).stdout.count("\n")) - 1
-print("PROBE", json.dumps({"wall": wall, "cpu": cpu, "cpu_over_wall": cpu / wall, "threads": nthr}))
+for _ in range(30): f(x).block_until_ready()
+""" + _PY_TAIL
+NUMPY_WORKER = r"""
+import os, resource, time, json
+import numpy as np
+a = np.random.default_rng(0).standard_normal((700, 700))
+t0 = time.perf_counter(); r0 = resource.getrusage(resource.RUSAGE_SELF)
+for _ in range(25): a = (a @ a.T) / 700.0
+""" + _PY_TAIL
+JULIA_WORKER = r"""
+using LinearAlgebra
+a = randn(700, 700)
+s = zeros(Threads.nthreads())
+Threads.@threads for i in 1:8
+    s[Threads.threadid()] += sum((a * a') ./ 700)
+end
+println("PROBE_DONE ", sum(s))
 """
 
-SETS = {
-    "legacy": lambda n: f"--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads={n}",
-    "hold": lambda n: common.xla_flags(n, hold=True),
-}
+WORKERS = {"jax": JAX_WORKER, "numpy": NUMPY_WORKER, "julia": JULIA_WORKER}
 
 
-def probe(name: str, n: int = 1) -> dict:
+def _cmd(kind: str, n: int) -> list[str] | None:
+    if kind == "julia":
+        jl = shutil.which("julia")
+        return [jl, "-t", str(n), "-e", JULIA_WORKER] if jl else None
+    return [os.environ.get("BENCH_PYTHON", sys.executable), "-c", WORKERS[kind]]
+
+
+def probe(kind: str, n: int = 1, timeout: float = 300) -> dict:
+    """One fresh pinned process of ``kind`` at ``n`` threads, judged by ``common.thread_verdict``."""
+    cmd = _cmd(kind, n)
+    if cmd is None:
+        return {"kind": kind, "n": n, "skipped": "not installed", "threads_held": None}
     env = {**os.environ, **common.thread_env(n)}
-    env["XLA_FLAGS"] = SETS[name](n)
+    cores = common.pin_cores(n)
     t0 = time.perf_counter()
-    p = subprocess.run([sys.executable, "-c", WORKER], env=env, capture_output=True, text=True, timeout=300)
-    line = next((ln for ln in p.stdout.splitlines() if ln.startswith("PROBE ")), None)
-    out = json.loads(line[6:]) if line else {"error": p.stderr[-300:]}
-    return {"set": name, "n": n, "proc_wall": time.perf_counter() - t0, **out}
+    out, err, rc, wall, u, s, _rss, timed_out = common._wait4_run(cmd, env, None, timeout, cores=cores)
+    line = next((ln for ln in out.splitlines() if ln.startswith("PROBE ")), None)
+    inner = json.loads(line[6:]) if line else {}
+    outer_ratio = (u + s) / wall if wall else None
+    aff = inner.get("affinity_n", len(cores) if cores else None)
+    held, flags = common.thread_verdict(outer_ratio, n, aff, require_affinity=common.ON_NODE)
+    if rc != 0 or timed_out:
+        held, flags = False, ["threads_not_held"]
+    return {"kind": kind, "n": n, "cores": cores, "affinity_n": aff, "cpu_over_wall": outer_ratio,
+            "cpu_over_wall_inner": inner.get("cpu_over_wall"), "wall": wall, "proc_wall": time.perf_counter() - t0,
+            "returncode": rc, "threads_held": held, "flags": flags,
+            **({"stderr_tail": err[-300:]} if rc != 0 else {})}
 
 
-def main():
-    loadavg = os.getloadavg()[0]
-    rows = [probe(s) for s in SETS for _ in range(3)]
+def preflight(threads=(1, 2), kinds=("jax", "numpy", "julia"), write=True) -> tuple[bool, list[dict]]:
+    """Probe every worker kind at every thread count. ``ok`` is False if any probe that ran did not hold."""
+    rows = [probe(k, n) for n in threads for k in kinds]
+    ok = all(r["threads_held"] is not False for r in rows)
+    if write:
+        (HERE / "results").mkdir(exist_ok=True)
+        (HERE / "results" / "thread_probe.json").write_text(json.dumps(
+            {"loadavg_1m_at_start": os.getloadavg()[0], "on_node": common.ON_NODE, "ok": ok, "rows": rows},
+            indent=1, default=float) + "\n")
+    return ok, rows
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--threads", type=int, nargs="+", default=[1, 2])
+    ap.add_argument("--kinds", nargs="+", default=["jax", "numpy", "julia"], choices=sorted(WORKERS))
+    a = ap.parse_args(argv)
+    ok, rows = preflight(tuple(a.threads), tuple(a.kinds))
     for r in rows:
-        print(r)
-    res = {"loadavg_1m_at_start": loadavg, "rows": rows,
-           "note": "valid only if loadavg_1m_at_start is low (machine idle)"}
-    (HERE / "results").mkdir(exist_ok=True)
-    (HERE / "results" / "thread_probe.json").write_text(json.dumps(res, indent=1))
+        print({k: r.get(k) for k in ("kind", "n", "cores", "affinity_n", "cpu_over_wall", "threads_held", "skipped")})
+    print("THREAD_PROBE", "ok" if ok else "FAILED")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

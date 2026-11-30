@@ -1,0 +1,192 @@
+{
+ "tolerance_rel": 1e-09,
+ "weight": 1000.0,
+ "target_rel_tol": 0.001,
+ "target_rel_tol_tiny": 0.5,
+ "cases": {
+  "I-sim-24": {
+   "n_amp": 234,
+   "n_cp": 78,
+   "ehtim_counts": [
+    234,
+    78
+   ],
+   "points": {
+    "start": {
+     "neutral_J": 2856302.2896994357,
+     "ehtim_J": 2856302.2896994366,
+     "rel_diff_ehtim": 2.220446049250313e-16,
+     "virgil_loss": 2856302.289699435,
+     "rel_diff_virgil": 3.3306690738754696e-16
+    },
+    "truth": {
+     "neutral_J": 2192.812857872842,
+     "ehtim_J": 2192.812857872844,
+     "rel_diff_ehtim": 8.881784197001252e-16,
+     "virgil_loss": 2192.812857872845,
+     "rel_diff_virgil": 1.5543122344752192e-15
+    }
+   },
+   "worst_rel_diff": 1.5543122344752192e-15,
+   "counts_match": true,
+   "passed": true,
+   "j_converged": {
+    "virgil": 2159.8709141589893,
+    "ehtim": 2179.78715759086
+   },
+   "converged_run": {
+    "virgil": {
+     "steps": 5000,
+     "converged": false,
+     "stop": "limit"
+    },
+    "ehtim": {
+     "n_objfunc": 5559,
+     "n_objgrad": 5559,
+     "flux": 1.0016181048866373
+    }
+   },
+   "target": 2181.9669447484503,
+   "target_tiny": 3269.68073638629,
+   "target_set_by": "ehtim"
+  },
+  "I-sim-48": {
+   "n_amp": 234,
+   "n_cp": 78,
+   "ehtim_counts": [
+    234,
+    78
+   ],
+   "points": {
+    "start": {
+     "neutral_J": 2856163.2194332276,
+     "ehtim_J": 2856163.2194332294,
+     "rel_diff_ehtim": 6.661338147750939e-16,
+     "virgil_loss": 2856163.219433229,
+     "rel_diff_virgil": 4.440892098500626e-16
+    },
+    "truth": {
+     "neutral_J": 2192.8480770563697,
+     "ehtim_J": 2192.8480770563665,
+     "rel_diff_ehtim": 1.4432899320127035e-15,
+     "virgil_loss": 2192.848077056372,
+     "rel_diff_virgil": 1.1102230246251565e-15
+    }
+   },
+   "worst_rel_diff": 1.4432899320127035e-15,
+   "counts_match": true,
+   "passed": true,
+   "j_converged": {
+    "virgil": 2159.939125334086,
+    "ehtim": 2179.8696892935054
+   },
+   "converged_run": {
+    "virgil": {
+     "steps": 5000,
+     "converged": false,
+     "stop": "limit"
+    },
+    "ehtim": {
+     "n_objfunc": 5599,
+     "n_objgrad": 5599,
+     "flux": 1.0016134166623816
+    }
+   },
+   "target": 2182.0495589827988,
+   "target_tiny": 3269.804533940258,
+   "target_set_by": "ehtim"
+  },
+  "I-sim-96": {
+   "n_amp": 234,
+   "n_cp": 78,
+   "ehtim_counts": [
+    234,
+    78
+   ],
+   "points": {
+    "start": {
+     "neutral_J": 2856127.666808998,
+     "ehtim_J": 2856127.666809,
+     "rel_diff_ehtim": 6.661338147750939e-16,
+     "virgil_loss": 2856127.6668089977,
+     "rel_diff_virgil": 1.1102230246251565e-16
+    },
+    "truth": {
+     "neutral_J": 2192.8576654537324,
+     "ehtim_J": 2192.8576654537374,
+     "rel_diff_ehtim": 2.220446049250313e-15,
+     "virgil_loss": 2192.857665453731,
+     "rel_diff_virgil": 6.661338147750939e-16
+    }
+   },
+   "worst_rel_diff": 2.220446049250313e-15,
+   "counts_match": true,
+   "passed": true,
+   "j_converged": {
+    "virgil": 2159.9451856416886,
+    "ehtim": 2185.7962354493784
+   },
+   "converged_run": {
+    "virgil": {
+     "steps": 5000,
+     "converged": false,
+     "stop": "limit"
+    },
+    "ehtim": {
+     "n_objfunc": 5594,
+     "n_objgrad": 5594,
+     "flux": 1.0017484500892773
+    }
+   },
+   "target": 2187.9820316848277,
+   "target_tiny": 3278.6943531740676,
+   "target_set_by": "ehtim"
+  },
+  "I-sim-ring": {
+   "n_amp": 234,
+   "n_cp": 78,
+   "ehtim_counts": [
+    234,
+    78
+   ],
+   "points": {
+    "start": {
+     "neutral_J": 1197609.5567623873,
+     "ehtim_J": 1197609.556762388,
+     "rel_diff_ehtim": 6.661338147750939e-16,
+     "virgil_loss": 1197609.5567623868,
+     "rel_diff_virgil": 4.440892098500626e-16
+    },
+    "truth": {
+     "neutral_J": 2019.294620623407,
+     "ehtim_J": 2019.2946206234071,
+     "rel_diff_ehtim": 2.220446049250313e-16,
+     "virgil_loss": 2019.2946206234076,
+     "rel_diff_virgil": 4.440892098500626e-16
+    }
+   },
+   "worst_rel_diff": 6.661338147750939e-16,
+   "counts_match": true,
+   "passed": true,
+   "j_converged": {
+    "virgil": 1971.7978850123827,
+    "ehtim": 1982.0796681790687
+   },
+   "converged_run": {
+    "virgil": {
+     "steps": 5000,
+     "converged": false,
+     "stop": "limit"
+    },
+    "ehtim": {
+     "n_objfunc": 5223,
+     "n_objgrad": 5223,
+     "flux": 1.0020333252393232
+    }
+   },
+   "target": 1984.0617478472475,
+   "target_tiny": 2973.119502268603,
+   "target_set_by": "ehtim"
+  }
+ }
+}

@@ -105,6 +105,42 @@ accuracy:
   matched_cross_code: "relative L2 difference and correlation of the two final images at the largest budget"
   matched_tolerance: "the two codes' J agree within 1e-3 relative at the largest budget; otherwise a finding"
 
+# --- maxent: matched goodness of fit, time to target ----------------------------------------------------------------
+# Added 2026-11-30 (CHANGES.md). The paper's comparison: virgil (GPU) against eht-imaging MaxEnt at equal goodness of fit
+# with the same MaxEnt regulariser; the time each code takes to reach that goodness of fit, JIT compile excluded (warm).
+maxent:
+  cases: [I-sim-24, I-sim-48, I-sim-96, I-sim-ring]      # I-sim-large is left out: its gate fails (closure-noise model), as for matched
+  data_and_start: "as matched: same data, same start, amplitude + closure-phase terms (alpha_d = N_d / 2, closure-phase chord), exact direct Fourier sum, L-BFGS-B with 50 corrections in both codes"
+  regulariser:
+    definition: "R = sum_i b_i ln(b_i / q_i) with b the unit-flux image and q the flat image of the same flux (q_i = 1/N_pix): the relative entropy of the image against a flat default. J = 1/2 sum r_amp^2 + 1/2 sum r_cp^2 + w R"
+    ehtim: {name: simple, norm_reg: false, beta: 1000.0, prior: "flat image of total flux 1 (Imager.prior_next)", flux_term_weight: 1000000.0, transform: [log]}
+    virgil: "MaxEntropy(1.0e3, prior=None, smoothed=False) on the softmax image (unit flux, flat default over all pixels)"
+    sources:
+      ehtim: "eht-imaging v1.3.2 ehtim/imaging/imager_utils.py: regularizer(stype='simple') = -ssimple(imvec, nprior, flux, norm_reg), ssimple = -sum(imvec * log(imvec / priorvec)) / norm (norm = 1 for norm_reg False)"
+      virgil: "virgil.imaging.MaxEntropy at the pinned version: value = weight * sum(xlogy(b, b) - xlogy(b, q)), q = 1/N flat over the support when prior=None"
+      mapping: "scripts/alma_imlup_maxent.py maps MPoL's prior_intensity convention onto MaxEntropy(smoothed=False); here no mapping is needed: both codes' term is exactly w * sum b ln(b N) at unit flux, so the weight is the same number in both"
+    exact_match: "yes at unit flux (gate below, to rounding). eht-imaging's optimised image has flux only approximately 1 (soft flux term, weight 1e6); every image is scored on its unit-flux version, as for matched"
+  weight: 1000.0
+  weight_rule: "fixed before any timing: the largest weight of the decade grid {1e2, 1e3, 1e4} that leaves the unregularised data fit nearly intact. I-sim-24, virgil L-BFGS-B, 1500 steps: data term 1/2(chi2_amp + chi2_cp) = 111.3 (w = 0), 111.8 (1e2), 119.0 (1e3, 7 % up, reduced chi2 about 0.8), 377 (1e4, reduced chi2 about 2.4); the entropy R falls from 3.21 to 2.04 at w = 1e3, so the regulariser is active. The same weight on every grid and case, as the TV2 weight is. Not tuned against any timing"
+  target:
+    quantity: "neutral J (neutral.image_objective(..., regulariser='mem')) of the unit-flux iterate"
+    rule: "J_target = (1 + rel_tol) * max(J_converged(virgil), J_converged(eht-imaging)); each J_converged is the neutral J of the image of one tight-convergence run of that code (same settings as stopping_rows.tight) made in the gate step and stored in gate_results_maxent.json"
+    rel_tol: 1.0e-3
+    rel_tol_tiny: 0.5            # smoke runs only (--size tiny, 150 steps): a target that a short fit can reach
+  timed:
+    start: "the common start (make_data.start_image), fresh process, one cold fit then reps warm fits"
+    cap_steps: 5000              # the cold fit runs up to this many L-BFGS-B steps (the tight rule's limit); stops when a gradient tolerance is met first
+    cap_steps_tiny: 150
+    warm_margin: "a warm fit runs to ceil(1.02 K) + 5 steps, K = the first iterate of the cold fit whose neutral J is at or below the target (the margin keeps virgil's 3 x max_steps evaluation cap from ending a warm fit early); its time is the stamp of the K-th iterate"
+    ehtim_stop: 1.0e-14          # SciPy ftol and gtol, as in the ladder
+    virgil_gtol: 0.0             # as in the ladder
+    memory: 50
+    reps_by_size: {tiny: 1, full: 5}
+    what_is_timed: "from the start of the fit call (virgil: fit(...); eht-imaging: building the Imager, init_imager, then L-BFGS-B) to the stamp of the K-th iterate, from a callback on scipy's L-BFGS-B. A callback, not a step ladder with interpolation: nothing is evaluated inside the clock (one timestamp and one array copy per iterate; J of the stored iterates is computed afterwards), the iterates are one step apart, and a ladder would have repeated the early steps"
+    cold: "t_cold: the same time for the first fit in the process (includes virgil's JIT compile; eht-imaging has none). t_warm: the times to target of the warm repeats (JIT excluded)"
+  gate: "as the matched gate (start and truth, tolerance 1e-9) with the MaxEnt term; both codes' objectives against neutral.image_objective(regulariser='mem')"
+  row_fields: "accuracy.objective_target, objective_reached, matched_objective, t_to_target_basis"
+
 limits:
   - "eht-imaging with ttype=direct (NFFT not installed): a limitation of this benchmark, not of the package"
   - "one laptop CPU; 1 thread primary, 2 threads at most; no GPU row"
