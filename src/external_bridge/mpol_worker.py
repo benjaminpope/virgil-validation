@@ -83,7 +83,8 @@ def _net(task):
     Net, mocked = load_net(task["examples_dir"])
     coords = coordinates.GridCoords(cell_size=task.get("cell_size", CELL_SIZE), npix=task.get("npix", NPIX))
     obsid_dict = {int(k): v for k, v in task.get("obsid_dict", OBSID_DICT).items()}
-    return Net(coords, FWHM=task.get("fwhm", FWHM), obsid_dict=obsid_dict), mocked
+    ref = int(task.get("ref_obs", 0))  # the fixed observation (amplitude and position); the example fixes EB 0
+    return Net(coords, FWHM=task.get("fwhm", FWHM), obsid_dict=obsid_dict, fixed_amp_index=ref, fixed_position_index=ref), mocked
 
 
 def _complex(z, name):
