@@ -234,8 +234,30 @@ def make_target(converged: dict, j_start: float, *, tol_frac=1e-3, tol_abs=0.0, 
         return dict(target=float(fixed), tol=0.0, worse_converged=float(worst), worse_code=max(converged, key=converged.get), j_start=float(j_start),
                     converged={k: float(v) for k, v in converged.items()}, rule="declared", tol_frac=None, tol_abs=None)
     tol = max(float(tol_abs), float(tol_frac) * (float(j_start) - worst))
-    return dict(target=float(worst + tol), tol=float(tol), worse_converged=float(worst), worse_code=max(converged, key=converged.get), j_start=float(j_start),
-                converged={k: float(v) for k, v in converged.items()}, rule="worse converged + tol", tol_frac=float(tol_frac), tol_abs=float(tol_abs))
+    out = dict(target=float(worst + tol), tol=float(tol), worse_converged=float(worst), worse_code=max(converged, key=converged.get), j_start=float(j_start),
+               converged={k: float(v) for k, v in converged.items()}, rule="worse converged + tol", tol_frac=float(tol_frac), tol_abs=float(tol_abs))
+    if not worst < j_start:           # a code that never went below the shared start would make the target its own t = 0 iterate
+        out.update(valid=False, why_invalid=f"{out['worse_code']} never went below J_start ({worst:.9g} >= {j_start:.9g})")
+    return out
+
+
+BUDGET_TAIL = 0.1                     # the worse code's best iterate in the last 10 % of its run: still descending when the budget ended
+TOL_FRACS = (1e-2, 1e-3, 1e-4)        # the declared tolerances the sensitivity of the time to target is reported at
+
+
+def set_by_budget(scored, wall_s):
+    """True when the run's lowest objective came in the last ``BUDGET_TAIL`` of its wall time, i.e. it was still descending when
+    it stopped, so a target set from it moves with the budget (the time to that target is then conditioned on the budget)."""
+    t_best = min(scored, key=lambda r: r["J"])["t"]
+    return bool(wall_s and t_best >= (1.0 - BUDGET_TAIL) * wall_s)
+
+
+def times_at_tolerances(scored, target, fracs=TOL_FRACS):
+    """Time to target at each declared ``tol_frac`` (same worse converged value): how the timing moves with the tolerance."""
+    if target.get("rule") != "worse converged + tol":
+        return {}
+    drop = target["j_start"] - target["worse_converged"]
+    return {f"{f:g}": time_to_target(scored, target["worse_converged"] + f * drop)["t_hit"] for f in fracs}
 
 
 def build_row(*, code, size, run, scored, target, device, provenance=None, settings=None):
@@ -246,9 +268,14 @@ def build_row(*, code, size, run, scored, target, device, provenance=None, setti
 
     ttt = time_to_target(scored, target["target"])
     reached = ttt["reached"]
+    valid = target.get("valid", True)
     hit = scored[ttt["index"]] if reached else min(scored, key=lambda r: r["J"])
+    recs = sorted(scored, key=lambda r: r["t"])
     acc = dict(
-        objective_target=target["target"], objective_reached=ttt["J_hit"] if reached else ttt["J_best"], matched_objective=bool(reached),
+        objective_target=target["target"], objective_reached=ttt["J_hit"] if reached else ttt["J_best"], matched_objective=bool(reached and valid),
+        target_valid=valid, target_why_invalid=target.get("why_invalid"), target_set_by_budget=target.get("set_by_budget"),
+        evaluator_check=target.get("evaluator_check"), t_at_tol_frac=times_at_tolerances(scored, target),
+        t_resolution_s=(float(recs[ttt["index"]]["t"] - recs[ttt["index"] - 1]["t"]) if reached and ttt["index"] else 0.0),
         chi2_per_n=hit.get("chi2_per_n"), chi2_raw=hit.get("chi2_raw"), n_vis=run.get("n_vis"), steps=hit.get("steps"), optimiser=run.get("optimiser"),
         objective_best=ttt["J_best"], t_interp=ttt["t_interp"], t_best=ttt["t_best"], tol=target["tol"], target_rule=target["rule"],
         worse_converged=target["worse_converged"], worse_code=target["worse_code"], j_start=target["j_start"], converged_objective=target["converged"].get(code),
@@ -258,13 +285,14 @@ def build_row(*, code, size, run, scored, target, device, provenance=None, setti
     t_hit = ttt["t_hit"]
     row = common.new_row(
         case="IM-Lup", comparison="alma", code=code, config="maxent", threads=1, size=size, status="ok" if reached else "timeout",
-        t_load=run.get("t_load"), t_init=t_init, t_calib=t_compile,
-        t_cold=(None if not reached else (t_init or 0.0) + (t_compile or 0.0) + t_hit),
+        t_load=run.get("t_load"), t_init=t_init, t_import=run.get("t_import"),
+        t_cold=(None if not reached else (t_compile or 0.0) + t_hit),       # the schema's first call: compile + the timed run (t_init is separate)
         t_warm=[t_hit] if reached else [], n_data=run.get("n_vis"), n_param=run.get("n_param"),
         iterations=dict(steps=hit.get("steps"), **({"geq": hit.get("geq")} if hit.get("geq") is not None else {})),
-        accuracy=acc, flags=["single_run"], threads_held=None,
+        accuracy=acc, flags=["single_run"] + (["target_set_by_budget"] if target.get("set_by_budget") else []) + ([] if valid else ["target_invalid"]),
+        threads_held=None,
         peak_footprint_mb=run.get("peak_gpu_gb") * 1e3 if run.get("peak_gpu_gb") is not None else None,
-        settings={"task": "maxent", "case_id": "IM-Lup", "device": device, "run": os.environ.get("BENCH_RUN_ID", "r1"),
+        settings={"task": "maxent", "case_id": "IM-Lup", "device": device, "t_compile": t_compile, "run": os.environ.get("BENCH_RUN_ID", "r1"),
                   "slurm_job_id": os.environ.get("SLURM_JOB_ID"), **({"gpu": run.get("gpu") or os.environ.get("BENCH_GPU_NAME", "")} if device == "gpu" else {}),
                   **(settings or {})},
         provenance=provenance or {},
@@ -276,6 +304,18 @@ def build_row(*, code, size, run, scored, target, device, provenance=None, setti
 
 def read_json(path):
     return json.loads(Path(path).read_text())
+
+
+def fresh_run_dir(d):
+    """Empty a code's run directory's snapshots and score cache before a run, so a repeat in the same ``--out`` cannot mix in a
+    longer earlier run's snapshots or stale scores."""
+    import shutil
+
+    d = Path(d)
+    shutil.rmtree(d / "snaps", ignore_errors=True)
+    for name in ("scored.json", "final_image.npz"):
+        (d / name).unlink(missing_ok=True)
+    (d / "snaps").mkdir(parents=True, exist_ok=True)
 
 
 def save_final_image(path, f, problem, *, code, wall_s, steps):

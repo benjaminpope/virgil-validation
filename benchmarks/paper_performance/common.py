@@ -130,6 +130,16 @@ def worker_affinity() -> int | None:
     return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
 
 
+def os_threads() -> int | None:
+    """OS threads of this process now (Linux ``/proc/self/task``; None elsewhere). Recorded, not judged: pinning bounds the
+    cores a worker uses, not how many threads its pools start (XLA, BLAS and Julia may size pools from the online core
+    count), so a large count beside a held verdict means threads time-sliced on the pinned cores."""
+    try:
+        return len(os.listdir("/proc/self/task"))
+    except OSError:
+        return None
+
+
 def cpu_limit(threads: int) -> float:
     """Highest ``(user+sys)/wall`` a row of ``threads`` threads may show and still hold: 1.2 for 1, 2.3 for 2."""
     return 1.2 if threads == 1 else 2.3
@@ -141,14 +151,13 @@ def thread_verdict(cpu_ratio: float | None, threads: int, affinity_n: int | None
 
     Held means both: the worker could run on at most ``threads`` cores (``affinity_n``, as the worker itself reported it,
     so a package that widens its own affinity is caught), and its process CPU time over wall stayed within ``cpu_limit``.
-    With ``require_affinity`` (the Slurm node, where pinning is the method) a worker that reports no affinity is not held.
+    ``require_affinity`` says the worker was pinned (the Slurm node, or the probe wherever it can pin): only then is the
+    affinity judged, and a worker that reports none is not held. Unpinned (a laptop or CI runner) only the CPU time is.
     None on the GPU arm, and when nothing was measured."""
     if DEVICE == "gpu" or (cpu_ratio is None and affinity_n is None):
         return None, []
     held = True
-    if affinity_n is None:
-        held = not require_affinity
-    elif affinity_n > threads:
+    if require_affinity and (affinity_n is None or affinity_n > threads):
         held = False
     if cpu_ratio is not None and cpu_ratio > cpu_limit(threads):
         held = False
@@ -363,7 +372,7 @@ def emit_inner(sw: Stopwatch, **payload) -> None:
     """Print the single ``BENCH_INNER`` line the outer harness parses: timings plus whatever the worker adds."""
     wall = time.perf_counter() - _T0_WALL
     out = {**sw.times, **sw.lists, "t_inner_total": sw.total(), "rusage_peak_mb": rusage_peak_mb(),
-           "thread_env": thread_env_seen(), "affinity_n": worker_affinity(),
+           "thread_env": thread_env_seen(), "affinity_n": worker_affinity(), "os_threads": os_threads(),
            "cpu_over_wall_inner": (time.process_time() - _T0_CPU) / wall if wall > 0 else None, **payload}
     print(INNER_TAG + json.dumps(out, default=float), flush=True)
 
@@ -551,7 +560,7 @@ def timed_process(cmd, *, threads: int = 1, timeout: float = 1800, wrapper: str 
     aff = (inner or {}).get("affinity_n")
     if aff is None and cores:
         aff = len(cores)
-    held, flags = thread_verdict(parsed["cpu_ratio"], threads, aff, require_affinity=ON_NODE)
+    held, flags = thread_verdict(parsed["cpu_ratio"], threads, aff, require_affinity=ON_NODE or cores is not None)
     return {
         "status": status, "returncode": rc, "wall_outer": wall_outer, "t_process": t_process, **parsed,
         "threads_held": held, "affinity_cores": cores,
@@ -680,7 +689,7 @@ def row_from_process(res: dict, **identity) -> dict:
                   **({"reason": res["stderr_tail"][-300:]} if res["status"] != "ok" else {})},
         provenance=inner.get("provenance", provenance()), threads_held=res.get("threads_held"),
         affinity_cores=res.get("affinity_cores"), affinity_n=inner.get("affinity_n"),
-        cpu_over_wall_inner=inner.get("cpu_over_wall_inner"), **identity,
+        cpu_over_wall_inner=inner.get("cpu_over_wall_inner"), os_threads=inner.get("os_threads"), **identity,
     )
 
 

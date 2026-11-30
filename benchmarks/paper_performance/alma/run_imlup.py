@@ -140,6 +140,15 @@ def matched_objective(ac, va, s2prob, problem):
     return Matched()
 
 
+def _alma_provenance(ac):
+    """The imported virgil's commit (``alma_certify.provenance``; ``common.provenance`` reads the bench venv's pin file, which the
+    cluster's virgil env does not have)."""
+    try:
+        return ac.provenance()
+    except Exception as e:  # noqa: BLE001 - provenance only, recorded as the error
+        return {"error": repr(e)}
+
+
 def run_virgil(args, problem, data_dir, out):
     os.environ.setdefault("JAX_PLATFORMS", "cuda" if args.device == "gpu" else "cpu")
     import jax
@@ -154,7 +163,7 @@ def run_virgil(args, problem, data_dir, out):
     if args.device == "gpu" and _jax_gpu_name() is None:
         raise SystemExit(f"--device gpu but JAX sees {jax.devices()}")
     d = Path(out) / "virgil"
-    (d / "snaps").mkdir(parents=True, exist_ok=True)
+    lib.fresh_run_dir(d)
     t = time.perf_counter()
     data = va.load_dir(data_dir)
     if problem.shat:
@@ -175,11 +184,15 @@ def run_virgil(args, problem, data_dir, out):
     # One-off cost: the same two-step run twice in this process. The first pays the jit compiles of value-and-gradient and Hessian-vector product, the second does not;
     # their difference is the compile time (reported, not charged to the timed fit). Both are discarded; the timed fit starts from the shared flat image again.
     steps = max(1, args.warmup_steps)
+    # lbfgsb_newton stops its warm-up inside the L-BFGS-B phase, so its Newton phase (the HVP) is warmed separately
+    warm = [(args.optimiser, opts)] + ([("newton_cg", ac.TUNED.get("newton_cg", {}))] if args.optimiser == "lbfgsb_newton" else [])
     t = time.perf_counter()
-    ao.run(args.optimiser, obj, f0, budget_s=1e9, out=None, max_steps=steps, **opts)
+    for m, o in warm:
+        ao.run(m, obj, f0, budget_s=1e9, out=None, max_steps=steps, **o)
     t_cold_steps = time.perf_counter() - t
     t = time.perf_counter()
-    ao.run(args.optimiser, obj, f0, budget_s=1e9, out=None, max_steps=steps, **opts)
+    for m, o in warm:
+        ao.run(m, obj, f0, budget_s=1e9, out=None, max_steps=steps, **o)
     t_warm_steps = time.perf_counter() - t
 
     np.savez(d / "snaps" / "snap_start.npz", f=f0, t=0.0, steps=0, geq=0)
@@ -190,7 +203,7 @@ def run_virgil(args, problem, data_dir, out):
                t_compile=max(0.0, t_cold_steps - t_warm_steps), warmup_steps=steps, wall_s=res.wall, reason=res.reason, steps=res.steps, geq=res.geq, grads=res.grads, hvps=res.hvps,
                n_snapshots=len(res.snapshots), peak_gpu_gb=stats.get("peak_bytes_in_use", float("nan")) / 1e9 if stats else None, gpu=_jax_gpu_name(), max_time=args.max_time,
                snap_every=args.snap_every, flux_ref=flux, weight_w=obj.weight, const_skilling_to_mpol=obj.const, size="tiny" if args.tiny else "full",
-               versions=versions(("virgil-astro", "jax", "jaxlib", "numpy", "scipy")), provenance=common.provenance(), args=vars(args),
+               versions=versions(("virgil-astro", "jax", "jaxlib", "numpy", "scipy")), provenance={**common.provenance(), "alma": _alma_provenance(ac)}, args=vars(args),
                what_is_timed="the optimiser loop (Meter clock) from the first accepted-step bookkeeping of the timed run; jit compile, data read, Toeplitz precompute and snapshot writing are outside")
     lib.save_final_image(d / "final_image.npz", res.f, problem, code="virgil", wall_s=res.wall, steps=res.steps)
     lib.write_json(d / "run.json", run)
@@ -236,7 +249,7 @@ def run_mpol(args, problem, data_dir, out):
         raise SystemExit("--device gpu but torch.cuda is not available")
     dev = torch.device("cuda" if gpu else "cpu")
     d = Path(out) / "mpol"
-    (d / "snaps").mkdir(parents=True, exist_ok=True)
+    lib.fresh_run_dir(d)
     sync = (lambda: torch.cuda.synchronize()) if gpu else (lambda: None)
     t = time.perf_counter()
     arr = read_arrays(data_dir, problem.shat)
@@ -425,10 +438,11 @@ def score_code(scorer, run_dir, *, log=say):
     cache = lib.read_json(cache_path) if cache_path.exists() else {}
     recs = []
     for p in snapshot_files(run_dir):
-        key = str(p.relative_to(run_dir))
+        st = p.stat()
+        key = f"{p.relative_to(run_dir)}@{st.st_mtime_ns}:{st.st_size}"     # a rewritten snapshot is scored again
         if key not in cache:
             z = np.load(p)
-            cache[key] = dict(scorer(z["f"]), t=float(z["t"]), steps=int(z["steps"]), geq=(int(z["geq"]) if "geq" in z else None), file=key)
+            cache[key] = dict(scorer(z["f"]), t=float(z["t"]), steps=int(z["steps"]), geq=(int(z["geq"]) if "geq" in z else None), file=str(p.relative_to(run_dir)))
             log(f"  {run_dir.name}/{key}: t {cache[key]['t']:.1f} s  J {cache[key]['J']:.9g}  chi2/2N {cache[key]['chi2_per_n']:.6f}")
             lib.write_json(cache_path, cache)
         recs.append(cache[key])
@@ -476,9 +490,29 @@ def cmd_score(args):
             raise SystemExit("one code only: give --target J or --target-file (the matched target needs both codes' converged objectives)")
         conv = {c: lib.converged_objective(scored[c]) for c in codes}
         target = lib.make_target(conv, j0[0], tol_frac=args.tol_frac, tol_abs=args.tol_abs, fixed=args.target)
-        lib.write_json(out / "target.json", target)
-    say(f"target {target['target']:.9g} ({target['rule']}; worse converged {target['worse_converged']:.9g} by {target['worse_code']}, tol {target['tol']:.3g}); J_start {j0[0]:.9g}")
+        wc = target["worse_code"]
+        if wc in runs:
+            target["set_by_budget"] = lib.set_by_budget(scored[wc], runs[wc].get("wall_s"))
+    # The evaluator scores MPoL's iterates with virgil's transform and layout; MPoL's own float64 chi^2 of its final image must
+    # agree, or a convention error (flip, half pixel, conjugation) would be charged to MPoL. A gate, not a note.
     check = {}
+    if "mpol" in codes:
+        own = runs["mpol"].get("mpol_own_chi2")
+        if own:
+            last = max(scored["mpol"], key=lambda r: r["t"])
+            rel = abs(last["chi2_raw"] / own["chi2_raw"] - 1)
+            check = dict(evaluator_chi2=last["chi2_raw"], mpol_chi2=own["chi2_raw"], rel=rel, tol=args.check_tol, passed=bool(rel <= args.check_tol))
+        else:
+            check = dict(passed=False, why="the MPoL run recorded no chi^2 of its own")
+        lib.write_json(out / "mpol_vs_evaluator.json", check)
+        say(f"MPoL's own float64 chi2 vs the evaluator at its last iterate: {check}")
+        target["evaluator_check"] = check
+        if not check["passed"] and target.get("valid", True):
+            target.update(valid=False, why_invalid=f"evaluator disagrees with MPoL's own chi^2: {check}")
+    if not args.target_file:
+        lib.write_json(out / "target.json", target)
+    say(f"target {target['target']:.9g} ({target['rule']}; worse converged {target['worse_converged']:.9g} by {target['worse_code']}, tol {target['tol']:.3g}); J_start {j0[0]:.9g}"
+        f"; valid {target.get('valid', True)}; set by budget {target.get('set_by_budget')}")
     rows_dir = Path(args.rows_dir) if args.rows_dir else None
     for c in codes:
         run = runs[c]
@@ -487,15 +521,10 @@ def cmd_score(args):
                                           snap_every=run["snap_every"], lam_m=problem.lam_m, objective="R = 1/2 chi2 + 2 N lam_M S_M, MPoL entropy (p=1e-4, F_tot=0.253), no kernel",
                                           start_flux_jy=problem.start_flux, grid=f"{problem.npix}x{problem.npix} at {problem.pixel_mas} mas", nuisances="frozen at nominal",
                                           weights=("as read" if not problem.shat else f"as read / s_d^2 ({problem.shat})"), evaluator="direct NUFFT eps 1e-12, float64 (virgil)",
-                                          t_cold_def="t_init + t_compile + t_warm[0]", wall_s_run=run["wall_s"], run_reason=run["reason"]))
+                                          t_cold_def="t_compile + t_warm[0] (t_init separate)", wall_s_run=run["wall_s"], run_reason=run["reason"]))
         path = common.write_row(row, out_dir=rows_dir)
-        say(f"{c}: {row['status']}  t_warm {row['t_warm']}  J_reached {row['accuracy']['objective_reached']:.9g}  chi2/2N {row['accuracy']['chi2_per_n']}  -> {path}")
-        if c == "mpol" and run.get("mpol_own_chi2"):
-            last = max(scored[c], key=lambda r: r["t"])
-            check = dict(evaluator_chi2=last["chi2_raw"], mpol_chi2=run["mpol_own_chi2"]["chi2_raw"], rel=abs(last["chi2_raw"] / run["mpol_own_chi2"]["chi2_raw"] - 1))
-    if check:
-        lib.write_json(out / "mpol_vs_evaluator.json", check)
-        say(f"MPoL's own float64 chi2 vs the evaluator at its last iterate: relative difference {check['rel']:.3e}")
+        say(f"{c}: {row['status']}  matched {row['accuracy']['matched_objective']}  t_warm {row['t_warm']}  J_reached {row['accuracy']['objective_reached']:.9g}  "
+            f"chi2/2N {row['accuracy']['chi2_per_n']}  -> {path}")
     return 0
 
 
@@ -528,6 +557,8 @@ def parser():
     p.add_argument("--no-mpol-check", dest="mpol_check", action="store_false", help="mpol: skip the float64 own-chi2 of the final image")
     p.add_argument("--tol-frac", type=float, default=1e-3, help="score: tolerance as a fraction of the objective drop from the shared start to the worse converged objective")
     p.add_argument("--tol-abs", type=float, default=0.0, help="score: absolute floor of the tolerance (objective units)")
+    p.add_argument("--check-tol", type=float, default=1e-3, help="score: largest relative difference allowed between the evaluator's chi^2 and MPoL's own at MPoL's last iterate "
+                   "(a convention error moves it by orders more; MPoL's table-interpolated NuFFT sets the floor, 2e-5 on the tiny set)")
     p.add_argument("--target", type=float, help="score: a declared target objective instead of 'worse converged + tol'")
     p.add_argument("--target-file", help="score: reuse a target.json (for a repeat of one code against a fixed target)")
     p.add_argument("--rows-dir", help="score: where the rows go (default results/raw/)")
@@ -541,7 +572,7 @@ def main(argv=None):
     if not args.code:
         raise SystemExit("--code virgil|mpol (run phase) or --score")
     if args.snap_every is None:
-        args.snap_every = 1.0 if args.tiny else (5.0 if args.code == "virgil" else 120.0)
+        args.snap_every = 1.0 if args.tiny else (5.0 if args.code == "virgil" else 30.0)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     problem, data_dir = prepare(args, out)

@@ -31,7 +31,11 @@ _PY_TAIL = r"""
 wall = time.perf_counter() - t0; r1 = resource.getrusage(resource.RUSAGE_SELF)
 cpu = (r1.ru_utime + r1.ru_stime) - (r0.ru_utime + r0.ru_stime)
 aff = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
-print("PROBE", json.dumps({"wall": wall, "cpu": cpu, "cpu_over_wall": cpu / wall, "affinity_n": aff}))
+try:
+    nt = len(os.listdir("/proc/self/task"))
+except OSError:
+    nt = None
+print("PROBE", json.dumps({"wall": wall, "cpu": cpu, "cpu_over_wall": cpu / wall, "affinity_n": aff, "os_threads": nt}))
 """
 JAX_WORKER = r"""
 import os, resource, time, json
@@ -56,9 +60,9 @@ for _ in range(25): a = (a @ a.T) / 700.0
 JULIA_WORKER = r"""
 using LinearAlgebra
 a = randn(700, 700)
-s = zeros(Threads.nthreads())
+s = zeros(8)
 Threads.@threads for i in 1:8
-    s[Threads.threadid()] += sum((a * a') ./ 700)
+    s[i] = sum((a * a') ./ 700)
 end
 println("PROBE_DONE ", sum(s))
 """
@@ -86,11 +90,11 @@ def probe(kind: str, n: int = 1, timeout: float = 300) -> dict:
     inner = json.loads(line[6:]) if line else {}
     outer_ratio = (u + s) / wall if wall else None
     aff = inner.get("affinity_n", len(cores) if cores else None)
-    held, flags = common.thread_verdict(outer_ratio, n, aff, require_affinity=common.ON_NODE)
+    held, flags = common.thread_verdict(outer_ratio, n, aff, require_affinity=common.ON_NODE or cores is not None)
     if rc != 0 or timed_out:
         held, flags = False, ["threads_not_held"]
     return {"kind": kind, "n": n, "cores": cores, "affinity_n": aff, "cpu_over_wall": outer_ratio,
-            "cpu_over_wall_inner": inner.get("cpu_over_wall"), "wall": wall, "proc_wall": time.perf_counter() - t0,
+            "cpu_over_wall_inner": inner.get("cpu_over_wall"), "os_threads": inner.get("os_threads"), "wall": wall, "proc_wall": time.perf_counter() - t0,
             "returncode": rc, "threads_held": held, "flags": flags,
             **({"stderr_tail": err[-300:]} if rc != 0 else {})}
 
@@ -99,6 +103,8 @@ def preflight(threads=(1, 2), kinds=("jax", "numpy", "julia"), write=True) -> tu
     """Probe every worker kind at every thread count. ``ok`` is False if any probe that ran did not hold."""
     rows = [probe(k, n) for n in threads for k in kinds]
     ok = all(r["threads_held"] is not False for r in rows)
+    if common.ON_NODE:                # on the node every runtime the matrix uses must be present and probed
+        ok = ok and all(r["threads_held"] is True for r in rows)
     if write:
         (HERE / "results").mkdir(exist_ok=True)
         (HERE / "results" / "thread_probe.json").write_text(json.dumps(

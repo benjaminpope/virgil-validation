@@ -165,7 +165,7 @@ def test_build_row_reached_and_written(tmp_path):
     row = lib.build_row(code="virgil", size="full", run=_run_json(), scored=scored, target=target, device="gpu")
     assert row["comparison"] == "alma" and row["case"] == "IM-Lup" and row["config"] == "maxent" and row["status"] == "ok"
     assert row["t_warm"] == [20.0]                                  # first iterate at or below 30.07
-    assert row["t_cold"] == pytest.approx(2.0 + 3.0 + 20.0)
+    assert row["t_cold"] == pytest.approx(3.0 + 20.0)                # compile + the timed run; t_init is its own field
     acc = row["accuracy"]
     assert acc["matched_objective"] is True and acc["objective_reached"] == 20.0 and acc["objective_target"] == pytest.approx(30.07)
     assert acc["chi2_per_n"] == 1.0 and acc["steps"] == 2 and acc["optimiser"] == "newton_cg"
@@ -256,3 +256,31 @@ def test_mpol_tiny_run(tmp_path):
     assert z["f"].shape == (32, 32) or z["f"].size == 32 * 32
     assert float(z["f"].sum()) == pytest.approx(0.2, rel=1e-4)
     assert np.load(out / "mpol" / "final_image.npz")["image"].shape == (32, 32)
+
+
+def test_target_invalid_when_a_code_never_improved():
+    t = lib.make_target(dict(virgil=10.0, mpol=100.0), j_start=100.0)
+    assert t["valid"] is False and "mpol" in t["why_invalid"]
+    row = lib.build_row(code="virgil", size="full", run=_run_json(), scored=recs([0, 10], [100.0, 10.0]), target=t, device="gpu")
+    assert row["accuracy"]["matched_objective"] is False and "target_invalid" in row["flags"]
+
+
+def test_budget_flag_tolerance_sweep_and_cold_time():
+    scored = recs([0, 10, 20, 90, 100], [100.0, 50.0, 30.0, 12.0, 10.0])
+    assert lib.set_by_budget(scored, wall_s=100.0) and not lib.set_by_budget(scored, wall_s=1000.0)
+    t = lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=100.0, tol_frac=1e-3)
+    t["set_by_budget"] = True
+    row = lib.build_row(code="mpol", size="full", run=_run_json("mpol"), scored=scored, target=t, device="gpu")
+    acc = row["accuracy"]
+    assert acc["t_at_tol_frac"] == {"0.01": 100.0, "0.001": 100.0, "0.0001": 100.0}
+    assert "target_set_by_budget" in row["flags"] and acc["t_resolution_s"] == 10.0
+    assert row["t_cold"] == pytest.approx(3.0 + 100.0) and row["t_calib"] is None and row["settings"]["t_compile"] == 3.0
+
+
+def test_fresh_run_dir_clears_snapshots_and_cache(tmp_path):
+    d = tmp_path / "mpol"
+    (d / "snaps").mkdir(parents=True)
+    (d / "snaps" / "snap_0009.npz").write_bytes(b"x")
+    (d / "scored.json").write_text("{}")
+    lib.fresh_run_dir(d)
+    assert list((d / "snaps").iterdir()) == [] and not (d / "scored.json").exists()

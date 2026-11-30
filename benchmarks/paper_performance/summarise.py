@@ -256,8 +256,8 @@ def counted(key):
     comp, case, task = key[0], key[1], key[2]
     if comp != "imaging":
         return True
-    if task == "per_eval":
-        return True            # the same objective and gradient at the same image: equal work by construction
+    if task in ("per_eval", "maxent"):
+        return True            # per_eval: same objective and gradient at the same image; maxent: time to a common neutral-J target
     if task == "native":
         return case in COUNTED_NATIVE
     return False               # ladder (scored as time to precision), stop_default, stop_tight

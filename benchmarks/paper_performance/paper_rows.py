@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -48,53 +49,67 @@ def threads_held(g: dict, hardware: str) -> bool | None:
 
 
 def matched_objective(g: dict) -> bool | None:
-    """For time-to-target rows: True only if every timed fit reached the common target. None for fixed-work rows."""
+    """For time-to-target rows: True only if every timed fit reached the common target. None for fixed-work rows.
+    ``g["rows"]`` keeps only the ok processes when any succeeded, so a group with a failed process is False here."""
     vals = [r["accuracy"].get("matched_objective") for r in g["rows"] if "matched_objective" in r["accuracy"]]
     if not vals:
         return None
-    return all(v is True for v in vals)
+    return g["n_ok"] == g["n_proc"] and all(v is True for v in vals)
+
+
+def counted(g: dict) -> bool:
+    """Equal work in both codes (``summarise.counted``) and scored: O-A-real is period-informed and not scored; imaging
+    ladder, stop_* and off-grid native rows are not equal work and enter the paper only through their own analyses."""
+    return summarise.counted(g["key"]) and g["key"][1] != "O-A-real"
 
 
 def row_entry(g: dict, hardware: str) -> dict:
     comp, case, task, config, threads = g["key"]
     first = g["rows"][0]
     acc = first.get("accuracy", {})
-    ver = first.get("provenance", {}).get("versions", {}) if isinstance(first.get("provenance"), dict) else {}
+    prov = first.get("provenance") if isinstance(first.get("provenance"), dict) else {}
+    ver = prov.get("versions") or first["settings"].get("versions") or {}     # Octofitter keeps its versions in settings
     return {
         "task": task_name(comp, case, task), "comparison": comp, "case": case, "config": config,
         "package": g["code"], "variant": g["variant"],
         "package_version": ver.get({"virgil": "virgil-astro", "ehtim": "ehtim", "pmoired": "pmoired"}.get(g["code"], g["code"])),
         "hardware": hardware,
-        "device": first["settings"].get("gpu") if hardware == "gpu" else first.get("provenance", {}).get("chip"),
+        "device": first["settings"].get("gpu") if hardware == "gpu" else prov.get("chip"),
         "threads": threads, "threads_held": threads_held(g, hardware),
         "cpu_over_wall": summarise.med([r.get("cpu_ratio") for r in g["rows"]]),
         "affinity_cores": first.get("affinity_cores"),
         "t_warm_median": g["warm"]["median"], "t_warm_min": g["warm"]["min"], "t_warm_max": g["warm"]["max"],
         "t_cold_median": g["t_cold"], "t_fresh_median": g["t_fresh"],
         "n_processes": g["n_proc"], "n_ok": g["n_ok"],
-        "matched_objective": matched_objective(g),
+        "matched_objective": matched_objective(g), "counted": counted(g),
         "objective_target": acc.get("objective_target"), "objective_reached": acc.get("objective_reached"),
         "status": g["status"], "flags": g["flags"], "run": g["run"],
         "script": "benchmarks/paper_performance/" + SCRIPT.get((comp, g["code"]), "?"),
-        "script_repo": "benjaminpope/virgil-validation", "script_commit": first.get("provenance", {}).get("vv_commit"),
+        "script_repo": "benjaminpope/virgil-validation", "script_commit": prov.get("vv_commit"),
     }
+
+
+BASIS_FIELD = {"warm": "t_warm_median", "cold": "t_cold_median", "fresh": "t_fresh_median"}
 
 
 def _valid(a: dict, b: dict, basis: str) -> tuple[bool, str | None]:
     for r in (a, b):
         if r["status"] != "ok":
             return False, f"{r['package']} {r['hardware']} status {r['status']}"
-        if r["threads_held"] is False:
-            return False, f"{r['package']} {r['hardware']} threads not held"
+        if r["hardware"] == "cpu" and r["threads_held"] is not True:     # confirmed, not merely not refuted
+            return False, f"{r['package']} cpu threads_held {r['threads_held']}"
         if r["matched_objective"] is False:
             return False, f"{r['package']} {r['hardware']} did not reach the matched objective"
-    if basis == "warm" and None in (a["t_warm_median"], b["t_warm_median"]):
-        return False, "no warm time"
+        if not r["counted"]:
+            return False, f"{r['task']} {r['case']} is not an equal-work comparison (summarise.counted)"
+        t = r[BASIS_FIELD[basis]]
+        if t is None or not t > 0:
+            return False, f"{r['package']} {r['hardware']} has no positive {basis} time ({t})"
     return True, None
 
 
 def _ratio(num: dict, den: dict, basis: str) -> dict:
-    f = {"warm": "t_warm_median", "cold": "t_cold_median", "fresh": "t_fresh_median"}[basis]
+    f = BASIS_FIELD[basis]
     n, d = num[f], den[f]
     out = {"ratio": n / d if n is not None and d else None, "lo": None, "hi": None}
     if basis == "warm" and None not in (num["t_warm_min"], num["t_warm_max"], den["t_warm_min"], den["t_warm_max"]) \
@@ -158,10 +173,13 @@ def build(raw, run: str | None = None) -> dict:
         jobs |= {str(r["settings"]["slurm_job_id"]) for r in loaded if r["settings"].get("slurm_job_id")}
         pins |= {r["provenance"].get("virgil_pin") for r in loaded if r["provenance"].get("virgil_pin")}
         rows += [row_entry(g, hardware) for g in summarise.group(loaded).values()]
+    head = git_head(HERE) or os.environ.get("BENCH_VV_COMMIT")
+    for r in rows:                    # runners that record no vv commit (Octofitter) ran from the same checkout
+        r["script_commit"] = r["script_commit"] or head
     rows.sort(key=lambda r: (r["task"], r["case"], r["config"], r["package"], r["hardware"], r["threads"],
                              r["variant"] or ""))
     return {"schema_version": SCHEMA_VERSION,
-            "run": {"run_id": run, "vv_commit": git_head(HERE), "virgil_pins": sorted(pins), "slurm_job_ids": sorted(jobs),
+            "run": {"run_id": run, "vv_commit": head, "virgil_pins": sorted(pins), "slurm_job_ids": sorted(jobs),
                     "ratio_convention": "ratio = numerator time / denominator time; above 1 the denominator (virgil) is "
                                         "faster. GPU comparisons: other package on CPU, 1 thread (MPoL: on GPU) over "
                                         "virgil on one GPU, warm (JAX compile excluded)."},
