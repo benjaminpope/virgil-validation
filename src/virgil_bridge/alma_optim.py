@@ -703,9 +703,9 @@ def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None):
     J, g = ob.value_grad(f)
     for k in range(rounds):
         matvec, b, pre = newton_system(ob, f, g)
-        delta, _, _, _ = _cg(matvec, b, pre, cg_tol, 2000)
+        delta, _, ok, _ = _cg(matvec, b, pre, cg_tol, 2000)
         df = 2.0 * np.sqrt(f) * delta
-        if decrement_tol is not None and -0.5 * float(g @ df) < decrement_tol:
+        if decrement_tol is not None and ok and -0.5 * float(g @ df) < decrement_tol:
             return f, k
         alpha = _boundary_step(f, df)
         for _ in range(40):

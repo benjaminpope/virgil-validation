@@ -245,6 +245,12 @@ def reference_stem(tier, mult):
 POLISH_MARGIN = 0.1  # tier B's polish stops at a tenth of the certificate's decrement threshold, for both blocks; the certificate itself (both_certified) is unchanged
 
 
+def _same_weight(z, obj, path):
+    """A resume or combine file made at another weight is another objective's optimum: refuse it, as ``cmd_score`` refuses a reference (``--force`` redoes the family; delete the file for --combine)."""
+    if "w" not in z.files or abs(float(z["w"]) / obj.weight - 1.0) > 1e-9:
+        raise SystemExit(f"{pathlib.Path(path).name} was made at w = {float(z['w']) if 'w' in z.files else 'unrecorded'}, this run has w = {obj.weight:g}: refusing to use it (--force refits; remove it for --combine)")
+
+
 def _fit_and_polish(args, obj, mult, m, out):
     """One reference family at one weight: ``ao.run`` at 3x the budget, then the polish (tier B: image and nuisances together, stopped on the certificate's own decrements, at most
     6 alternations). Resumable: ``<stem>_<m>_fit.npz`` (the run's end) and ``<stem>_<m>_polished.npz`` (the result) are written as soon as they exist and read back if present, so a job killed
@@ -256,10 +262,12 @@ def _fit_and_polish(args, obj, mult, m, out):
     done, fitf = out / f"{stem}_polished.npz", out / f"{stem}_fit.npz"
     if done.exists() and not args.force:
         z = np.load(done)
+        _same_weight(z, obj, done)
         say(f"reference {args.tier} w{mult} {m}: already polished ({int(z['rounds'])} Newton rounds, {str(z['reason'])}); skipping")
         return z["f"], z["theta"]
     if fitf.exists() and not args.force:
         z = np.load(fitf)
+        _same_weight(z, obj, fitf)
         f, reason, wall = z["f"], str(z["reason"]), float(z["wall"])
         obj.set_theta(z["theta"])
         say(f"reference {args.tier} w{mult} {m}: warm start from the finished run ({reason}, {wall:.0f} s)")
@@ -267,7 +275,7 @@ def _fit_and_polish(args, obj, mult, m, out):
         res = ao.run(m, obj, obj.flat(), budget_s=3 * args.budget, out=out / stem, snap_every=args.snap_every, **tuned(args, m))
         f, reason, wall = res.f, res.reason, res.wall
         obj.set_theta(res.theta)
-        np.savez(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall)
+        np.savez(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall, w=obj.weight)
     joint_ref = bool(np.size(obj.theta))
     tol = POLISH_MARGIN * ac.decrement_threshold(obj.weight) if joint_ref else None
     f, k = ao.polish(obj, f, decrement_tol=tol)
@@ -281,7 +289,7 @@ def _fit_and_polish(args, obj, mult, m, out):
             if (k2 == 0 and Dn < tol) or np.max(np.abs(np.array(obj.theta, float) - th0)) < 1e-9:
                 break
     theta = np.array(obj.theta, float)
-    np.savez(done, f=f, theta=theta, rounds=k, reason=reason, wall=wall)
+    np.savez(done, f=f, theta=theta, rounds=k, reason=reason, wall=wall, w=obj.weight)
     say(f"reference {args.tier} w{mult} {m}: {reason} {wall:.0f} s, polished in {k} Newton rounds")
     return f, theta
 
@@ -318,6 +326,7 @@ def cmd_reference(args):
                 if not p.exists():
                     raise SystemExit(f"{p.name} is missing: its (weight, family) job has not finished; nothing to combine")
                 z = np.load(p)
+                _same_weight(z, obj, p)
                 f, theta = z["f"], z["theta"]
             else:
                 f, theta = _fit_and_polish(args, obj, mult, m, out)

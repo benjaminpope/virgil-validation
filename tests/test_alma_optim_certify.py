@@ -598,13 +598,32 @@ def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, t
     assert (tmp_path / "reference_B_w30_newton_cg_polished.npz").exists() and not (tmp_path / "reference_B_w30.json").exists()
     with pytest.raises(SystemExit, match="missing"):
         drv.main(["reference", "--combine", "--methods", "lbfgsb_newton,newton_cg", *common])
-    (tmp_path / "reference_B_w30_newton_cg_polished.npz").rename(tmp_path / "keep.npz")  # killed in the polish: only the run's end is left
-    drv.main(["reference", "--methods", "newton_cg", *common])  # warm start from _fit.npz
+    (tmp_path / "reference_B_w30_newton_cg_polished.npz").unlink()  # killed in the polish: only the run's end is left
+    import virgil_bridge.alma_optim as aomod
+
+    def no_run(*a, **k):
+        raise AssertionError("ao.run called: the warm start from _fit.npz was not taken")
+
+    monkeypatch.setattr(aomod, "run", no_run)
+    drv.main(["reference", "--methods", "newton_cg", *common])  # warm start from _fit.npz: no new run
     assert (tmp_path / "reference_B_w30_newton_cg_polished.npz").exists()
+    monkeypatch.undo()
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
     drv.main(["reference", "--methods", "lbfgsb_newton", *common])
-    mt = (tmp_path / "reference_B_w30_lbfgsb_newton_polished.npz").stat().st_mtime_ns
-    drv.main(["reference", "--methods", "lbfgsb_newton", *common])  # finished: skipped
-    assert (tmp_path / "reference_B_w30_lbfgsb_newton_polished.npz").stat().st_mtime_ns == mt
+    calls = []
+    monkeypatch.setattr(aomod, "run", lambda *a, **k: calls.append("run"))
+    monkeypatch.setattr(aomod, "polish", lambda *a, **k: calls.append("polish"))
+    drv.main(["reference", "--methods", "lbfgsb_newton", *common])  # finished: neither run nor polish
+    assert calls == []
+    monkeypatch.undo()
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    other = [a if a != "20" else "21" for a in common]  # another w0: the stored files are another objective's
+    with pytest.raises(SystemExit, match="refusing"):
+        drv.main(["reference", "--methods", "lbfgsb_newton", *other])
+    with pytest.raises(SystemExit, match="refusing"):
+        drv.main(["reference", "--combine", "--methods", "lbfgsb_newton,newton_cg", *other])
     try:
         drv.main(["reference", "--combine", "--methods", "lbfgsb_newton,newton_cg", *common])
     except SystemExit as e:  # the 4 s toy may not agree: the record is written either way
