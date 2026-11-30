@@ -8,7 +8,9 @@ Outer side (this module, called by ``run_all.sh`` or a runner):
                                  worker's inner timings from its ``BENCH_INNER {json}`` line.
     ``provenance()``             commits, package versions, machine, thread environment seen by the process.
     ``machine_state()``          AC power, Low Power Mode, load average, pyslot occupancy.
-    ``check_threads()``          ``threads_not_held`` flag from ``(user+sys)/wall``.
+    ``pin_cores()``              the CPU cores a worker of ``n`` threads is pinned to (Linux ``sched_setaffinity``).
+    ``thread_verdict()``         ``threads_held`` (True/False/None) and the ``threads_not_held`` flag, from the affinity the
+                                 worker reports and its ``(user+sys)/wall``; ``check_threads()`` is the ratio-only part.
     ``write_row()``              validate and write one JSON row in ``results/raw/``.
     ``validate_row()``           the row schema (also used by ``summarise.py --check``).
 
@@ -47,8 +49,8 @@ DEVICE = os.environ.get("BENCH_DEVICE", "cpu")      # "gpu": virgil rows only, w
 INNER_TAG = "BENCH_INNER "
 
 STATUSES = ("ok", "timeout", "oom", "error", "gate_failed", "not_run", "unsupported")
-COMPARISONS = ("binary", "orbit", "imaging", "dummy")
-CONFIGS = ("matched", "tight", "native", "matched-coarse", "matched-truthstart", "dummy")
+COMPARISONS = ("binary", "orbit", "imaging", "alma", "dummy")
+CONFIGS = ("matched", "tight", "native", "matched-coarse", "matched-truthstart", "maxent", "dummy")
 FLAGS = (
     "noisy", "threads_not_held", "single_run", "mem_children_not_summed", "warm_recompiled",
     "corrections_on", "likelihood_mismatch", "swapped",
@@ -58,7 +60,10 @@ PACKAGES = (
 )
 THREAD_VARS = (
     "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
+    "BLIS_NUM_THREADS", "NUMBA_NUM_THREADS",
 )
+# process start, for the worker's own CPU-over-wall figure (``emit_inner``): all threads' CPU time over wall since import
+_T0_WALL, _T0_CPU = time.perf_counter(), time.process_time()
 
 # ----------------------------------------------------------------------------------------------------------------
 # environment: threads
@@ -99,12 +104,71 @@ def thread_env_seen() -> dict[str, str | None]:
     return {k: os.environ.get(k) for k in (*THREAD_VARS, "XLA_FLAGS", "JAX_PLATFORMS", "JULIA_NUM_THREADS")}
 
 
+def pin_cores(n: int) -> list[int] | None:
+    """The cores a CPU worker of ``n`` threads is pinned to, or None where affinity cannot be set (macOS) or is not wanted
+    (the GPU arm, whose host threads are not the quantity held).
+
+    ``BENCH_CPUSET`` (comma list of ``n`` cores) overrides. Otherwise the first ``n`` cores the job may use after skipping
+    two (core 0 takes most interrupts; the harness runs on the next), so a worker never shares a core with the harness.
+    Workers run one at a time, so every row of a run uses the same cores."""
+    if DEVICE == "gpu" or not hasattr(os, "sched_setaffinity"):
+        return None
+    if os.environ.get("BENCH_CPUSET"):
+        cores = [int(c) for c in os.environ["BENCH_CPUSET"].split(",") if c.strip()]
+        if len(cores) != n:
+            raise ValueError(f"BENCH_CPUSET has {len(cores)} cores, the row asks for {n} threads")
+        return cores
+    allowed = sorted(os.sched_getaffinity(0))
+    if len(allowed) < n:
+        raise RuntimeError(f"only {len(allowed)} cores allowed, {n} needed")
+    skip = 2 if len(allowed) >= n + 2 else 0
+    return allowed[skip:skip + n]
+
+
+def worker_affinity() -> int | None:
+    """Number of cores this process may run on (None where the platform does not say)."""
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+
+
+def os_threads() -> int | None:
+    """OS threads of this process now (Linux ``/proc/self/task``; None elsewhere). Recorded, not judged: pinning bounds the
+    cores a worker uses, not how many threads its pools start (XLA, BLAS and Julia may size pools from the online core
+    count), so a large count beside a held verdict means threads time-sliced on the pinned cores."""
+    try:
+        return len(os.listdir("/proc/self/task"))
+    except OSError:
+        return None
+
+
+def cpu_limit(threads: int) -> float:
+    """Highest ``(user+sys)/wall`` a row of ``threads`` threads may show and still hold: 1.2 for 1, 2.3 for 2."""
+    return 1.2 if threads == 1 else 2.3
+
+
+def thread_verdict(cpu_ratio: float | None, threads: int, affinity_n: int | None = None,
+                   require_affinity: bool = False) -> tuple[bool | None, list[str]]:
+    """Did a worker hold ``threads``? Returns (``threads_held``, flags).
+
+    Held means both: the worker could run on at most ``threads`` cores (``affinity_n``, as the worker itself reported it,
+    so a package that widens its own affinity is caught), and its process CPU time over wall stayed within ``cpu_limit``.
+    ``require_affinity`` says the worker was pinned (the Slurm node, or the probe wherever it can pin): only then is the
+    affinity judged, and a worker that reports none is not held. Unpinned (a laptop or CI runner) only the CPU time is.
+    None on the GPU arm, and when nothing was measured."""
+    if DEVICE == "gpu" or (cpu_ratio is None and affinity_n is None):
+        return None, []
+    held = True
+    if require_affinity and (affinity_n is None or affinity_n > threads):
+        held = False
+    if cpu_ratio is not None and cpu_ratio > cpu_limit(threads):
+        held = False
+    return held, ([] if held else ["threads_not_held"])
+
+
 def check_threads(cpu_ratio: float | None, threads: int) -> list[str]:
     """``(user+sys)/wall`` above 1.2 in a 1-thread row, or 2.3 in a 2-thread row, gives ``threads_not_held``."""
     if cpu_ratio is None or DEVICE == "gpu":      # on the GPU arm the host thread count is not the quantity held
         return []
-    limit = 1.2 if threads == 1 else 2.3
-    return ["threads_not_held"] if cpu_ratio > limit else []
+    return ["threads_not_held"] if cpu_ratio > cpu_limit(threads) else []
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -232,7 +296,7 @@ def provenance(extra_packages=(), julia: dict | None = None, data_manifest: str 
     """Everything a row needs to be reproduced. Reads versions from package metadata; imports nothing heavy."""
     pkgs = {p: _version(p) for p in (*PACKAGES, *extra_packages)}
     out = {
-        "vv_commit": _git(["rev-parse", "HEAD"]),
+        "vv_commit": _git(["rev-parse", "HEAD"]) or os.environ.get("BENCH_VV_COMMIT"),      # the node has a tar, not a clone: the stage exports the commit
         "vv_dirty": bool(_git(["status", "--porcelain", "--untracked-files=no"])),
         "virgil_pin": virgil_ref(),
         "versions": pkgs,
@@ -306,8 +370,10 @@ def rusage_peak_mb() -> float:
 
 def emit_inner(sw: Stopwatch, **payload) -> None:
     """Print the single ``BENCH_INNER`` line the outer harness parses: timings plus whatever the worker adds."""
+    wall = time.perf_counter() - _T0_WALL
     out = {**sw.times, **sw.lists, "t_inner_total": sw.total(), "rusage_peak_mb": rusage_peak_mb(),
-           "thread_env": thread_env_seen(), **payload}
+           "thread_env": thread_env_seen(), "affinity_n": worker_affinity(), "os_threads": os_threads(),
+           "cpu_over_wall_inner": (time.process_time() - _T0_CPU) / wall if wall > 0 else None, **payload}
     print(INNER_TAG + json.dumps(out, default=float), flush=True)
 
 
@@ -406,15 +472,17 @@ def enable_jax_cache() -> str | None:
     return d
 
 
-def _wait4_run(argv, env, cwd, timeout):
+def _wait4_run(argv, env, cwd, timeout, cores=None):
     """Linux: run ``argv`` and return (stdout, stderr, returncode, wall, user, sys, peak_rss_mb, timed_out) from ``os.wait4``
     (the rusage of the process and the descendants it waited for; ``ru_maxrss`` is in kB). Output goes through temp files so
-    nothing but the child is scheduled while it runs."""
+    nothing but the child is scheduled while it runs. ``cores``: pin the child, and so everything it starts (Julia, BLAS
+    pools, XLA's thread pools), to these cores with ``sched_setaffinity`` before it execs, so no package can use more."""
     import tempfile
 
     with tempfile.TemporaryFile("w+b") as fo, tempfile.TemporaryFile("w+b") as fe:
         t0 = time.perf_counter()
-        p = subprocess.Popen(argv, stdout=fo, stderr=fe, env=env, cwd=cwd, start_new_session=True)
+        pre = (lambda: os.sched_setaffinity(0, cores)) if cores else None
+        p = subprocess.Popen(argv, stdout=fo, stderr=fe, env=env, cwd=cwd, start_new_session=True, preexec_fn=pre)
         timed_out = False
         while True:
             pid, st, ru = os.wait4(p.pid, os.WNOHANG)
@@ -457,8 +525,9 @@ def timed_process(cmd, *, threads: int = 1, timeout: float = 1800, wrapper: str 
         raise ValueError(f"unknown wrapper {wrapper!r}")
     t0 = time.perf_counter()
     status = "ok"
+    cores = pin_cores(threads) if ON_NODE else None
     if ON_NODE:
-        stdout, stderr, rc, w, u, sy, rss, timed_out = _wait4_run(cmd, full_env, cwd, timeout)
+        stdout, stderr, rc, w, u, sy, rss, timed_out = _wait4_run(cmd, full_env, cwd, timeout, cores=cores)
         status = "timeout" if timed_out else "ok"
         wall_outer = time.perf_counter() - t0
         parsed = {"wall": w, "user": u, "sys": sy, "peak_rss_mb": rss, "peak_footprint_mb": rss,
@@ -486,9 +555,15 @@ def timed_process(cmd, *, threads: int = 1, timeout: float = 1800, wrapper: str 
     t_process = None
     if inner and parsed["wall"] is not None:
         t_process = max(parsed["wall"] - inner.get("t_inner_total", 0.0), 0.0)
-    flags = check_threads(parsed["cpu_ratio"], threads)
+    # the worker's own report wins (a Python worker that widened its affinity is caught); a worker that does not report
+    # one (the Julia runner) is judged by the pin set here, which it inherits and does not change
+    aff = (inner or {}).get("affinity_n")
+    if aff is None and cores:
+        aff = len(cores)
+    held, flags = thread_verdict(parsed["cpu_ratio"], threads, aff, require_affinity=ON_NODE or cores is not None)
     return {
         "status": status, "returncode": rc, "wall_outer": wall_outer, "t_process": t_process, **parsed,
+        "threads_held": held, "affinity_cores": cores,
         "inner": inner, "flags": flags, "jax_cache": cache_mode, "stdout_tail": stdout[-2000:], "stderr_tail": stderr[-2000:],
     }
 
@@ -609,10 +684,12 @@ def row_from_process(res: dict, **identity) -> dict:
         n_data=inner.get("n_data"), n_param=inner.get("n_param"), iterations=inner.get("iterations", {}),
         accuracy=inner.get("accuracy", {}),
         settings={**inner.get("settings", {}), "run": os.environ.get("BENCH_RUN_ID", "r1"),
-                  "jax_cache": res.get("jax_cache", "off"),
+                  "jax_cache": res.get("jax_cache", "off"), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
                   "device": DEVICE, **({"gpu": os.environ.get("BENCH_GPU_NAME", "")} if DEVICE == "gpu" else {}),
                   **({"reason": res["stderr_tail"][-300:]} if res["status"] != "ok" else {})},
-        provenance=inner.get("provenance", provenance()), **identity,
+        provenance=inner.get("provenance", provenance()), threads_held=res.get("threads_held"),
+        affinity_cores=res.get("affinity_cores"), affinity_n=inner.get("affinity_n"),
+        cpu_over_wall_inner=inner.get("cpu_over_wall_inner"), os_threads=inner.get("os_threads"), **identity,
     )
 
 

@@ -99,6 +99,11 @@ jobs:
           memlog=$!
           trap 'kill $memlog 2>/dev/null || true' EXIT
           .venv/bin/python -m pytest -v --durations=60 --evidence evidence.jsonl
+      - name: benchmark harness (thread pinning, paper rows, IM Lup)
+        # the paper-performance harness has its own pytest.ini; thread pinning needs Linux (sched_setaffinity) to run fully.
+        # imaging/ is left to the bench venv: its runners pin a virgil the repo .venv does not have
+        working-directory: benchmarks/paper_performance
+        run: ../../.venv/bin/python -m pytest tests/test_thread_pinning.py tests/test_paper_rows.py alma/test_imlup.py -q
       - name: memory log
         # free -m: total used free shared buff/cache available
         if: always()

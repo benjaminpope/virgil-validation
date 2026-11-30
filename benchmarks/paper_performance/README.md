@@ -51,6 +51,17 @@ rerun at the new pin; r1 rows of the other codes are unchanged. CI still pins `c
   process: `t_calib`, `t_import`, `t_load`, `t_init`, `t_cold` (first call, includes JIT), `t_warm[]`. Repeats 3 x 5
   (3 x 3 above 60 s per call; 1 x 1 above 10 min, flag `single_run`).
 * Threads: 1 primary, 2 as a second pass for every `native` row and binary T3; never more. Float64, CPU only.
+  **Pinning (from run r3).** The thread variables (`OMP`, `OPENBLAS`, `MKL`, `BLIS`, `NUMBA`, `NUMEXPR`, `VECLIB`,
+  `JULIA_NUM_THREADS`, `XLA_FLAGS` with `intra_op_parallelism_threads=N`) did not hold virgil in r2 (280 rows
+  `threads_not_held`, up to 1.4 cores at "1 thread"). On the Slurm node every worker is now started with its CPU affinity
+  set to exactly N cores (`common.pin_cores`, `sched_setaffinity` before exec, inherited by Julia, BLAS pools and XLA's
+  thread pools; cores 2.. so the harness keeps cores 0-1), so no package can use more. Each row records
+  `threads_held` (True/False; None on the GPU arm), `affinity_cores`, the worker's own `affinity_n` and
+  `cpu_over_wall_inner`, and `cpu_ratio` (`(user+sys)/wall` of the process from `wait4`). A row is held only if the worker
+  reports at most N cores and its cpu/wall is at most 1.2 (N=1) or 2.3 (N=2); otherwise it carries `threads_not_held`
+  and `paper_rows.py` marks every ratio built on it `valid: false`. Before any timed row, `matrix.py` runs
+  `thread_probe.preflight()` (a JAX, a NumPy-BLAS and a Julia worker at 1 and 2 threads, pinned exactly like a timed row)
+  and refuses to start if any probe does not hold. On macOS there is no affinity call: rows are judged on cpu/wall alone.
 * Peak memory: `peak memory footprint` from `/usr/bin/time -l` (what `pyslot` enforces) and maximum RSS.
 * Measured runs go through `PYSLOT_MEM=6G ~/.claude/bin/pyslot /usr/bin/time -l ...` under `caffeinate -i -s`, on AC
   power with Low Power Mode off. Smoke tests use `pyquick`.
@@ -104,6 +115,32 @@ Self-test of the scorers, tests, and a dummy row (each under `pyquick`):
   step, an XProf trace (`xplane.pb`) of virgil's warm NUTS call and of a gradient loop (`JAX_PROFILE_DIR`), and a Julia flat
   profile of Octofitter's gradient. Compare "time per step" with "time per gradient": a large ratio means the cost is outside
   the gradient (sampler loop, lock-step chains, dispatch).
+* **Run r3 (pinned threads).** OzSTAR stages `r3.sbatch` (the full CPU matrix, 4 shards, `--run-id r3`, preflight
+  refuses an unpinned node) and `r3_gpu.sbatch` (virgil's specs on one A100, plus the MPoL IM Lup rows of `alma/`).
+  `download.sh` puts the rows in `results/r3/raw/` (`__r3`, `__r3gpu`), never mixed with r1/r2, and writes the paper
+  results file below.
+
+## Paper results file (`paper_rows.py`, schema 1.x)
+
+`python paper_rows.py --raw results/r3/raw --run r3 --out results/r3/paper_rows.json` (stdlib only; the OzSTAR
+`download.sh` runs it and copies the file to `~/data/bench-r3/paper_rows.json`). This is the input of the virgil-paper
+macro generator: additive changes bump the minor version, a removed or renamed key the major.
+
+* `run`: `run_id`, `vv_commit`, `virgil_pins`, `slurm_job_ids`, `ratio_convention`.
+* `rows[]`, one per group (comparison, case, task, config, threads, package, hardware, variant): `task` (`binary-T1..T3`,
+  `orbit-A`, `orbit-B`, `imaging-<task>`, `alma-<task>`), `comparison`, `case`, `config`, `package` (`virgil`, `pmoired`,
+  `octofitter`, `ehtim`, `mpol`), `variant` (virgil's imaging method row, else null), `package_version`, `hardware`
+  (`cpu`/`gpu`), `device`, `threads`, `threads_held` (true/false; null on GPU), `cpu_over_wall`, `affinity_cores`,
+  `t_warm_median|min|max`, `t_cold_median`, `t_fresh_median` (s; null if not measured), `n_processes`, `n_ok`,
+  `matched_objective` (time-to-target rows: true only if every timed fit reached the common target; null for fixed-work
+  rows), `objective_target`, `objective_reached`, `status`, `flags`, `run`, `script` (repo path of the runner that
+  produced it), `script_repo` (`benjaminpope/virgil-validation`), `script_commit` (the measured vv commit).
+* `comparisons[]`: `id`, `kind`, `task`, `case`, `config`, `basis` (`warm`, `cold`, `fresh`), `numerator` and
+  `denominator` (`package`, `hardware`, `threads`, `variant`), `ratio` = numerator time / denominator time (above 1:
+  virgil faster), `lo`/`hi` (from the warm min-max), `valid`, `why_invalid` (a non-ok row, threads not held, or a
+  time-to-target row that missed the target). Kinds: `other_cpu_over_virgil_cpu` (equal threads; warm, cold, fresh);
+  `other_cpu_over_virgil_gpu` (**the paper's "virgil on GPU against X": X on CPU at 1 thread over virgil on one A100,
+  warm, JIT excluded**); `other_gpu_over_virgil_gpu` (MPoL, which runs on the GPU too); `virgil_cpu_over_virgil_gpu`.
 
 ## Limits (stated in every output)
 

@@ -4,7 +4,8 @@ Driver (BENCH_PYTHON; launches one fresh worker process per row and scores its i
 
     python run_virgil.py gate   --case I-sim-24
     python run_virgil.py run    --case I-sim-24 --task ladder --config matched [--size tiny] [--threads 1]
-    tasks: ladder | per_eval | stop_default | stop_tight | native      (see imaging/cases.yml)
+    tasks: ladder | per_eval | stop_default | stop_tight | native | maxent      (see imaging/cases.yml)
+    python run_virgil.py gate   --case I-sim-24 --regulariser maxent      # MaxEnt gate and the tight-convergence image
 
 Worker (a fresh process under ``/usr/bin/time -l``): ``python run_virgil.py --worker '<json>'``. The conventions are
 those of ``docs/method/ehtim.md``: the same data term and the same ``TSV`` weight mapping as the vv test
@@ -38,7 +39,8 @@ def _tsv(vi, weight, pixel_mas):
 class Problem:
     """Everything virgil needs for one case; built inside the worker (its cost is ``t_load``)."""
 
-    def __init__(self, case):
+    def __init__(self, case, weight=None):
+        """``weight`` None: the matched TV2 problem; a number: the MaxEnt problem (``MaxEntropy(weight)``, flat default)."""
         import jax
 
         jax.config.update("jax_enable_x64", True)  # float64 everywhere (plan section 3)
@@ -55,7 +57,8 @@ class Problem:
         self.start = make_data.start_image(self.npix, self.pixel)
         self.template = self.image(self.start)
         self.priors = vi.image_priors(self.template)
-        self.tsv = _tsv(vi, BETA, self.pixel)
+        # ``self.tsv`` is the problem's regulariser: TSV, or (``weight`` given) MaxEntropy on the unit-flux softmax image
+        self.tsv = _tsv(vi, BETA, self.pixel) if weight is None else vi.MaxEntropy(float(weight), smoothed=False)
 
     def image(self, brightness):
         np = self.np
@@ -86,13 +89,85 @@ def gate_worker(args):
     """Loss values at the common start and at the rendered truth (the neutral scorer compares them)."""
     import numpy as np
 
-    pb = Problem(args["case"])
+    pb = Problem(args["case"], args.get("weight"))
     dataset, npix = make_data.CASES[args["case"]]
     scene = make_data.DATASETS[dataset]["scene"]
     out = {"case": args["case"], "points": {}}
     for name, img in (("start", pb.start), ("truth", make_data.truth_image(scene, npix, pb.pixel))):
         out["points"][name] = pb.loss_at(img)
+    if "converged_run" in args:   # maxent gate: one tight-convergence run, scored by the driver (neutral J)
+        spec = args["converged_run"]
+        t0 = time.perf_counter()
+        res = pb.fit(spec["max_steps"], "lbfgsb", float(spec["gtol"]), spec["memory"])
+        img = np.asarray(res.model.brightness)
+        out["converged"] = {"image": img.tolist(), "steps": int(res.info["steps"]), "converged": bool(res.info["converged"]),
+                            "stop": res.info.get("stop"), "wall_incl_compile": time.perf_counter() - t0}
     return out
+
+
+class record_iterates:
+    """Context manager: every L-BFGS-B iterate of ``fit(method="lbfgsb")`` goes to ``rec`` (``target.IterateRecorder``).
+
+    virgil's L-BFGS-B driver calls ``scipy.optimize.minimize`` with a ``callback(intermediate_result)``; this wraps that
+    function for the duration of the ``with`` so that the callback also records the iterate's stamp and vector. virgil
+    is not edited and its own callback (the time budget) still runs. The recorder's ``t0`` is set by the caller."""
+
+    def __init__(self, rec):
+        self.rec = rec
+
+    def __enter__(self):
+        import scipy.optimize as so
+
+        self.so, self.orig, rec = so, so.minimize, self.rec
+
+        def minimize(*a, **k):
+            inner = k.get("callback")
+
+            def callback(intermediate_result):
+                rec.add(intermediate_result.x)
+                if inner is not None:
+                    return inner(intermediate_result)
+
+            k["callback"] = callback
+            return self.orig(*a, **k)
+
+        so.minimize = minimize
+        return self.rec
+
+    def __exit__(self, *exc):
+        self.so.minimize = self.orig
+        return False
+
+
+def softmax(x):
+    """Unit-flux image of virgil's logits (the pixels of ``Image``: ``softmax(log_brightness)``)."""
+    import numpy as np
+
+    z = np.exp(x - np.max(x))
+    return z / z.sum()
+
+
+def maxent_task(pb, args, sw, images):
+    """Cold fit, then warm repeats, each to the first iterate whose neutral J is at or below each target (``target.run_protocol``)."""
+    import numpy as np
+    import neutral
+    import target
+
+    case = args["case"]
+    d = make_data.load(make_data.CASES[case][0])
+    with sw("t_scorer"):
+        scorer = neutral.ImageScorer(make_data.neutral_data(d, pb.npix, pb.pixel), float(args["weight"]), sign=-1, regulariser="mem")
+    gtol, memory = float(args["gtol"]), args["memory"]
+
+    def fit(max_steps, rec):
+        with record_iterates(rec):
+            rec.t0 = time.perf_counter()
+            res = pb.fit(max_steps, "lbfgsb", gtol, memory)
+            common.block(res.model.brightness)
+        return np.asarray(res.model.brightness), time.perf_counter() - rec.t0, {"steps": int(res.info["steps"])}
+
+    acc, k = target.run_protocol(args, scorer, fit, softmax, sw, images)
+    return acc, {"target_iterate": k}
 
 
 def bench_worker(args):
@@ -114,7 +189,7 @@ def bench_worker(args):
 
         common.enable_jax_cache()  # after the virgil import: uses virgil.enable_compilation_cache
     with sw("t_load"):
-        pb = Problem(args["case"])
+        pb = Problem(args["case"], args.get("weight") if args["task"] == "maxent" else None)
     task, reps = args["task"], int(args["reps"])
     images, accuracy, iterations = [], {}, {}
     method, memory = args.get("method", "lbfgsb"), args.get("memory")
@@ -160,6 +235,8 @@ def bench_worker(args):
             iterations = {"steps": int(res.info["steps"])}
             accuracy.update(converged=bool(res.info["converged"]), stop=res.info.get("stop"),
                             loss=float(res.info["loss"]))
+    elif task == "maxent":
+        accuracy, iterations = maxent_task(pb, args, sw, images)
     elif task == "per_eval":
         import jax
         import jax.numpy as jnp
