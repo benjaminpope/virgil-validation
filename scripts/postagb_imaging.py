@@ -48,7 +48,7 @@ whose chi2 per point is closest to 1, ties broken by the Laplace evidence;
 V^2 and closure-phase errors scaled by kind, gains per telescope and baseline, closure-phase offsets; no bandwidth smearing, which virgil does not support for pixel Images) and
 ``--mean flat`` gives the GaussianField / MultipoleField a flat template inside the support instead of the Gaussian start blob;
 ``--mean core-halo`` gives it two concentric Gaussians fitted to the data with the star (a compact core survives a free f*);
-``--hole-beams F`` sets the hole (the GP's zero window around the star) to F comparison beams; ``compare`` always adds ``ncc_zero_shift_out0.5beam`` and ``..._out1beam`` (r < 0.5 / 1 beam masked out of both images);
+``--mean-fit-noise white`` fits the core-halo mean to the quoted-error data instead of the night-noise data (``_mfnwhite``); ``--hole-beams F`` sets the hole (the GP's zero window around the star) to F comparison beams; ``compare`` always adds ``ncc_zero_shift_out0.5beam`` and ``..._out1beam`` (r < 0.5 / 1 beam masked out of both images);
 ``--length-theta RAD[,RAD]`` pins gp-polar's azimuthal length(s) (``_lt<a>-<b>``); outputs carry ``_vlti`` / ``_flat`` / ``_core-halo`` in their names. ``--noise night`` adds calibration terms shared by the frames of a night
 (``night_noise``; outputs ``_night``), and ``--unbounded`` lifts gp-polar's prior bounds (outputs ``_unbounded``). ``--chrom`` adds a chromatic ring (index linear in radius) and frees the star index
 (design/gp_polar_hyperparameters.md §11; outputs ``_chrom``). ``--binary free|motion|epoch`` frees the secondary and moves the stars against the disc (design §12; outputs ``_bin<mode>``);
@@ -78,6 +78,7 @@ import os
 import pathlib
 import sys
 import time
+import warnings
 from pathlib import Path
 
 os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2")
@@ -401,6 +402,8 @@ def check_options(args):
         raise SystemExit("--min-length-r must be positive (beams)")
     if (comp or geo is not None or getattr(args, "min_length_r", None) is not None) and getattr(args, "strategy", "gp-polar") != "gp-polar":
         raise SystemExit("--companion and --geometry are for --strategy gp-polar only")
+    if getattr(args, "mean_fit_noise", "data") != "data" and getattr(args, "mean", "blob") != "core-halo":
+        raise SystemExit("--mean-fit-noise white changes what --mean core-halo is fitted to: it does nothing without it")
     lt = getattr(args, "length_theta", None)
     if lt is not None and (not lt or min(lt) <= 0):
         raise SystemExit("--length-theta takes positive azimuthal correlation lengths (rad), e.g. 0.5 or 0.25,0.5")
@@ -469,6 +472,8 @@ def option_suffix(args):
         sfx += f"_m{'all' if args.m_max < 0 else args.m_max}"
     if getattr(args, "n_theta", POLAR_N_THETA) != POLAR_N_THETA:
         sfx += f"_nt{args.n_theta}"
+    if getattr(args, "mean_fit_noise", "data") != "data":
+        sfx += f"_mfn{args.mean_fit_noise}"
     if getattr(args, "length_theta", None) is not None:
         sfx += "_lt" + "-".join(f"{v:g}" for v in args.length_theta)
     if getattr(args, "fstar", "free") != "free":
@@ -1336,6 +1341,22 @@ def core_halo_components(data):
     return sorted(comps, key=lambda c: c[1])
 
 
+CORE_FRACTION_WARN = 0.01  # --mean core-halo: a core under this share of the envelope flux means the fit found none (the mean is the old blob)
+
+
+def core_halo_record(components):
+    """The mean fit for ``image.json``: core and halo flux (ratios to the star) and width, and ``core_fraction`` of the envelope flux."""
+    (fc, sc), (fh, sh) = components
+    return dict(core_flux=fc, core_sigma_mas=sc, halo_flux=fh, halo_sigma_mas=sh, core_fraction=fc / (fc + fh))
+
+
+def mean_fit_data(args, data0):
+    """The data ``--mean core-halo`` is fitted to under ``--mean-fit-noise white``: the quoted errors ``data0`` (no frame or night terms),
+    scaled by ``--white``'s (V^2, closure) pair when given."""
+    w = getattr(args, "white", None)
+    return data0 if w is None else data0.with_error_scale({"vis": float(w[0]), "phi": float(w[1])})
+
+
 def core_halo_env(components, npix, scale):
     """The envelope image of ``components`` (``core_halo_components``) on an ``npix`` grid of ``scale`` mas: each Gaussian at its fitted
     share of the envelope flux (centred as the start image's Gaussian is, a width under one pixel taken as one pixel), and the
@@ -1345,8 +1366,9 @@ def core_halo_env(components, npix, scale):
     return Image.from_brightness(b / b.sum(), scale, floor=1e-3, flux=total)
 
 
-def grid_setup(cfg, data, args, rot=0.0):
-    """The paper's pixel grid, the window around the star(s), and the Gaussian start image."""
+def grid_setup(cfg, data, args, rot=0.0, mean_data=None):
+    """The paper's pixel grid, the window around the star(s), and the Gaussian start image. ``mean_data``: what ``--mean core-halo`` is
+    fitted to under ``--mean-fit-noise white`` (``mean_fit_data``); by default it is fitted to ``data``."""
     # the paper's pixel, or the finer of that and a quarter of the comparison beam (lambda_min / 2 B_max), so that the beam spans four pixels or more
     scale = min(cfg["pixel_mas"], compare_beam(data).minor_mas / 4.0) * (4.0 if args.smoke else 1.0)
     fov = cfg["fov_mas"] * (0.5 if args.smoke else 1.0)
@@ -1362,8 +1384,15 @@ def grid_setup(cfg, data, args, rot=0.0):
         env = Image.from_brightness(continue_blob(b0, n_want),start.env.pixel_scale_mas, floor=1e-3, flux=start.env.flux)
         start = System(star=start.star, env=env)
     if getattr(args, "mean", "blob") == "core-halo":  # --mean core-halo: the template is the fitted core plus halo, not one Gaussian
-        comps = core_halo_components(data)
-        print("core-halo mean: " + ", ".join(f"flux {f:.4g} sigma {s:.3g} mas" for f, s in comps), flush=True)
+        white = getattr(args, "mean_fit_noise", "data") == "white" and mean_data is not None
+        comps = core_halo_components(mean_data if white else data)
+        args._core_halo = core_halo_record(comps) | dict(mean_fit_noise="white" if white else "data")
+        print("core-halo mean (fitted to the " + ("white-noise" if white else "run's") + " data): " + ", ".join(f"flux {f:.4g} sigma {s:.3g} mas" for f, s in comps), flush=True)
+        ch = args._core_halo
+        if ch["core_fraction"] < CORE_FRACTION_WARN or ch["halo_sigma_mas"] < 1.5 * ch["core_sigma_mas"]:  # night data: two equal Gaussians, core 7 % at 8.2 mas
+            warnings.warn(f"--mean core-halo: the core holds {100 * ch['core_fraction']:.2g} % of the envelope flux at sigma {ch['core_sigma_mas']:.3g} mas "
+                          f"(halo {ch['halo_sigma_mas']:.3g} mas): the fit found no distinct core (under {100 * CORE_FRACTION_WARN:g} % of the flux, or the "
+                          "widths within 1.5x), so the mean is the single blob", stacklevel=2)
         start = System(star=start.star, env=core_halo_env(comps, start.env.log_brightness.shape[0], float(start.env.pixel_scale_mas)))
     half = start.env.log_brightness.shape[0] * float(start.env.pixel_scale_mas) / 2
     if not args.smoke and half < cfg.get("mask_mas", half) - float(start.env.pixel_scale_mas):  # smoke halves the field on purpose; the saved field and support radii are config values, so check the grid itself
@@ -2220,7 +2249,7 @@ def image_one(args, out, strat):
     geo = resolve_geometry(args, out, cfg, strat)
     t0 = time.time()
     rot = float(geo["pa_deg"]) if strat == "gp-aniso" else 0.0
-    start, support, hole_mas = grid_setup(cfg, data_s, args, rot)
+    start, support, hole_mas = grid_setup(cfg, data_s, args, rot, mean_data=mean_fit_data(args, data0))
     env = Image(start.env.log_brightness, start.env.pixel_scale_mas, support=support, flux=start.env.flux, rotation_deg=rot)
     pix_ = float(env.pixel_scale_mas)  # the pixel actually used (grid_setup may take a finer one than the paper's), not cfg["pixel_mas"]
     print(strat, "grid", env.log_brightness.shape, "pixel", env.pixel_scale_mas, "mas; hole radius", f"{hole_mas:.3f}", "mas;",
@@ -2287,7 +2316,7 @@ def image_one(args, out, strat):
                           fstar_night_v2_chi2=v2_chi2_by_night(model, data_s), fstar_night_v2_chi2_without=v2_chi2_by_night(zero, data_s),
                           fstar_night_prior=dict(zip(("sd_points", "bound_points"), FSTAR_NIGHT_PRIOR[args.target])))
 
-    extra = dict(strategy=strat, noise=args.noise, gp_mean=args.mean, noise_model=None if args.noise == "current" else (NIGHTW if args.noise == "nightw" else effective_noise_widths(cfg, getattr(args, "white", None)) | ((white_file_night(args) or night_widths(cfg)) if args.noise == "night" else {})), error_scale=s, rotation_deg=rot, hole_mas=hole_mas, hole_rule="max(lambda_min/(2 B_max), UD diameter)",
+    extra = dict(strategy=strat, noise=args.noise, gp_mean=args.mean, core_halo=getattr(args, "_core_halo", None), noise_model=None if args.noise == "current" else (NIGHTW if args.noise == "nightw" else effective_noise_widths(cfg, getattr(args, "white", None)) | ((white_file_night(args) or night_widths(cfg)) if args.noise == "night" else {})), error_scale=s, rotation_deg=rot, hole_mas=hole_mas, hole_rule="max(lambda_min/(2 B_max), UD diameter)",
                  n_blanked=int((~support).sum()), star_index=cfg.get("img_star_index", -4.0), ud_fixed_mas=cfg["ud_fix"],
                  bound_warnings=bound_w,
                  sec_treatment=("PMOIRED position/flux prior, index fixed at the paper's SIND2, no window inside the primary hole"
@@ -3433,6 +3462,9 @@ def main():
     p.add_argument("--mean", default="blob", choices=("blob", "flat", "core-halo"),
                    help="GaussianField / MultipoleField mean: the Gaussian start blob, flat inside the support, or core-halo (two concentric "
                         "Gaussians fitted to the data with the star, so a compact core survives a free f*); written as ..._flat / ..._core-halo")
+    p.add_argument("--mean-fit-noise", default="data", choices=("data", "white"),
+                   help="--mean core-halo: fit the mean to the run's own data (default; under --noise night that is the night-noise data), or to the white-noise "
+                        "version, the quoted errors scaled by --white when given (the GP itself still runs under --noise); written as ..._mfnwhite")
     p.add_argument("--length-theta", type=lambda t: tuple(float(x) for x in t.split(",")), default=None, metavar="RAD[,RAD]",
                    help="gp-polar: pin the azimuthal correlation length(s) of the evidence grid (rad), no extension; written as ..._lt<a>-<b>")
     p.add_argument("--cold", action="store_true", help="never warm-start the scene parameters from an earlier <target>_image.json")
