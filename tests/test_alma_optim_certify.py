@@ -530,3 +530,56 @@ def test_the_s3_gate_passes_only_when_the_production_method_wins_tier_b(tmp_path
     empty.mkdir()
     with pytest.raises(SystemExit):
         gate(empty, "newton_cg")  # no tier B yet: S3 does not start
+
+
+def _free_nuisance_problem():
+    """The toy at 64^2 with gains and offsets both free (tier B): three nuisance values, the offsets' site shaped (n_free_obs, 2) as on the real data."""
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    import virgil_bridge.alma as va
+    import virgil_bridge.alma_lambda as vl
+
+    import pathlib
+    import tempfile
+
+    cols, path = toy_columns(), pathlib.Path(tempfile.mkdtemp())
+    for d in np.unique(cols["ddid"]):
+        s = cols["ddid"] == d
+        np.savez(path / f"ddid_{d:02d}.npz", **{k: (v[s] if k not in ("ddid", "obsid") else int(v[s][0])) for k, v in cols.items()})
+    data = va.load_dir(path)
+    ref, _ = vl.reference_obs(data)
+    prob = ac.build_s2_problem(data, npix=NPIX, pixel_mas=PIX, flux=FLUX_JY, ref_obs=ref, gains=True, offsets=True, max_offset_mas=20.0)
+    return path, prob, ac.VirgilObjective(prob, 20.0, free=tuple(prob.nuisance.defaults()))
+
+
+@pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
+def test_the_free_nuisance_bounds_are_flat_per_value_and_every_joint_method_runs(virgil_chain):
+    """Tier B crashed on OzSTAR in ``theta_bounds`` (the offsets' prior bound has shape (n_obs, 2), the slice is flat). The bounds must match ``theta``, and the three tier-B methods run joint."""
+    _, prob, obj = _free_nuisance_problem()
+    lo, hi = obj.theta_bounds()
+    assert lo.shape == hi.shape == obj.theta.shape and obj.theta.size == 3 and obj._shapes["cal.offset"] == (1, 2)
+    assert lo[0] == 1e-3 and np.isinf(hi[0]) and np.all(lo[1:] == -20.0) and np.all(hi[1:] == 20.0)
+    for m in ("newton_cg", "lbfgsb_newton", "mirror_accel"):
+        res = ao.run(m, obj, obj.flat(), budget_s=4.0, joint_rounds=2)
+        assert res.reason == "budget" and res.theta.shape == (3,) and np.all(res.theta[1:] >= -20.0) and np.all(res.theta[1:] <= 20.0), (m, res.reason, res.theta)
+
+
+@pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
+def test_tier_b_reference_run_score_and_summary_run_end_to_end_with_gains_and_offsets_free(virgil_chain, tmp_path, monkeypatch):
+    """The driver's tier-B chain on the toy, as the cluster runs it: ``reference --tier B`` (two families polished jointly), a short ``run`` and its ``score`` for each of the three tier-B methods,
+    then ``summary``. Budgets are seconds, so nothing certifies; the point is that no stage of the free-nuisance path raises and every stage writes what the next one reads."""
+    path, _, _ = _free_nuisance_problem()
+    drv = _s2_driver()
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    common = ["--data", str(path), "--out", str(tmp_path), "--w0", "20", "--budget", "4", "--snap-every", "1"]
+    drv.main(["reference", "--tier", "B", "--weight-mult", "30", *common])
+    assert (tmp_path / "reference_B_w30.npz").exists()
+    for m in ("newton_cg", "lbfgsb_newton", "mirror_accel"):
+        name = f"B_{m}_w30_flat"
+        drv.main(["run", "--tier", "B", "--method", m, "--weight-mult", "30", "--name", name, *common])
+        drv.main(["score", "--tier", "B", "--run", name, "--weight-mult", "30", *common])
+        assert (tmp_path / name / "scores.json").exists() and (tmp_path / name / "final.npz").exists()
+    drv.main(["summary", "--out", str(tmp_path)])
+    assert "B_newton_cg_w30_flat" in (tmp_path / "summary.md").read_text()
