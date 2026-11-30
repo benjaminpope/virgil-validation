@@ -278,5 +278,19 @@ def read_json(path):
     return json.loads(Path(path).read_text())
 
 
+def save_final_image(path, f, problem, *, code, wall_s, steps):
+    """The code's final full-field image as ``final_image.npz``, for figures (it travels with the run's json; the snapshots stay node-local).
+
+    ``image`` is pixel flux in Jy/pixel, shape (npix, npix), virgil's layout: row 0 North, column 0 East, so pixel (r, c) sits
+    ``(phase_centre_pix - c) * pixel_mas`` East and ``(phase_centre_pix - r) * pixel_mas`` North of the visibilities' phase centre,
+    with ``phase_centre_pix = (npix - 2) / 2`` (virgil's half-pixel map, as ``exact_vis``). The phase centre is the measurement set's
+    phase direction (the ddid npz carry no RA/Dec)."""
+    img = np.asarray(f, float).reshape(problem.npix, problem.npix)
+    np.savez_compressed(path, image=img, unit="Jy/pixel", npix=problem.npix, pixel_mas=problem.pixel_mas, phase_centre_pix=(problem.npix - 2) / 2.0,
+                        layout="row 0 North, column 0 East; offset East = (phase_centre_pix - col) * pixel_mas, North = (phase_centre_pix - row) * pixel_mas",
+                        phase_centre="the measurement set's phase direction (IMLup_continuum.ms)", code=code, wall_s=float(wall_s), steps=int(steps),
+                        flux_jy=float(img.sum()), lam_m=float(problem.lam_m))
+
+
 def write_json(path, obj):
     Path(path).write_text(json.dumps(obj, indent=1, default=float) + "\n")

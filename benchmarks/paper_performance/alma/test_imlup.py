@@ -136,6 +136,21 @@ def test_exact_vis_zero_baseline_is_total_flux():
     assert v[0].real == pytest.approx(f.sum()) and abs(v[0].imag) < 1e-12
 
 
+def test_final_image_phase_centre_matches_exact_vis(tmp_path):
+    """A point source at the recorded phase-centre pixel has zero visibility phase on every baseline (the convention ``exact_vis`` uses)."""
+    prob = lib.Problem(npix=16, pixel_mas=25.0, n_vis=1, tiny=True)
+    f = np.zeros((16, 16))
+    lib.save_final_image(tmp_path / "final_image.npz", f, prob, code="virgil", wall_s=1.0, steps=3)
+    z = np.load(tmp_path / "final_image.npz")
+    c = float(z["phase_centre_pix"])
+    assert z["image"].shape == (16, 16) and int(z["npix"]) == 16 and float(z["pixel_mas"]) == 25.0 and c == 7.0
+    f[int(c), int(c)] = 0.3
+    rng = np.random.default_rng(0)
+    u, v = rng.normal(0, 1e6, 20), rng.normal(0, 1e6, 20)
+    vis = lib.exact_vis(f, u, v, 16, 25.0)
+    assert np.allclose(vis, 0.3, atol=1e-12)
+
+
 # ---- rows -----------------------------------------------------------------------------------------------------------
 
 
@@ -224,6 +239,7 @@ def test_virgil_tiny_run_and_score(tmp_path):
     run.main(["--code", "virgil", "--device", "cpu", "--tiny", "--max-time", "6", "--snap-every", "0.5", "--out", str(out), "--start-flux", "0.2"])
     rj = lib.read_json(out / "virgil" / "run.json")
     assert rj["steps"] > 0 and rj["n_snapshots"] >= 2 and rj["t_compile"] >= 0
+    assert np.load(out / "virgil" / "final_image.npz")["image"].shape == (32, 32)
     rows = tmp_path / "rows"
     run.main(["--score", "--device", "cpu", "--out", str(out), "--target", "1e30", "--rows-dir", str(rows)])
     row = json.loads(next(rows.glob("alma__IM-Lup__virgil__*.json")).read_text())
@@ -239,3 +255,4 @@ def test_mpol_tiny_run(tmp_path):
     z = np.load(sorted((out / "mpol" / "snaps").glob("snap_*.npz"))[0])
     assert z["f"].shape == (32, 32) or z["f"].size == 32 * 32
     assert float(z["f"].sum()) == pytest.approx(0.2, rel=1e-4)
+    assert np.load(out / "mpol" / "final_image.npz")["image"].shape == (32, 32)

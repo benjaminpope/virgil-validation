@@ -59,6 +59,9 @@ Three processes, run phase per code in its own environment (the MPoL env has no 
 
     $MYFRED/.conda/envs/virgil/bin/python run_imlup.py --score --device gpu --out $RUN
 
+Each run phase also writes `$RUN/<code>/final_image.npz`, the code's last iterate for figures: `image` (Jy/pixel, npix², row 0 North, column 0 East),
+`pixel_mas`, `npix` and `phase_centre_pix = (npix - 2) / 2`, the pixel at the measurement set's phase direction (virgil's half-pixel map, as `exact_vis`).
+
 `--device cpu` exists for both (CPU rows are not the paper's). Repeat runs: `--target-file $RUN/target.json` keeps the target fixed.
 `--tiny` makes a 32^2 synthetic set (64^2 decimated from `--data`) and defaults `--lam-m` to 1e-4; used by the tests and smoke runs.
 

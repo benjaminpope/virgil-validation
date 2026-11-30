@@ -192,6 +192,7 @@ def run_virgil(args, problem, data_dir, out):
                snap_every=args.snap_every, flux_ref=flux, weight_w=obj.weight, const_skilling_to_mpol=obj.const, size="tiny" if args.tiny else "full",
                versions=versions(("virgil-astro", "jax", "jaxlib", "numpy", "scipy")), provenance=common.provenance(), args=vars(args),
                what_is_timed="the optimiser loop (Meter clock) from the first accepted-step bookkeeping of the timed run; jit compile, data read, Toeplitz precompute and snapshot writing are outside")
+    lib.save_final_image(d / "final_image.npz", res.f, problem, code="virgil", wall_s=res.wall, steps=res.steps)
     lib.write_json(d / "run.json", run)
     say(f"virgil: {res.reason} after {res.wall:.1f} s, {res.steps} steps, {res.geq} gradient-equivalents, {len(res.snapshots)} snapshots; compile {run['t_compile']:.1f} s; wrote {d}")
     return run
@@ -343,6 +344,7 @@ def run_mpol(args, problem, data_dir, out):
                versions=versions(("torch", "mpol", "torchkbnufft", "numpy")), provenance=common.provenance(extra_packages=("torch", "mpol", "torchkbnufft")), args=vars(args),
                what_is_timed="the AdamW loop (device-synchronised clock) after the warm-up steps and the reset to the flat start; data read, upload, model build and snapshot "
                              "writing are outside, the data are resident on the device (the example's DataLoader is not timed)")
+    lib.save_final_image(d / "final_image.npz", mpol_image(bcube, problem), problem, code="mpol", wall_s=wall, steps=step)
     lib.write_json(d / "run.json", run)
     say(f"mpol: {step} steps ({epoch} epochs) in {wall:.1f} s, {len(snaps)} snapshots; wrote {d}")
     return run
