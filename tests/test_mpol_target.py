@@ -58,7 +58,7 @@ def layout_of(target):
     return mt.build_layout(target, dict(enumerate(OBS_OF_DDID[target])))
 
 
-@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="reference")
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
 @pytest.mark.parametrize("target", sorted(OBS_OF_DDID))
 def test_layout_matches_the_table_and_the_example_for_imlup(target):
     lay = layout_of(target)
@@ -70,7 +70,7 @@ def test_layout_matches_the_table_and_the_example_for_imlup(target):
         assert mt._literal(lay).replace(" ", "") == mt.IMLUP_DICT_TEXT.replace(" ", "")
 
 
-@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="control")
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
 def test_layout_refuses_a_measurement_set_that_disagrees():
     good = dict(enumerate(OBS_OF_DDID["rulup"]))
     with pytest.raises(ValueError, match="4 and 16|has 3 EBs"):
@@ -89,7 +89,7 @@ SNIPPET_EXPORT = f"    {mt.EXPORT_LINE}\n    other = 1\n"
 SNIPPET_SGD = f"    {mt.SGD_LINE}\n    model = Net(coords, obsid_dict=obsid_dict, {mt.SGD_NET_TAIL}\n"
 
 
-@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="reference")
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
 def test_patch_replaces_each_literal_once_and_nothing_else():
     lay = layout_of("hd163296")
     ex = mt.patch_export_source(SNIPPET_EXPORT, lay)
@@ -155,7 +155,7 @@ def test_net_nuisance_layout_fixes_the_reference_eb(target):
     assert out.stdout.strip().endswith("ok")
 
 
-@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="reference")
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
 def test_worker_task_carries_the_layout_and_the_reference_eb():
     lay = layout_of("as209")
     t = mt.worker_task("objective_full", lay, "/ex", "/c.pt", asdf="/a.asdf")
@@ -165,7 +165,7 @@ def test_worker_task_carries_the_layout_and_the_reference_eb():
         mt.worker_task("asdf_vs_npz", lay, "/ex", "/c.pt")
 
 
-@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="reference")
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
 def test_summary_reports_every_ddid_the_deviations_and_the_stage_times(tmp_path):
     lay = layout_of("hltau_b6")
     lay.update(columns=["DATA"], ms="x.ms")
