@@ -652,13 +652,50 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):
             return
 
 
-def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, joint_rounds=20, clock=time.perf_counter, **options):
+class NuisanceAccel:
+    """Anderson acceleration of the nuisance block of a joint (tier-B) run. Alternating an image method with a damped Newton step on the nuisances is a fixed-point iteration whose ratio is near 1 along
+    the gain-flux degeneracy (job 22109278: the nuisance decrement fell 0.81x per 30 s slice, identically for every image method, and no tier-B run certified). ``step`` does the Newton step, then replaces
+    the new nuisances by the Anderson combination (memory ``m``) of the last steps' ``theta + r`` (``r`` the step taken), clipped to ``theta_bounds()``; the extrapolation is at most ``max_stretch``
+    times the plain step, and the history restarts when a step is 10x longer than the shortest recent one (the image moved) or the combination is not finite."""
+
+    def __init__(self, m=6, max_stretch=50.0):
+        self.m, self.max_stretch, self.hist = m, max_stretch, []
+
+    def step(self, obj, f, max_steps=3):
+        th = np.array(obj.theta, float)
+        newton_nuisance(obj, f, max_steps=max_steps)
+        plain = np.array(obj.theta, float)
+        r = plain - th
+        nr = float(np.linalg.norm(r))
+        if self.hist and nr > 10 * min(float(np.linalg.norm(h[1])) for h in self.hist):
+            self.hist = []
+        self.hist = (self.hist + [(th, r)])[-(self.m + 1):]
+        if len(self.hist) < 2 or nr == 0.0:
+            return
+        R = np.array([h[1] for h in self.hist])
+        T = np.array([h[0] + h[1] for h in self.hist])
+        gam = np.linalg.lstsq((R[1:] - R[:-1]).T, R[-1], rcond=None)[0]
+        new = T[-1] - (T[1:] - T[:-1]).T @ gam
+        if not np.all(np.isfinite(new)):
+            self.hist = []
+            return
+        if np.linalg.norm(new - th) > self.max_stretch * nr:  # cap the stretch along the step
+            new = th + (new - th) * (self.max_stretch * nr / np.linalg.norm(new - th))
+        lo, hi = obj.theta_bounds() if hasattr(obj, "theta_bounds") else (None, None)
+        if lo is not None:
+            new = np.clip(new, lo, hi)
+        obj.set_theta(new)
+
+
+def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, joint_rounds=20, clock=time.perf_counter, accel=True, **options):
     """Run method ``name`` from ``f0`` on ``obj`` with its own stop disabled; ``RunResult``. A joint objective (one with ``nuisance_gh`` and a non-empty ``theta``) alternates the method
-    for ``budget_s / joint_rounds`` with dense Newton steps on the nuisances (tier B). ``options`` override ``DEFAULTS[name]``."""
+    for ``budget_s / joint_rounds`` with dense Newton steps on the nuisances (tier B), Anderson-accelerated across the slices (``NuisanceAccel``; ``accel`` a ``NuisanceAccel`` to carry the history
+    across calls, ``False`` for the plain step). ``options`` override ``DEFAULTS[name]``."""
     opts = {**DEFAULTS.get(name, {}), **options}
     meter = Meter(obj, budget_s=budget_s, snap_every=snap_every, out=out, max_steps=max_steps, clock=clock)
     f = np.array(f0, float)
     joint = obj.theta.size > 0 and hasattr(obj, "nuisance_gh")
+    acc = accel if isinstance(accel, NuisanceAccel) else (NuisanceAccel() if accel else None)
     reason = "budget"
     try:
         if not joint:
@@ -679,8 +716,11 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
                 if meter.last is not None:
                     f = meter.last
                 t1 = meter.elapsed()
-                newton_nuisance(obj, f)
+                acc.step(obj, f) if acc is not None else newton_nuisance(obj, f)
                 reserve = max(reserve, 2.0 * (meter.elapsed() - t1))
+                meter.accept(f)
+            if acc is not None:  # the extrapolated nuisances are a guess at the joint optimum: end on the plain Newton step at the final image, so the returned point is stationary in the nuisances
+                newton_nuisance(obj, f)
                 meter.accept(f)
     except Budget:
         pass
