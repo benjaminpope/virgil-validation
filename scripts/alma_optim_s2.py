@@ -242,7 +242,9 @@ def reference_stem(tier, mult):
     return f"reference_{tier}_w{mult}"
 
 
-POLISH_MARGIN = 0.1  # tier B's polish stops at a tenth of the certificate's decrement threshold, for both blocks; the certificate itself (both_certified) is unchanged
+POLISH_MARGIN = 0.1  # tier B's polish: first target a tenth of the certificate's decrement threshold ...
+AGREE_D = 1e-8  # ... and at most this (the reference's agreement test is |dJ| < 1e-6, and J - J* ~ D: a looser stop leaves the two families' J apart, job 22082923)
+POLISH_STAGES = 5  # then, until evaluate(f, theta)["certified"] holds, the target falls tenfold per stage, within --polish-budget seconds
 
 
 def _same_weight(z, obj, path):
@@ -251,21 +253,88 @@ def _same_weight(z, obj, path):
         raise SystemExit(f"{pathlib.Path(path).name} was made at w = {float(z['w']) if 'w' in z.files else 'unrecorded'}, this run has w = {obj.weight:g}: refusing to use it (--force refits; remove it for --combine)")
 
 
+ANDERSON_M, ALT_ITERS = 6, 40
+
+
+def _alternate(ao, ac, obj, f, tol):
+    """Tier B's joint polish at decrement target ``tol``: the map G(theta) = (polish the image at theta, then one damped Newton step on the nuisances), iterated to its fixed point, which is a point
+    stationary in both blocks. Plain alternation converges linearly with a ratio near 1 along the gain-flux degeneracy (the nuisance decrement fell 0.5x per 6 rounds: job 22082923 never certified), so the
+    iteration is Anderson-accelerated (memory ``ANDERSON_M``, residual = the step G(theta) - theta, restarted if the nuisance decrement rises tenfold) and clipped to ``theta_bounds()``.
+    Ends when the nuisance decrement is below ``tol`` and the image needed no round, or after ``ALT_ITERS`` iterations. Returns ``(f, rounds)``."""
+    f, k = ao.polish(obj, f, decrement_tol=tol)
+    lo, hi = obj.theta_bounds() if hasattr(obj, "theta_bounds") else (None, None)
+    hist, best = [], np.inf
+    for _ in range(ALT_ITERS):
+        th = np.array(obj.theta, float)
+        ao.newton_nuisance(obj, f, max_steps=1)
+        g_th = np.array(obj.theta, float)
+        r = g_th - th
+        hist.append((th, r))
+        hist = hist[-(ANDERSON_M + 1):]
+        if len(hist) > 1:  # min || sum a_i r_i || s.t. sum a_i = 1, by the differences of the residuals
+            R = np.array([h[1] for h in hist])
+            dR = (R[1:] - R[:-1]).T
+            gam = np.linalg.lstsq(dR, R[-1], rcond=None)[0]
+            T = np.array([h[0] + h[1] for h in hist])
+            new = T[-1] - (T[1:] - T[:-1]).T @ gam
+        else:
+            new = g_th
+        if lo is not None:
+            new = np.clip(new, lo, hi)
+        if not np.all(np.isfinite(new)):
+            new, hist = g_th, []
+        obj.set_theta(new)
+        f, k2 = ao.polish(obj, f, decrement_tol=tol)
+        k += k2
+        Dn, _ = ac.nuisance_decrement(obj, f)
+        if k2 == 0 and Dn < tol:
+            break
+        if Dn > 10 * best:
+            hist = []
+        best = min(best, Dn)
+    return f, k
+
+
+def _polish_to_certificate(ao, ac, obj, f, budget_s):
+    """Tier B: polish until the evaluator certifies ``(f, theta)`` (all four tests of ``Evaluator.evaluate``, the stage's own test, not a fraction of one of them) at a decrement target of at most
+    ``AGREE_D``; the target falls tenfold after each uncertified stage, for at most ``POLISH_STAGES`` stages or ``budget_s`` seconds. Returns ``(f, rounds, record)``; an uncertified record is kept
+    (and fails ``both_certified`` at the combine, which is unchanged)."""
+    ev = ac.Evaluator(obj)
+    t0, k = time.time(), 0
+    tol = min(POLISH_MARGIN * ac.decrement_threshold(obj.weight), AGREE_D)
+    for stage in range(POLISH_STAGES):
+        f, k2 = _alternate(ao, ac, obj, f, tol)
+        k += k2
+        rec = ev.evaluate(f)
+        say(f"  polish stage {stage} (target D {tol:.1e}): D {rec['decrement']:.3g} / {rec['decrement_threshold']:.3g}, nuisance D {rec['nuisance_decrement']:.3g}, kkt_w {rec['kkt_w']:.3g}, "
+            f"tests {rec['tests']}, certified {rec['certified']}, {time.time() - t0:.0f} s")
+        if rec["certified"] or time.time() - t0 > budget_s:
+            break
+        tol *= 0.1
+    return f, k, rec
+
+
 def _fit_and_polish(args, obj, mult, m, out):
-    """One reference family at one weight: ``ao.run`` at 3x the budget, then the polish (tier B: image and nuisances together, stopped on the certificate's own decrements, at most
-    6 alternations). Resumable: ``<stem>_<m>_fit.npz`` (the run's end) and ``<stem>_<m>_polished.npz`` (the result) are written as soon as they exist and read back if present, so a job killed
-    in the polish does not redo the run, and a finished family is not redone (``--force`` redoes it). Returns ``(f, theta)``."""
+    """One reference family at one weight: ``ao.run`` at 3x the budget, then the polish (tier B: image and nuisances together until the evaluator certifies the point, ``_polish_to_certificate``).
+    Resumable: ``<stem>_<m>_fit.npz`` (the run's end) and ``<stem>_<m>_polished.npz`` (the result, with ``certified``) are written as soon as they exist. A rerun reads the polished file back: a
+    certified one is final; an uncertified one (or one from before ``certified`` was recorded) is polished further, never refitted; else the fit is warm-started; ``--force`` redoes it all.
+    Returns ``(f, theta)``."""
     import virgil_bridge.alma_certify as ac
     import virgil_bridge.alma_optim as ao
 
     stem = f"{reference_stem(args.tier, mult)}_{m}"
     done, fitf = out / f"{stem}_polished.npz", out / f"{stem}_fit.npz"
+    k0 = 0
     if done.exists() and not args.force:
         z = np.load(done)
         _same_weight(z, obj, done)
-        say(f"reference {args.tier} w{mult} {m}: already polished ({int(z['rounds'])} Newton rounds, {str(z['reason'])}); skipping")
-        return z["f"], z["theta"]
-    if fitf.exists() and not args.force:
+        if "certified" in z.files and bool(z["certified"]):
+            say(f"reference {args.tier} w{mult} {m}: already polished and certified ({int(z['rounds'])} Newton rounds); skipping")
+            return z["f"], z["theta"]
+        f, reason, wall, k0 = z["f"], str(z["reason"]), float(z["wall"]), int(z["rounds"])
+        obj.set_theta(z["theta"])
+        say(f"reference {args.tier} w{mult} {m}: polished but not certified: polishing further (no refit)")
+    elif fitf.exists() and not args.force:
         z = np.load(fitf)
         _same_weight(z, obj, fitf)
         f, reason, wall = z["f"], str(z["reason"]), float(z["wall"])
@@ -276,21 +345,16 @@ def _fit_and_polish(args, obj, mult, m, out):
         f, reason, wall = res.f, res.reason, res.wall
         obj.set_theta(res.theta)
         np.savez(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall, w=obj.weight)
-    joint_ref = bool(np.size(obj.theta))
-    tol = POLISH_MARGIN * ac.decrement_threshold(obj.weight) if joint_ref else None
-    f, k = ao.polish(obj, f, decrement_tol=tol)
-    if joint_ref:  # alternate until the nuisance block and the image are both stationary at the tolerance
-        for _ in range(6):
-            th0 = np.array(obj.theta, float)
-            ao.newton_nuisance(obj, f, max_steps=10)
-            f, k2 = ao.polish(obj, f, decrement_tol=tol)
-            k += k2
-            Dn, _ = ac.nuisance_decrement(obj, f)
-            if (k2 == 0 and Dn < tol) or np.max(np.abs(np.array(obj.theta, float) - th0)) < 1e-9:
-                break
+    certified = False
+    if np.size(obj.theta):
+        f, k, rec = _polish_to_certificate(ao, ac, obj, f, args.polish_budget)
+        certified = bool(rec["certified"])
+    else:
+        f, k = ao.polish(obj, f)
+    k += k0
     theta = np.array(obj.theta, float)
-    np.savez(done, f=f, theta=theta, rounds=k, reason=reason, wall=wall, w=obj.weight)
-    say(f"reference {args.tier} w{mult} {m}: {reason} {wall:.0f} s, polished in {k} Newton rounds")
+    np.savez(done, f=f, theta=theta, rounds=k, reason=reason, wall=wall, w=obj.weight, certified=certified)
+    say(f"reference {args.tier} w{mult} {m}: {reason} {wall:.0f} s, polished in {k} Newton rounds, certified {certified}")
     return f, theta
 
 
@@ -336,8 +400,12 @@ def cmd_reference(args):
         ev.set_reference(fb, tb)
         agree, dJ, dist = ac.reference_agreement(ev, fa, fb, ta, tb)
         rec = dict(methods=[ma, mb], tier=args.tier, weight_mult=mult, w=obj.weight, agree=agree, dJ=dJ, image_distance=dist, status="ok" if agree else "failed", provenance=ac.provenance())
-        certified = [bool(ev.evaluate(f_, t_)["certified"]) for f_, t_ in ((fa, ta), (fb, tb))]  # two methods stalled at the same uncertified point would "agree"
+        recs = [ev.evaluate(f_, t_) for f_, t_ in ((fa, ta), (fb, tb))]  # two methods stalled at the same uncertified point would "agree"
+        certified = [bool(r["certified"]) for r in recs]
+        family_tests = [dict(tests=r["tests"], decrement=r["decrement"], nuisance_decrement=r["nuisance_decrement"], kkt_w=r["kkt_w"], res_hi=r["res_hi"], res_mid=r["res_mid"], res_low=r["res_low"],
+                             want_grow=r["want_grow"], zero_violation=r["zero_violation"], cg=r["cg"]) for r in recs]  # which test fails, in the json
         rec["both_certified"] = certified
+        rec["family_tests"] = family_tests
         agree = bool(agree and all(certified))
         rec.update(agree=agree, status="ok" if agree else "failed")
         if agree:
@@ -457,6 +525,7 @@ def main(argv=None):
     p.add_argument("--methods", default="lbfgsb_newton,newton_cg", help="the reference's two families (reference stage)")
     p.add_argument("--weight-mult", type=int, choices=WEIGHT_MULTS, default=None, help="run/score: the weight multiplier (default 1); reference: both weights unless given")
     p.add_argument("--combine", action="store_true", help="reference: only combine the two families' finished _polished.npz files (agreement and the reference), no fitting")
+    p.add_argument("--polish-budget", type=float, default=4 * 3600.0, help="reference, tier B: wall-clock seconds after which the polish stops starting new stages (default 4 h)")
     p.add_argument("--force", action="store_true", help="reference: redo a family even if its _fit/_polished files exist")
     p.add_argument("--tier", choices=("A", "B"), default="A")
     p.add_argument("--start", choices=("flat", "gaussian"), default="flat")

@@ -611,11 +611,24 @@ def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, t
     monkeypatch.setattr(drv, "NPIX", NPIX)
     monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
     drv.main(["reference", "--methods", "lbfgsb_newton", *common])
+    pf = tmp_path / "reference_B_w30_lbfgsb_newton_polished.npz"
+    z = dict(np.load(pf))
+    assert "certified" in z and "w" in z
     calls = []
     monkeypatch.setattr(aomod, "run", lambda *a, **k: calls.append("run"))
     monkeypatch.setattr(aomod, "polish", lambda *a, **k: calls.append("polish"))
-    drv.main(["reference", "--methods", "lbfgsb_newton", *common])  # finished: neither run nor polish
+    np.savez(pf, **{**z, "certified": True})
+    drv.main(["reference", "--methods", "lbfgsb_newton", *common])  # finished and certified: neither run nor polish
     assert calls == []
+    np.savez(pf, **{**z, "certified": False})  # uncertified (or a file from before the flag): polished further, never refitted
+    monkeypatch.undo()
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    monkeypatch.setattr(aomod, "run", no_run)
+    drv.main(["reference", "--methods", "lbfgsb_newton", *common])
+    monkeypatch.undo()
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
     monkeypatch.undo()
     monkeypatch.setattr(drv, "NPIX", NPIX)
     monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
@@ -641,3 +654,20 @@ def test_polish_stops_on_the_decrement_tolerance(problem):
     f, k = ao.polish(obj, obj.flat(), rounds=60, decrement_tol=1e-3 * D0)
     assert 0 < k < 60
     assert ac.newton_decrement(obj, f, obj.value_grad(f)[1])[0] < 1e-2 * D0
+
+
+@pytest.mark.parametrize("gain_true", [1.0, 1.15])  # 1.15: the gain-flux degeneracy that plain alternation crawls along (nuisance decrement 0.5x per stage)
+def test_the_tier_b_polish_runs_until_the_evaluator_certifies_it(monkeypatch, gain_true):
+    """``_polish_to_certificate`` tightens its decrement target stage by stage and stops at the first certified point (the evaluator's own test), or at its budget with the record uncertified."""
+    drv = _s2_driver()
+    obj, _ = toy(seed=3, gain=1.0, gain_true=gain_true)
+    f0, _ = ao.polish(obj, obj.flat(), rounds=2)  # nowhere near converged
+    stages = []
+    real = drv._alternate
+    monkeypatch.setattr(drv, "_alternate", lambda ao_, ac_, o, f, tol: (stages.append(tol), real(ao_, ac_, o, f, tol))[1])
+    f, k, rec = drv._polish_to_certificate(ao, ac, obj, f0, budget_s=1e9)
+    assert rec["certified"] and stages[0] <= drv.AGREE_D
+    assert all(b <= a for a, b in zip(stages, stages[1:]))
+    stages.clear()
+    f1, k1, rec1 = drv._polish_to_certificate(ao, ac, obj, f0, budget_s=0.0)  # no time: one stage, whatever it reached
+    assert len(stages) == 1
