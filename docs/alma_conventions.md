@@ -368,6 +368,16 @@ virgil's `design/radio_imaging_innovations.md` records every radio-imaging metho
 | B6, float32 linear-δV loss | derived, experimental | virgil has no code yet: the method (V = V_ref + F(I_ref expm1(z − z_ref))) is checked alone, float32 against float64 to 1e-6 of the sum of absolute terms | Higham 2002 (doi:10.1137/1.9780898718027) |
 | B4, coarse-to-fine uv cut | experimental | none yet (listed in `trust/not_covered.md`) | none |
 
+**Toeplitz χ² acceptance (virgil 0.4.2 gate G2, [vv#202](https://github.com/benjaminpope/virgil-validation/pull/202)).** The re-examination
+re-judges the Toeplitz χ² from first principles under criteria pre-registered and hashed before any run (`design/toeplitz_reexam_042.md` and
+`.yml`; reference `crosscheck.radio_exact`, numpy only; four held-out scenes; absolute worst-case round-off bounds with no tuned factor).
+The old runs never passed every criterion at once (19063376 NOT ACCEPTED on gradient and memory; 19078265 NOT ACCEPTED on speed-up), and under
+these criteria they are INCOMPLETE. Under the new criteria the only run recorded in the design note's change log is 19551312 (A100, vv
+`b6249ca65ccc6b32d36fa79cb9818d3825120f06`, virgil `05e50c28f0945dcd265f9a895db71bc22eff4a9b`): **Tier I ran, 158 rows, 0 FAIL, worst error/tolerance
+2.5e-4; Tier II crashed before any row (job-snapshot and registration faults, since fixed), so there is no verdict.** The change log records
+no ACCEPTED verdict for any virgil commit, and a run at one commit is never combined with another. The verdict for the 0.4.2 release commit is
+therefore not recorded here.
+
 **The entropy metric is w·b·(1 − b), not w·b.** The register and `gauss_newton_diag`'s docstring write the diagonal on entropy pixels as `weight * b`. Through the unit-sum softmax the Skilling–Bryan metric `weight Σ db²/b` has diagonal `weight * b * (1 − b)`, which is what virgil returns (to 1e-15). The two agree for b ≪ 1, as for any image of many pixels; the test pins the exact form (finding F23 in the ledger).
 
 ## Part 8. Speed comparison of virgil with MPoL

@@ -1016,27 +1016,16 @@ def _tiny_statistics_only_runs(tmp_path):
     "virgil.detection.DetectionMC",
     "virgil.detection.injection_recovery",
     roots=["mathematics"],
-    kind="finding",
-    headline="max_snr_fap_on_nan_draws",
+    headline="max_snr_queries_raising",
     tier="B",
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "F32: on an uncertainty=False run every max_snr is NaN, yet false_alarm_probability, threshold and completeness "
-        "return a finite 1/(n+1), (nan, nan) and 0.0 instead of raising ValueError, so a significance "
-        "statistic that was never computed reads as 'no detection'."
-    ),
-)
 def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
-    """F32 (a): max_snr is documented NaN on an ``uncertainty=False`` run; querying it
-    must raise rather than return a value built from NaNs (expected: ValueError;
-    virgil returns FAP = 1/(n_null+1))."""
+    """F32 (a), fixed in virgil 0.4.2: max_snr is documented NaN on an ``uncertainty=False`` run; querying it
+    raises ValueError rather than returning a value built from NaNs (it returned FAP = 1/(n_null+1),
+    (nan, nan) and 0.0 before)."""
     mc_false, _ = _tiny_statistics_only_runs(tmp_path)
     assert np.all(np.isnan(np.asarray(mc_false.null["max_snr"])))
-    fap = mc_false.false_alarm_probability("max_snr", 3.0)[0]
-    record("max_snr_fap_on_nan_draws", float(fap))
+    raised = 0
     for query in (
         lambda: mc_false.false_alarm_probability("max_snr", 3.0),
         lambda: mc_false.threshold("max_snr", 0.25),
@@ -1045,37 +1034,24 @@ def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
         try:
             query()
         except ValueError:
+            raised += 1
             continue
         raise AssertionError("a max_snr query on an uncertainty=False run returned instead of raising ValueError")
+    record("max_snr_queries_raising", float(raised))
 
 
 @pytest.mark.validates(
     "virgil.detection.DetectionMC",
     roots=["mathematics"],
-    kind="finding",
-    headline="merged_max_snr_nan_draws",
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "F32: DetectionMC.concatenate merges uncertainty=False with uncertainty=True runs (meta['uncertainty'] "
-        "becomes True of the first) so NaN max_snr draws are scored as -inf and deflate max_snr false-alarm "
-        "probabilities; it should raise ValueError like the other metadata mismatches."
-    ),
+    headline="mixed_uncertainty_concatenate_raises",
 )
 def test_f32_concatenate_refuses_mixed_uncertainty(tmp_path):
-    """F32 (b): runs that differ in ``uncertainty`` do not share a null distribution for
-    max_snr; concatenate must raise ValueError as it does for other mismatched metadata."""
+    """F32 (b), fixed in virgil 0.4.2: runs that differ in ``uncertainty`` do not share a null distribution for
+    max_snr; concatenate raises ValueError as it does for other mismatched metadata."""
     mc_false, mc_true = _tiny_statistics_only_runs(tmp_path)
-    try:
-        merged = det.DetectionMC.concatenate([mc_true, mc_false])
-    except ValueError:
-        return
-    record("merged_max_snr_nan_draws", float(np.isnan(np.asarray(merged.null["max_snr"])).sum()))
-    raise AssertionError(
-        f"concatenate merged uncertainty=True and uncertainty=False runs into meta uncertainty={merged.meta.get('uncertainty')}"
-    )
+    with pytest.raises(ValueError):
+        det.DetectionMC.concatenate([mc_true, mc_false])
+    record("mixed_uncertainty_concatenate_raises", 1.0)
 
 
 @pytest.mark.validates(

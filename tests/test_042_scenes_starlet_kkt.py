@@ -1981,18 +1981,8 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
 @pytest.mark.validates(
     "virgil.fitting.kkt_report",
     roots=["mathematics"],
-    kind="finding",
     headline="loguniform_nuis_grad_rel",
     tier="B",
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "F30: kkt_report constructs _Objective(..., boxed=True) on flat-coordinate LogUniform "
-        "parameters, adding +1/F to d(-loglike)/dF so a stationary gtol=1e-13 fit() optimum "
-        "has grad_norm ~ 1/F and fails NUISANCE_TOL from a nearby start"
-    ),
 )
 def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_path):
     n, scale = 10, 0.65

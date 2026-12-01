@@ -12,7 +12,7 @@ env:
 
   # The virgil commit that pull requests and pushes test against. Bump it
   # deliberately; the weekly and manual runs test virgil's main instead.
-  VIRGIL_REF: c2be8278a4d6549282b3cf199852101929df0462  # virgil 0.4.2 release candidate (virgil#722)
+  VIRGIL_REF: 56d4d9825a187f8e82d7a496f558b3a55eaa0ab2  # virgil 0.4.2 release candidate (release-0.4.2 head, virgil#557)
 
   # The virgil-vlti commit (public; the loader behind tests/test_calibrated_load.py,
   # which skips without it). Bump deliberately; weekly and manual runs use main.
@@ -112,14 +112,26 @@ jobs:
           cat mem.log
           awk '{split($NF,a,"="); if (a[2]+0>r) r=a[2]+0; if (min==""||$8+0<min) min=$8+0} END {print "PEAK python RSS MB:", r, "  MIN available MB:", min}' mem.log
       - name: virgil's own evidence
-        # weekly and manual runs: the JUnit evidence from virgil's latest
-        # successful CI run on main (the float64 Linux job)
+        # weekly and manual runs: the JUnit evidence (the float64 Linux job) from virgil's latest successful CI
+        # run at the commit this job tests: the run whose head is $VIRGIL_REF, a release-branch pin included.
+        # Only when that commit is on main does the newest main run stand in. A commit with no run that is not
+        # on main gives no virgil-evidence.jsonl, and the evidence pin check then fails.
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          read -r run sha <<< "$(gh run list -R benjaminpope/virgil -w tests.yml -b main -s success -L 1 --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')"
+          pick='.[0] | "\(.databaseId) \(.headSha)"'
+          line=$(gh run list -R benjaminpope/virgil -w tests.yml --commit "$VIRGIL_REF" -s success -L 1 --json databaseId,headSha --jq "$pick")
+          if [ -z "$line" ]; then
+            st=$(gh api "repos/benjaminpope/virgil/compare/main...$VIRGIL_REF" --jq .status || true)
+            case "$st" in
+              behind|identical) ;;
+              *) echo "no successful virgil run at $VIRGIL_REF and it is not on main: no virgil evidence"; exit 1 ;;
+            esac
+            line=$(gh run list -R benjaminpope/virgil -w tests.yml -b main -s success -L 1 --json databaseId,headSha --jq "$pick")
+          fi
+          read -r run sha <<< "$line"
           gh run download "$run" -R benjaminpope/virgil -n virgil-evidence-ubuntu-latest-py3.12-x641 -D virgil-ci
           .venv/bin/python scripts/ingest_virgil_evidence.py virgil-ci/junit-evidence.xml virgil-evidence.jsonl \
             --commit "$sha" --run-url "https://github.com/benjaminpope/virgil/actions/runs/$run"
