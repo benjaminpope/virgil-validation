@@ -671,3 +671,53 @@ def test_the_tier_b_polish_runs_until_the_evaluator_certifies_it(monkeypatch, ga
     stages.clear()
     f1, k1, rec1 = drv._polish_to_certificate(ao, ac, obj, f0, budget_s=0.0)  # no time: one stage, whatever it reached
     assert len(stages) == 1
+
+
+def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_faster_than_the_plain_step():
+    """Tier B's runs crawled identically for every image method (job 22109278: J - J* 12576 -> 4660 over 10 slices, no run certified): the alternation of an image slice and a Newton nuisance step has a
+    ratio near 1 along the gain-flux degeneracy. On the toy with a gain mismatch, the same 8 s run is at least 20x closer to the certified joint optimum in J with ``NuisanceAccel``, and the plain
+    step's distance does not depend on the method (the crawl is the alternation's)."""
+    drv = _s2_driver()
+    obj, _ = toy(seed=3, gain=1.0, gain_true=1.15)
+    f0, _ = ao.polish(obj, obj.flat(), rounds=100, cg_tol=1e-9)
+    fs, _, rec = drv._polish_to_certificate(ao, ac, obj, f0, 1e9)
+    assert rec["certified"]
+    Js = obj.value_grad(fs)[0]
+
+    def gap(method, accel):
+        o, _ = toy(seed=3, gain=1.0, gain_true=1.15)
+        res = ao.run(method, o, o.flat(), budget_s=8.0, joint_rounds=20, accel=accel)
+        o.set_theta(res.theta)
+        return o.value_grad(res.f)[0] - Js
+
+    plain, fast = gap("lbfgsb_newton", False), gap("lbfgsb_newton", True)
+    assert plain > 1.0 and fast < plain / 20, (plain, fast)
+    assert abs(gap("newton_cg", False) / plain - 1) < 0.05  # method-independent: the alternation is the bottleneck
+
+
+def test_nuisance_accel_restarts_on_a_longer_step_and_respects_the_bounds():
+    class Obj:
+        def __init__(self):
+            self.theta = np.array([0.0, 0.0])
+
+        def set_theta(self, t):
+            self.theta = np.array(t, float)
+
+        def theta_bounds(self):
+            return np.array([-1.0, -1.0]), np.array([1.0, 1.0])
+
+    o, acc = Obj(), ao.NuisanceAccel(m=3)
+    steps = iter([np.array([0.5, 0.2])] * 6)
+    real = ao.newton_nuisance
+    try:
+        ao.newton_nuisance = lambda obj, f, max_steps=3: obj.set_theta(obj.theta + next(steps) * 0.9 ** len(acc.hist))
+        for _ in range(5):
+            acc.step(o, None)
+            assert np.all(np.abs(o.theta) <= 1.0)
+        assert len(acc.hist) <= 4
+        acc.hist = [(np.zeros(2), np.array([1e-6, 1e-6]))]
+        ao.newton_nuisance = lambda obj, f, max_steps=3: obj.set_theta(obj.theta + 1.0)
+        acc.step(o, None)
+        assert len(acc.hist) == 1  # a step 10x longer than the shortest recent one: the history restarted
+    finally:
+        ao.newton_nuisance = real

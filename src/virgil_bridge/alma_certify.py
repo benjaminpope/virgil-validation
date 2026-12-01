@@ -469,15 +469,19 @@ def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s, options=None, o
     obj.set_theta(theta0)
     f, rec = np.asarray(f0, float), None
     t0 = time.perf_counter()
+    acc = ao.NuisanceAccel() if np.size(obj.theta) and hasattr(obj, "nuisance_gh") else None  # one history across the slices
     spent = 0.0  # wall clock of everything below (method, polish, nuisance step, evaluation), so a method that stalls at once cannot loop uncharged
     while spent < budget_s:
-        res = ao.run(method, obj, f, budget_s=min(check_s, budget_s - spent), **options)
+        res = ao.run(method, obj, f, budget_s=min(check_s, budget_s - spent), accel=acc if acc is not None else False, **options)
         f = res.f
         obj.set_theta(res.theta)
         f, _ = ao.polish(obj, f, rounds=20)
         if np.size(obj.theta) and hasattr(obj, "nuisance_gh"):
-            ao.newton_nuisance(obj, f, max_steps=5)  # the polished image moved: bring the nuisances to it
+            acc.step(obj, f, max_steps=5)  # the polished image moved: bring the nuisances to it (accelerated)
         rec = ev.evaluate(f, np.array(obj.theta, float))
+        if acc is not None and not rec["certified"] and not rec["tests"]["nuisance"] and all(v for k, v in rec["tests"].items() if k != "nuisance"):
+            ao.newton_nuisance(obj, f, max_steps=5)  # only the nuisance test fails: the extrapolated point is a guess, the plain step is exact at this image
+            rec = ev.evaluate(f, np.array(obj.theta, float))
         spent = time.perf_counter() - t0
         if on_slice is not None:
             on_slice(res, f, np.array(obj.theta, float), rec)
