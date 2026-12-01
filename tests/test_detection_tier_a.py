@@ -1008,7 +1008,7 @@ def _tiny_statistics_only_runs(tmp_path):
             progress=False,
         )
 
-    return run(False, 1), run(True, 2)
+    return run(False, 1), run(True, 2), run(False, 3)
 
 
 @pytest.mark.slow
@@ -1023,8 +1023,10 @@ def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
     """F32 (a), fixed in virgil 0.4.2: max_snr is documented NaN on an ``uncertainty=False`` run; querying it
     raises ValueError rather than returning a value built from NaNs (it returned FAP = 1/(n_null+1),
     (nan, nan) and 0.0 before)."""
-    mc_false, _ = _tiny_statistics_only_runs(tmp_path)
+    mc_false, _, _ = _tiny_statistics_only_runs(tmp_path)
     assert np.all(np.isnan(np.asarray(mc_false.null["max_snr"])))
+    # control: a statistic that was computed on the same run still answers
+    assert np.isfinite(mc_false.false_alarm_probability("delta_chi2", 3.0)[0])
     raised = 0
     for query in (
         lambda: mc_false.false_alarm_probability("max_snr", 3.0),
@@ -1033,7 +1035,8 @@ def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
     ):
         try:
             query()
-        except ValueError:
+        except ValueError as err:
+            assert "max_snr" in str(err), f"raised for another reason: {err}"
             raised += 1
             continue
         raise AssertionError("a max_snr query on an uncertainty=False run returned instead of raising ValueError")
@@ -1048,10 +1051,13 @@ def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
 def test_f32_concatenate_refuses_mixed_uncertainty(tmp_path):
     """F32 (b), fixed in virgil 0.4.2: runs that differ in ``uncertainty`` do not share a null distribution for
     max_snr; concatenate raises ValueError as it does for other mismatched metadata."""
-    mc_false, mc_true = _tiny_statistics_only_runs(tmp_path)
-    with pytest.raises(ValueError):
+    mc_false, mc_true, mc_false_b = _tiny_statistics_only_runs(tmp_path)
+    # control: two uncertainty=False runs with different seeds do merge, so a refusal below is about ``uncertainty``
+    ok = det.DetectionMC.concatenate([mc_false, mc_false_b])
+    assert ok.meta["uncertainty"] is False
+    with pytest.raises(ValueError, match="uncertainty"):
         det.DetectionMC.concatenate([mc_true, mc_false])
-    record("mixed_uncertainty_concatenate_raises", 1.0)
+    record("mixed_uncertainty_concatenate_raises", float(len(np.asarray(ok.null["max_snr"]))))
 
 
 @pytest.mark.validates(
