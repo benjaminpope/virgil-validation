@@ -253,61 +253,54 @@ def _same_weight(z, obj, path):
         raise SystemExit(f"{pathlib.Path(path).name} was made at w = {float(z['w']) if 'w' in z.files else 'unrecorded'}, this run has w = {obj.weight:g}: refusing to use it (--force refits; remove it for --combine)")
 
 
-ANDERSON_M, ALT_ITERS = 6, 40
+ALT_ITERS = 40
 
 
-def _alternate(ao, ac, obj, f, tol):
+def _alternate(ao, ac, obj, f, tol, deadline=None):
     """Tier B's joint polish at decrement target ``tol``: the map G(theta) = (polish the image at theta, then one damped Newton step on the nuisances), iterated to its fixed point, which is a point
-    stationary in both blocks. Plain alternation converges linearly with a ratio near 1 along the gain-flux degeneracy (the nuisance decrement fell 0.5x per 6 rounds: job 22082923 never certified), so the
-    iteration is Anderson-accelerated (memory ``ANDERSON_M``, residual = the step G(theta) - theta, restarted if the nuisance decrement rises tenfold) and clipped to ``theta_bounds()``.
-    Ends when the nuisance decrement is below ``tol`` and the image needed no round, or after ``ALT_ITERS`` iterations. Returns ``(f, rounds)``."""
-    f, k = ao.polish(obj, f, decrement_tol=tol)
-    lo, hi = obj.theta_bounds() if hasattr(obj, "theta_bounds") else (None, None)
-    hist, best = [], np.inf
+    stationary in both blocks. Plain alternation converges linearly with a ratio near 1 along the gain-flux degeneracy (job 22082923 never certified), so the nuisance step is the runs' own
+    ``ao.NuisanceAccel`` (one Anderson implementation for the reference and the runs it scores); its history is also cleared when the nuisance decrement rises tenfold. Ends when the nuisance decrement
+    is below ``tol`` and the image needed no round, at ``ALT_ITERS`` iterations or at ``deadline`` (``time.time()``); an unconverged stage returns the best point it saw (lowest nuisance decrement,
+    the start included), never a worse one. Returns ``(f, rounds)``."""
+    f, k = ao.polish(obj, f, decrement_tol=tol, deadline=deadline)
+    acc = ao.NuisanceAccel()
+    best = (ac.nuisance_decrement(obj, f)[0], f.copy(), np.array(obj.theta, float))
+    Dn = best[0]
     for _ in range(ALT_ITERS):
-        th = np.array(obj.theta, float)
-        ao.newton_nuisance(obj, f, max_steps=1)
-        g_th = np.array(obj.theta, float)
-        r = g_th - th
-        hist.append((th, r))
-        hist = hist[-(ANDERSON_M + 1):]
-        if len(hist) > 1:  # min || sum a_i r_i || s.t. sum a_i = 1, by the differences of the residuals
-            R = np.array([h[1] for h in hist])
-            dR = (R[1:] - R[:-1]).T
-            gam = np.linalg.lstsq(dR, R[-1], rcond=None)[0]
-            T = np.array([h[0] + h[1] for h in hist])
-            new = T[-1] - (T[1:] - T[:-1]).T @ gam
-        else:
-            new = g_th
-        if lo is not None:
-            new = np.clip(new, lo, hi)
-        if not np.all(np.isfinite(new)):
-            new, hist = g_th, []
-        obj.set_theta(new)
-        f, k2 = ao.polish(obj, f, decrement_tol=tol)
+        if deadline is not None and time.time() > deadline:
+            break
+        acc.step(obj, f, max_steps=1)
+        f, k2 = ao.polish(obj, f, decrement_tol=tol, deadline=deadline)
         k += k2
         Dn, _ = ac.nuisance_decrement(obj, f)
         if k2 == 0 and Dn < tol:
-            break
-        if Dn > 10 * best:
-            hist = []
-        best = min(best, Dn)
+            return f, k
+        if Dn > 10 * best[0]:
+            acc.hist = []
+        if Dn < best[0]:
+            best = (Dn, f.copy(), np.array(obj.theta, float))
+    if Dn > best[0]:
+        f = best[1]
+        obj.set_theta(best[2])
     return f, k
 
 
-def _polish_to_certificate(ao, ac, obj, f, budget_s):
+def _polish_to_certificate(ao, ac, obj, f, budget_s, on_stage=None):
     """Tier B: polish until the evaluator certifies ``(f, theta)`` (all four tests of ``Evaluator.evaluate``, the stage's own test, not a fraction of one of them) at a decrement target of at most
-    ``AGREE_D``; the target falls tenfold after each uncertified stage, for at most ``POLISH_STAGES`` stages or ``budget_s`` seconds. Returns ``(f, rounds, record)``; an uncertified record is kept
-    (and fails ``both_certified`` at the combine, which is unchanged)."""
+    ``AGREE_D``; the target falls tenfold after each uncertified stage, for at most ``POLISH_STAGES`` stages or ``budget_s`` seconds (checked inside a stage too). ``on_stage(f, rounds, record)`` is
+    called after each stage (the caller saves the point: a killed job keeps its finished stages). Returns ``(f, rounds, record)``; an uncertified record is kept (and fails ``both_certified`` at the
+    combine, which is unchanged)."""
     ev = ac.Evaluator(obj)
     t0, k = time.time(), 0
     tol = min(POLISH_MARGIN * ac.decrement_threshold(obj.weight), AGREE_D)
     for stage in range(POLISH_STAGES):
-        f, k2 = _alternate(ao, ac, obj, f, tol)
+        f, k2 = _alternate(ao, ac, obj, f, tol, deadline=t0 + budget_s)
         k += k2
         rec = ev.evaluate(f)
         say(f"  polish stage {stage} (target D {tol:.1e}): D {rec['decrement']:.3g} / {rec['decrement_threshold']:.3g}, nuisance D {rec['nuisance_decrement']:.3g}, kkt_w {rec['kkt_w']:.3g}, "
             f"tests {rec['tests']}, certified {rec['certified']}, {time.time() - t0:.0f} s")
+        if on_stage is not None:
+            on_stage(f, k, rec)
         if rec["certified"] or time.time() - t0 > budget_s:
             break
         tol *= 0.1
@@ -316,15 +309,16 @@ def _polish_to_certificate(ao, ac, obj, f, budget_s):
 
 def _fit_and_polish(args, obj, mult, m, out):
     """One reference family at one weight: ``ao.run`` at 3x the budget, then the polish (tier B: image and nuisances together until the evaluator certifies the point, ``_polish_to_certificate``).
-    Resumable: ``<stem>_<m>_fit.npz`` (the run's end) and ``<stem>_<m>_polished.npz`` (the result, with ``certified``) are written as soon as they exist. A rerun reads the polished file back: a
-    certified one is final; an uncertified one (or one from before ``certified`` was recorded) is polished further, never refitted; else the fit is warm-started; ``--force`` redoes it all.
-    Returns ``(f, theta)``."""
+    Resumable: ``<stem>_<m>_fit.npz`` (the run's end) and ``<stem>_<m>_polished.npz`` (the latest point, with ``certified``, rewritten after every polish stage) are written as soon as they exist. A
+    rerun reads the polished file back: a certified one is final; an uncertified one (or one from before ``certified`` was recorded) is polished further, never refitted; else the fit is warm-started;
+    ``--force`` redoes it all. The polished file also carries the family's own pre-polish ``J``, ``D`` and nuisance ``D`` (``pre_*``: how far each method got before the shared polisher), which
+    the combine puts in ``family_tests``. Tier A (no nuisances) is certified or not by the evaluator once, like tier B. Returns ``(f, theta)``."""
     import virgil_bridge.alma_certify as ac
     import virgil_bridge.alma_optim as ao
 
     stem = f"{reference_stem(args.tier, mult)}_{m}"
     done, fitf = out / f"{stem}_polished.npz", out / f"{stem}_fit.npz"
-    k0 = 0
+    k0, pre = 0, {}
     if done.exists() and not args.force:
         z = np.load(done)
         _same_weight(z, obj, done)
@@ -332,29 +326,36 @@ def _fit_and_polish(args, obj, mult, m, out):
             say(f"reference {args.tier} w{mult} {m}: already polished and certified ({int(z['rounds'])} Newton rounds); skipping")
             return z["f"], z["theta"]
         f, reason, wall, k0 = z["f"], str(z["reason"]), float(z["wall"]), int(z["rounds"])
+        pre = {key: float(z[key]) for key in ("pre_J", "pre_D", "pre_nuisance_D") if key in z.files}
         obj.set_theta(z["theta"])
         say(f"reference {args.tier} w{mult} {m}: polished but not certified: polishing further (no refit)")
-    elif fitf.exists() and not args.force:
-        z = np.load(fitf)
-        _same_weight(z, obj, fitf)
-        f, reason, wall = z["f"], str(z["reason"]), float(z["wall"])
-        obj.set_theta(z["theta"])
-        say(f"reference {args.tier} w{mult} {m}: warm start from the finished run ({reason}, {wall:.0f} s)")
     else:
-        res = ao.run(m, obj, obj.flat(), budget_s=3 * args.budget, out=out / stem, snap_every=args.snap_every, **tuned(args, m))
-        f, reason, wall = res.f, res.reason, res.wall
-        obj.set_theta(res.theta)
-        np.savez(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall, w=obj.weight)
-    certified = False
+        if fitf.exists() and not args.force:
+            z = np.load(fitf)
+            _same_weight(z, obj, fitf)
+            f, reason, wall = z["f"], str(z["reason"]), float(z["wall"])
+            obj.set_theta(z["theta"])
+            say(f"reference {args.tier} w{mult} {m}: warm start from the finished run ({reason}, {wall:.0f} s)")
+        else:
+            res = ao.run(m, obj, obj.flat(), budget_s=3 * args.budget, out=out / stem, snap_every=args.snap_every, **tuned(args, m))
+            f, reason, wall = res.f, res.reason, res.wall
+            obj.set_theta(res.theta)
+            np.savez(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall, w=obj.weight)
+        r0 = ac.Evaluator(obj).evaluate(f)
+        pre = dict(pre_J=r0["J"], pre_D=r0["decrement"], pre_nuisance_D=r0["nuisance_decrement"])
+
+    def save(f_, k_, certified_):
+        np.savez(done, f=f_, theta=np.array(obj.theta, float), rounds=k0 + k_, reason=reason, wall=wall, w=obj.weight, certified=bool(certified_), **pre)
+
     if np.size(obj.theta):
-        f, k, rec = _polish_to_certificate(ao, ac, obj, f, args.polish_budget)
+        f, k, rec = _polish_to_certificate(ao, ac, obj, f, args.polish_budget, on_stage=lambda f_, k_, r_: save(f_, k_, r_["certified"]))
         certified = bool(rec["certified"])
     else:
         f, k = ao.polish(obj, f)
-    k += k0
+        certified = bool(ac.Evaluator(obj).evaluate(f)["certified"])
+    save(f, k, certified)
     theta = np.array(obj.theta, float)
-    np.savez(done, f=f, theta=theta, rounds=k, reason=reason, wall=wall, w=obj.weight, certified=certified)
-    say(f"reference {args.tier} w{mult} {m}: {reason} {wall:.0f} s, polished in {k} Newton rounds, certified {certified}")
+    say(f"reference {args.tier} w{mult} {m}: {reason} {wall:.0f} s, polished in {k0 + k} Newton rounds, certified {certified}")
     return f, theta
 
 
@@ -383,7 +384,7 @@ def cmd_reference(args):
         obj, flux, _ = load(args)
         beam = beam_of(obj.prob.npix, obj.prob.pixel_mas, args.beam_mas)
         ev = ac.Evaluator(obj, beam=beam)
-        polished = []
+        polished, pre_stats = [], []
         for m in methods:  # two families: one quasi-Newton, one Newton
             if args.combine:
                 p = out / f"{reference_stem(args.tier, mult)}_{m}_polished.npz"
@@ -394,6 +395,8 @@ def cmd_reference(args):
                 f, theta = z["f"], z["theta"]
             else:
                 f, theta = _fit_and_polish(args, obj, mult, m, out)
+                z = np.load(out / f"{reference_stem(args.tier, mult)}_{m}_polished.npz")
+            pre_stats.append({key: float(z[key]) for key in ("pre_J", "pre_D", "pre_nuisance_D") if key in z.files})
             polished.append((m, f, np.array(theta, float)))
         (ma, fa, ta), (mb, fb, tb) = polished
         obj.set_theta(ta)
@@ -403,7 +406,7 @@ def cmd_reference(args):
         recs = [ev.evaluate(f_, t_) for f_, t_ in ((fa, ta), (fb, tb))]  # two methods stalled at the same uncertified point would "agree"
         certified = [bool(r["certified"]) for r in recs]
         family_tests = [dict(tests=r["tests"], decrement=r["decrement"], nuisance_decrement=r["nuisance_decrement"], kkt_w=r["kkt_w"], res_hi=r["res_hi"], res_mid=r["res_mid"], res_low=r["res_low"],
-                             want_grow=r["want_grow"], zero_violation=r["zero_violation"], cg=r["cg"]) for r in recs]  # which test fails, in the json
+                             want_grow=r["want_grow"], zero_violation=r["zero_violation"], cg=r["cg"], J=r["J"], before_shared_polish=pre) for r, pre in zip(recs, pre_stats)]  # which test fails, and how far each family got on its own
         rec["both_certified"] = certified
         rec["family_tests"] = family_tests
         agree = bool(agree and all(certified))

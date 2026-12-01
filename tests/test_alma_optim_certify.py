@@ -587,51 +587,52 @@ def test_tier_b_reference_run_score_and_summary_run_end_to_end_with_gains_and_of
 
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, tmp_path, monkeypatch):
-    """The cluster's refb chain: one ``reference --methods m`` job per (weight, family) writes ``_fit.npz`` and ``_polished.npz`` (and nothing else of the reference); a rerun skips the finished family;
-    a family killed after its run warm-starts from ``_fit.npz``; ``--combine`` writes the reference record from the two polished files, and refuses while one is missing."""
+    """The cluster's refb chain: one ``reference --methods m`` job per (weight, family) writes ``_fit.npz`` and ``_polished.npz`` (and nothing else of the reference); a family killed after its run
+    warm-starts from ``_fit.npz``; a certified polished file is final; an uncertified one, or one with no ``certified`` key, is polished further (the polisher runs, ``rounds`` only grows, ``certified``
+    is rewritten) and never refitted; a file at another weight is refused; ``--combine`` writes the reference record, with each family's pre-polish statistics, and refuses while a family is missing."""
+    import virgil_bridge.alma_optim as aomod
+
     path, _, _ = _free_nuisance_problem()
     drv = _s2_driver()
     monkeypatch.setattr(drv, "NPIX", NPIX)
     monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
     common = ["--data", str(path), "--out", str(tmp_path), "--w0", "20", "--budget", "4", "--snap-every", "1", "--tier", "B", "--weight-mult", "30"]
+    nc, lb = tmp_path / "reference_B_w30_newton_cg_polished.npz", tmp_path / "reference_B_w30_lbfgsb_newton_polished.npz"
     drv.main(["reference", "--methods", "newton_cg", *common])
-    assert (tmp_path / "reference_B_w30_newton_cg_polished.npz").exists() and not (tmp_path / "reference_B_w30.json").exists()
+    assert nc.exists() and not (tmp_path / "reference_B_w30.json").exists()
     with pytest.raises(SystemExit, match="missing"):
         drv.main(["reference", "--combine", "--methods", "lbfgsb_newton,newton_cg", *common])
-    (tmp_path / "reference_B_w30_newton_cg_polished.npz").unlink()  # killed in the polish: only the run's end is left
-    import virgil_bridge.alma_optim as aomod
 
     def no_run(*a, **k):
-        raise AssertionError("ao.run called: the warm start from _fit.npz was not taken")
+        raise AssertionError("ao.run called: the family was refitted")
 
-    monkeypatch.setattr(aomod, "run", no_run)
-    drv.main(["reference", "--methods", "newton_cg", *common])  # warm start from _fit.npz: no new run
-    assert (tmp_path / "reference_B_w30_newton_cg_polished.npz").exists()
-    monkeypatch.undo()
-    monkeypatch.setattr(drv, "NPIX", NPIX)
-    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    nc.unlink()  # killed in the polish: only the run's end is left
+    with monkeypatch.context() as mp:
+        mp.setattr(aomod, "run", no_run)
+        drv.main(["reference", "--methods", "newton_cg", *common])  # warm start from _fit.npz: no new run
+    assert nc.exists()
     drv.main(["reference", "--methods", "lbfgsb_newton", *common])
-    pf = tmp_path / "reference_B_w30_lbfgsb_newton_polished.npz"
-    z = dict(np.load(pf))
-    assert "certified" in z and "w" in z
-    calls = []
-    monkeypatch.setattr(aomod, "run", lambda *a, **k: calls.append("run"))
-    monkeypatch.setattr(aomod, "polish", lambda *a, **k: calls.append("polish"))
-    np.savez(pf, **{**z, "certified": True})
-    drv.main(["reference", "--methods", "lbfgsb_newton", *common])  # finished and certified: neither run nor polish
-    assert calls == []
-    np.savez(pf, **{**z, "certified": False})  # uncertified (or a file from before the flag): polished further, never refitted
-    monkeypatch.undo()
-    monkeypatch.setattr(drv, "NPIX", NPIX)
-    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
-    monkeypatch.setattr(aomod, "run", no_run)
-    drv.main(["reference", "--methods", "lbfgsb_newton", *common])
-    monkeypatch.undo()
-    monkeypatch.setattr(drv, "NPIX", NPIX)
-    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
-    monkeypatch.undo()
-    monkeypatch.setattr(drv, "NPIX", NPIX)
-    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    z = dict(np.load(lb))
+    assert {"certified", "w", "rounds", "pre_J", "pre_D", "pre_nuisance_D"} <= set(z)
+    polisher, stages = drv._polish_to_certificate, []
+
+    def spy(*a, **k):
+        stages.append(1)
+        return polisher(*a, **k)
+
+    def again(**changes):
+        stages.clear()
+        np.savez(lb, **{key: v for key, v in {**z, **changes}.items() if v is not None})
+        with monkeypatch.context() as mp:
+            mp.setattr(aomod, "run", no_run)
+            mp.setattr(drv, "_polish_to_certificate", spy)
+            drv.main(["reference", "--methods", "lbfgsb_newton", *common])
+        return dict(np.load(lb))
+
+    assert again(certified=True)["rounds"] == z["rounds"] and not stages  # certified: final, nothing run
+    for changes in (dict(certified=False), dict(certified=None)):  # uncertified, and a file from before the flag
+        new = again(**changes)
+        assert len(stages) == 1 and "certified" in new and int(new["rounds"]) >= int(z["rounds"]) and new["pre_J"] == z["pre_J"], changes
     other = [a if a != "20" else "21" for a in common]  # another w0: the stored files are another objective's
     with pytest.raises(SystemExit, match="refusing"):
         drv.main(["reference", "--methods", "lbfgsb_newton", *other])
@@ -645,6 +646,59 @@ def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, t
 
     rec = json.loads((tmp_path / "reference_B_w30.json").read_text())
     assert rec["methods"] == ["lbfgsb_newton", "newton_cg"] and "both_certified" in rec
+    assert all("pre_D" in t["before_shared_polish"] for t in rec["family_tests"])
+
+
+def test_tier_a_reference_stores_the_evaluators_verdict_and_a_certified_family_is_not_polished_again(virgil_chain, tmp_path, monkeypatch):
+    """Tier A has no nuisances: its polished file carries the evaluator's verdict (not a constant False), and a rerun of a certified family neither refits nor polishes again."""
+    import virgil_bridge.alma_optim as aomod
+
+    path, _, _ = _free_nuisance_problem()
+    drv = _s2_driver()
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    common = ["--data", str(path), "--out", str(tmp_path), "--w0", "20", "--budget", "4", "--snap-every", "1", "--tier", "A", "--weight-mult", "30", "--methods", "newton_cg"]
+    pf = tmp_path / "reference_A_w30_newton_cg_polished.npz"
+    for verdict in (True, False):
+        pf.unlink(missing_ok=True)
+        with monkeypatch.context() as mp:
+            real = ac.Evaluator.evaluate
+            mp.setattr(ac.Evaluator, "evaluate", lambda self, f, theta=None, **k: dict(real(self, f, theta, **k), certified=verdict))
+            drv.main(["reference", *common])
+        assert bool(np.load(pf)["certified"]) is verdict
+    pf.unlink()
+    with monkeypatch.context() as mp:
+        real = ac.Evaluator.evaluate
+        mp.setattr(ac.Evaluator, "evaluate", lambda self, f, theta=None, **k: dict(real(self, f, theta, **k), certified=True))
+        drv.main(["reference", *common])
+    with monkeypatch.context() as mp:
+        mp.setattr(aomod, "run", lambda *a, **k: pytest.fail("refitted"))
+        mp.setattr(aomod, "polish", lambda *a, **k: pytest.fail("polished again"))
+        drv.main(["reference", *common])
+
+
+def test_a_killed_tier_b_polish_keeps_its_finished_stages(monkeypatch):
+    """``on_stage`` sees every stage's point (the driver saves it), and a wall-clock deadline stops a stage between its iterations instead of after all of them."""
+    drv = _s2_driver()
+    obj, _ = toy(seed=3, gain=1.0, gain_true=1.15)
+    f0, _ = ao.polish(obj, obj.flat(), rounds=2)
+    seen = []
+    f, k, rec = drv._polish_to_certificate(ao, ac, obj, f0, 1e9, on_stage=lambda f_, k_, r_: seen.append((k_, r_["certified"])))
+    assert len(seen) >= 1 and seen[-1][1] == rec["certified"]
+    obj2, _ = toy(seed=3, gain=1.0, gain_true=1.15)
+    f2, k2 = drv._alternate(ao, ac, obj2, f0, 1e-12, deadline=0.0)  # already past: polish and the iterations return at once
+    assert k2 == 0 and np.array_equal(f2, f0)
+
+
+def test_an_unconverged_alternation_never_returns_a_worse_nuisance_point_than_it_started_from(monkeypatch):
+    drv = _s2_driver()
+    obj, _ = toy(seed=3, gain=1.0, gain_true=1.15)
+    f0, _ = ao.polish(obj, obj.flat(), rounds=100, cg_tol=1e-9)
+    start = ac.nuisance_decrement(obj, f0)[0]
+    monkeypatch.setattr(drv, "ALT_ITERS", 3)
+    monkeypatch.setattr(ao.NuisanceAccel, "step", lambda self, o, f, max_steps=3: o.set_theta(o.theta * 3.0))  # a wild step every time
+    f, _ = drv._alternate(ao, ac, obj, f0, 1e-14)
+    assert ac.nuisance_decrement(obj, f)[0] <= start * (1 + 1e-9)
 
 
 def test_polish_stops_on_the_decrement_tolerance(problem):
@@ -664,7 +718,7 @@ def test_the_tier_b_polish_runs_until_the_evaluator_certifies_it(monkeypatch, ga
     f0, _ = ao.polish(obj, obj.flat(), rounds=2)  # nowhere near converged
     stages = []
     real = drv._alternate
-    monkeypatch.setattr(drv, "_alternate", lambda ao_, ac_, o, f, tol: (stages.append(tol), real(ao_, ac_, o, f, tol))[1])
+    monkeypatch.setattr(drv, "_alternate", lambda ao_, ac_, o, f, tol, **kw: (stages.append(tol), real(ao_, ac_, o, f, tol, **kw))[1])
     f, k, rec = drv._polish_to_certificate(ao, ac, obj, f0, budget_s=1e9)
     assert rec["certified"] and stages[0] <= drv.AGREE_D
     assert all(b <= a for a, b in zip(stages, stages[1:]))
@@ -684,15 +738,18 @@ def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_
     assert rec["certified"]
     Js = obj.value_grad(fs)[0]
 
+    ths = np.array(obj.theta, float)
+
     def gap(method, accel):
         o, _ = toy(seed=3, gain=1.0, gain_true=1.15)
         res = ao.run(method, o, o.flat(), budget_s=8.0, joint_rounds=20, accel=accel)
         o.set_theta(res.theta)
-        return o.value_grad(res.f)[0] - Js
+        return abs(o.value_grad(res.f)[0] - Js), float(np.max(np.abs(res.theta - ths)))
 
-    plain, fast = gap("lbfgsb_newton", False), gap("lbfgsb_newton", True)
-    assert plain > 1.0 and fast < plain / 20, (plain, fast)
-    assert abs(gap("newton_cg", False) / plain - 1) < 0.05  # method-independent: the alternation is the bottleneck
+    (plain_J, plain_th), (fast_J, fast_th) = gap("lbfgsb_newton", False), gap("lbfgsb_newton", True)
+    assert plain_J > 1.0 and fast_J < plain_J / 20, (plain_J, fast_J)  # |J - J*|: a point below the reference would not pass either
+    assert fast_th < plain_th / 4, (plain_th, fast_th)  # and along the degeneracy itself: the nuisances, not only the (flat) value
+    assert abs(gap("newton_cg", False)[0] / plain_J - 1) < 0.05  # method-independent: the alternation is the bottleneck
 
 
 def test_nuisance_accel_restarts_on_a_longer_step_and_respects_the_bounds():
