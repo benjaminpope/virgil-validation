@@ -2004,32 +2004,66 @@ def test_scale_equivariant_conditional_mle_invariance():
     assert all(abs(p - orbit[0]) < 0.08 for p in recovered_periods)
 
 
-@pytest.mark.validates(
-    "virgil.orbit_cells.fit_jitter",
-    roots=["mathematics"],
-    headline="jitter_err_mas",
-)
-def test_fit_jitter_type_ii_ml_recovers_extra_astrometric_scatter():
-    """Type-II ML fit_jitter stays small on zero-scatter circular data and rises on injected scatter."""
+def _jitter_marginalised_cells(injected):
+    """position_cells(jitter=None) on the 7-night circular scene with `injected` mas of extra scatter."""
     times = np.array([0.0, 2.0, 5.0, 9.0, 14.0, 19.0, 24.0]) + T0
     orbit = (12.0, 0.0, 0.0, 45.0, 0.0, 105.0, 9.0)
     dom = voc.PeriodDomain(p_cut=7.0, p_max=17.0, overridden=True)
     op = voc.outlier_prior(dom, a_range=(2.0, 20.0), e_max=0.8, flux_floor=1e-3, n=2048, seed=4)
+    sums = _make_synthetic_summaries(times, orbit, pos_sigma=0.05, extra_scatter_mas=injected, rng_seed=21)
+    bk = voc.outlier_log_density(sums, op)
+    return voc.position_cells(
+        sums, dom, jax.random.PRNGKey(3), log_outlier=bk, outlier=op, jitter=None, prune=False,
+        delta=0.005, n_is=400, a_range=(2.0, 20.0), e_max=0.8, flux_floor=1e-3,
+    )
 
-    sums_clean = _make_synthetic_summaries(times, orbit, pos_sigma=0.05, extra_scatter_mas=0.0, rng_seed=21)
-    bk_clean = voc.outlier_log_density(sums_clean, op)
-    jit_clean = voc.fit_jitter(sums_clean, bk_clean, dom, (times[0], times[-1]), n_grid=17, n_best=3)
 
+@pytest.mark.slow
+@pytest.mark.validates(
+    "virgil.orbit_cells.position_cells",
+    roots=["mathematics"],
+    headline="jitter_err_mas",
+)
+def test_position_cells_marginalised_jitter_recovers_extra_astrometric_scatter():
+    """position_cells(jitter=None) marginalises sigma_J (virgil#733, replacing type-II-ML fit_jitter); its posterior median recovers injected scatter.
+
+    Ported from the fit_jitter test; only the injected half is kept. The zero-scatter half
+    is F33 (below): that scene returns NaN, so the old "stays small on clean data" claim
+    cannot be kept for the marginalised path.
+    """
     injected = 0.35
-    sums_noisy = _make_synthetic_summaries(times, orbit, pos_sigma=0.05, extra_scatter_mas=injected, rng_seed=21)
-    bk_noisy = voc.outlier_log_density(sums_noisy, op)
-    jit_noisy = voc.fit_jitter(sums_noisy, bk_noisy, dom, (times[0], times[-1]), n_grid=17, n_best=3)
-
-    jitter_err_mas = abs(float(jit_noisy) - injected)
+    res = _jitter_marginalised_cells(injected)
+    jitter = float(res.jitter)
+    jitter_err_mas = abs(jitter - injected)
     record("jitter_err_mas", jitter_err_mas)
-    assert jit_clean < 0.08
-    assert jit_noisy > 2.5 * jit_clean
-    assert 0.12 <= jit_noisy <= 0.65
+    assert np.isfinite(jitter)
+    assert 0.12 <= jitter <= 0.65
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="F33: position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter",
+)
+@pytest.mark.slow
+@pytest.mark.validates(
+    "virgil.orbit_cells.position_cells",
+    roots=["mathematics"],
+    kind="finding",
+    headline="zero_scatter_jitter_finite",
+)
+def test_f33_position_cells_marginalised_jitter_finite_on_zero_scatter():
+    """F33: the sigma_J-marginalised position_cells returns a finite jitter on data with no extra scatter.
+
+    The scene is the injected-0.35 scene with extra_scatter_mas = 0 (7 nights, circular, 0.05 mas errors).
+    The old type-II-ML fit_jitter stayed below 0.08 mas here; position_cells(jitter=None) gives
+    NaN with every cell flagged (n_is = 400 and 1500 both). The same call recovers the injected case.
+    """
+    res = _jitter_marginalised_cells(0.0)
+    finite = bool(np.isfinite(float(res.jitter)))
+    record("zero_scatter_jitter_finite", float(finite))
+    assert finite
+    assert not bool(np.any(res.failed))
 
 
 @pytest.mark.validates(
