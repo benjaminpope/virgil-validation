@@ -17,6 +17,7 @@ judges them afterwards (``alma_certify``). ``meta.json`` carries both commits (`
 import argparse
 import dataclasses
 import json
+import os
 import pathlib
 import statistics
 import sys
@@ -307,6 +308,15 @@ def _polish_to_certificate(ao, ac, obj, f, budget_s, on_stage=None):
     return f, k, rec
 
 
+def _savez_atomic(path, **arrays):
+    """``np.savez`` to a temporary file beside ``path``, then ``os.replace``: a job killed mid-write leaves the previous file, never a truncated zip."""
+    path = pathlib.Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as fh:
+        np.savez(fh, **arrays)
+    os.replace(tmp, path)
+
+
 def _fit_and_polish(args, obj, mult, m, out):
     """One reference family at one weight: ``ao.run`` at 3x the budget, then the polish (tier B: image and nuisances together until the evaluator certifies the point, ``_polish_to_certificate``).
     Resumable: ``<stem>_<m>_fit.npz`` (the run's end) and ``<stem>_<m>_polished.npz`` (the latest point, with ``certified``, rewritten after every polish stage) are written as soon as they exist. A
@@ -340,12 +350,12 @@ def _fit_and_polish(args, obj, mult, m, out):
             res = ao.run(m, obj, obj.flat(), budget_s=3 * args.budget, out=out / stem, snap_every=args.snap_every, **tuned(args, m))
             f, reason, wall = res.f, res.reason, res.wall
             obj.set_theta(res.theta)
-            np.savez(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall, w=obj.weight)
+            _savez_atomic(fitf, f=f, theta=np.array(obj.theta, float), reason=reason, wall=wall, w=obj.weight)
         r0 = ac.Evaluator(obj).evaluate(f)
         pre = dict(pre_J=r0["J"], pre_D=r0["decrement"], pre_nuisance_D=r0["nuisance_decrement"])
 
     def save(f_, k_, certified_):
-        np.savez(done, f=f_, theta=np.array(obj.theta, float), rounds=k0 + k_, reason=reason, wall=wall, w=obj.weight, certified=bool(certified_), **pre)
+        _savez_atomic(done, f=f_, theta=np.array(obj.theta, float), rounds=k0 + k_, reason=reason, wall=wall, w=obj.weight, certified=bool(certified_), **pre)
 
     if np.size(obj.theta):
         f, k, rec = _polish_to_certificate(ao, ac, obj, f, args.polish_budget, on_stage=lambda f_, k_, r_: save(f_, k_, r_["certified"]))

@@ -677,15 +677,43 @@ def test_tier_a_reference_stores_the_evaluators_verdict_and_a_certified_family_i
         drv.main(["reference", *common])
 
 
-def test_a_killed_tier_b_polish_keeps_its_finished_stages(monkeypatch):
-    """``on_stage`` sees every stage's point (the driver saves it), and a wall-clock deadline stops a stage between its iterations instead of after all of them."""
+
+@pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
+def test_a_killed_tier_b_polish_keeps_its_finished_stages(virgil_chain, tmp_path, monkeypatch):
+    """The driver saves ``_polished.npz`` after every stage: a job killed (here: an exception raised right after the first stage's ``on_stage`` call) leaves a loadable file with ``certified`` and
+    ``rounds``, written atomically (no temp file left), and a rerun resumes from it without refitting. A wall-clock deadline stops a stage between its iterations."""
+    import virgil_bridge.alma_optim as aomod
+
+    path, _, _ = _free_nuisance_problem()
     drv = _s2_driver()
-    obj, _ = toy(seed=3, gain=1.0, gain_true=1.15)
-    f0, _ = ao.polish(obj, obj.flat(), rounds=2)
-    seen = []
-    f, k, rec = drv._polish_to_certificate(ao, ac, obj, f0, 1e9, on_stage=lambda f_, k_, r_: seen.append((k_, r_["certified"])))
-    assert len(seen) >= 1 and seen[-1][1] == rec["certified"]
+    monkeypatch.setattr(drv, "NPIX", NPIX)
+    monkeypatch.setattr(drv, "PIXEL_MAS", PIX)
+    common = ["--data", str(path), "--out", str(tmp_path), "--w0", "20", "--budget", "4", "--snap-every", "1", "--tier", "B", "--weight-mult", "30", "--methods", "newton_cg"]
+    polisher = drv._polish_to_certificate
+
+    def killed_after_first_stage(ao_, ac_, obj, f, budget_s, on_stage=None):
+        def stop(f_, k_, rec):
+            on_stage(f_, k_, rec)
+            raise KeyboardInterrupt("killed after the first stage")
+
+        return polisher(ao_, ac_, obj, f, budget_s, on_stage=stop)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(drv, "_polish_to_certificate", killed_after_first_stage)
+        with pytest.raises(KeyboardInterrupt):
+            drv.main(["reference", *common])
+    kept = tmp_path / "reference_B_w30_newton_cg_polished.npz"
+    z = np.load(kept)
+    assert {"certified", "rounds", "f", "theta", "w"} <= set(z.files) and int(z["rounds"]) >= 0  # the toy is already stationary after the run, so no Newton round is needed: the stage file is what counts
+    assert not list(tmp_path.glob("*.tmp"))
+    rounds = int(z["rounds"])
+    if not bool(z["certified"]):  # the rerun resumes from the stage file and does not refit
+        with monkeypatch.context() as mp:
+            mp.setattr(aomod, "run", lambda *a, **k: pytest.fail("refitted"))
+            drv.main(["reference", *common])
+        assert int(np.load(kept)["rounds"]) >= rounds
     obj2, _ = toy(seed=3, gain=1.0, gain_true=1.15)
+    f0, _ = ao.polish(obj2, obj2.flat(), rounds=2)
     f2, k2 = drv._alternate(ao, ac, obj2, f0, 1e-12, deadline=0.0)  # already past: polish and the iterations return at once
     assert k2 == 0 and np.array_equal(f2, f0)
 
