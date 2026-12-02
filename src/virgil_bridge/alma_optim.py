@@ -39,6 +39,7 @@ DEFAULTS = {
     "fista": dict(step=1.0),
     "adam": dict(lr=0.05, beta1=0.9, beta2=0.999),
     "softmax_lbfgs": dict(maxcor=100),
+    "gn_cg_lm": dict(cg_tol=1e-3, lam0=1.0),
 }
 
 
@@ -616,8 +617,38 @@ def softmax_lbfgs(obj, meter, f0, maxcor=100, **_):
     _restarting(once, meter, np.asarray(f0, float))
 
 
+def gn_cg_lm(obj, meter, z0, cg_tol=1e-3, cg_maxit=500, lam0=1.0, **_):
+    """Gauss-Newton-CG with Levenberg damping on an unconstrained objective whose ``linearise(z)`` then ``hvp(v)`` give the Gauss-Newton product ``G v``
+    (``alma_gp_fit.GPObjective``: ``G = I + A' T A`` in whitened latents). Each step solves ``(G + lam I) d = -g`` by CG to ``cg_tol`` and is accepted when
+    the actual decrease is positive; ``lam`` follows Nielsen's (1999) update of the gain ratio ``rho`` (shrunk by ``max(1/3, 1 - (2 rho - 1)^3)`` on
+    success, doubled-and-doubling on failure). Thirty failures in a row mean ``Stalled`` (the harness ends the run there)."""
+    z = np.array(z0, float)
+    J, g = meter.vg(z)
+    counted = _CountedHvp(obj, meter)
+    lam, nu, fails = float(lam0), 2.0, 0
+    while True:
+        obj.linearise(z)
+        d, _, _, _ = _cg(lambda v: counted.hvp(v) + lam * v, -g, lambda r: r, cg_tol, cg_maxit)
+        # the Gauss-Newton model's decrease -g'd - 1/2 d'Gd, from one more product: CG stopped at cg_tol or cg_maxit does not solve (G + lam I) d = -g exactly,
+        # so the shortcut 1/2 (-g'd + lam |d|^2) would mis-state rho and the damping update
+        pred = -float(g @ d) - 0.5 * float(d @ counted.hvp(d))
+        Jn, gn = meter.vg(z + d)
+        rho = (J - Jn) / pred if pred > 0 else -1.0
+        if rho > 0 and np.isfinite(Jn):
+            z, J, g = z + d, Jn, gn
+            meter.accept(z)
+            lam *= max(1.0 / 3.0, 1.0 - (2.0 * rho - 1.0) ** 3)
+            nu, fails = 2.0, 0
+        else:
+            lam *= nu
+            nu *= 2.0
+            fails += 1
+            if fails >= 30:
+                raise Stalled
+
+
 METHODS.update(lbfgsb=lbfgsb, lbfgs=lbfgs, lbfgsb_newton=lbfgsb_newton, newton_cg=newton_cg, skilling_bryan=skilling_bryan, mirror=mirror,
-               mirror_accel=mirror_accel, fista=fista, adam=adam, softmax_lbfgs=softmax_lbfgs)
+               mirror_accel=mirror_accel, fista=fista, adam=adam, softmax_lbfgs=softmax_lbfgs, gn_cg_lm=gn_cg_lm)
 
 
 # ---------------------------------------------------------------- nuisances (tier B) and the common entry point
