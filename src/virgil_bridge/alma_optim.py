@@ -735,7 +735,7 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
     return RunResult(name, meter.last, reason, meter.elapsed(), meter.grads, meter.hvps, meter.geq, meter.steps, opts, meter.snaps, meter.trace, np.asarray(obj.theta, float).copy())
 
 
-def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None):
+def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None):
     """Newton-CG to a tight tolerance with no budget (the reference's polish): in flux coordinates, fraction-to-boundary, Armijo; returns the polished flux and the iterations used.
     ``decrement_tol`` (default None: off) stops once the Newton decrement of the step, ``-1/2 g.df``, is below it: the certificate's own statistic (``alma_certify.newton_decrement``).
     Without it the usual way out is the cap ``rounds``: the relative-step test below needs 1e-13, which a 1028^2 problem rarely reaches."""
@@ -743,6 +743,8 @@ def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None):
     f = np.array(f, float)
     J, g = ob.value_grad(f)
     for k in range(rounds):
+        if deadline is not None and time.time() > deadline:  # wall clock (``time.time()``): the caller's budget, checked per round
+            return f, k
         matvec, b, pre = newton_system(ob, f, g)
         delta, _, ok, _ = _cg(matvec, b, pre, cg_tol, 2000)
         df = 2.0 * np.sqrt(f) * delta

@@ -344,3 +344,43 @@ def test_the_shift_error_is_calibrated_and_conjugate_baselines_share_cells():
     est = fit.model_free_shift([win(0, u0, v0, (0.0, 0.0)), win(1, -u0, -v0, shift)], 1, 0)
     assert est["n_cells"] > 50 and est["phase_chi2"] == pytest.approx(1.0, rel=0.5)
     assert est["shift_mas"] == pytest.approx(list(shift), abs=4 * max(est["error_mas"]))
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next(monkeypatch):
+    """S3's IM Lup ladder died at its fifth rung in CUDA_ERROR_OUT_OF_MEMORY because every rung's problem and compiled executable (data baked in as constants) stayed alive. On a tiny problem, the
+    previous rung's problem must be unreachable (weak reference, no gc in the test) when the next is built, and jit's caches must be cleared each rung. (``jax.live_arrays`` cannot see the executables' baked-in constants, so it is no guard.)"""
+    pytest.importorskip("virgil.radio_toeplitz")
+    import types
+    import weakref
+
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    import virgil_bridge.alma as va
+
+    rng = np.random.default_rng(0)
+    z = _window(rng, 0, 0, s=1.0, n_ant=8, n_t=4)
+    z["u"], z["v"] = z["u"] / 20, z["v"] / 20
+    z["vis"] = np.exp(-(np.hypot(z["u"], z["v"]) / 2e4) ** 2) * np.ones(len(z["u"]), complex)
+    data = va.load_npz([z])
+    kw = dict(npix=16, pixel_mas=40.0, weight=1.0, ref_obs=0, box_mas=20.0, flux=1.0)
+    args = types.SimpleNamespace(max_steps=20000, time_limit=30.0)
+
+    class Tracked(types.SimpleNamespace):  # SimpleNamespace itself cannot be weakly referenced
+        pass
+
+    refs, alive_at_build, cleared = [], [], []
+    build, clear = fit.build_production_problem, jax.clear_caches
+
+    def tracked_build(*a, **k):
+        alive_at_build.append(sum(r() is not None for r in refs))  # no gc here: only the driver's own release can have freed the earlier rungs
+        p = Tracked(**vars(build(*a, **k)))
+        refs.append(weakref.ref(p))
+        return p
+
+    monkeypatch.setattr(fit, "build_production_problem", tracked_build)
+    monkeypatch.setattr(jax, "clear_caches", lambda: (cleared.append(1), clear())[1])
+    fit.run_ladder(kw, data, None, fit.s2_optimiser("newton_cg", check_s=2.0), args, lambda *a: None, lambda *a: None, rungs=[2.0, 1.0, 0.5, 0.25])
+    assert len(refs) == 4 and max(alive_at_build) <= 1, alive_at_build  # earlier rungs do not pile up (without the release this reads [0, 1, 2, 3]); the one allowed is the last rung's, which a frame-locals snapshot kept by jax's own tracebacks can pin
+    assert len(cleared) >= 4  # the compiled executables (data baked in as constants, invisible to jax.live_arrays) are dropped every rung
