@@ -823,7 +823,8 @@ def test_the_chunked_nuisance_hessian_equals_the_dense_one(virgil_chain, chunk):
     g, h = obj.nuisance_gh(f)
     dense = np.asarray(jax.hessian(lambda th: 0.5 * obj.term.chi2_and_log_norm(_values(obj, jnp.asarray(f), th))[0])(jnp.asarray(obj.theta)), float)
     assert h.shape == dense.shape == (obj.theta.size,) * 2 and np.allclose(h, dense, rtol=1e-9, atol=1e-9 * np.abs(dense).max()), (h, dense)
-    assert g.shape == (obj.theta.size,) and np.all(np.isfinite(g))
+    dense_g = np.asarray(jax.grad(lambda th: 0.5 * obj.term.chi2_and_log_norm(_values(obj, jnp.asarray(f), th))[0])(jnp.asarray(obj.theta)), float)
+    assert g.shape == dense_g.shape and np.allclose(g, dense_g, rtol=1e-9, atol=1e-9 * np.abs(dense_g).max()), (g, dense_g)
 
 
 def _values(obj, f, theta):

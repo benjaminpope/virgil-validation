@@ -384,7 +384,7 @@ class VirgilObjective(ao.Objective):
     def _chunk(self):
         if self.nuisance_chunk is not None:
             return max(1, int(self.nuisance_chunk))
-        return max(1, int(NUISANCE_CHUNK_BYTES // (NUISANCE_BUFFERS_PER_DIRECTION * 8 * self.n)))  # 5 directions at npix 1028, 20 at 512
+        return max(1, int(NUISANCE_CHUNK_BYTES // (NUISANCE_BUFFERS_PER_DIRECTION * 8 * self.n)))  # 5 directions at npix 1028, 23 at 512
 
     def nuisance_gh(self, f):
         import jax.numpy as jnp
