@@ -1,0 +1,189 @@
+"""MPoL's IM Lup example on the other DSHARP targets (``external_bridge.mpol_target``, OzSTAR job ``mpol_dsharp``).
+
+The example hard-codes IM Lup's execution blocks (EBs) in ``export_asdf.py`` and ``sgd.py``. The job changes exactly those
+two literals and ``Net``'s fixed EB. These tests check, without a GPU or CASA:
+
+* the layout of each target, from the ddid-to-EB maps of the DSHARP measurement sets (``obs_of_ddid`` of the prep
+  ``info.json``), and that a measurement set that disagrees with the table, or that the example's ``Net`` cannot walk, is refused;
+* the source patches: the replaced text must occur once, for IM Lup the patched files are the same programs as the
+  example's (syntax trees equal), and for the others undoing the replacement gives the example's text back, so nothing else changed;
+* ``Net``, sized from each layout, has ``n_obs - 1`` amplitude and position nuisances and fixes the reference EB: its
+  ``adjust_amplitudes`` leaves the fixed EB's model visibilities alone and scales the others by their own factor. One EB
+  (HL Tau Band 6) gives zero-length nuisance vectors, which the example's ``hsplit``/``cat`` must carry.
+
+The last two need MPoL-dev/examples at the pinned commit (``MPOL_EXAMPLES``) and, for ``Net``, MPoL (`.venv-mpol`).
+"""
+
+import ast
+import json
+import os
+import pathlib
+import subprocess
+import textwrap
+
+import pytest
+
+from external_bridge import _subprocess as sp
+from external_bridge import mpol_target as mt
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+EXAMPLES = pathlib.Path(os.environ.get("MPOL_EXAMPLES", ROOT / ".external" / "mpol-examples"))
+WORKER_DIR = ROOT / "src" / "external_bridge"
+EX = EXAMPLES / "04-IMLup-multi-EB"
+
+
+def _commit():
+    try:
+        out = subprocess.run(["git", "-C", str(EXAMPLES), "rev-parse", "HEAD"], capture_output=True, text=True)
+    except OSError:
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+needs_examples = pytest.mark.skipif(_commit() != mt.EXAMPLES_COMMIT, reason=f"MPoL-dev/examples not cloned at {mt.EXAMPLES_COMMIT[:8]} in {EXAMPLES}")
+needs_mpol = pytest.mark.skipif(not sp.available("mpol", "mpol"), reason="MPoL not installed (scripts/setup_external.sh mpol)")
+
+# DATA_DESC_ID -> OBSERVATION_ID of the four measurement sets (prep job, casatools 6.7.0-31)
+OBS_OF_DDID = {
+    "hd163296": [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9],
+    "as209": [0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6],
+    "hltau_b6": [0, 0, 0, 0],
+    "rulup": [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3],
+    "imlup": [0] * 5 + [1] * 6 + [2] * 2 + [3] * 2 + [4] * 3 + [5] * 4 + [6] * 4,
+}
+REF = {"hd163296": 9, "as209": 5, "hltau_b6": 0, "rulup": 3, "imlup": 0}
+
+
+def layout_of(target):
+    return mt.build_layout(target, dict(enumerate(OBS_OF_DDID[target])))
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
+@pytest.mark.parametrize("target", sorted(OBS_OF_DDID))
+def test_layout_matches_the_table_and_the_example_for_imlup(target):
+    lay = layout_of(target)
+    assert lay["ref_obs"] == REF[target]
+    assert lay["n_obs"] == mt.TARGETS[target]["n_obs"] and lay["n_ddid"] == mt.TARGETS[target]["n_ddid"]
+    walked = [o for o, ddids in mt.obsid_dict_of(lay).items() for _ in ddids]  # what Net's ddid2obsid is built from
+    assert walked == OBS_OF_DDID[target]
+    if target == "imlup":
+        assert mt._literal(lay).replace(" ", "") == mt.IMLUP_DICT_TEXT.replace(" ", "")
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
+def test_layout_refuses_a_measurement_set_that_disagrees():
+    good = dict(enumerate(OBS_OF_DDID["rulup"]))
+    with pytest.raises(ValueError, match="4 and 16|has 3 EBs"):
+        mt.build_layout("rulup", {d: min(o, 2) for d, o in good.items()})  # one EB fewer than the table
+    with pytest.raises(ValueError, match="not 0..n-1 in order"):
+        mt.build_layout("rulup", {d: (o if o != 1 else 5) for d, o in good.items()})  # a gap in the EB numbers
+    with pytest.raises(ValueError, match="not 0..n-1 in order"):
+        mt.build_layout("rulup", {d: 3 - o for d, o in good.items()})  # Net's walk of obsid_dict would permute the ddids
+    with pytest.raises(ValueError, match="ddids are"):
+        mt.build_layout("rulup", {d + 1: o for d, o in good.items()})
+    with pytest.raises(ValueError, match="unknown target"):
+        mt.build_layout("hltau_b7", good)
+
+
+SNIPPET_EXPORT = f"    {mt.EXPORT_LINE}\n    other = 1\n"
+SNIPPET_SGD = f"    {mt.SGD_LINE}\n    model = Net(coords, obsid_dict=obsid_dict, {mt.SGD_NET_TAIL}\n"
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
+def test_patch_replaces_each_literal_once_and_nothing_else():
+    lay = layout_of("hd163296")
+    ex = mt.patch_export_source(SNIPPET_EXPORT, lay)
+    assert ex.endswith("    other = 1\n") and "5:[18" not in ex and "{0: [0, 1], 1: [2, 3]" in ex
+    sg = mt.patch_sgd_source(SNIPPET_SGD, lay)
+    assert "fixed_amp_index=9, fixed_position_index=9).to(device)" in sg
+    sg0 = mt.patch_sgd_source(SNIPPET_SGD, layout_of("hltau_b6"))  # reference EB 0: Net's own defaults, no new keywords
+    assert "fixed_" not in sg0
+    for bad in ("", SNIPPET_EXPORT + SNIPPET_EXPORT):
+        with pytest.raises(ValueError, match="exactly once"):
+            mt.patch_export_source(bad, lay)
+    with pytest.raises(ValueError, match="exactly once"):
+        mt.patch_sgd_source(SNIPPET_SGD.replace(mt.SGD_NET_TAIL, "freeze_positions=False)"), lay)
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="reference")
+@needs_examples
+def test_patched_example_is_the_same_program_for_imlup_and_differs_only_in_the_literals_otherwise():
+    for name, patch, line in (("casa_analysis/src/export_asdf.py", mt.patch_export_source, mt.EXPORT_LINE), ("mpol_analysis/src/sgd.py", mt.patch_sgd_source, mt.SGD_LINE)):
+        src = (EX / name).read_text()
+        lay = layout_of("imlup")
+        assert ast.dump(ast.parse(patch(src, lay))) == ast.dump(ast.parse(src))  # IM Lup: the generalisation is a no-op
+        for target in ("hd163296", "as209", "hltau_b6", "rulup"):
+            lay = layout_of(target)
+            new = patch(src, lay)
+            undone = new.replace(f"{line.split(' = ')[0]} = {mt._literal(lay)}", line)
+            undone = undone.replace(f", fixed_amp_index={lay['ref_obs']}, fixed_position_index={lay['ref_obs']}", "")
+            assert undone == src, f"{name}: {target} changed more than the layout"
+
+
+NET_CHECK = """
+    import sys, json, torch, mpol_worker as w
+    examples, layout = sys.argv[1], json.loads(sys.argv[2])
+    obsid_dict = {int(k): v for k, v in layout["obsid_dict"].items()}
+    ref, n_obs, n_ddid = layout["ref_obs"], layout["n_obs"], layout["n_ddid"]
+    net, _ = w._net(dict(examples_dir=examples, npix=64, obsid_dict=obsid_dict, ref_obs=ref))
+    assert net.log10_amp_factors.shape == (n_obs - 1,) and net.delta_ra.shape == (n_obs - 1,) and net.delta_dec.shape == (n_obs - 1,)
+    assert net.log10_sigma_factors.shape == (n_ddid,)
+    assert net.fixed_amp_index == ref and net.fixed_position_index == ref
+    with torch.no_grad():
+        net.log10_amp_factors.copy_(torch.linspace(0.01, 0.05, n_obs - 1))
+        ddid = torch.arange(n_ddid)
+        vis, weight = torch.ones(n_ddid, dtype=torch.complex128), torch.ones(n_ddid, dtype=torch.float64)
+        out, _ = net.adjust_amplitudes(ddid, vis, weight)
+    others = [o for o in range(n_obs) if o != ref]
+    factor = {o: 10.0 ** (0.01 + 0.04 * i / max(n_obs - 2, 1)) for i, o in enumerate(others)}
+    want = [1.0 if net.ddid2obsid[d].item() == ref else factor[net.ddid2obsid[d].item()] for d in range(n_ddid)]
+    got = out.real.tolist()
+    assert all(abs(g - w_) < 1e-12 for g, w_ in zip(got, want)), (got, want)
+    assert [net.ddid2obsid[d].item() for d in range(n_ddid)] == [int(layout["obs_of_ddid"][str(d)]) for d in range(n_ddid)]
+    print("ok")
+"""
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="reference", tier="B")
+@needs_examples
+@needs_mpol
+@pytest.mark.parametrize("target", ["hd163296", "as209", "hltau_b6", "rulup", "imlup"])
+def test_net_nuisance_layout_fixes_the_reference_eb(target):
+    code = f"import sys; sys.path.insert(0, {str(WORKER_DIR)!r})\n" + textwrap.dedent(NET_CHECK)
+    out = subprocess.run([sp.python("mpol"), "-c", code, str(EXAMPLES), json.dumps(layout_of(target))], capture_output=True, text=True, env=sp._env("mpol"), cwd=WORKER_DIR)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert out.stdout.strip().endswith("ok")
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
+def test_worker_task_carries_the_layout_and_the_reference_eb():
+    lay = layout_of("as209")
+    t = mt.worker_task("objective_full", lay, "/ex", "/c.pt", asdf="/a.asdf")
+    assert t["ref_obs"] == 5 and set(t["obsid_dict"]) == {str(i) for i in range(7)} and t["asdf"] == "/a.asdf" and t["lam_ent"] == 1e-9
+    assert mt.worker_task("export_checkpoint", lay, "/ex", "/c.pt", out_npz="/o.npz")["out_npz"] == "/o.npz"
+    with pytest.raises(ValueError):
+        mt.worker_task("asdf_vs_npz", lay, "/ex", "/c.pt")
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
+def test_summary_reports_every_ddid_the_deviations_and_the_stage_times(tmp_path):
+    lay = layout_of("hltau_b6")
+    lay.update(columns=["DATA"], ms="x.ms")
+    n_dd = lay["n_ddid"]
+    (tmp_path / "export").mkdir()
+    (tmp_path / "layout.json").write_text(json.dumps(lay))
+    (tmp_path / "export" / "asdf.export.json").write_text(json.dumps({"datacolumn": "data"}))
+    (tmp_path / "export" / "export.json").write_text(json.dumps(dict(
+        sigma=[1.0 + 0.1 * d for d in range(n_dd)], flux_jy=0.7, peak_jy_arcsec2=3.0, sigma_eb_mean={"0": 1.15}, amp=[1.0], delta_ra_mas=[0.0], delta_dec_mas=[0.0],
+        fixed_amp_index=0, fixed_position_index=0, stored_packed_cube_max_rel_diff=1e-4)))
+    (tmp_path / "export" / "objective.json").write_text(json.dumps(dict(
+        n=400, n_ddid=[100] * n_dd, chi2_raw_per_dof=[3.0] * n_dd, chi2_fit_per_dof=[1.0] * n_dd, chi2_raw_total=2400.0, chi2_fit_total=800.0,
+        neg_log_likelihood=-1.0, entropy=2.0, lam_ent=1e-9, objective_R=-3.0, device="cuda", batch=10**6, sparse_matrices=True)))
+    for i in (0, 1):
+        (tmp_path / f"stage{i}.time.json").write_text(json.dumps(dict(stage=i, exit=0, epochs=10, wall_s=100 * (i + 1), wall_s_per_epoch=10.0 * (i + 1), job="1")))
+    mt.main(["summary", "--out", str(tmp_path), "--run", "t", "--pins", "vv@abc+mpol-examples@5a7c3f0"])
+    text = (tmp_path / "summary.md").read_text()
+    assert "Total raw chi^2/N = 3.0000" in text and "Fitted-s chi^2/N total: 1.0000" in text
+    assert text.count("\n| ") == n_dd + 1  # header + one row per ddid
+    assert "reference EB" not in text and "Fixed EB (amplitude and position): 0" in text and "same as the example" in text
+    assert "10.0 s/epoch" in text and "20.0 s/epoch" in text and "`data`" in text
