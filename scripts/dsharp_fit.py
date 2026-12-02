@@ -607,7 +607,7 @@ def prepare(zs, shifts):
 # ---------------------------------------------------------------------------------------------------- run modes
 def release_memory():
     """Free what a finished rung holds: the problem, objective and evaluator (cycles through the optimiser's closures) and the compiled executables, which carry the data as constants, in
-    jit's caches. Without this a ladder grows device and host memory rung by rung until the next compile fails (S3, IM Lup, job 22116770: the fifth rung died in ``CUDA_ERROR_OUT_OF_MEMORY``)."""
+    jit's caches. Without this a ladder grows device and host memory rung by rung until the next compile fails (S3 job 22115580, IM Lup task job 22116770: the fifth rung died in ``CUDA_ERROR_OUT_OF_MEMORY``)."""
     import gc
 
     import jax
