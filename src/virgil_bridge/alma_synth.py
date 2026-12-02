@@ -228,7 +228,7 @@ def injection_suite(beam_mas, base=None):
     geometry, ring, gap radius, exponential scale and outer radius):
 
     - ``axi_w{0.5,1,2}_d{10,100}``: the ring and one gap of FWHM ½, 1 and 2 beams, 10x and 100x deep;
-    - ``asym``: ``axi_w1_d10`` plus a 10 % m = 1 arc on the ring and a 10 % m = 2 logarithmic spiral (pitch 15 deg) inside the gap;
+    - ``asym``: ``axi_w1_d10`` plus a 10 % m = 1 arc on the ring and a 10 % m = 2 logarithmic spiral (pitch 15 deg) centred at 0.6 of the gap radius, interior to the gap;
     - ``null``: ``axi_w1_d10``, to be fitted with m <= 4 (its false m > 0 amplitude is the floor of any real-data claim);
     - ``edge``: ``axi_w1_d10`` cut sharply at the dust radius (the ringing control);
     - ``geo``: ``axi_w1_d10``, to be fitted with the geometry, gains and offsets held off the truth by ``HELD_OFFSETS`` (in ``recipe['held_offsets']``).
@@ -365,9 +365,10 @@ def score_injection(image, truth, pixel_mas, beam, geom, *, r_max_mas, m_max=4, 
     - ``profile_*``: deprojected azimuthal-mean profiles at ``beam_radii``; with ``bands`` (posterior profile percentiles over the same radii, as
       ``coverage`` takes them) also ``profile_residual_sigma`` (``(profile - truth) / sd``, sd half the 16-84 % width; its largest modulus is
       ``profile_residual_max_sigma``) and ``coverage``;
-    - ``harmonic_amp`` / ``harmonic_amp_truth``: ``2 |c_m| / c_0`` for m = 1..``m_max`` at each radius, and ``false_amp_max``, the largest excess of the
-      recovered over the true amplitude where the truth's profile is above 1e-3 of its peak (the null arm's number; a sky-plane beam on an inclined disc
-      puts some m = 2 into the beam-smoothed truth itself, which this subtracts);
+    - ``harmonic_amp`` / ``harmonic_amp_truth``: ``2 |c_m| / c_0`` for m = 1..``m_max`` at each radius, and ``false_amp_max``, the largest
+      ``2 |c_m - c_m^truth| / c_0^truth`` where the truth's profile is above 1e-3 of its peak (the null arm's number). A sky-plane beam on an inclined disc
+      puts m = 2 into the beam-smoothed truth itself; the complex difference removes it at every phase, where a difference of amplitudes would
+      under-read a false pattern anti-aligned with it;
     - ``gap``: ``gap_ratios`` about ``gap = (r_mas, fwhm_mas, depth)``, in a window of three gap widths or two beams, whichever is larger;
     - ``rms_over_peak``: rms of the beam-smoothed difference over the beam-smoothed truth's peak; ``nrmse`` and flux as ``score_image``."""
     bm = float(np.sqrt(beam[0] * beam[1]))
@@ -378,13 +379,15 @@ def score_injection(image, truth, pixel_mas, beam, geom, *, r_max_mas, m_max=4, 
     amp_t, _ = harmonics(pt, m_max)
     image, truth = np.asarray(image, float), np.asarray(truth, float)
     si, st = smooth(image, pixel_mas, beam, 1.0), smooth(truth, pixel_mas, beam, 1.0)
+    ci, ct = (np.fft.rfft(p, axis=1)[:, : m_max + 1] / p.shape[1] for p in (pi, pt))
+    false = 2 * np.abs(ci[:, 1:] - ct[:, 1:]) / np.abs(ct[:, :1])
     bright = (prof_t > 1e-3 * prof_t.max())[:, None]
     nrmse = {}
     for f in BEAM_FRACTIONS:
         sf = smooth(truth, pixel_mas, beam, f)
         nrmse[f"{f:g}"] = float(np.linalg.norm(smooth(image, pixel_mas, beam, f) - sf) / np.linalg.norm(sf))
     out = dict(radii_mas=r.tolist(), profile=prof.tolist(), profile_truth=prof_t.tolist(), harmonic_amp=amp.tolist(), harmonic_amp_truth=amp_t.tolist(),
-               false_amp_max=float(np.max(np.where(bright, amp - amp_t, 0.0))), rms_over_peak=float(np.sqrt(np.mean((si - st) ** 2)) / st.max()),
+               false_amp_max=float(np.max(np.where(bright, false, 0.0))), rms_over_peak=float(np.sqrt(np.mean((si - st) ** 2)) / st.max()),
                nrmse=nrmse, flux_error=float(image.sum() / truth.sum() - 1.0))
     if bands is not None:
         sd = 0.5 * (np.asarray(bands[84]) - np.asarray(bands[16]))

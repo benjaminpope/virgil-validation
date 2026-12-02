@@ -120,3 +120,22 @@ def test_score_injection_is_perfect_on_the_truth_and_sees_a_filled_gap_and_a_fal
     bands = {2.5: prof_t * 0.9, 16: prof_t * 0.95, 84: prof_t * 1.05, 97.5: prof_t * 1.1}
     sb = vy.score_injection(truth, truth, PIX, BEAM, geom, r_max_mas=1200.0, bands=bands)
     assert sb["coverage"] == {"68": 1.0, "95": 1.0} and sb["profile_residual_max_sigma"] == 0
+
+
+@pytest.mark.validates("virgil_bridge.alma_synth", roots=["self-consistency"], kind="control")
+def test_false_amplitude_reads_the_same_whether_aligned_with_or_against_the_beams_own_m2():
+    """At 47.5 deg the round sky beam puts a large m = 2 into the beam-smoothed truth. A narrow false 5 % m = 2 at that m = 2's peak radius must read the
+    same whether it is aligned with it, in quadrature or anti-aligned: a difference of amplitudes would under-read the anti-aligned one about 3x."""
+    rec = vy.injection_suite(BM)["axi_w1_d10"]
+    truth = vy.injection_image(NPIX, PIX, rec)
+    geom = (rec["inc_deg"], rec["pa_deg"])
+    r = vy.beam_radii(1200.0, BM)
+    amp_t, phase_t = vy.harmonics(vy.beam_polar(truth, PIX, BEAM, geom, r), 2)
+    k = int(np.argmax(amp_t[:, 1]))
+    reads = []
+    for offset in (0.0, 45.0, 90.0):  # 90 deg in phi is anti-aligned for m = 2
+        mode = dict(m=2, amp=0.05, r_mas=float(r[k]), fwhm_mas=30.0, phase_deg=float(np.rad2deg(phase_t[k, 1])) + offset)
+        reads.append(vy.score_injection(vy.injection_image(NPIX, PIX, dict(rec, modes=[mode])), truth, PIX, BEAM, geom, r_max_mas=1200.0)["false_amp_max"])
+    record("synth_false_m2_antialigned_over_aligned", reads[2] / reads[0])
+    assert amp_t[k, 1] > 0.05  # the beam's own m = 2 is large here
+    assert reads[0] > 0.005 and max(reads) / min(reads) < 1.1, reads
