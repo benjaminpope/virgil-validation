@@ -2028,7 +2028,7 @@ def test_position_cells_marginalised_jitter_recovers_extra_astrometric_scatter()
     """position_cells(jitter=None) marginalises sigma_J (virgil#733, replacing type-II-ML fit_jitter); its posterior median recovers injected scatter.
 
     Ported from the fit_jitter test; only the injected half is kept. The zero-scatter half
-    is F33 (below): that scene returns NaN, so the old "stays small on clean data" claim
+    is F34 (below): that scene returns NaN, so the old "stays small on clean data" claim
     cannot be kept for the marginalised path.
     """
     injected = 0.35
@@ -2043,7 +2043,7 @@ def test_position_cells_marginalised_jitter_recovers_extra_astrometric_scatter()
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="F33: position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter",
+    reason="F34: position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter",
 )
 @pytest.mark.slow
 @pytest.mark.validates(
@@ -2052,8 +2052,8 @@ def test_position_cells_marginalised_jitter_recovers_extra_astrometric_scatter()
     kind="finding",
     headline="zero_scatter_jitter_finite",
 )
-def test_f33_position_cells_marginalised_jitter_finite_on_zero_scatter():
-    """F33: the sigma_J-marginalised position_cells returns a finite jitter on data with no extra scatter.
+def test_f34_position_cells_marginalised_jitter_finite_on_zero_scatter():
+    """F34: the sigma_J-marginalised position_cells returns a finite jitter on data with no extra scatter.
 
     The scene is the injected-0.35 scene with extra_scatter_mas = 0 (7 nights, circular, 0.05 mas errors).
     The old type-II-ML fit_jitter stayed below 0.08 mas here; position_cells(jitter=None) gives

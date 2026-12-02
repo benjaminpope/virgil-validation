@@ -786,14 +786,14 @@
   decision: 'raised by Carbon review of vv#282, reproduced here; Ben ruled "fix this" (2026-11-20). Observed at virgil 56d4d98 (the 0.4.2 release candidate): both queries and concatenate raise ValueError, and the two strict xfails were flipped to passing checks. The concatenate check is in the committed tier A evidence; the max_snr query check is tier B (a local run on 2026-12-02, not in the committed evidence). No second reviewer yet and the virgil fix PR is not identified, so the finding stays open. Technical check 2026-12-02 by Claude Opus 5.5 (same family as the first judgement, so this is not the rule-6 second review): fix present in virgil release-0.4.2 56d4d98 (F32: fa61d95 virgil#770 and d63f939), addresses the root cause, flipped test not weakened. Tier B passes not in committed evidence. Awaiting a person or another model family before status: fixed.'
   status: open
 
-- id: F33
+- id: F34
   title: 'position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter'
   objects: [virgil.orbit_cells.position_cells]
   ruling: virgil
   referee: 'mathematics (the type-II-ML fit_jitter it replaced stayed below 0.08 mas on this scene; the sigma_J-marginalised path recovers 0.367 mas for an injected 0.35 mas but returns NaN with all cells flagged when no scatter is injected, n_is = 400 and 1500; measured at virgil 56d4d98)'
   kind: 'bug (position_cells(jitter=None) returns CellsResult.jitter = NaN and flags every cell on 7-night circular data with 0.05 mas errors and no extra scatter)'
   evidence:
-    - tests/test_042_orbit_cells_arcs_aliases.py::test_f33_position_cells_marginalised_jitter_finite_on_zero_scatter
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_f34_position_cells_marginalised_jitter_finite_on_zero_scatter
     - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginalised_jitter_recovers_extra_astrometric_scatter
   decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail.'
   status: open

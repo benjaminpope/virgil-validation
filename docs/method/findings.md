@@ -35,7 +35,7 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="F27">F27</span> | `orbit_cells.outlier_log_density` | Laplace approximation error in outlier_log_density(rescalable=True): large at the clip boundary (+3 to +6 nats when the scale is clipped), small in the interior (about -0.4 nats at n = 24, comparable to expected Laplace error) | open |
 | <span id="F28">F28</span> | `aliases.period_window`, `aliases.period_cut` | period_window and period_cut API docstrings omit the night_length lower floor applied in code and documented in orbit_methods.md | open |
 | <span id="F32">F32</span> | `detection.DetectionMC`, `detection.injection_recovery` | DetectionMC on an injection_recovery(uncertainty=False) run: max_snr (all NaN) queries return values instead of raising, and concatenate merges it with uncertainty=True runs | open |
-| <span id="F33">F33</span> | `orbit_cells.position_cells` | position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter | open |
+| <span id="F34">F34</span> | `orbit_cells.position_cells` | position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter | open |
 | <span id="F33">F33</span> | `radio.ComplexVisData.read_ms` | ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits) | open |
 
 ## Where codes define things differently
