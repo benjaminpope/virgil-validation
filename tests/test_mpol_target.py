@@ -187,3 +187,14 @@ def test_summary_reports_every_ddid_the_deviations_and_the_stage_times(tmp_path)
     assert text.count("\n| ") == n_dd + 1  # header + one row per ddid
     assert "reference EB" not in text and "Fixed EB (amplitude and position): 0" in text and "same as the example" in text
     assert "10.0 s/epoch" in text and "20.0 s/epoch" in text and "`data`" in text
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
+def test_ddids_spanning_several_obs_ids_pass_only_for_a_single_eb_target():
+    spanning = {d: {0, 1, 2} for d in range(4)}
+    obs, merged = mt.resolve_ddid_obs("hltau_b6", spanning)
+    assert obs == {d: 0 for d in range(4)} and merged == [0, 1, 2]
+    assert mt.build_layout("hltau_b6", obs)["n_obs"] == 1
+    assert mt.resolve_ddid_obs("hltau_b6", {d: {0} for d in range(4)}) == ({d: 0 for d in range(4)}, [])
+    with pytest.raises(SystemExit, match="span several EBs"):
+        mt.resolve_ddid_obs("rulup", {d: {0, 1} for d in range(16)})
