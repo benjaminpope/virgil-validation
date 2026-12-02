@@ -51,7 +51,7 @@ TARGETS = {
     "imlup": dict(n_obs=7, n_ddid=26, ref_obs=0, n_vis=42_421_131),
     "hd163296": dict(n_obs=10, n_ddid=24, ref_obs=9, n_vis=24_900_000),
     "as209": dict(n_obs=7, n_ddid=25, ref_obs=5, n_vis=44_000_000),
-    "hltau_b6": dict(n_obs=1, n_ddid=4, ref_obs=0, n_vis=48_100_000),
+    "hltau_b6": dict(n_obs=1, n_ddid=4, ref_obs=0, n_vis=48_100_000, merge_obs=True),
     "rulup": dict(n_obs=4, n_ddid=16, ref_obs=3, n_vis=35_700_000),
 }
 #: p3a (IM Lup, 42.4 M points, A100): seconds per epoch of stage 0 and stage 1 (job 18913982/3), for time limits.
@@ -133,12 +133,12 @@ def resolve_ddid_obs(target: str, pairs: dict) -> tuple[dict, list]:
     """``({ddid: EB}, merged)`` from ``{ddid: set of OBSERVATION_IDs}``.
 
     A ddid spanning several OBSERVATION_IDs is refused (the example's per-ddid grouping would mix them), except for a
-    target declared with ``n_obs == 1`` (HL Tau B6, whose SV EBs were concatenated onto shared spws): every ddid is then
-    EB 0, as in virgil's read, and ``merged`` lists the OBSERVATION_IDs folded together (empty if none were)."""
+    target flagged ``merge_obs`` in ``TARGETS`` (HL Tau B6 only: its SV EBs were concatenated onto shared spws): every ddid is then
+    EB 0, as in the virgil fits (whose prep reads one OBSERVATION_ID per ddid, from its first row, so records ``n_obs=1``), and ``merged`` lists the OBSERVATION_IDs folded together (empty if none were)."""
     split = {d: sorted(s) for d, s in pairs.items() if len(s) != 1}
     if not split:
         return {d: next(iter(s)) for d, s in pairs.items()}, []
-    if target in TARGETS and TARGETS[target]["n_obs"] == 1:
+    if target in TARGETS and TARGETS[target].get("merge_obs"):
         return {d: 0 for d in pairs}, sorted(set().union(*pairs.values()))
     raise SystemExit(f"ddids that span several EBs (the example's per-ddid grouping would mix them): {split}")
 
@@ -246,7 +246,7 @@ def cmd_summary(a) -> None:
              f"Pins: {a.pins}. `sgd.py` and `export_asdf.py` of the example ran with the deviations below and no others.", "",
              "## Deviations from the example as run on IM Lup (p3a)", "",
              f"1. EB layout: the example's IM Lup `obsid` (export) and `obsid_dict` (`sgd.py`) are replaced by this MS's ddid-to-EB map: {layout['n_obs']} EBs, {layout['n_ddid']} ddids, `{json.dumps(layout['obsid_dict'])}`. Per-EB amplitude and position nuisances are sized `{layout['n_obs'] - 1}`.",
-             *([f"   The {len(layout['merged_obs'])} concatenated SV EBs (OBSERVATION_IDs {layout['merged_obs']}) were treated as one EB, matching virgil's read."] if layout.get("merged_obs") else []),
+             *([f"   The {len(layout['merged_obs'])} concatenated SV EBs (OBSERVATION_IDs {layout['merged_obs']}) were treated as one EB, as in our virgil fits (their prep reads one OBSERVATION_ID per ddid, first row, giving one EB)."] if layout.get("merged_obs") else []),
              f"2. Fixed EB (amplitude and position): {layout['ref_obs']} (virgil's `ref_obs` for this target; the example fixes EB 0)" + ("" if layout["ref_obs"] else " (same as the example)") + ".",
              f"3. Export: visread 0.0.5 shim as p3a, data column `{(ex_meta or {}).get('datacolumn', '?')}` (the example's visread default is corrected_data; this MS has {'' if 'CORRECTED_DATA' in layout['columns'] else 'no '}CORRECTED_DATA).",
              "4. Unchanged from p3a and the example: AdamW, minibatch 40,000, weight decay 0.01 (AdamW's default), lr 1e-2, `--FWHM 0.03`, `--lam-ent 1e-9`, 10 + 10 epochs, entropy `prior_intensity=1e-4, tot_flux=0.253` (IM Lup's flux, hard-coded in `sgd.py`: not this target's), npix 1028, cell 5 mas, `--log-interval 200` (TensorBoard only).", "",

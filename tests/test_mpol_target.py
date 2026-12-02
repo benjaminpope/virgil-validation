@@ -43,7 +43,8 @@ def _commit():
 needs_examples = pytest.mark.skipif(_commit() != mt.EXAMPLES_COMMIT, reason=f"MPoL-dev/examples not cloned at {mt.EXAMPLES_COMMIT[:8]} in {EXAMPLES}")
 needs_mpol = pytest.mark.skipif(not sp.available("mpol", "mpol"), reason="MPoL not installed (scripts/setup_external.sh mpol)")
 
-# DATA_DESC_ID -> OBSERVATION_ID of the four measurement sets (prep job, casatools 6.7.0-31)
+# DATA_DESC_ID -> OBSERVATION_ID of the four measurement sets (prep job, casatools 6.7.0-31: the first row of each ddid).
+# HL Tau B6 is the merged map: its ddids really span OBSERVATION_IDs 0-8 (9 concatenated SV EBs), treated as one EB.
 OBS_OF_DDID = {
     "hd163296": [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9],
     "as209": [0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6],
@@ -168,7 +169,7 @@ def test_worker_task_carries_the_layout_and_the_reference_eb():
 @pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
 def test_summary_reports_every_ddid_the_deviations_and_the_stage_times(tmp_path):
     lay = layout_of("hltau_b6")
-    lay.update(columns=["DATA"], ms="x.ms")
+    lay.update(columns=["DATA"], ms="x.ms", merged_obs=list(range(9)))
     n_dd = lay["n_ddid"]
     (tmp_path / "export").mkdir()
     (tmp_path / "layout.json").write_text(json.dumps(lay))
@@ -186,15 +187,22 @@ def test_summary_reports_every_ddid_the_deviations_and_the_stage_times(tmp_path)
     assert "Total raw chi^2/N = 3.0000" in text and "Fitted-s chi^2/N total: 1.0000" in text
     assert text.count("\n| ") == n_dd + 1  # header + one row per ddid
     assert "reference EB" not in text and "Fixed EB (amplitude and position): 0" in text and "same as the example" in text
+    assert "treated as one EB" in text and "[0, 1, 2, 3, 4, 5, 6, 7, 8]" in text
     assert "10.0 s/epoch" in text and "20.0 s/epoch" in text and "`data`" in text
 
 
-@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
-def test_ddids_spanning_several_obs_ids_pass_only_for_a_single_eb_target():
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
+def test_ddids_spanning_several_obs_ids_merge_only_for_a_flagged_target():
     spanning = {d: {0, 1, 2} for d in range(4)}
     obs, merged = mt.resolve_ddid_obs("hltau_b6", spanning)
     assert obs == {d: 0 for d in range(4)} and merged == [0, 1, 2]
     assert mt.build_layout("hltau_b6", obs)["n_obs"] == 1
     assert mt.resolve_ddid_obs("hltau_b6", {d: {0} for d in range(4)}) == ({d: 0 for d in range(4)}, [])
-    with pytest.raises(SystemExit, match="span several EBs"):
-        mt.resolve_ddid_obs("rulup", {d: {0, 1} for d in range(16)})
+    assert mt.TARGETS["hltau_b6"]["merge_obs"] and not any(v.get("merge_obs") for k, v in mt.TARGETS.items() if k != "hltau_b6")
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
+def test_ddids_spanning_several_obs_ids_are_refused_for_other_targets():
+    for target in ("rulup", "imlup"):
+        with pytest.raises(SystemExit, match="span several EBs"):
+            mt.resolve_ddid_obs(target, {d: {0, 1} for d in range(16)})
