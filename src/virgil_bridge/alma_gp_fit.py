@@ -39,10 +39,10 @@ BLOCK = 8  # directions per block of a dense build (plan section 4: blocks of 8 
 BANDS = (2.5, 16.0, 50.0, 84.0, 97.5)  # percentiles: the 68% and 95% bands and the median
 
 
-def pixel_problem(data, *, npix, pixel_mas, flux=1.0, chi2="toeplitz", ref_obs=0, gains=True, offsets=True, max_offset_mas=20.0):
+def pixel_problem(data, *, npix, pixel_mas, flux=1.0, chi2="toeplitz", ref_obs=0, gains=True, offsets=True, max_offset_mas=20.0, mask=None):
     """``(term, nuis)``: the chi^2 of a pixel-flux image ``values["pixels"]`` (Jy per pixel, ``LinearImage`` with ``parametrization="linear"``: the model is
     linear in the fluxes) on ``data``, through the explicit Toeplitz chi^2 (``alma.toeplitz_term``, offsets spread over ``+/- max_offset_mas``) or the direct
-    one. Gains and offsets are sites of the nuisance (to be held at given values); error scales are held too; the flux is the pixels' sum (``fit_flux=False``)."""
+    one, on the points of ``mask`` (default all: a held-out fold's train or test set). Gains and offsets are sites of the nuisance (to be held at given values); error scales are held too; the flux is the pixels' sum (``fit_flux=False``)."""
     from virgil import LinearImage
     from virgil.radio import CalibrationNuisance
 
@@ -57,9 +57,9 @@ def pixel_problem(data, *, npix, pixel_mas, flux=1.0, chi2="toeplitz", ref_obs=0
 
     nuis = CalibrationNuisance(data, ref_obs=ref_obs, alpha=False, gains=gains, offsets=offsets, fit_flux=False)
     if chi2 == "toeplitz":
-        term, _ = va.toeplitz_term(data, scene, nuis, npix=npix, pixel_mas=pixel_mas, mask=None, max_offset_mas=float(max_offset_mas))
+        term, _ = va.toeplitz_term(data, scene, nuis, npix=npix, pixel_mas=pixel_mas, mask=None if mask is None else np.asarray(mask, bool), max_offset_mas=float(max_offset_mas))
     else:
-        term = data.term(scene, nuis)
+        term = data.term(scene, nuis, mask=None if mask is None else np.asarray(mask, bool))
     return term, nuis
 
 
