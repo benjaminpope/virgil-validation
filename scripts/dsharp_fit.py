@@ -605,8 +605,21 @@ def prepare(zs, shifts):
 
 
 # ---------------------------------------------------------------------------------------------------- run modes
+def release_memory():
+    """Free what a finished rung holds: the problem, objective and evaluator (cycles through the optimiser's closures) and the compiled executables, which carry the data as constants, in
+    jit's caches. Without this a ladder grows device and host memory rung by rung until the next compile fails (S3 job 22115580, IM Lup task job 22116770: the fifth rung died in ``CUDA_ERROR_OUT_OF_MEMORY``)."""
+    import gc
+
+    import jax
+
+    gc.collect()
+    jax.clear_caches()
+    gc.collect()
+
+
 def fit_rung(prob_kw, data, init, mask, optimiser, args, log, on_round):
     """One fit of the production problem at ``prob_kw['weight']`` on the points of ``mask`` from ``init``. Returns ``(prob, values, info, why, wall)``."""
+    release_memory()  # whatever the caller still holds of the last rung is its own; the cycles and executables are ours
     kw = dict(prob_kw)
     if mask is not None:  # the regulariser is not scaled by the mask: on a fraction f of the points a weight w would act as w / f, so the rung's weight is w f
         kw["weight"] = float(prob_kw["weight"]) * float(np.asarray(mask, bool).sum()) / len(data.u)
@@ -636,6 +649,8 @@ def run_ladder(prob_kw, data, mask, optimiser, args, log, on_round, start=None, 
         say(f"  rung w={w:g}: {row['steps']} steps, stop {why}, chi2 {row['chi2']:.6g}, {wall:.0f} s" + (f", held-out chi2 {row['heldout_chi2']:.6g}" if score_mask is not None else ""))
         out.append(row)
         init = vals
+        del prob  # the next rung builds its own: never two problems (and their executables) alive at once
+        release_memory()
     return out
 
 
@@ -712,6 +727,8 @@ def run_mode(args, zs, probe, out):
         prob, vals, info, traj, why, wall = fit_rung(dict(prob_kw, weight=sel["weight"]), data, start, train, optimiser, args, say,
                                                      lambda *a: on_round("test", sel["weight"], *a))
         test = va.score(data, prob.scene, vals, prob.nuis, mask=folds == TEST_FOLD)
+        del prob
+        release_memory()
         res.update(folds=dict(k=K_FOLDS, test=TEST_FOLD, tuning=list(TUNING_FOLDS), sha256=va.folds_sha256({0: folds})), heldout=dict(rungs=list(rungs), scores=scores.tolist(), n=n_ho,
                    by_fold=by_fold), selection=sel, test_fold=dict(weight=sel["weight"], chi2=test["chi2_raw"], n=test["n"], stop=why, capped=why not in CONVERGED_WHY))
         if args.mode in ("s3", "s5"):  # C3's restarts belong to the certification pilot too (plan section 6)
@@ -767,6 +784,8 @@ def run_restarts(prob_kw, data, sel, ref_values, optimiser, args, on_round):
         out[name] = dict(stop=why, steps=info.get("steps"), chi2=sc["chi2_raw"], flux_jy=float(np.sum(vals["pixels"] ** 2)), gain=vals.get("cal.gain"), offset_mas=vals.get("cal.offset"),
                          wall_s=wall)
         np.savez(pathlib.Path(args.out) / f"values_restart_{name}.npz", **vals)
+        del prob
+        release_memory()
     return out
 
 
