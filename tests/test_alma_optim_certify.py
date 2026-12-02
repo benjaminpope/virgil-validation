@@ -424,6 +424,28 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
     assert max(s["t"] for s in res.snapshots) <= 3.0 * (1 + 1e-3)
 
 
+@pytest.mark.parametrize("accel", [True, False])
+def test_a_slow_nuisance_step_still_ends_the_joint_run_inside_the_budget(accel, monkeypatch, tmp_path):
+    """The final plain Newton step after the loop is unmetered, so the loop must reserve for it: with a nuisance step costing 0.2 s of a 3 s budget (fake clock, so no timing noise), the last snapshot stays inside the budget."""
+    now = [0.0]
+
+    def clock():
+        now[0] += 1e-3  # every meter call costs a little, so the image slices advance time too
+        return now[0]
+
+    real = ao.newton_nuisance
+
+    def slow(*a, **k):
+        now[0] += 0.2
+        return real(*a, **k)
+
+    monkeypatch.setattr(ao, "newton_nuisance", slow)
+    obj, _ = toy(seed=7, gain=1.0, gain_true=1.15)
+    res = ao.run("lbfgsb_newton", obj, obj.flat(), budget_s=3.0, joint_rounds=6, out=tmp_path, snap_every=0.3, clock=clock, accel=accel)
+    assert max(s["t"] for s in res.snapshots) <= 3.0 * (1 + 1e-3)
+    assert res.wall <= 3.0 * (1 + 1e-3)
+
+
 def test_kkt_w_agrees_with_virgils_with_frozen_pixels_present(virgil_chain):
     _, obj = virgil_chain
     rng = np.random.default_rng(5)

@@ -702,7 +702,8 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
             METHODS[name](obj, meter, f, **opts)
         else:
             slice_s = meter.budget_s / int(joint_rounds)
-            reserve = 0.0  # the last nuisance step's duration: each slice stops that early, so the final nuisance step ends inside the budget
+            reserve = 0.0  # a multiple of the last nuisance step's duration: each slice stops that early, so the in-loop step and the final plain Newton step both end inside the budget
+            n_steps = 3.0 if acc is not None else 2.0  # the step before the check (one), the one after it (one, unmetered), and one of margin; without acceleration there is no final step
             while meter.elapsed() + reserve < meter.budget_s:
                 meter.deadline = min(meter.elapsed() + slice_s, meter.budget_s - reserve)
                 try:
@@ -717,7 +718,7 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
                     f = meter.last
                 t1 = meter.elapsed()
                 acc.step(obj, f) if acc is not None else newton_nuisance(obj, f)
-                reserve = max(reserve, 2.0 * (meter.elapsed() - t1))
+                reserve = max(reserve, n_steps * (meter.elapsed() - t1))
                 meter.accept(f)
             if acc is not None:  # the extrapolated nuisances are a guess at the joint optimum: end on the plain Newton step at the final image, so the returned point is stationary in the nuisances
                 newton_nuisance(obj, f)
