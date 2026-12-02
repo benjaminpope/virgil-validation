@@ -727,6 +727,7 @@
   evidence:
     - tests/test_gains_algebra.py::test_f26_closure_offsets_scale_penalty_projects_onto_span_of_T
     - tests/test_gains_algebra.py::test_offsets_outside_the_span_of_T_do_not_enter_unscaled_and_pin_scaled
+  decision: 'Ben ruled 2026-12-02 ("Yes, defer (C)"): accepted (definitional) for 0.4.2, revisit in 0.4.3 (virgil#795 parked, #796). Reason: main''s sigma_off is the true marginal std of the raw Delta the penalty rows see, and the effect on fits is <= 2e-4 sigma. The strict xfail stays and the pin test is unchanged.'
   status: open
 
 - id: P13
