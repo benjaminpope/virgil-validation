@@ -59,6 +59,10 @@ def nuisance_decrement(obj, f):
     return 0.5 * float(g @ linalg.cho_solve(cf, g)), int(g.size)
 
 
+NUISANCE_CHUNK_BYTES = 20e9  # peak device memory of one block of the nuisance Hessian's rows (an A100-80GB also holds the data and the image-side buffers)
+NUISANCE_BUFFERS_PER_DIRECTION = 400  # image-sized f64 buffers one nuisance direction costs through the Toeplitz chi2 (forward over reverse): HD 163296 (npix 1028, 10 observations, so about 28 nuisances, not counted from the job) asked for 73.6 GiB at once, about 330 buffers each; rounded up
+
+
 class Evaluator:
     """Scores iterates of one objective. ``beam`` (optional) maps a flat flux to the beam-convolved image used in the image comparisons; ``reference`` is the reference ``f*`` and its ``J*``."""
 
@@ -315,7 +319,8 @@ class VirgilObjective(ao.Objective):
         gr = jax.grad(half)
         self._hvp = jax.jit(lambda f, v, theta: jax.jvp(lambda x: gr(x, theta), (f,), (v,))[1])
         self._ng = jax.jit(lambda f, theta: jax.grad(half, argnums=1)(f, theta)) if free else None
-        self._nh = jax.jit(lambda f, theta: jax.hessian(half, argnums=1)(f, theta)) if free else None
+        gt = jax.grad(half, argnums=1)  # the nuisance Hessian a block of rows at a time (forward over reverse): jax.hessian vmaps every nuisance at once, an image-sized buffer each (HD 163296: 73.6 GiB asked)
+        self._nh_rows = jax.jit(lambda f, theta, V: jax.vmap(lambda v: jax.jvp(lambda t: gt(f, t), (theta,), (v,))[1])(V)) if free else None
         self._f0 = jnp.full(self.n, self.q)  # the data term is quadratic: its curvature at any positive point
         self._diag, self._lip = None, None
 
@@ -374,10 +379,24 @@ class VirgilObjective(ao.Objective):
             self._lip = 1.05 * lam  # a margin: power iteration approaches from below
         return self._lip
 
+    nuisance_chunk = None  # directions per block; None: from NUISANCE_CHUNK_BYTES
+
+    def _chunk(self):
+        if self.nuisance_chunk is not None:
+            return max(1, int(self.nuisance_chunk))
+        return max(1, int(NUISANCE_CHUNK_BYTES // (NUISANCE_BUFFERS_PER_DIRECTION * 8 * self.n)))  # 5 directions at npix 1028, 20 at 512
+
     def nuisance_gh(self, f):
         import jax.numpy as jnp
 
-        return np.asarray(self._ng(jnp.asarray(f), jnp.asarray(self.theta)), float), np.asarray(self._nh(jnp.asarray(f), jnp.asarray(self.theta)), float)
+        f_, th = jnp.asarray(f), jnp.asarray(self.theta)
+        m, c = len(self.theta), self._chunk()
+        rows = []
+        for a in range(0, m, c):
+            block = np.zeros((min(c, m - a), m))
+            block[np.arange(len(block)), a + np.arange(len(block))] = 1.0
+            rows.append(np.asarray(self._nh_rows(f_, th, jnp.asarray(block)), float))
+        return np.asarray(self._ng(f_, th), float), np.concatenate(rows, axis=0)
 
     def values(self, f):
         """The ``values`` dict of a ``FitResult`` for ``f`` at the current nuisances."""

@@ -806,3 +806,31 @@ def test_nuisance_accel_restarts_on_a_longer_step_and_respects_the_bounds():
         assert len(acc.hist) == 1  # a step 10x longer than the shortest recent one: the history restarted
     finally:
         ao.newton_nuisance = real
+
+
+@pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
+@pytest.mark.parametrize("chunk", [1, 2, 3, 100])
+def test_the_chunked_nuisance_hessian_equals_the_dense_one(virgil_chain, chunk):
+    """HD 163296 (npix 1028, many nuisances) asked for 73.6 GiB because ``jax.hessian`` vmaps every nuisance at once. The Hessian is now built a block of directions at a time; at any block size
+    (1, 2, a non-divisor of the three nuisances, more than there are) it equals the dense ``jax.hessian`` and the gradient is unchanged."""
+    import jax
+    import jax.numpy as jnp
+
+    _, prob, obj = _free_nuisance_problem()
+    f = ao.polish(obj, obj.flat(), rounds=3)[0]
+    obj.set_theta(obj.theta + 0.01 * np.arange(1, obj.theta.size + 1))  # off the default, so the Hessian is not trivial
+    obj.nuisance_chunk = chunk
+    g, h = obj.nuisance_gh(f)
+    dense = np.asarray(jax.hessian(lambda th: 0.5 * obj.term.chi2_and_log_norm(_values(obj, jnp.asarray(f), th))[0])(jnp.asarray(obj.theta)), float)
+    assert h.shape == dense.shape == (obj.theta.size,) * 2 and np.allclose(h, dense, rtol=1e-9, atol=1e-9 * np.abs(dense).max()), (h, dense)
+    assert g.shape == (obj.theta.size,) and np.all(np.isfinite(g))
+
+
+def _values(obj, f, theta):
+    import jax.numpy as jnp
+
+    v = dict(obj._fixed)
+    for k, a0, b0 in obj.layout:
+        v[k] = theta[a0:b0].reshape(obj._shapes[k])
+    v["pixels"] = jnp.sqrt(jnp.maximum(f, 1e-300)).reshape((obj.prob.npix, obj.prob.npix))
+    return v
