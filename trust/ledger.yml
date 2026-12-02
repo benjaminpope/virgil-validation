@@ -200,7 +200,7 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate
     - tests/test_042_scenes_starlet_kkt.py::test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start
-  decision: 'XPASS(strict) observed at virgil 56d4d98 (the 0.4.2 release candidate) in a local tier B run on 2026-12-02 (not in the committed evidence, which is the not-slow run); the test was flipped to a passing check. No second reviewer yet and the virgil fix PR is not identified, so the finding stays open pending that review.'
+  decision: 'XPASS(strict) observed at virgil 56d4d98 (the 0.4.2 release candidate) in a local tier B run on 2026-12-02 (not in the committed evidence, which is the not-slow run); the test was flipped to a passing check. No second reviewer yet and the virgil fix PR is not identified, so the finding stays open pending that review. Technical check 2026-12-02 by Claude Opus 5.5 (same family as the first judgement, so this is not the rule-6 second review): fix present in virgil release-0.4.2 56d4d98 (F30: 210d646, virgil#750), addresses the root cause, flipped test not weakened. Tier B passes not in committed evidence. Awaiting a person or another model family before status: fixed.'
   status: open
 
 - id: F31
@@ -783,7 +783,7 @@
     - tests/test_detection_tier_a.py::test_f32_statistics_only_max_snr_queries_raise
     - tests/test_detection_tier_a.py::test_f32_concatenate_refuses_mixed_uncertainty
     - tests/test_detection_tier_a.py::test_injection_recovery_without_uncertainty_matches_independent_grid_search
-  decision: 'raised by Carbon review of vv#282, reproduced here; Ben ruled "fix this" (2026-11-20). Observed at virgil 56d4d98 (the 0.4.2 release candidate): both queries and concatenate raise ValueError, and the two strict xfails were flipped to passing checks. The concatenate check is in the committed tier A evidence; the max_snr query check is tier B (a local run on 2026-12-02, not in the committed evidence). No second reviewer yet and the virgil fix PR is not identified, so the finding stays open.'
+  decision: 'raised by Carbon review of vv#282, reproduced here; Ben ruled "fix this" (2026-11-20). Observed at virgil 56d4d98 (the 0.4.2 release candidate): both queries and concatenate raise ValueError, and the two strict xfails were flipped to passing checks. The concatenate check is in the committed tier A evidence; the max_snr query check is tier B (a local run on 2026-12-02, not in the committed evidence). No second reviewer yet and the virgil fix PR is not identified, so the finding stays open. Technical check 2026-12-02 by Claude Opus 5.5 (same family as the first judgement, so this is not the rule-6 second review): fix present in virgil release-0.4.2 56d4d98 (F32: fa61d95 virgil#770 and d63f939), addresses the root cause, flipped test not weakened. Tier B passes not in committed evidence. Awaiting a person or another model family before status: fixed.'
   status: open
 
 - id: F33
