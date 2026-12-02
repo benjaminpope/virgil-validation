@@ -848,7 +848,9 @@ nodes:
   virgil.detection.injection_recovery:
     layer: inference
     source: [src/virgil/detection.py]
-    depends: [virgil.detection.detection_statistics, virgil.detection.gaussian_null, virgil.detection.DetectionMC]
+    depends: [virgil.detection.detection_statistics, virgil.detection.gaussian_null, virgil.detection.bootstrap_null,
+              virgil.detection.DetectionMC]
+    properties: {statistics_only_path: 1}  # uncertainty=False, the path BinaryPipeline's null searches use
     doc: inference/grid_limits.md#false-alarm-and-contrast-calibration-campaign
   virgil.detection.DetectionMC: {layer: inference, source: [src/virgil/detection.py]}
   virgil.limits.flux_to_contrast: {layer: inference, source: [src/virgil/limits.py]}
@@ -1104,6 +1106,7 @@ nodes:
     source: [src/virgil/metrics.py]
     depends: [virgil.metrics.ncc]
     doc: imaging/metrics_ensembles.md#metrics
+  virgil.metrics.ring_features: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics}  # virgil#715
   virgil.metrics.score:
     layer: imaging
     source: [src/virgil/metrics.py]
@@ -1309,11 +1312,19 @@ nodes:
   crosscheck.elr: {layer: references, depends: [crosscheck.sky]}
   crosscheck.nrm: {layer: references, depends: [crosscheck.sky]}
   crosscheck.image_metrics: {layer: references}
+  crosscheck.ring_extraction: {layer: references, doc: m87_conventions.md}  # Lai et al. 2026 eqs 4-9 (EHT Paper IV REX); design/m87_replication.md
+  external_bridge.m87_worker: {layer: references, doc: m87_conventions.md}  # Lai et al.'s own RingFit (GenDIReCT archive), in .venv-basis
+  virgil_bridge.m87: {layer: references, doc: m87_conventions.md}  # virgil.metrics.ring_features on the published images; provenance of the installed virgil
+  virgil_bridge.m87_fit: {layer: references, depends: [crosscheck.ring_extraction, virgil_bridge.alma, virgil_bridge.m87], doc: m87_conventions.md}  # M87* stages 3-5: JAX closure invariants (N^2-3N+1 per scan), xsringauss-equivalent System, full-covariance CI likelihood, native models, RML/CLEAN runners
+  external_bridge.basis_worker: {layer: references, doc: m87_conventions.md}  # Lai et al.'s BASIS (xsringauss + gauss + gauss, closure-invariant likelihood, bilby) in .venv-basis
+  external_bridge.basis_bridge: {layer: references, depends: [external_bridge.basis_worker], doc: m87_conventions.md}
+  external_bridge.m87_casa_worker: {layer: references, doc: m87_conventions.md}  # casatools importuvfits of the EHT UVFITS, in .venv-alma
   crosscheck.informed_starts: {layer: references, doc: imaging/metrics_ensembles.md}
   crosscheck.alma: {layer: references, doc: alma_conventions.md}  # incl. the exact DFT image_visibilities and its adjoint
   external_bridge.alma_worker: {layer: references, doc: alma_conventions.md}
   external_bridge.casa_clean_worker: {layer: references, doc: alma_conventions.md}
   external_bridge.mpol_worker: {layer: references, depends: [external_bridge.cv_folds, external_bridge.npz_compare], doc: alma_conventions.md}  # MPoL's own Net, loss and autograd, in .venv-mpol; also the reference-run tasks export_checkpoint, objective_full, asdf_vs_npz (tests/test_alma_mpol_ref.py, conventions Part 4) and the cross-validation tasks export_fold_asdf, score_fold (tests/test_alma_mpol_cv.py, conventions Part 6)
+  external_bridge.mpol_target: {layer: references, depends: [external_bridge.mpol_worker], doc: alma_conventions.md}  # MPoL's IM Lup example on the other DSHARP targets: EB layout from the MS, two literal patches, Net nuisance layout (tests/test_mpol_target.py, conventions Part 11)
   external_bridge.npz_compare: {layer: references, doc: alma_conventions.md}  # channel-rank matched visibility comparison between visread NPZ and virgil read_ms
   external_bridge.cv_folds: {layer: references, depends: [external_bridge.npz_compare], doc: alma_conventions.md}  # asdf points matched to virgil's dartboard fold file (numpy only); tallies and the profiled score of both codes (tests/test_alma_mpol_cv.py, conventions Part 6)
   external_bridge.cv_compare: {layer: references, depends: [external_bridge.cv_folds], doc: alma_conventions.md}  # MPoL's held-out scores beside virgil's, per fold and annulus (numpy only; `alma_imlup_maxent.py cv-compare`)
@@ -1326,10 +1337,14 @@ nodes:
   virgil_bridge.alma_replica: {layer: references, depends: [virgil_bridge.alma, virgil_bridge.alma_gp, virgil_bridge.alma_start], doc: alma_conventions.md}  # MPoL replica: softplus pixels, in-model blur, AdamW, MPoL step counts; replica-vs-MPoL bands (`alma_imlup_maxent.py fit --workflow mpol-replica`)
   virgil_bridge.alma_lambda: {layer: references, depends: [virgil_bridge.alma_start, virgil_bridge.alma_synth], doc: alma_conventions.md}  # the registered IM Lup lambda rule: scatter s^2 (sigma, D4), MEM on sqrt pixels over the D1 grid, dof-corrected discrepancy root, staged nuisances (`alma_imlup_maxent.py lambda-rule`)
   virgil_bridge.alma_lambda_report: {layer: references, depends: [crosscheck.alma_maxent, virgil_bridge.alma_lambda, virgil_bridge.alma_start], doc: alma_conventions.md}  # IM Lup lambda-rule report: Gaussian beam FFT blur, sky moments/PA, WCS regrid, pre-registered check evaluation (`alma_imlup_maxent.py lambda-report`)
+  virgil_bridge.alma_optim: {layer: references, doc: alma_conventions.md}  # S2 optimiser candidates on one flux-coordinate max-entropy objective, each with its own stop disabled (`alma_optim_s2.py`)
+  virgil_bridge.alma_certify: {layer: references, depends: [virgil_bridge.alma, virgil_bridge.alma_lambda, virgil_bridge.alma_optim], doc: alma_conventions.md}  # the external convergence evaluator (kkt_w, class residuals, Newton decrement) and the virgil adapter for S2
   crosscheck.alma_clean: {layer: references, doc: alma_conventions.md}  # numpy multi-scale minor cycles, beam fit, restore, uv taper for the IM Lup CLEAN
   crosscheck.alma_maxent: {layer: references, doc: alma_conventions.md}  # numpy taper, S_M, WCS and FITS for the MaxEnt comparison
+  crosscheck.dsharp: {layer: references, doc: imaging/dsharp.md, depends: [crosscheck.alma_maxent]}  # DSHARP / HL Tau campaign: targets, checksummed public-data fetch, ALMA-image comparison (beam convolution, regrid, difference stats)
   crosscheck.alma_speed: {layer: references, doc: alma_conventions.md}  # virgil's L-BFGS against MPoL's AdamW on IM Lup: objective vs wall time, time to target, cost per pass (numpy only; `alma_imlup_maxent.py speed`)
   mpol: {layer: references, doc: alma_conventions.md}  # the external package itself (problems P11, P12)
+  basis: {layer: references, doc: m87_conventions.md}  # the external package itself (Lai et al. 2026, P15)
   external_bridge.pmoired_models: {layer: references}
   evidence: {layer: references}
   pmoired: {layer: references}  # the external package itself (problems P1-P3)
@@ -1427,3 +1442,13 @@ pipelines:
     state: planned  # CI runs tests/test_alma_mpol.py; its IM Lup check is that the objective equals MPoL's and an exact DFT on all 26 ddids. The IM Lup image fit (design P3/P4) has not run
     steps: [virgil.radio.ComplexVisData.read_ms, virgil.radio.ComplexVisData.model, virgil.radio.ComplexVisData.term,
             virgil.radio.primary_beam, virgil.radio.dartboard_folds, virgil.models.Image, virgil.fitting.fit]
+
+  m87-closure-invariants:
+    title: EHT M87* 2017/2018/2021, Lai et al. 2026 ring features and geometric fits
+    data: real
+    dataset: EHT M87* fiducial days 2017-04-11, 2018-04-21, 2021-04-18 (HOPS network-calibrated, Stokes I)
+    reference: Lai et al. 2026, Nature 659, 317 (Table 1, ED Table 1, Fig. 3) and their published reconstructions
+    url: https://github.com/benjaminpope/virgil-validation/blob/main/design/m87_replication.md
+    headline: ring diameter and orientation of their published images, then their xsringauss fits in virgil
+    state: running  # stage 1 (ring features of their images) runs locally; stages 2-5 are OzSTAR jobs
+    steps: [virgil.metrics.ring_features]
