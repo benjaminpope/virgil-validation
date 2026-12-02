@@ -533,7 +533,7 @@ def run_production(ctx, out, tm):
         cert["restarts"] = restarts(ctx, obj, z, ctx.args) if ctx.args.restarts else []
     with tm.stage("products"):
         write_products(ctx, obj, z, ev, lap, cert, out, ctx.args)
-    ok = bool(cert["certified"]) and all(r["agree"] for r in cert["restarts"])
+    ok = bool(cert["certified"]) and bool(cert["restarts"]) and all(r["agree"] for r in cert["restarts"])  # no restart run is not a pass
     say(f"production at sigma0 {cell[0]:g}, l_r {cell[1]:g} beam: certified {cert['certified']}, restarts agree {ok}, log Z {ev['log_z']:.2f}, t_g {info['t_g_s']:.0f} s")
     return dict(cell=dict(sigma0=cell[0], length_r_beams=cell[1]), evidence=ev, certificate=cert, certified=ok, gate=dict(GE=ok))
 
@@ -579,7 +579,9 @@ def inject_one(ctx, synth, name, recipe, seed, out, args, tm):
     else:
         synth.make_data(files, d, truth, ctx.pixel_mas, seed=seed)
     data = ctx.va.load_npz(df.load_arrays(d))
-    inc0, pa0 = ctx.inc, ctx.pa
+    inc0, pa0, held0 = ctx.inc, ctx.pa, ctx.held
+    ctx.held = None  # the synthetic data has gain 1 and no offset (or the geo arm's own): the real disc's MaxEnt calibration does not apply; the fit holds the nominal defaults
+    truth_geom = (recipe["inc_deg"], recipe["pa_deg"])  # scores and bands are in the truth's frame; ctx.inc/pa (the field's) may be deliberately wrong
     ctx.inc, ctx.pa = (recipe["inc_deg"] + (held["inc_deg"] if held else 0.0), recipe["pa_deg"] + (held["pa_deg"] if held else 0.0))
     try:
         grid = grid_of(args) if args.selector else [CENTRE]
@@ -592,40 +594,47 @@ def inject_one(ctx, synth, name, recipe, seed, out, args, tm):
         beam = ctx.beam3()
         radii = synth.beam_radii(ctx.r_max, ctx.beam_mean)
         samples = gf.posterior_samples(z, lap["chol"], args.n_samples, rng=seed)
-        prof = lambda pixels: synth.beam_polar(ctx.to_jy_arcsec2(pixels), ctx.pixel_mas, beam, (ctx.inc, ctx.pa), radii).mean(axis=1)  # noqa: E731
+        prof = lambda pixels: synth.beam_polar(ctx.to_jy_arcsec2(pixels), ctx.pixel_mas, beam, truth_geom, radii).mean(axis=1)  # noqa: E731
         q = gf.posterior_bands(obj, samples, prof, q=LEVELS)
         bands = {lv: q[i] for i, lv in enumerate(LEVELS)}
         image = ctx.to_jy_arcsec2(obj.render(z))
-        score = synth.score_injection(image, truth, ctx.pixel_mas, beam, (ctx.inc, ctx.pa), r_max_mas=ctx.r_max, m_max=ctx.m_max, bands=bands, gap=recipe.get("gap"))
+        score = synth.score_injection(image, truth, ctx.pixel_mas, beam, truth_geom, r_max_mas=ctx.r_max, m_max=ctx.m_max, bands=bands, gap=recipe.get("gap"))
         rec = dict(recipe=name, seed=int(seed), arm=recipe.get("arm"), m_max=ctx.m_max, cell=dict(sigma0=grid[pick][0], length_r_beams=grid[pick][1]), score=score, log_z=rows[pick]["log_z"],
                    t_g_s=rows[pick]["t_g_s"])
         if args.selector:
             errs = []
             for zc, (s0, lb) in zip(zs, grid):
                 obj.set_hyper(**ctx.hyper(s0, lb))
-                si = synth.score_injection(ctx.to_jy_arcsec2(obj.render(zc)), truth, ctx.pixel_mas, beam, (ctx.inc, ctx.pa), r_max_mas=ctx.r_max, m_max=ctx.m_max)
+                si = synth.score_injection(ctx.to_jy_arcsec2(obj.render(zc)), truth, ctx.pixel_mas, beam, truth_geom, r_max_mas=ctx.r_max, m_max=ctx.m_max)
                 errs.append(si["rms_over_peak"])
             rec.update(cell_errors=errs, rank_fraction=synth.rank_fraction(errs, pick), cells=rows)
     finally:
-        ctx.inc, ctx.pa = inc0, pa0
+        ctx.inc, ctx.pa, ctx.held = inc0, pa0, held0
     del obj, data
     df.release_memory()
     write_json(out / "inject" / f"{name}_s{seed}.json", rec)
     return rec
 
 
-def gate_gd(recs, n_cells=9):
-    """Gate GD from injection records: profile residual below 3 sigma, null arm's false m > 0 amplitude below 2%, 68% coverage in 0.5-0.85, and (``--selector`` runs)
-    the evidence pick in the best 3 of 9 cells on at least 2 of 3 seeds. A criterion with no record is ``None``."""
+def gate_gd(recs):
+    """Gate GD from injection records (plan section 7): profile residual below 3 sigma in every run; the null arm's false m > 0 amplitude below 2% in every null run;
+    68% coverage within 0.5-0.85 for each recipe (its mean over seeds); and (``--selector`` runs) the evidence pick in the best 3 cells (of the grid fitted) on at
+    least 2 of 3 seeds, a seed counting when the pick is in the best 3 for every recipe. A criterion with no record, or the selector with fewer than 3 seeds, is ``None``."""
     sc = lambda r, k: r["score"].get(k)  # noqa: E731
     resid = [sc(r, "profile_residual_max_sigma") for r in recs if sc(r, "profile_residual_max_sigma") is not None]
     nulls = [sc(r, "false_amp_max") for r in recs if r["arm"] == "null"]
-    cov = [r["score"]["coverage"]["68"] for r in recs if r["score"].get("coverage")]
-    ranks = [r["rank_fraction"] for r in recs if "rank_fraction" in r]
-    best = int(GD["rank_best"])
+    cov = {}
+    for r in recs:
+        if r["score"].get("coverage"):
+            cov.setdefault(r["recipe"], []).append(r["score"]["coverage"]["68"])
+    sel = {}
+    for r in recs:
+        if "rank_fraction" in r:
+            n = len(r["cells"])
+            sel.setdefault(r["seed"], []).append(r["rank_fraction"] <= GD["rank_best"] / n + 1e-9)
+    selector = None if len(sel) < 3 else bool(sum(all(v) for v in sel.values()) >= GD["rank_seeds"])
     g = dict(profile=None if not resid else bool(max(resid) < GD["resid_sigma"]), null=None if not nulls else bool(max(nulls) < GD["null_amp"]),
-             coverage=None if not cov else bool(GD["cover68"][0] <= float(np.mean(cov)) <= GD["cover68"][1]),
-             selector=None if not ranks else bool(sum(rf <= best / n_cells + 1e-9 for rf in ranks) >= min(GD["rank_seeds"], len(ranks))))
+             coverage=None if not cov else bool(all(GD["cover68"][0] <= float(np.mean(v)) <= GD["cover68"][1] for v in cov.values())), selector=selector)
     g["GD"] = None if any(v is None for v in g.values()) else all(g.values())
     return g
 

@@ -60,12 +60,24 @@ def test_edges_cells_gate_gd_and_exit_codes():
     assert dg.edge_axes(([c[0] for c in grid], [c[1] for c in grid]), (1.0, 1.0)) == []
     assert dg.edge_axes(([c[0] for c in grid], [c[1] for c in grid]), (2.0, 0.5)) == ["sigma0", "length_r"]
     assert dg.edge_axes(([1.0], [0.5, 1.0]), (1.0, 0.5)) == ["length_r"]  # a one-value axis is not an edge
-    good = dict(arm="axisymmetric", score=dict(profile_residual_max_sigma=1.0, coverage={"68": 0.7}), rank_fraction=1 / 9)
-    null = dict(arm="null", score=dict(false_amp_max=0.01))
-    assert dg.gate_gd([good, good, null]) == dict(profile=True, null=True, coverage=True, selector=True, GD=True)
-    bad = dg.gate_gd([dict(good, rank_fraction=0.9), dict(good, rank_fraction=0.8), dict(null, score=dict(false_amp_max=0.05))])
-    assert bad["selector"] is False and bad["null"] is False and bad["GD"] is False
-    assert dg.gate_gd([good])["GD"] is None  # no null arm run: not a pass
+    cells9 = [None] * 9
+    rec = lambda recipe, seed, arm="axisymmetric", cov=0.7, rank=1 / 9, **score: dict(recipe=recipe, seed=seed, arm=arm, cells=cells9, rank_fraction=rank,  # noqa: E731
+                                                                                      score=dict(profile_residual_max_sigma=1.0, coverage={"68": cov}, **score))
+    good = [rec(r, s_) for r in ("a", "b") for s_ in (0, 1, 2)] + [rec("n", s_, "null", false_amp_max=0.01) for s_ in (0, 1, 2)]
+    assert dg.gate_gd(good) == dict(profile=True, null=True, coverage=True, selector=True, GD=True)
+    # coverage is per recipe: 0.3 and 0.95 do not average to a pass
+    skew = [dict(r, score=dict(r["score"], coverage={"68": 0.3 if r["recipe"] == "a" else 0.95})) for r in good if r["arm"] != "null"] + good[-3:]
+    assert dg.gate_gd(skew)["coverage"] is False
+    # the selector needs 2 of 3 seeds, each good for every recipe, and 3 seeds in all; the grid size is the records'
+    one_bad_seed = [dict(r, rank_fraction=0.9) if r["seed"] == 0 and r["recipe"] == "a" else r for r in good]
+    assert dg.gate_gd(one_bad_seed)["selector"] is True
+    two_bad_seeds = [dict(r, rank_fraction=0.9) if r["seed"] in (0, 1) and r["recipe"] == "a" else r for r in good]
+    assert dg.gate_gd(two_bad_seeds)["selector"] is False
+    assert dg.gate_gd([r for r in good if r["seed"] == 0])["selector"] is None and dg.gate_gd([r for r in good if r["seed"] == 0])["GD"] is None
+    small = [dict(r, cells=[None] * 3, rank_fraction=2 / 3) for r in good]  # best 3 of 3 cells is everything; rank 2/3 of a 3-cell grid is in
+    assert dg.gate_gd(small)["selector"] is True
+    assert dg.gate_gd([dict(r, score=dict(r["score"], false_amp_max=0.05)) if r["arm"] == "null" else r for r in good])["null"] is False
+    assert dg.gate_gd([r for r in good if r["arm"] != "null"])["GD"] is None  # no null arm run: not a pass
     assert dg.exit_code(dict(mode="probe", gate=dict(GB=False))) == 4 and dg.exit_code(dict(mode="pilot", gate=dict(GC=False))) == 4
     assert dg.exit_code(dict(mode="production", gate=dict(GE=True))) == 0 and dg.exit_code(dict(mode="cells", gate={})) == 0
 
@@ -126,7 +138,7 @@ def test_probe_writes_memory_and_dense_build_timings_for_gate_gb(toy):
     p = json.loads((out / "probe.json").read_text())
     assert set(p["blocks"]) == {"1", "4", "8"} and p["dense_build_s"] > 0 and p["gn_product_s"] > 0 and isinstance(res["gate"]["GB"], bool)
     assert p["n_latent"] == res["n_latent"] == p["n_r"] * 3 and p["blocks"]["8"]["peak_bytes"] > 0
-    assert (out / "timing.json").exists() and (out / "stage.json").exists() and dg.exit_code(res) in (0, 4)
+    assert (out / "timing.json").exists() and (out / "stage.json").exists() and dg.exit_code(res) == (0 if res["gate"]["GB"] else 4)
 
 
 @needs_virgil
@@ -195,11 +207,17 @@ def test_inject_runs_each_recipe_seed_through_the_alma_synth_api_and_scores_it(t
         beam_polar=lambda img, px, beam, geom, r, n_theta=128: dg.polar_sample(img, px, *geom, r, n_theta),
         beam_radii=lambda r_max, beam, per_beam=2.0: np.arange(0.25 * beam, r_max, 0.5 * beam), rank_fraction=lambda errs, pick: 1.0 / len(errs))
     monkeypatch.setattr(dg, "synth_api", lambda: stub)
-    res, out = _run(toy, "inject", "inject", "--seeds", "0", "--recipes", "axi", "null", "--n-samples", "4")
+    held_seen = []
+    real_objective = dg.Context.objective
+    monkeypatch.setattr(dg.Context, "objective", lambda self, *a, **k: (held_seen.append(self.held), real_objective(self, *a, **k))[1])
+    np.savez(toy / "held.npz", **{"cal.gain": np.array([1.1, 0.9]), "cal.offset": np.array([3.0])})
+    res, out = _run(toy, "inject", "inject", "--seeds", "0", "--recipes", "axi", "null", "--n-samples", "4", "--held", str(toy / "held.npz"))
+    assert held_seen == [None, None]  # the real disc's calibration is not held on synthetic data (gain 1, no offset)
     runs = json.loads((out / "inject.json").read_text())["runs"]
     assert [(r["recipe"], r["seed"]) for r in runs] == [("axi", 0), ("null", 0)] and (out / "inject" / "axi_s0.json").exists()
-    assert seen[0]["bands"] == [2.5, 16.0, 50.0, 84.0, 97.5] and seen[1]["m_max"] == 1 and runs[0]["m_max"] == 1  # an explicit --m-max beats the null arm's default of m <= 4
-    assert res["gate"]["GD"] is None or isinstance(res["gate"]["GD"], bool)
+    assert seen[0]["geom"] == (47.5, 144.5) and seen[0]["bands"] == [2.5, 16.0, 50.0, 84.0, 97.5] and seen[1]["m_max"] == 1 and runs[0]["m_max"] == 1  # an explicit --m-max beats the null arm's default of m <= 4
+    # stubbed scores: profile 1.0 sigma, coverage 0.7, null false amplitude 0; one seed and no selector, so the selector (and GD) is not decided
+    assert res["gate"] == dict(profile=True, null=True, coverage=True, selector=None, GD=None)
 
 
 @needs_virgil
