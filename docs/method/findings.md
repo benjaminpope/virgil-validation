@@ -37,6 +37,7 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="F32">F32</span> | `detection.DetectionMC`, `detection.injection_recovery` | DetectionMC on an injection_recovery(uncertainty=False) run: max_snr (all NaN) queries return values instead of raising, and concatenate merges it with uncertainty=True runs | fixed [virgil#770](https://github.com/benjaminpope/virgil/pull/770) |
 | <span id="F34">F34</span> | `fitting.kkt_report` | kkt_report on an lm fit applies the Uniform prior's value-space bounds to the unconstrained coordinate, so a stationary Uniform nuisance reports grad_norm = \|z\| + lower (1.35) instead of ~0 and converged = False from a nearby start | open |
 | <span id="F36">F36</span> | `orbit_cells.position_cells` | position_cells with the marginalized sigma_J flags the true cell unreliable on a zero-scatter circular system, so CellsResult.jitter is NaN where the type-II ML fit_jitter returned a small value | open |
+| <span id="F33">F33</span> | `radio.ComplexVisData.read_ms` | ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits) | open |
 
 ## Where codes define things differently
 
@@ -90,6 +91,7 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="P12">P12</span> | `mpol` | MPoL's default NuFFT (torchkbnufft table interpolation) is 6e-4 from the exact transform of its image at 256 pixels, and its taper buffer is float32 | documented |
 | <span id="P13">P13</span> | `oimodeler` | oimodeler's oimFastRotator places the bright pole about 180 deg from the pa input, relative to the IAU convention we expected | to-raise |
 | <span id="P14">P14</span> | `oimodeler` | oimodeler's oimFastRotator equator-on V^2 anisotropy does not follow O(omega^2) over rot = 0.01..0.04 (log-log slope 0.45 at dim = 64) | to-raise |
+| <span id="P15">P15</span> | `basis` | BASIS's sky_map renders the xsringauss floor Gaussian on the side opposite to the one its analytic visibilities imply | to-raise |
 
 ## Mistakes in our own checks
 

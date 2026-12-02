@@ -15,6 +15,8 @@ in `cases.yml` (predeclared; changes are logged in `CHANGES.md`). Nothing here e
 | `ehtim_bench_worker.py` | eht-imaging side, runs in `EHTIM_PYTHON`: timing, `maxit` control, the documented `native` recipe; imports `_imager` / `objective` from the bridge worker |
 | `compare.py` | driver internals, neutral scoring, gate report, time-to-precision |
 | `test_imaging.py` | tests of the helpers (`cd benchmarks/paper_performance && pyquick $BENCH_PYTHON -m pytest imaging/test_imaging.py`) |
+| `target.py` | `maxent` task helpers: iterate recorder, first iterate at or below the target, time to target (NumPy only) |
+| `gate_results_maxent.json` | output of `compare.py gate-report --regulariser maxent`: MaxEnt gate, each code's converged J, the targets |
 | `gate_results.json` | output of `compare.py gate-report` (committed: the gate numbers below) |
 
 ## Commands (from `benchmarks/paper_performance/imaging`, after `source ~/.cache/virgil-bench/activate.sh`)
@@ -36,6 +38,74 @@ fit's own default method), `per_eval`, `stop_default` (matched, each code's own 
 After the ladder rows of both codes exist, `compare.py time-to-precision --virgil ROW.json --ehtim ROW.json [--virgil-lm ROW.json]` gives the
 interpolated time to each precision rung of `cases.yml` (`ladder.time_to_precision`): neutral J within 10 %, 3 %, 1 %, 0.3 %,
 0.1 % of the lowest J either code reaches; the headline is the tightest rung both codes reach.
+
+## MaxEnt, matched goodness of fit (`maxent` task, `cases.yml: maxent`)
+
+The paper's comparison: virgil (GPU or CPU) against eht-imaging MaxEnt on the same data at **equal goodness of fit and with the
+same MaxEnt regulariser**, as the time each code takes to reach that goodness of fit, JIT compile excluded.
+
+* **Regulariser.** `R = sum b ln(b N)`, the relative entropy of the unit-flux image against the flat image. eht-imaging:
+  `reg_term simple` (`-ssimple = sum I ln(I / P)`, `norm_reg=False`, v1.3.2) with `Imager.prior_next` a flat image of
+  flux 1; virgil: `MaxEntropy(w, smoothed=False)` (flat default over the pixels). Both terms are the same function at unit
+  flux, so the weight is the same number (`w = 1e3`, chosen by the rule in `cases.yml`, not by any timing). Same data terms,
+  start, exact Fourier sum and L-BFGS-B (50 corrections) as `matched`; J = 1/2 sum r_amp^2 + 1/2 sum r_cp^2 + w R.
+* **Gate** (both codes' objectives against `neutral.image_objective(regulariser="mem")` at the start and the truth,
+  tolerance 1e-9): I-sim-24, -48, -96, -ring agree to 1.6e-15, 1.4e-15, 2.2e-15, 6.7e-16 (`gate_results_maxent.json`). The same
+  gate step runs each code once to convergence (`cases.yml: maxent.converged_run`: the `tight` tolerances with the step caps
+  raised until each code stops on its own tolerance: virgil 80k-314k L-BFGS-B steps, eht-imaging 280k-895k iterations with
+  scipy's 15000-evaluation cap lifted) and stores its neutral J. `passed` also requires both runs to report convergence and
+  the two converged J to agree within `primary_tol_frac` (1e-3) times the objective drop `J_start - max(J_conv)`: the same
+  fraction of the same drop as the primary target below, so the codes' optima agree to the tolerance the timing is read at
+  (the drop is ~2.85e6, ~1.2e6 for the ring: far looser than 1e-3 of J itself); the agreement is recorded in each entry
+  (`converged_agreement`).
+* **eht-imaging's flux term.** The soft flux term is held at weight 1e10 (`flux_term_weight`), so the converged flux is
+  1 + 2e-7 on every case (at 1e6 it was 1.0016-1.0020 and eht-imaging's neutral J sat 0.5-1.2 % above virgil's, a
+  formulation difference, not convergence). The price is stiffness: eht-imaging needs 3e5-9e5 iterations (I-sim-24: 135 s, I-sim-96: 2.3 h) to
+  converge, against 5000 iterations that stopped it at 1e6 and 12k at 1e8 (scipy's evaluation cap).
+* **Target.** `J_target(f) = max(J_conv) + f * (J_start - max(J_conv))`, the worse converged J plus a fraction `f` (`tol_frac`)
+  of the objective drop from the common start (the rule of the ALMA task), for the declared `tol_fracs` 1e-3, 1e-4, 1e-5; the
+  primary, which sets `t_warm` and `matched_objective`, is 1e-3 and is **provisional** (Ben to choose). `J_start`, `J_conv` and
+  the targets are in `gate_results_maxent.json`. The earlier rule `(1 + 1e-3) * max(J_conv)` sat 2 nats above eht-imaging's
+  optimum, which eht-imaging at flux weight 1e10 does not reach within a timed fit. I-sim-24: targets 5011 / 2442 / 2185 nats
+  (J_conv 2152.78 virgil, 2156.78 eht-imaging). The worse converged J is eht-imaging's on I-sim-24, -48 (3-4 nats above
+  virgil) and the ring (28 nats above), and virgil's on I-sim-96 (2152.74 against eht-imaging's 2148.10): the two optima
+  differ by 1e-6 to 2e-5 of the drop, from each code's stopping point with the flux pinned, not from the formulation.
+* **Timed fit.** A fresh process runs the fit from the common start once cold (records virgil's compile) and `reps` times
+  warm. A callback on scipy's L-BFGS-B stamps every iterate (one `perf_counter` and one array copy; nothing is scored while
+  the clock runs, so there is no interpolation and no step ladder); the neutral J of the stored iterates is computed after the
+  fit. Time to target = the stamp of the first iterate with J <= target, from the start of the fit call (eht-imaging: from
+  building the Imager). The cold fit runs up to `cap_steps` (50000, both codes; eht-imaging with scipy's `maxfun` lifted to
+  3 x the cap) or `wall_limit_s` (1800 s per fit), and ends early once the tightest target is reached (checked every 100
+  iterates; the check is taken off the stamps). Warm fits stop at `ceil(1.02 K) + 5` steps, K = the latest of the cold fit's
+  target iterates. Row: `accuracy.t_at_tol_frac` (time to each tol_frac: median of the warm fits, null if not reached),
+  `t_at_tol_frac_cold`, `j_start`, `j_conv` (both codes), `j_target` (all targets), `tol_frac` (the primary), `target_reached`,
+  all copied to `paper_rows.json`; `t_cold` (time to the primary target of the cold fit, incl. JIT), `t_warm` (list, primary), `accuracy.objective_target`,
+  `objective_reached` (neutral J at the target iterate of the last timed fit), `objective_final`, `matched_objective` (True
+  only if every timed fit reached the target and the driver's own score of the final image agrees with the worker's),
+  `t_to_target_basis` ("warm, JIT excluded"), `iterate_image_check_rel` (the x -> image mapping check). Neutral J is not monotone
+  along eht-imaging's iterates, so the final image can sit above the target; the time is read at the first iterate below it.
+
+From `benchmarks/paper_performance/imaging`, after `source ~/.cache/virgil-bench/activate.sh`:
+
+```
+~/.claude/bin/pyquick $BENCH_PYTHON make_data.py
+for c in I-sim-24 I-sim-48 I-sim-96 I-sim-ring; do for code in virgil ehtim; do
+  ~/.claude/bin/pyquick $BENCH_PYTHON run_$code.py gate --case $c --regulariser maxent; done; done
+~/.claude/bin/pyquick $BENCH_PYTHON compare.py gate-report --regulariser maxent      # gate_results_maxent.json: gate, J_conv, target
+~/.claude/bin/pyquick $BENCH_PYTHON run_virgil.py run --case I-sim-24 --task maxent --size tiny --out-dir DIR     # smoke
+~/.claude/bin/pyquick $BENCH_PYTHON run_ehtim.py   run --case I-sim-24 --task maxent --size tiny --out-dir DIR
+```
+
+Measured rows (cluster stage; one process per call, per case; `--wrapper pyslot` only on a laptop):
+
+```
+BENCH_DEVICE=cpu python run_virgil.py run --case I-sim-24 --task maxent --threads 1     # virgil, CPU (JAX_PLATFORMS=cpu)
+BENCH_DEVICE=gpu python run_virgil.py run --case I-sim-24 --task maxent --threads 1     # virgil, GPU (JAX_PLATFORMS=cuda)
+python run_ehtim.py run --case I-sim-24 --task maxent --threads 1                       # eht-imaging, CPU, 1 thread
+```
+
+The gate step (above) must have been run first, in the same environment; `--size tiny` uses the loose target
+(`rel_tol_tiny`) and 150 steps and is a smoke test only. Rows are `imaging__<case>__maxent__<code>__maxent__t1__p<n>.json`.
 
 ## What is measured
 
