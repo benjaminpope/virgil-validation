@@ -344,3 +344,40 @@ def test_the_shift_error_is_calibrated_and_conjugate_baselines_share_cells():
     est = fit.model_free_shift([win(0, u0, v0, (0.0, 0.0)), win(1, -u0, -v0, shift)], 1, 0)
     assert est["n_cells"] > 50 and est["phase_chi2"] == pytest.approx(1.0, rel=0.5)
     assert est["shift_mas"] == pytest.approx(list(shift), abs=4 * max(est["error_mas"]))
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next(monkeypatch):
+    """S3's IM Lup ladder died at its fifth rung in CUDA_ERROR_OUT_OF_MEMORY because every rung's problem and compiled executable (data baked in as constants) stayed alive. On a tiny problem, the
+    live device buffers after each rung (``jax.live_arrays``) must not grow from rung to rung."""
+    pytest.importorskip("virgil.radio_toeplitz")
+    import collections
+    import gc
+    import types
+
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    import virgil_bridge.alma as va
+
+    rng = np.random.default_rng(0)
+    z = _window(rng, 0, 0, s=1.0, n_ant=8, n_t=4)
+    z["u"], z["v"] = z["u"] / 20, z["v"] / 20
+    z["vis"] = np.exp(-(np.hypot(z["u"], z["v"]) / 2e4) ** 2) * np.ones(len(z["u"]), complex)
+    data = va.load_npz([z])
+    kw = dict(npix=16, pixel_mas=40.0, weight=1.0, ref_obs=0, box_mas=20.0, flux=1.0)
+    args = types.SimpleNamespace(max_steps=20000, time_limit=30.0)
+    live, shapes = [], []
+
+    def after_rung(m, *a, **k):
+        if str(m).startswith("  rung"):  # the ladder's own line, once per rung
+            gc.collect()
+            live.append(len(jax.live_arrays()))
+            shapes.append(collections.Counter((x.shape, str(x.dtype)) for x in jax.live_arrays()))
+
+    monkeypatch.setattr(fit, "say", after_rung)
+    fit.run_ladder(kw, data, None, fit.s2_optimiser("newton_cg", check_s=2.0), args, lambda *a: None, lambda *a: None, rungs=[2.0, 1.0, 0.5, 0.25])
+    assert len(live) == 4
+    for i, s in enumerate(shapes[1:], 1):  # the only growth allowed is each kept rung's image: on CPU np.asarray of a jax array shares its buffer; nothing else (no constants, no executables' data)
+        extra = s - shapes[0]
+        assert set(extra) <= {((16, 16), "float64")} and sum(extra.values()) <= i, (live, extra)
