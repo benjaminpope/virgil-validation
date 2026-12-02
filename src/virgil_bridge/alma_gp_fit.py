@@ -181,7 +181,7 @@ class GPObjective:
     def gn(self, z, v):
         return np.asarray(self._gn(self._j(z), self.hyper, self._j(v)), float)
 
-    def _rows(self, fn, z, block):
+    def _rows(self, fn, z, block, symmetrise=True):
         import jax.numpy as jnp
 
         zj, n, c = self._j(z), self.n, max(1, int(block or self.block))
@@ -192,15 +192,15 @@ class GPObjective:
             e[np.arange(m), a + np.arange(m)] = 1.0
             rows.append(np.asarray(fn(zj, self.hyper, jnp.asarray(e)), float))
         out = np.concatenate(rows, axis=0)
-        return 0.5 * (out + out.T)  # symmetric to rounding: take its symmetric part
+        return 0.5 * (out + out.T) if symmetrise else out  # symmetric to rounding: take its symmetric part (the tests check the raw rows)
 
-    def dense_gn(self, z, block=None):
-        """``G = I + A' T A`` at ``z``, ``(n, n)``, built ``block`` directions at a time (default ``self.block``)."""
-        return self._rows(self._gn_rows, z, block)
+    def dense_gn(self, z, block=None, symmetrise=True):
+        """``G = I + A' T A`` at ``z``, ``(n, n)``, built ``block`` directions at a time (default ``self.block``); ``symmetrise=False`` returns the raw rows."""
+        return self._rows(self._gn_rows, z, block, symmetrise)
 
-    def dense_hessian(self, z, block=None):
-        """The exact Hessian of ``J`` at ``z`` (``G`` plus the second-order term of the softmax image map), built in blocks."""
-        return self._rows(self._hess_rows, z, block)
+    def dense_hessian(self, z, block=None, symmetrise=True):
+        """The exact Hessian of ``J`` at ``z`` (``G`` plus the second-order term of the softmax image map), built in blocks; ``symmetrise`` as ``dense_gn``."""
+        return self._rows(self._hess_rows, z, block, symmetrise)
 
 
 def gn_dense(obj, z, *, rounds=20, decrement_tol=0.0, block=None):

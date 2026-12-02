@@ -105,8 +105,9 @@ def test_the_envelope_mean_is_floored_bounded_and_sets_r_max():
     r = np.linspace(0.0, 3000.0, 151)
     lm = np.asarray(vg.envelope_log_mean(r, 1.0, 300.0, 0.8, 1e-4, beam_mas=beam))
     assert np.all(np.isfinite(lm)) and np.isclose(lm[-1], np.log(1e-4), atol=1e-3) and np.all(np.diff(lm) <= 1e-12)
-    with pytest.raises(ValueError, match="below 2"):
-        vg.envelope_log_mean(r, 1.0, 70.0, 0.8, 1e-4, beam_mas=beam)
+    for small in (70.0, np.float64(70.0), jnp.asarray(70.0)):  # a concrete jax scalar (as an m = 0 fit hands back) is refused too
+        with pytest.raises(ValueError, match="below 2"):
+            vg.envelope_log_mean(r, 1.0, small, 0.8, 1e-4, beam_mas=beam)
     rm = vg.envelope_r_max(1.0, 300.0, 0.8, 1e-4)
     assert np.isclose(float(vg.envelope(rm / 1.2, 1.0, 300.0, 0.8, 0.0)), 1e-4, rtol=1e-8)
     assert np.isclose(vg.natural_noise(np.full(400, 4.0)), 1.0 / 40.0)

@@ -275,9 +275,10 @@ def envelope_log_mean(r_nodes_mas, peak, r_c_mas, gamma, floor, *, beam_mas, min
     ``FOURIER['floor_noise']`` (0.1) times the natural-weight image noise (``natural_noise``) in the envelope's units, so the far field cannot dive.
     Guard from post-AGB (``~/data/postagb-diagnosis/meanfit-readout.md``): a fitted mean collapsed to a delta core, so ``r_c`` below
     ``min_scale_beams`` (2) beams is refused."""
+    import jax
     import jax.numpy as jnp
 
-    if not isinstance(r_c_mas, jnp.ndarray) and float(r_c_mas) < min_scale_beams * beam_mean_mas(beam_mas):
+    if not isinstance(r_c_mas, jax.core.Tracer) and float(r_c_mas) < min_scale_beams * beam_mean_mas(beam_mas):
         raise ValueError(f"envelope scale radius {float(r_c_mas):.1f} mas is below {min_scale_beams} beams ({min_scale_beams * beam_mean_mas(beam_mas):.1f} mas)")
     r = jnp.asarray(r_nodes_mas, float)
     spacing = float(r[1] - r[0]) if r.size > 1 else 1.0

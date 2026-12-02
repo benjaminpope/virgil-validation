@@ -629,8 +629,9 @@ def gn_cg_lm(obj, meter, z0, cg_tol=1e-3, cg_maxit=500, lam0=1.0, **_):
     while True:
         obj.linearise(z)
         d, _, _, _ = _cg(lambda v: counted.hvp(v) + lam * v, -g, lambda r: r, cg_tol, cg_maxit)
-        # (G + lam I) d = -g (to the CG tolerance) gives d'Gd = -g'd - lam |d|^2, so the Gauss-Newton model predicts a decrease 1/2 (-g'd + lam |d|^2)
-        pred = 0.5 * (-float(g @ d) + lam * float(d @ d))
+        # the Gauss-Newton model's decrease -g'd - 1/2 d'Gd, from one more product: CG stopped at cg_tol or cg_maxit does not solve (G + lam I) d = -g exactly,
+        # so the shortcut 1/2 (-g'd + lam |d|^2) would mis-state rho and the damping update
+        pred = -float(g @ d) - 0.5 * float(d @ counted.hvp(d))
         Jn, gn = meter.vg(z + d)
         rho = (J - Jn) / pred if pred > 0 else -1.0
         if rho > 0 and np.isfinite(Jn):

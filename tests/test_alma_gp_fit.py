@@ -121,10 +121,12 @@ def test_the_dense_gauss_newton_matrix_is_the_same_in_any_block_and_matches_its_
         v = rng.normal(size=direct.n)
         gv = direct.gn(z, v)
         H = direct.dense_hessian(z)
+        raw_g, raw_h = direct.dense_gn(z, symmetrise=False), direct.dense_hessian(z, symmetrise=False)
         h = 1e-5
         fd = (direct.value_grad(z + h * v)[1] - direct.value_grad(z - h * v)[1]) / (2 * h)
     assert _rel(g1, gall) < 1e-12 and _rel(g8, gall) < 1e-12
-    assert np.allclose(gall, gall.T, rtol=0, atol=1e-12 * np.max(np.abs(gall)))
+    for raw in (raw_g, raw_h):  # the rows as built, before _rows takes their symmetric part
+        assert np.max(np.abs(raw - raw.T)) <= 1e-12 * np.max(np.abs(raw)), np.max(np.abs(raw - raw.T))
     assert np.linalg.eigvalsh(gall)[0] > 1.0 - 1e-9 and np.max(np.abs(gall - np.eye(direct.n))) > 1.0  # I + A'TA, and the data part is not tiny
     assert _rel(gall @ v, gv) < 1e-12
     assert _rel(H @ v, fd) < 1e-6
@@ -180,12 +182,12 @@ def test_the_certificate_fails_a_saddle_a_bad_latent_rms_and_a_failing_nuisance_
     assert not bad["tests"]["nuisance"] and not bad["certified"]
 
 
-@pytest.mark.validates("virgil.imaging.log_evidence", roots=["mathematics"], headline="gp_evidence_abs_diff_vs_virgil")
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard", headline="gp_evidence_abs_diff_vs_log_evidence_algorithm")
 def test_ga_the_dense_laplace_evidence_equals_log_evidence_on_virgils_direct_radio_residuals(data, direct, fitted):
     """Gate GA (evidence): at the toy's MAP, ``laplace`` (Cholesky of the blocked dense ``G``, built through the pixel image) equals the Laplace evidence of
     ``imaging.log_evidence``, ``-1/2 chi2 - L - 1/2 |z|^2 - 1/2 sum log(1 + s^2)`` with ``s`` the singular values of the whitened-residual Jacobian, computed
     on virgil's own direct radio residuals of the same ``Image(FourierField)`` (``ComplexVisData.term``; forward-mode Jacobian in the latents), to 1e-6 nats.
-    virgil's ``log_evidence`` cannot take these data itself (next test). ``L`` is the residuals' log normaliser, a data-only constant ``laplace`` leaves out."""
+    virgil's ``log_evidence`` cannot take these data itself (F34, next test), so this is a self-consistency guard of the bridge, not a check of ``log_evidence``. ``L`` is the residuals' log normaliser, a data-only constant ``laplace`` leaves out."""
     import jax
     from virgil import CalibrationNuisance
 
@@ -216,21 +218,23 @@ def test_ga_the_dense_laplace_evidence_equals_log_evidence_on_virgils_direct_rad
     assert 0 < lap["n_eff"] < direct.n and lap["logdet"] > 1.0  # the data constrain some directions, not all
     from evidence.plugin import record
 
-    record("gp_evidence_abs_diff_vs_virgil", diff)
+    record("gp_evidence_abs_diff_vs_log_evidence_algorithm", diff)
     record("gp_evidence_toy_log_z", lap["log_z"])
 
 
-@pytest.mark.validates("virgil.imaging.log_evidence", roots=["self-consistency"], kind="guard")
-def test_virgils_log_evidence_does_not_take_radio_visibilities_yet(data):
-    """virgil's ``log_evidence`` documents ``OIData`` (visibility amplitudes or V^2 and phases) and refuses ``ComplexVisData`` (no ``n_residuals``), so
-    gate GA's oracle above applies its algorithm to the radio residuals instead. When this starts to fail, virgil takes radio data: call it directly."""
+@pytest.mark.xfail(strict=True, raises=(AttributeError, TypeError, ValueError, NotImplementedError),
+                   reason="F34: imaging.log_evidence takes only OIData; ComplexVisData fails (AttributeError n_residuals at c2be827)")
+@pytest.mark.validates("virgil.imaging.log_evidence", roots=["mathematics"], kind="finding")
+def test_f34_log_evidence_takes_radio_visibilities(data):
+    """virgil's ``log_evidence`` documents ``OIData`` (visibility amplitudes or V^2 and phases) and fails on ``ComplexVisData``, so gate GA's guard above
+    applies its algorithm to the radio residuals instead. Any refusal keeps this an expected failure; when the call succeeds (XPASS fails the strict
+    xfail), virgil takes radio data: call it directly in gate GA and move the ``mathematics`` claim there."""
     from virgil import Image
     from virgil.imaging import log_evidence
 
     f = _field()
     field = vg.fourier_field(np.zeros((f["n_r"], 2 * M_MAX + 1)), (NPIX, NPIX), f["r_max_mas"], m_max=M_MAX, length_r=HYPER["length_r"], **GEOM)
-    with pytest.raises(AttributeError, match="n_residuals"):
-        log_evidence(Image(field, pixel_scale_mas=PIX, flux=FLUX), data, path=None)
+    assert log_evidence(Image(field, pixel_scale_mas=PIX, flux=FLUX), data, path=None) is not None
 
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
