@@ -38,3 +38,6 @@ vv commit.
   ship. The exclusion is keyed to the feature, not the release name: `stamp_campaign(summary, requires="virgil.metrics.ring_features")`
   skips the test when the installed virgil lacks the attribute; where it exists a stale summary is still stamped with its own
   commit and fails `check_evidence_pin.py --release` (both branches are tested in `tests/test_campaign_stamp.py`).
+- Supporting note, not evidence: a rerun of `scripts/m87_stage1.py` at the RC (scratch, not committed) left the X arm
+  (`crosscheck.ring_extraction`, 1a vs Table 1: 44.18 / 43.40 / 41.04 uas) unchanged to the digit; it had no V arm because
+  `ring_features` is absent. The committed summary is main's, byte-for-byte.
