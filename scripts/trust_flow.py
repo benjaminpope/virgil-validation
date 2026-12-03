@@ -14,9 +14,8 @@ Three columns, left to right:
 A band on the left is the parts of one layer with a counted check against one kind of root. A band on the right is the
 parts of one layer in one pipeline's cone, in one neutral colour (not split by kind of root, which is what made the print
 version busy). A part can rest on several kinds of root and lie in several cones, so the two halves do not add up to the
-same thing and each half has its own bands and its own scale (``scales``: within a half a part is the same width in every band), a
-layer node's dark part is as tall as the layer has parts, and the lighter part below it is only room for bands that add
-up to more than that. The tooltip of a layer says so in numbers.
+same thing and each half has its own bands and its own scale (``scales``: within a half a part is the same width in every band). A layer
+node is one bar, as tall as the larger of its two band sums, and its tooltip gives the layer's part count and both sums.
 
 Exact tracing: ``sub[class][layer][pipeline]`` is the number of parts of that layer that rest on that kind of root and are in
 that pipeline's cone. Lighting a kind of root draws these on the right half; lighting a pipeline draws them on the
@@ -33,10 +32,9 @@ import json
 import trust_skyline
 
 # Okabe–Ito, so that the figure reads for most colour-vision types and on light and dark; the label beside each node says the same.
-CLASS_COLOURS = {
-    "mathematics": "#0072B2", "statistics": "#E69F00", "standards": "#009E73", "other-peoples-code": "#D55E00",
-    "published-results": "#CC79A7", "golden-values": "#56B4E9", "unlisted": "#8a8a8a",
-}
+# The kinds of root take them in the order of the registry (trust/roots.yml), so a renamed class keeps its colour.
+PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#882255", "#44AA99"]
+UNLISTED_COLOUR = "#8a8a8a"
 # pipeline id -> the short name the figure uses (the model carries only the long title, shown in the tooltip)
 SHORT_NAMES = {
     "synthetic-vlti-fit": "Simulated VLTI fit", "dlux-masking-fit": "dLux masking fit",
@@ -63,6 +61,11 @@ LABEL_STEP = 15  # least distance between two labels in a column
 
 def _e(text):
     return html.escape(str(text), quote=True)
+
+
+def class_colours(roots):
+    ids = [c for c in roots.get("classes", {}) if c not in trust_skyline.WEAK_CLASSES]
+    return {c: PALETTE[i % len(PALETTE)] for i, c in enumerate(ids)} | {"unlisted": UNLISTED_COLOUR}
 
 
 def short_name(pipeline):
@@ -155,11 +158,11 @@ def layout(d):
     """Where everything goes: node boxes and the two ends of every band. Pure arithmetic on ``flow_data``'s result."""
     layers, classes, pipes = d["layers"], [c["id"] for c in d["classes"]], [p["id"] for p in d["pipelines"]]
     kl, kr = scales(d)
-    # layer nodes: the dark part is the layer's parts; the room for bands is the larger of the two sides
+    # a layer node is one bar, as tall as the larger of its two band sums (the layer's parts, if no band reaches it)
     lsum = {layer: sum(_thick(d["left"][c].get(layer, 0)) for c in classes) for layer in layers}
     rsum = {layer: sum(_thick(d["right"].get(layer, {}).get(p, 0), kr) for p in pipes) for layer in layers}
     core = {layer: d["parts"][layer] * kl for layer in layers}
-    full = {layer: max(core[layer], lsum[layer], rsum[layer]) for layer in layers}
+    full = {layer: max(lsum[layer], rsum[layer]) or core[layer] for layer in layers}
     height = sum(full.values()) + GAP_LAYER * max(len(layers) - 1, 0)
 
     csum = {c: sum(_thick(n) for n in d["left"][c].values()) for c in classes}
@@ -203,7 +206,7 @@ def layout(d):
             if (layer, p) in bands_r:
                 bands_r[(layer, p)]["y1"] = node_p[p][0] + off_p[p]
                 off_p[p] += bands_r[(layer, p)]["t"]
-    return {"classes": node_c, "layers": node_l, "pipes": node_p, "core": core, "left": bands_l, "right": bands_r,
+    return {"classes": node_c, "layers": node_l, "pipes": node_p, "left": bands_l, "right": bands_r,
             "height": TOP + tallest + BOTTOM}
 
 
@@ -252,7 +255,8 @@ def flow_html(model, roots, base="", *, names, cone=None):
         return '<div class="vt-flow"><p class="vt-muted">No pipelines to draw.</p></div>'
     d = flow_data(model, roots, alias=names.ROOT_ALIAS, cone=cone)
     g = layout(d)
-    colour = {c["id"]: CLASS_COLOURS.get(c["id"], "#8a8a8a") for c in d["classes"]}
+    palette = class_colours(roots)
+    colour = {c["id"]: palette.get(c["id"], UNLISTED_COLOUR) for c in d["classes"]}
     cname = {c["id"]: c["name"] for c in d["classes"]}
     short = {p["id"]: p["short"] for p in d["pipelines"]}
     xc1, xl0, xl1, xp0 = CLASS_X + NODE_W, LAYER_X, LAYER_X + NODE_W, PIPE_X
@@ -290,7 +294,6 @@ def flow_html(model, roots, base="", *, names, cone=None):
                    f'<tspan class="mut">{total}</tspan></text></g>')
     for layer in d["layers"]:
         y, h = g["layers"][layer]
-        core = g["core"][layer]
         ls, rs = sum(d["left"][c["id"]].get(layer, 0) for c in d["classes"]), sum(d["right"].get(layer, {}).values())
         tip = f"{layer}: {plural(d['parts'][layer], 'part')}."
         if ls != d["parts"][layer]:
@@ -298,8 +301,7 @@ def flow_html(model, roots, base="", *, names, cone=None):
         if rs != d["parts"][layer]:
             tip += f" The bands on the right add up to {rs}: a part in several cones is in several bands."
         out.append(f'<g class="nd" data-kind="layer" data-id="{_e(layer)}" role="img" aria-label="{_e(tip)}"><title>{_e(tip)}</title>'
-                   f'<rect class="room" x="{LAYER_X}" y="{y:.1f}" width="{NODE_W}" height="{h:.1f}" fill="currentColor" fill-opacity=".14"/>'
-                   f'<rect class="core" x="{LAYER_X}" y="{y:.1f}" width="{NODE_W}" height="{core:.1f}" fill="currentColor" fill-opacity=".78"/>'
+                   f'<rect x="{LAYER_X}" y="{y:.1f}" width="{NODE_W}" height="{h:.1f}" fill="currentColor" fill-opacity=".78"/>'
                    f'<text x="{LAYER_X + NODE_W / 2}" y="{y - 6:.1f}" text-anchor="middle" font-size="11.5" fill="currentColor" class="lb lb-layer">{_e(layer)} '
                    f'<tspan class="mut">{d["parts"][layer]}</tspan></text></g>')
     labels_p = _spread([g["pipes"][p["id"]][0] + g["pipes"][p["id"]][1] / 2 for p in d["pipelines"]])
@@ -331,24 +333,22 @@ def flow_html(model, roots, base="", *, names, cone=None):
     }
     data = json.dumps(embed, separators=(",", ":")).replace("</", "<\\/")
 
-    caption = (
-        "Each band counts parts, on one scale within each half: on the left, the parts of a layer with a counted check against one kind of root; "
-        "on the right, the parts of a layer in one pipeline's cone. A part can rest on several kinds of root and lie in several cones, so it is in several bands "
-        "and the two halves do not add up to the same total; a layer's dark bar is as tall as it has parts, and the pale bar under it is room for the bands.")
+    caption = ("Band widths count parts. A part resting on two kinds of root, or lying in several pipelines' cones, appears in each, "
+               "so the two halves don't add to the same total.")
     omitted = []
     if d["dropped"]["layers"]:
         many = len(d["dropped"]["layers"]) > 1
-        omitted.append(f"the {' and '.join(d['dropped']['layers'])} layer{'s' if many else ''}, which feed{'' if many else 's'} no pipeline")
-    for c in d["dropped"]["classes"]:
-        omitted.append(f"{roots.get('classes', {}).get(c, {}).get('name', c).lower()}, which no part in these layers is checked against")
-    omitted.append("the weak self-consistency root, which never counts")
+        omitted.append(f"the {' and '.join(d['dropped']['layers'])} layer{'s' if many else ''} (feed{'' if many else 's'} no pipeline)")
+    for c in d["dropped"]["classes"]:  # the name comes from the registry, never from this file
+        omitted.append(f"{roots.get('classes', {}).get(c, {}).get('name', c).lower()} (no part in these layers is checked against it)")
+    omitted.append("the weak self-consistency root (never counts)")
     note = "Left out: " + "; ".join(omitted) + "."
 
     return (
         '<div class="vt-flow" id="vt-flow">'
         '<div class="vt-flow-scroll" role="region" aria-label="From kinds of root to pipelines; scrolls sideways on a small screen" tabindex="0">'
         + svg + '<div class="vt-flow-tip" aria-hidden="true" hidden="hidden"></div></div>'
-        '<p class="vt-flow-live" aria-live="polite" role="status">Hover or focus a kind of root, a layer or a pipeline to see where it leads.</p>'
+        '<div class="vt-flow-live" aria-live="polite" role="status">Hover or focus a kind of root, a layer or a pipeline to see where it leads.</div>'
         f'<p class="vt-muted">{_e(caption)} {_e(note)}</p>'
         + _table(d) + f'<script type="application/json" id="vt-flow-data">{data}</script></div>'
     )

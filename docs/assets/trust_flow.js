@@ -16,7 +16,7 @@
   }
 
   function init() {
-    var root = document.getElementById("vt-flow");
+    var root = document.getElementById("vt-flow"); // the lit-state text is a head sentence and short lists (write, below)
     var dataEl = document.getElementById("vt-flow-data");
     if (!root || !dataEl || root.getAttribute("data-ready")) return;
     var D;
@@ -57,69 +57,83 @@
     }
     function on(el) { el.classList.add("vt-on"); }
 
-    // each returns the sentence for the live line
+    // each returns {head: one sentence (also the pointer's tooltip), groups: [{label, items: ["name 12", ...]}]}; a zero is never listed
     function lightClass(c) {
-      var colour = D.colour[c], per = {}, total = D.left_total[c];
+      var colour = D.colour[c], per = {}, order = [], total = D.left_total[c];
       on(nodeEl("class", c));
       bandsL.forEach(function (b) { if (b.getAttribute("data-c") === c) { on(b); on(nodeEl("layer", b.getAttribute("data-l"))); } });
       bandsR.forEach(function (b) {
         var l = b.getAttribute("data-l"), p = b.getAttribute("data-p"), s = sub(c, l, p);
         if (!s) return;
         overlay(b, s, colour, false);
+        if (!per[p]) order.push(p);
         per[p] = (per[p] || 0) + s; on(nodeEl("pipe", p));
       });
-      var parts = Object.keys(per).filter(function (p) { return per[p]; }).map(function (p) { return pname(p) + " " + per[p]; });
-      return D.cls[c] + ": " + plural(total, "part") + " rest on it. Of those, the parts in the cone of each pipeline: " + (parts.join(", ") || "none") + ".";
+      return {head: D.cls[c] + ": " + plural(total, "part") + " rest on it.",
+              groups: [{label: order.length ? "Of those, in the cone of" : "Of those, none in any pipeline's cone", items: order.map(function (p) { return pname(p) + " " + per[p]; })}]};
     }
     function lightPipe(p) {
-      var per = {}, ptitle = D.pipe[p];
+      var per = {}, order = [], ptitle = D.pipe[p];
       on(nodeEl("pipe", p));
       bandsR.forEach(function (b) { if (b.getAttribute("data-p") === p) { on(b); on(nodeEl("layer", b.getAttribute("data-l"))); } });
       bandsL.forEach(function (b) {
         var c = b.getAttribute("data-c"), l = b.getAttribute("data-l"), s = sub(c, l, p);
         if (!s) return;
         overlay(b, s, D.colour[c], true);
+        if (!per[c]) order.push(c);
         per[c] = (per[c] || 0) + s; on(nodeEl("class", c));
       });
-      var parts = Object.keys(per).map(function (c) { return per[c] + " on " + lc(D.cls[c]); });
-      return ptitle.short + ": " + plural(ptitle.n, "part") + " in its cone. Of those, resting on each kind of root: " + (parts.join(", ") || "none") + "." +
-        (inLens(p) ? " Select it to show its cone in the skyline above." : "");
+      return {head: ptitle.short + ": " + plural(ptitle.n, "part") + " in its cone." + (inLens(p) ? " Select it to show its cone in the skyline above." : ""),
+              groups: [{label: order.length ? "Of those, resting on" : "Of those, none rest on a kind of root", items: order.map(function (c) { return lc(D.cls[c]) + " " + per[c]; })}]};
     }
     function lightLayer(l) {
       on(nodeEl("layer", l));
       var ins = [], outs = [];
-      bandsL.forEach(function (b) { if (b.getAttribute("data-l") === l) { on(b); on(nodeEl("class", b.getAttribute("data-c"))); ins.push(b); } });
-      bandsR.forEach(function (b) { if (b.getAttribute("data-l") === l) { on(b); on(nodeEl("pipe", b.getAttribute("data-p"))); outs.push(b); } });
-      var left = ins.map(function (b) { return b.getAttribute("data-n") + " on " + lc(D.cls[b.getAttribute("data-c")]); });
-      var right = outs.map(function (b) { return b.getAttribute("data-n") + " in " + pname(b.getAttribute("data-p")); });
-      return l + ": " + plural(D.parts[l], "part") + ". Resting on a kind of root: " + (left.join(", ") || "none") +
-        ". In a pipeline's cone: " + (right.join(", ") || "none") + ". A part counts in every band it belongs to.";
+      bandsL.forEach(function (b) { if (b.getAttribute("data-l") === l) { on(b); on(nodeEl("class", b.getAttribute("data-c"))); ins.push(lc(D.cls[b.getAttribute("data-c")]) + " " + b.getAttribute("data-n")); } });
+      bandsR.forEach(function (b) { if (b.getAttribute("data-l") === l) { on(b); on(nodeEl("pipe", b.getAttribute("data-p"))); outs.push(pname(b.getAttribute("data-p")) + " " + b.getAttribute("data-n")); } });
+      var groups = [];
+      if (ins.length) groups.push({label: "Resting on", items: ins});
+      if (outs.length) groups.push({label: "In the cone of", items: outs});
+      return {head: l + ": " + plural(D.parts[l], "part") + ".", groups: groups};
     }
     function lightBand(b) {
       on(b);
       var l = b.getAttribute("data-l"), n = +b.getAttribute("data-n"), c = b.getAttribute("data-c"), p = b.getAttribute("data-p");
       on(nodeEl("layer", l));
-      if (c) { on(nodeEl("class", c)); return n + " " + (n === 1 ? "part" : "parts") + " of " + l + " rest on " + lc(D.cls[c]) + "."; }
+      if (c) { on(nodeEl("class", c)); return {head: n + " " + (n === 1 ? "part" : "parts") + " of " + l + " rest on " + lc(D.cls[c]) + ".", groups: []}; }
       on(nodeEl("pipe", p));
-      return n + " " + (n === 1 ? "part" : "parts") + " of " + l + (n === 1 ? " is" : " are") + " in the cone of " + pname(p) + ".";
+      return {head: n + " " + (n === 1 ? "part" : "parts") + " of " + l + (n === 1 ? " is" : " are") + " in the cone of " + pname(p) + ".", groups: []};
     }
 
-    var pinned = null, hover = null, current = null;
+    var IDLE = "Hover or focus a kind of root, a layer or a pipeline to see where it leads. Select one to keep it lit.";
+    var pinned = null, hover = null, current = null, tipText = "";
+    function write(r) {
+      live.textContent = r ? r.head : IDLE;
+      tipText = r ? r.head : "";
+      if (!r) return;
+      r.groups.forEach(function (g) {
+        var row = document.createElement("div"), ul = document.createElement("ul");
+        row.className = "vt-flow-grp";
+        row.appendChild(document.createTextNode(g.label + (g.items.length ? ":" : ".")));
+        g.items.forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+        if (g.items.length) row.appendChild(ul);
+        live.appendChild(row);
+      });
+    }
     function show(sel) {
       all(".vt-on", svg, function (el) { el.classList.remove("vt-on"); });
       ov.textContent = "";
-      var text = "";
+      var r = null;
       if (sel) {
         root.classList.add("vt-lit");
-        if (sel.kind === "class") text = lightClass(sel.id);
-        else if (sel.kind === "pipe") text = lightPipe(sel.id);
-        else if (sel.kind === "layer") text = lightLayer(sel.id);
-        else if (sel.kind === "band") text = lightBand(sel.el);
+        if (sel.kind === "class") r = lightClass(sel.id);
+        else if (sel.kind === "pipe") r = lightPipe(sel.id);
+        else if (sel.kind === "layer") r = lightLayer(sel.id);
+        else if (sel.kind === "band") r = lightBand(sel.el);
       } else {
         root.classList.remove("vt-lit");
       }
-      live.textContent = text || "Hover or focus a kind of root, a layer or a pipeline to see where it leads. Select one to keep it lit.";
-      return text;
+      write(r);
     }
     function refresh() {
       var sel = hover || pinned;
@@ -153,20 +167,20 @@
       var kind = n.getAttribute("data-kind");
       n.setAttribute("tabindex", "0"); n.setAttribute("role", "button");
       if (kind === "pipe" && inLens(n.getAttribute("data-id"))) n.setAttribute("aria-label", n.getAttribute("aria-label") + " Select to show its cone in the skyline.");
-      n.addEventListener("mouseenter", function (ev) { hover = pick(n); refresh(); setTip(live.textContent, ev); });
-      n.addEventListener("mousemove", function (ev) { setTip(live.textContent, ev); });
+      n.addEventListener("mouseenter", function (ev) { hover = pick(n); refresh(); setTip(tipText,ev); });
+      n.addEventListener("mousemove", function (ev) { setTip(tipText,ev); });
       n.addEventListener("mouseleave", function () { hover = null; refresh(); setTip(null); });
       n.addEventListener("focus", function () {
         n.classList.add("vt-focus"); hover = pick(n); refresh();
-        var r = n.getBoundingClientRect(); setTip(live.textContent, {clientX: r.right, clientY: r.top});
+        var r = n.getBoundingClientRect(); setTip(tipText,{clientX: r.right, clientY: r.top});
       });
       n.addEventListener("blur", function () { n.classList.remove("vt-focus"); hover = null; refresh(); setTip(null); });
       n.addEventListener("click", function (ev) { ev.stopPropagation(); activate(n); });
       n.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); activate(n); } });
     });
     bandsL.concat(bandsR).forEach(function (b) {
-      b.addEventListener("mouseenter", function (ev) { hover = {kind: "band", id: b.getAttribute("data-c") + "|" + b.getAttribute("data-l") + "|" + (b.getAttribute("data-p") || ""), el: b}; refresh(); setTip(live.textContent, ev); });
-      b.addEventListener("mousemove", function (ev) { setTip(live.textContent, ev); });
+      b.addEventListener("mouseenter", function (ev) { hover = {kind: "band", id: b.getAttribute("data-c") + "|" + b.getAttribute("data-l") + "|" + (b.getAttribute("data-p") || ""), el: b}; refresh(); setTip(tipText,ev); });
+      b.addEventListener("mousemove", function (ev) { setTip(tipText,ev); });
       b.addEventListener("mouseleave", function () { hover = null; refresh(); setTip(null); });
     });
     svg.addEventListener("click", function () { if (pinned) { pinned = null; refresh(); } });

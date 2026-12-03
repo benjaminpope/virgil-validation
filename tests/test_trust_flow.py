@@ -174,8 +174,11 @@ def test_geometry_keeps_every_band_inside_its_nodes():
         y, h = g["pipes"][p]
         assert y - 1e-6 <= b["y1"] and b["y1"] + b["t"] <= y + h + 1e-6
     assert all(b["t"] >= tf.MIN_BAND for b in [*g["left"].values(), *g["right"].values()])
-    for layer in d["layers"]:  # the dark part of a layer node is as tall as the layer has parts, at the left scale
-        assert g["core"][layer] == pytest.approx(d["parts"][layer] * tf.scales(d)[0])
+    kl, kr = tf.scales(d)
+    for layer in d["layers"]:  # a layer node is one bar, as tall as the larger of its two band sums
+        lsum = sum(b["t"] for (c, ly), b in g["left"].items() if ly == layer)
+        rsum = sum(b["t"] for (ly, p), b in g["right"].items() if ly == layer)
+        assert g["layers"][layer][1] == pytest.approx(max(lsum, rsum))
 
 
 def test_the_figure_parses_and_draws_what_the_data_says():
@@ -208,9 +211,29 @@ def test_words_follow_the_page_rules_and_say_what_is_left_out():
     out = html_of()
     assert "independently verified" not in out.lower() and "corroborated" not in out.lower()
     assert "kind of root" in out.lower() or "kinds of root" in out.lower()
-    assert "references layer" in out and "feeds no pipeline" in out
-    assert "self-consistency" in out
-    assert "A part can rest on several kinds of root and lie in several cones" in out
+    assert "the references layer (feeds no pipeline)" in out
+    assert "the weak self-consistency root (never counts)" in out
+    assert "Band widths count parts." in out and "the two halves don't add to the same total" in out.replace("&#x27;", "'")
+    assert "pale" not in out.lower().split("<script")[0].replace("opacity", "")  # no sentence about a pale bar any more
+
+
+def test_a_dropped_kind_of_root_is_named_from_the_registry_and_colours_follow_its_order():
+    roots = {**ROOTS, "classes": {**ROOTS["classes"], "golden-values": {"name": "Recorded reference values"}}}
+    only_refs = {**MODEL["nodes"], "pmoired.fit": {**NODES[-1], "strong": ["literature", "golden"]}}
+    out = html_of({**MODEL, "nodes": {k: v for k, v in only_refs.items() if k != "image"}}, roots)
+    assert "recorded reference values (no part in these layers is checked against it)" in out
+    assert "golden" not in out.lower().replace("golden-values", "")  # nothing hard-codes the old name
+    palette = tf.class_colours(roots)
+    assert palette["mathematics"] == tf.PALETTE[0] and "self-consistency" not in palette
+    renamed = tf.class_colours({"classes": {"mathematics": {}, "recorded-values": {}}})
+    assert renamed["recorded-values"] == tf.PALETTE[1]
+
+
+def test_a_layer_node_is_one_neutral_bar():
+    tree = ET.fromstring(html_of())
+    for g in tree.iter():
+        if g.get("data-kind") == "layer":
+            assert len([r for r in g if r.tag.endswith("rect")]) == 1
 
 
 def test_tooltips_use_the_wording_asked_for():
