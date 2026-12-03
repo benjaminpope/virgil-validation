@@ -632,13 +632,94 @@ def fit_rung(prob_kw, data, init, mask, optimiser, args, log, on_round):
     return prob, {k: np.asarray(v) for k, v in vals.items()}, info, traj, why, time.time() - t0
 
 
-def run_ladder(prob_kw, data, mask, optimiser, args, log, on_round, start=None, rungs=LADDER, score_mask=None):
+class RungStore:
+    """The finished rungs of a run, persisted under ``<out>/rungs`` so a task killed by its walltime keeps them and a split run can be put together again.
+    One ``<ladder>.json`` per ladder (``full``, ``fold1``-``fold3``, ``test``, ``restarts``) holds each finished rung's record (weight, stop reason, capped flag, chi^2,
+    held-out chi^2, wall) and one ``<ladder>_<key>.npz`` its fitted values, so a disc leaves at most six json and about thirty npz files (the /fred inode cap).
+    Every write is atomic (a temporary file, then a rename), and only the task of a ladder writes that ladder's files.
+    ``stamp`` (virgil's commit and dirty flag, virgil-validation's commit and the arguments that change a fit) is written into each ladder's json and checked on every read: a ladder
+    fitted at another commit or with other settings is refused, so a combined result never names one commit for numbers that came from another (AGENTS.md: one commit per evidence set)."""
+
+    def __init__(self, out, stamp=None):
+        self.dir = pathlib.Path(out) / "rungs"
+        self.stamp = None if stamp is None else jsonable(stamp)
+
+    def _json(self, ladder):
+        return self.dir / f"{ladder}.json"
+
+    def records(self, ladder):
+        path = self._json(ladder)
+        if not path.exists():
+            return {}
+        saved = json.loads(path.read_text())
+        if self.stamp is not None and saved.get("stamp") != self.stamp:
+            old = saved.get("stamp") or {}
+            diff = sorted(k for k in set(old) | set(self.stamp) if old.get(k) != self.stamp.get(k))
+            raise SystemExit(f"{path}: the ladder was fitted with other settings or at another commit ({', '.join(f'{k}: {old.get(k)!r} vs now {self.stamp.get(k)!r}' for k in diff)}): "
+                             f"rerun that ladder without --resume (or into a new --out), never mix it into this result")
+        return saved["rungs"]
+
+    def reset(self, ladder):
+        self._json(ladder).unlink(missing_ok=True)
+
+    def put(self, ladder, key, record, values=None):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        fname = None
+        if values is not None:
+            fname = f"{ladder}_{key}.npz"
+            tmp = self.dir / f".{fname[:-4]}.tmp.npz"
+            np.savez(tmp, **{k: np.asarray(v) for k, v in values.items()})
+            os.replace(tmp, self.dir / fname)
+        recs = self.records(ladder)
+        recs[key] = dict(record=jsonable(record), values_file=fname)
+        tmp = self.dir / f".{ladder}.tmp.json"
+        tmp.write_text(json.dumps(dict(ladder=ladder, stamp=self.stamp, rungs=recs), indent=1))
+        os.replace(tmp, self._json(ladder))
+
+    def get(self, ladder, key):
+        """The finished rung ``key`` of ``ladder`` as the row ``run_ladder`` returns (with ``values`` when it kept them), or None."""
+        ent = self.records(ladder).get(key)
+        if ent is None:
+            return None
+        row = dict(ent["record"])
+        if ent["values_file"]:
+            path = self.dir / ent["values_file"]
+            if not path.exists():
+                return None
+            with np.load(path) as z:
+                row["values"] = {k: z[k] for k in z.files}
+        return row
+
+    def load_ladder(self, ladder, rungs):
+        rows = [self.get(ladder, f"{w:g}") for w in rungs]
+        missing = [f"{w:g}" for w, r in zip(rungs, rows) if r is None]
+        if missing:
+            raise SystemExit(f"{ladder}: no finished rung for w = {', '.join(missing)} under {self.dir}: run that ladder first (--ladders {ladder}; --resume continues it)")
+        return rows
+
+
+def run_ladder(prob_kw, data, mask, optimiser, args, log, on_round, start=None, rungs=LADDER, score_mask=None, store=None, ladder="full", resume=False):
     """The lambda ladder on the points of ``mask`` (strongest first, each rung warm from the last). Returns a list of dicts, one per rung, with ``values``.
-    ``score_mask`` (held-out points) gives each rung's held-out chi^2 at the fixed rescaled weights."""
+    ``score_mask`` (held-out points) gives each rung's held-out chi^2 at the fixed rescaled weights. With a ``store`` each finished rung is persisted as ladder
+    ``ladder``; with ``resume`` a rung already there is not refitted and the next one warm-starts from it (a rung killed in flight left no record, so it is refitted from
+    the last finished one); without ``resume`` the ladder's old records are cleared first."""
     import virgil_bridge.alma as va
 
-    out, init = [], start
+    if store is not None and not resume:
+        store.reset(ladder)
+    out, init, refit = [], start, False
     for w in rungs:
+        done = store.get(ladder, f"{w:g}") if store is not None and resume and not refit else None
+        if done is not None and done["capped"]:  # a rung that hit its cap is not a result: refit it (perhaps with a larger --time-limit), warm from the last good rung
+            say(f"  rung w={w:g}: stored fit stopped at its cap ({done['stop']}): refitting")
+            done = None
+        if done is None:
+            refit = True  # every later rung was warm-started from this one's old values: refit those too
+        else:
+            say(f"  rung w={w:g}: resumed from {store.dir} (stop {done['stop']}, chi2 {done['chi2']:.6g}, {done['wall_s']:.0f} s)")
+            out.append(done)
+            init = done["values"]
+            continue
         prob, vals, info, traj, why, wall = fit_rung(dict(prob_kw, weight=w), data, init, mask, optimiser, args, log, lambda *a, w=w: on_round(w, *a))
         sc = va.score(data, prob.scene, vals, prob.nuis, mask=mask)
         row = dict(weight=w, values=vals, steps=info.get("steps"), stop=why, capped=why not in CONVERGED_WHY, wall_s=wall,
@@ -647,6 +728,8 @@ def run_ladder(prob_kw, data, mask, optimiser, args, log, on_round, start=None, 
             ho = va.score(data, prob.scene, vals, prob.nuis, mask=score_mask)
             row.update(heldout_chi2=ho["chi2_raw"], heldout_n=ho["n"])
         say(f"  rung w={w:g}: {row['steps']} steps, stop {why}, chi2 {row['chi2']:.6g}, {wall:.0f} s" + (f", held-out chi2 {row['heldout_chi2']:.6g}" if score_mask is not None else ""))
+        if store is not None:
+            store.put(ladder, f"{w:g}", {k: v for k, v in row.items() if k != "values"}, values=vals)
         out.append(row)
         init = vals
         del prob  # the next rung builds its own: never two problems (and their executables) alive at once
@@ -654,16 +737,55 @@ def run_ladder(prob_kw, data, mask, optimiser, args, log, on_round, start=None, 
     return out
 
 
-def tuning_scores(prob_kw, data, folds, optimiser, args, log, on_round, rungs=LADDER):
-    """The held-out chi^2 of each rung: fold ``j`` in 1-3 is left out of the training set (folds 1-3 minus ``j``; fold 0 never enters) and scored; summed over ``j``."""
+def tuning_summary(by_rows, rungs):
+    """The held-out chi^2 of each rung from the fold ladders' rows (``by_rows``: fold ``j`` to its rows), summed over the folds: ``(scores, n, by_fold)``."""
     total, n_total, by_fold = np.zeros(len(rungs)), 0, {}
     for j in TUNING_FOLDS:
-        train = np.isin(folds, [f for f in TUNING_FOLDS if f != j])
-        rows = run_ladder(prob_kw, data, train, optimiser, args, log, lambda *a, j=j: on_round(f"fold{j}", *a), rungs=rungs, score_mask=folds == j)
+        rows = by_rows[j]
         by_fold[j] = [dict(weight=r["weight"], heldout_chi2=r["heldout_chi2"], n=r["heldout_n"], stop=r["stop"], capped=r["capped"]) for r in rows]
         total += np.array([r["heldout_chi2"] for r in rows])
         n_total += rows[0]["heldout_n"]
     return total, n_total, by_fold
+
+
+def fold_ladder(prob_kw, data, folds, j, optimiser, args, log, on_round, rungs=LADDER, **store_kw):
+    """The ladder of tuning fold ``j``: a fresh ladder on the other two tuning folds (fold 0 never enters), scored on fold ``j``."""
+    train = np.isin(folds, [f for f in TUNING_FOLDS if f != j])
+    return run_ladder(prob_kw, data, train, optimiser, args, log, lambda *a: on_round(f"fold{j}", *a), rungs=rungs, score_mask=folds == j, ladder=f"fold{j}", **store_kw)
+
+
+def tuning_scores(prob_kw, data, folds, optimiser, args, log, on_round, rungs=LADDER, **store_kw):
+    """The held-out chi^2 of each rung: fold ``j`` in 1-3 is left out of the training set (folds 1-3 minus ``j``; fold 0 never enters) and scored; summed over ``j``."""
+    return tuning_summary({j: fold_ladder(prob_kw, data, folds, j, optimiser, args, log, on_round, rungs=rungs, **store_kw) for j in TUNING_FOLDS}, rungs)
+
+
+def restart_key(name, weight, ref_chi2):
+    """The store key of a C3 restart: its name, the selected weight and the chi^2 of the reference rung it started from (a refitted ladder or a moved pick must not reuse it)."""
+    return f"{name}_{weight:g}_{'none' if ref_chi2 is None else format(float(ref_chi2), '.12g')}"
+
+
+def run_stamp(args, probe):
+    """What every persisted ladder must share for the ladders to belong in one result: virgil's and virgil-validation's commits (and virgil's dirty flag), the optimiser, the
+    problem and start, and the probe (its weights, shifts and alpha). The per-call limit and step cap are not in it: a converged rung does not depend on them and a capped one is refitted."""
+    import hashlib
+
+    pv = provenance()
+    return dict(virgil_commit=pv["virgil_commit"], virgil_dirty=pv["virgil_dirty"], validation_commit=pv["validation_commit"], optimiser=args.optimiser, npix=args.npix, pixel_mas=args.pixel_mas,
+                arm=args.arm, start=args.start, taper_mas=args.taper_mas, probe_sha256=hashlib.sha256(json.dumps(jsonable(probe), sort_keys=True).encode()).hexdigest())
+
+
+def ladder_names(args):
+    """The ladders a run does, from ``--ladders`` or ``--combine``. ``test`` is the finish: the held-out table and one-SE pick from the stored fold ladders, the test-fold fit,
+    the restarts and the certification, i.e. everything after the ladders (``--combine`` is ``--ladders test``). Default: every ladder and the finish, the serial run."""
+    every = ("full", "fold1", "fold2", "fold3", "test") if args.mode in ("s3", "s5") else ("full", "test")
+    if args.combine:
+        if args.ladders:
+            raise SystemExit("--combine and --ladders are exclusive (--combine is --ladders test)")
+        return {"test"}
+    names = set(args.ladders.split(",")) if args.ladders else set(every)
+    if not names <= set(every):
+        raise SystemExit(f"--ladders for {args.mode} takes a comma-separated subset of {','.join(every)} (got {args.ladders!r})")
+    return names
 
 
 def run_mode(args, zs, probe, out):
@@ -707,14 +829,28 @@ def run_mode(args, zs, probe, out):
 
     t0 = time.time()
     rungs = tuple(args.rungs) if args.rungs else LADDER
-    full = run_ladder(prob_kw, data, None, optimiser, args, say, lambda w, *a: on_round("full", w, *a), start=start, rungs=rungs)
+    tuning = args.mode in ("s3", "s5")
+    names = ladder_names(args)
+    store = RungStore(out, stamp=run_stamp(args, probe))
+    skw = dict(store=store, resume=args.resume)
+    full = run_ladder(prob_kw, data, None, optimiser, args, say, lambda w, *a: on_round("full", w, *a), start=start, rungs=rungs, ladder="full", **skw) if "full" in names \
+        else store.load_ladder("full", rungs) if "test" in names else None
+    folds = va.make_folds(data, k=K_FOLDS)[0] if tuning else None
+    by_rows = {}
+    for j in TUNING_FOLDS if tuning else ():
+        if f"fold{j}" in names:
+            by_rows[j] = fold_ladder(prob_kw, data, folds, j, optimiser, args, say, on_round, rungs=rungs, **skw)
+        elif "test" in names:
+            by_rows[j] = store.load_ladder(f"fold{j}", rungs)
+    if "test" not in names:  # a ladder task of a split run: its rungs are in the store, the combine run does the rest
+        say(f"ladders {sorted(names)} done: {sum(len(store.records(n)) for n in names)} rungs under {store.dir}; --combine puts the run together")
+        return dict(mode=f"{args.mode}-ladders", target=args.target, ladders=sorted(names), wall_s=time.time() - t0)
     res = dict(mode=args.mode, arm=args.arm, start=args.start, target=args.target, name=t["name"], n=int(len(data.u)), npix=npix, pixel_mas=px, ladder=list(rungs),
                engine="toeplitz", alpha=prob_kw["alpha"], ref_obs=prob_kw["ref_obs"], probe=str(args.probe), weights_rescaled=True,
                full=[{k: v for k, v in r.items() if k != "values"} for r in full], any_capped=any(r["capped"] for r in full), provenance=provenance(), args=vars(args))
     sel = None
-    if args.mode in ("s3", "s5"):
-        folds, _ = va.make_folds(data, k=K_FOLDS)
-        scores, n_ho, by_fold = tuning_scores(prob_kw, data, folds, optimiser, args, say, on_round, rungs=rungs)
+    if tuning:
+        scores, n_ho, by_fold = tuning_summary(by_rows, rungs)
         fold_matrix = np.array([[by_fold[j][i]["heldout_chi2"] for j in TUNING_FOLDS] for i in range(len(rungs))])
         usable = [i for i in range(len(rungs)) if np.all(np.isfinite(fold_matrix[i])) and not any(by_fold[j][i]["capped"] for j in TUNING_FOLDS)]
         if not usable:
@@ -723,16 +859,23 @@ def run_mode(args, zs, probe, out):
         sel = dict(sub_pick, pick=usable[sub_pick["pick"]], best=usable[sub_pick["best"]], excluded=[rungs[i] for i in range(len(rungs)) if i not in usable])
         sel["flat"] = bool(sel["pick"] == 0)
         say(f"held-out chi2 {np.round(scores, 1).tolist()}; one-SE pick w={sel['weight']:g}{' (flat: the data did not choose)' if sel['flat'] else ''}")
-        train = folds != TEST_FOLD
-        prob, vals, info, traj, why, wall = fit_rung(dict(prob_kw, weight=sel["weight"]), data, start, train, optimiser, args, say,
-                                                     lambda *a: on_round("test", sel["weight"], *a))
-        test = va.score(data, prob.scene, vals, prob.nuis, mask=folds == TEST_FOLD)
-        del prob
-        release_memory()
+        tkey = f"{sel['weight']:g}"
+        test_row = store.get("test", tkey) if args.resume else None
+        if test_row is None:
+            train = folds != TEST_FOLD
+            prob, vals, info, traj, why, wall = fit_rung(dict(prob_kw, weight=sel["weight"]), data, start, train, optimiser, args, say,
+                                                         lambda *a: on_round("test", sel["weight"], *a))
+            test = va.score(data, prob.scene, vals, prob.nuis, mask=folds == TEST_FOLD)
+            del prob
+            release_memory()
+            test_row = dict(weight=sel["weight"], chi2=test["chi2_raw"], n=test["n"], stop=why, capped=why not in CONVERGED_WHY, wall_s=wall)
+            store.reset("test")
+            store.put("test", tkey, test_row)
+        else:
+            say(f"test-fold fit at w={sel['weight']:g}: resumed from {store.dir}")
         res.update(folds=dict(k=K_FOLDS, test=TEST_FOLD, tuning=list(TUNING_FOLDS), sha256=va.folds_sha256({0: folds})), heldout=dict(rungs=list(rungs), scores=scores.tolist(), n=n_ho,
-                   by_fold=by_fold), selection=sel, test_fold=dict(weight=sel["weight"], chi2=test["chi2_raw"], n=test["n"], stop=why, capped=why not in CONVERGED_WHY))
-        if args.mode in ("s3", "s5"):  # C3's restarts belong to the certification pilot too (plan section 6)
-            res["restarts"] = run_restarts(prob_kw, data, sel, full[sel["pick"]]["values"], optimiser, args, on_round)
+                   by_fold=by_fold), selection=sel, test_fold=dict(weight=sel["weight"], chi2=test_row["chi2"], n=test_row["n"], stop=test_row["stop"], capped=test_row["capped"]))
+        res["restarts"] = run_restarts(prob_kw, data, sel, full[sel["pick"]]["values"], optimiser, args, on_round, store=store, ref_chi2=full[sel["pick"]]["chi2"])  # C3's restarts belong to the certification pilot too (plan section 6)
     pick = full[sel["pick"]] if sel else full[-1]
     vals = pick["values"]
     prob = build_production_problem(data, **dict(prob_kw, weight=pick["weight"]))
@@ -759,7 +902,7 @@ def run_mode(args, zs, probe, out):
     return res
 
 
-def run_restarts(prob_kw, data, sel, ref_values, optimiser, args, on_round):
+def run_restarts(prob_kw, data, sel, ref_values, optimiser, args, on_round, store=None, ref_chi2=None):
     """C3's restarts at the selected rung (recorded; the pass/fail test is ``alma_certify``'s): the 1 arcsec Gaussian with floor image start, and two nuisance
     starts (offsets ±10 mas, gains ±5%, opposite signs). Each runs to the same caps as the main fit."""
     import jax.numpy as jnp
@@ -777,13 +920,23 @@ def run_restarts(prob_kw, data, sel, ref_values, optimiser, args, on_round):
             s["cal.gain"] = np.asarray(s["cal.gain"], float) * (1.0 + sgn * 0.05)
         starts[name] = s
     out = {}
+    if store is not None and not args.resume:
+        store.reset("restarts")
     for name, init in starts.items():
+        key = restart_key(name, sel["weight"], ref_chi2)  # a stored restart is reused only for the same weight and the same reference fit it started from
+        done = store.get("restarts", key) if store is not None and args.resume else None
+        if done is not None:
+            say(f"restart {name}: resumed from {store.dir}")
+            out[name] = done
+            continue
         init = {k: jnp.asarray(v) for k, v in init.items()}
         prob, vals, info, traj, why, wall = fit_rung(dict(prob_kw, weight=sel["weight"]), data, init, None, optimiser, args, say, lambda *a, n=name: on_round(n, sel["weight"], *a))
         sc = va.score(data, prob.scene, vals, prob.nuis)
         out[name] = dict(stop=why, steps=info.get("steps"), chi2=sc["chi2_raw"], flux_jy=float(np.sum(vals["pixels"] ** 2)), gain=vals.get("cal.gain"), offset_mas=vals.get("cal.offset"),
                          wall_s=wall)
         np.savez(pathlib.Path(args.out) / f"values_restart_{name}.npz", **vals)
+        if store is not None:
+            store.put("restarts", key, out[name])
         del prob
         release_memory()
     return out
@@ -813,6 +966,10 @@ def main(argv=None):
     p.add_argument("--ref-obs", default="auto")
     p.add_argument("--optimiser", default=PRODUCTION_OPTIMISER, help="name in OPTIMISERS or module:function (default: G2's pick, truncated Newton-CG)")
     p.add_argument("--certify", default=None, help=f"module:function of alma_certify (default for s3 and s5: {CERTIFY}; ALMA_CERTIFY_RUNNER_UP names C4's optimiser, G2's {RUNNER_UP})")
+    p.add_argument("--ladders", default=None, help="comma-separated subset of full,fold1,fold2,fold3,test (default: all, the serial run). A subset runs only those ladders, "
+                   "persisting each finished rung under <out>/rungs, and writes no result; test is the finish (pick, test-fold fit, restarts, certification), which reads the other ladders from <out>/rungs")
+    p.add_argument("--combine", action="store_true", help="the finish alone (--ladders test): put the persisted ladders of a split run together, exactly as the serial run does")
+    p.add_argument("--resume", action="store_true", help="skip rungs (and the test-fold fit and restarts) already persisted under <out>/rungs; a ladder warm-starts from its last finished rung")
     p.add_argument("--max-steps", type=int, default=20000)
     p.add_argument("--time-limit", type=float, default=18000.0)
     args = p.parse_args(argv)
