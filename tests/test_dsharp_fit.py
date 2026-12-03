@@ -485,3 +485,54 @@ def test_a_split_s3_run_combined_equals_the_serial_run_and_resumes(monkeypatch, 
     assert calls == [1.0]
     again = fit.RungStore(split_out).get("full", "1")
     assert again["chi2"] == pytest.approx(fit.RungStore(serial_out).get("full", "1")["chi2"], rel=1e-8)
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_a_ladder_stamped_with_another_commit_or_settings_is_refused(tmp_path):
+    """A combined result must not name one virgil commit for rungs fitted at another (AGENTS.md: one commit per evidence set)."""
+    a = dict(virgil_commit="a" * 40, virgil_dirty=False, optimiser="newton_cg", npix=16)
+    fit.RungStore(tmp_path, stamp=a).put("full", "1", dict(weight=1.0, stop="converged", capped=False, chi2=1.0, wall_s=1.0), values=dict(pixels=np.ones(3)))
+    assert fit.RungStore(tmp_path, stamp=a).get("full", "1")["chi2"] == 1.0
+    for change in (dict(virgil_commit="b" * 40), dict(virgil_dirty=True), dict(optimiser="lbfgs"), dict(npix=32)):
+        with pytest.raises(SystemExit, match=next(iter(change))):
+            fit.RungStore(tmp_path, stamp=dict(a, **change)).load_ladder("full", [1.0])
+        with pytest.raises(SystemExit, match=next(iter(change))):
+            fit.RungStore(tmp_path, stamp=dict(a, **change)).get("full", "1")
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_a_restart_is_reused_only_for_the_same_weight_and_reference_fit():
+    k = fit.restart_key("image_gaussian", 1e5, 12.5)
+    assert k != fit.restart_key("image_gaussian", 3e4, 12.5) and k != fit.restart_key("image_gaussian", 1e5, 12.6) and k != fit.restart_key("nuisance_plus", 1e5, 12.5)
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_resume_refits_a_capped_rung_and_every_rung_after_it(monkeypatch, tmp_path):
+    """--resume must not bring back a rung that hit its cap (a larger --time-limit is the point of rerunning), and the rungs after it were warm-started from its old values: refit them too."""
+    pytest.importorskip("virgil.radio_toeplitz")
+    import types
+
+    import virgil_bridge.alma as va
+
+    zs, probe, _ = _tiny_run_setup(monkeypatch)
+    data = va.load_npz(fit.prepared_arrays(zs, probe))
+    kw = dict(npix=16, pixel_mas=40.0, ref_obs=0, alpha=0.0, box_mas=20.0, blur_mas=None, flux=1.0)
+    calls = []
+
+    def optimiser(cap_call):
+        def run(prob, start, *, max_steps, time_limit, log, on_round):
+            calls.append(len(calls))
+            why = "time" if calls[-1] == cap_call else "converged"
+            return {k: np.asarray(v) * 0.9 for k, v in start.items()}, dict(steps=1, stop=why, loss=0.0), None, why
+        return run
+
+    args = types.SimpleNamespace(max_steps=1, time_limit=1.0)
+    store = fit.RungStore(tmp_path)
+    rows = fit.run_ladder(kw, data, None, optimiser(1), args, lambda *a: None, lambda *a: None, rungs=[4.0, 2.0, 1.0], store=store, ladder="full")
+    assert [r["capped"] for r in rows] == [False, True, False] and len(calls) == 3
+    calls.clear()
+    rows = fit.run_ladder(kw, data, None, optimiser(-1), args, lambda *a: None, lambda *a: None, rungs=[4.0, 2.0, 1.0], store=store, ladder="full", resume=True)
+    assert len(calls) == 2 and not any(r["capped"] for r in rows)  # w=4 resumed; w=2 (capped) and w=1 (warm-started from it) refitted
+    calls.clear()
+    fit.run_ladder(kw, data, None, optimiser(-1), args, lambda *a: None, lambda *a: None, rungs=[4.0, 2.0, 1.0], store=store, ladder="full", resume=True)
+    assert calls == []  # everything converged: nothing refitted
