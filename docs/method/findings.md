@@ -37,6 +37,7 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="F32">F32</span> | `detection.DetectionMC`, `detection.injection_recovery` | DetectionMC on an injection_recovery(uncertainty=False) run: max_snr (all NaN) queries return values instead of raising, and concatenate merges it with uncertainty=True runs | open |
 | <span id="F34">F34</span> | `orbit_cells.position_cells` | position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter | open |
 | <span id="F33">F33</span> | `radio.ComplexVisData.read_ms` | ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits) | open |
+| <span id="F34">F34</span> | `imaging.log_evidence` | imaging.log_evidence takes only OIData; on ComplexVisData it crashes (AttributeError n_residuals) instead of refusing | open |
 
 ## Where codes define things differently
 
