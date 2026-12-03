@@ -16,7 +16,8 @@ the stop test, the evidence and the posterior is then exact linear algebra on it
 
 * ``certify``: the GP certificate, fixed before any run (plan section 4): ``|grad J|_inf < 1e-4``; Gauss-Newton decrement ``1/2 g' G^-1 g < 1e-5`` by
   Cholesky (not CG); the smallest eigenvalue of the **exact** dense Hessian ``> 0`` (the GP's problem is not convex, so a zero gradient alone does not
-  show a minimum); the nuisance decrement at the GP image (when an objective for it is given); and the latent test, rms of ``z`` in 0.7-1.3.
+  show a minimum); the nuisance decrement at the GP image (when an objective for it is given). The rms of ``z`` (pooled and by Fourier group) is recorded, not gated: it was a 0.7-1.3 band until
+  2026-12-03 (below).
 * ``laplace``: ``ln Z = -1/2 chi2 - 1/2 |z|^2 - 1/2 ln det G`` (the data normaliser is constant with the weights fixed), by a Cholesky of ``G``;
   the toy oracle (gate GA, ``tests/test_alma_gp_fit.py``) is ``imaging.log_evidence``'s algorithm (SVD of the residual Jacobian) on virgil's direct
   radio residuals of the same ``Image(FourierField)``: virgil's ``log_evidence`` itself takes only ``OIData`` (amplitudes and phases), not
@@ -33,8 +34,11 @@ from scipy import linalg
 
 from . import alma_gp as vg
 
-# The GP certificate (plan section 4), fixed before any run.
-GP_CERT = dict(grad_inf=1e-4, decrement=1e-5, latent_rms=(0.7, 1.3))
+# The GP certificate (plan section 4), fixed before any run, except one change made after the IM Lup pilot (job 22212997): on 2026-12-03 Ben chose to drop the
+# pooled latent_rms band (0.7, 1.3) from the gate (it is now a reported diagnostic). The pooled rms mixes the data-pulled m = 0 column (rms 1.63 at the pilot)
+# with prior-shrunk harmonics (0.17-0.71), so it is not a calibration test. Of the calibration checks only the GD injections (known truth) can fail; the
+# sigma0 evidence grid ranks cells of one model and cannot. Recorded as a "yes" row in the plan's "Change log" (virgil-paper, reports/dsharp-gp-multipole-plan.md, 2026-12-03).
+GP_CERT = dict(grad_inf=1e-4, decrement=1e-5)
 BLOCK = 8  # directions per block of a dense build (plan section 4: blocks of 8 are at most 27 GB on an A100 by #314's estimate; the pilot probe measures 1, 4, 8)
 BANDS = (2.5, 16.0, 50.0, 84.0, 97.5)  # percentiles: the 68% and 95% bands and the median
 
@@ -226,10 +230,19 @@ def gn_dense(obj, z, *, rounds=20, decrement_tol=0.0, block=None):
     return z, int(rounds)
 
 
-def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT):
+def latent_group_rms(z, m_max):
+    """RMS of the whitened latents by Fourier group: ``dict(c0=rms of column 0 (m = 0), harmonics=[rms of the (cos, sin) pair of m] for m = 1..m_max)``. ``z``
+    is the flat row-major ``(n_r, 1 + 2 m_max)`` latent array of ``alma_gp.FourierField``."""
+    L = np.asarray(z, float).reshape(-1, 2 * int(m_max) + 1)
+    return dict(c0=float(np.sqrt(np.mean(L[:, 0] ** 2))),
+                harmonics=[float(np.sqrt(np.mean(L[:, 1 + 2 * (m - 1) : 3 + 2 * (m - 1)] ** 2))) for m in range(1, int(m_max) + 1)])
+
+
+def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):
     """The GP certificate of the plan's section 4 at ``z`` (whitened latents): a record with the statistics and ``tests`` (booleans), ``certified`` all of
     them. ``nuisance`` (optional) is ``(D, n)`` or a callable returning it: the nuisance decrement at the GP image (``alma_certify.nuisance_decrement`` of a
-    ``VirgilObjective`` with the gains and offsets free, evaluated at ``obj.render(z)``); it passes below the same decrement threshold."""
+    ``VirgilObjective`` with the gains and offsets free, evaluated at ``obj.render(z)``); it passes below the same decrement threshold. ``latent_rms`` (pooled) is recorded, not gated; with ``m_max`` the record also has
+    ``latent_diagnostics`` (``latent_group_rms``): the pooled rms mixes the data-pulled m = 0 column with prior-shrunk harmonics."""
     z = np.asarray(z, float).ravel()
     J, g = obj.value_grad(z)
     G = obj.dense_gn(z, block)
@@ -248,9 +261,10 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT):
         gradient=rec["grad_inf"] < cert["grad_inf"],
         decrement=dec < cert["decrement"],
         hessian_pd=eig_min > 0.0,
-        latent_rms=cert["latent_rms"][0] <= rms <= cert["latent_rms"][1],
         nuisance=bool(Dn < cert["decrement"]) if nn else True,
     )
+    if m_max is not None:
+        rec["latent_diagnostics"] = latent_group_rms(z, m_max)
     rec["certified"] = bool(all(rec["tests"].values()) and np.isfinite(J))
     return rec
 

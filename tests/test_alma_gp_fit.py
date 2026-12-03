@@ -153,9 +153,8 @@ def test_gn_cg_lm_in_the_run_harness_reaches_a_certified_point(direct, fitted):
 
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
-def test_the_certificate_fails_a_saddle_a_bad_latent_rms_and_a_failing_nuisance_decrement():
-    """Controls on stand-in objectives: a stationary point whose exact Hessian has a negative eigenvalue fails ``hessian_pd``; latents of rms 2 fail the
-    latent test; a nuisance decrement above the threshold fails the nuisance test; all pass otherwise."""
+def test_the_certificate_fails_a_saddle_and_a_failing_nuisance_decrement_but_only_reports_latent_rms():
+    """Controls on stand-in objectives: a stationary point whose exact Hessian has a negative eigenvalue fails ``hessian_pd``; latents of rms 2 are recorded but not gated; a nuisance decrement above the threshold fails the nuisance test; all pass otherwise."""
 
     class Stub:
         def __init__(self, eig):
@@ -177,7 +176,8 @@ def test_the_certificate_fails_a_saddle_a_bad_latent_rms_and_a_failing_nuisance_
     ok = gf.certify(Stub([1.0, 2.0, 3.0, 4.0]), z)
     assert ok["certified"], ok
     assert not gf.certify(Stub([-0.1, 2.0, 3.0, 4.0]), z)["tests"]["hessian_pd"]
-    assert not gf.certify(Stub([1.0, 2.0, 3.0, 4.0]), 2.0 * z)["tests"]["latent_rms"]
+    big = gf.certify(Stub([1.0, 2.0, 3.0, 4.0]), 2.0 * z)
+    assert "latent_rms" not in big["tests"] and "latent_rms" not in gf.GP_CERT and big["latent_rms"] == 2.0 and big["certified"]
     bad = gf.certify(Stub([1.0, 2.0, 3.0, 4.0]), z, nuisance=lambda: (1e-3, 6))
     assert not bad["tests"]["nuisance"] and not bad["certified"]
 
@@ -278,3 +278,29 @@ def test_one_compile_serves_every_hyperparameter_cell(direct):
             sizes.append((direct._vg._cache_size(), direct._gn._cache_size(), direct._gn_rows._cache_size()))
         direct.set_hyper(**HYPER)
     assert sizes[0] == sizes[-1], sizes
+
+
+@pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
+def test_latent_group_rms_splits_the_m0_column_from_each_harmonic_pair():
+    """Layout ``(n_r, 1 + 2 m_max)`` row-major: column 0 is m = 0, columns (1, 2) are m = 1, (3, 4) are m = 2; ``certify`` records them when given ``m_max``."""
+    L = np.zeros((5, 5))
+    L[:, 0], L[:, 1:3], L[:, 3:5] = 3.0, 1.0, 0.5
+    d = gf.latent_group_rms(L.ravel(), 2)
+    assert d["c0"] == 3.0 and np.allclose(d["harmonics"], [1.0, 0.5])
+    assert gf.latent_group_rms(np.ones(5), 0) == dict(c0=1.0, harmonics=[])
+
+    class Stub:
+        def value_grad(self, z):
+            return 0.0, np.zeros(len(z))
+
+        def chi2(self, z):
+            return 0.0
+
+        def dense_gn(self, z, block=None):
+            return np.eye(len(z)) * 2.0
+
+        def dense_hessian(self, z, block=None):
+            return np.eye(len(z))
+
+    rec = gf.certify(Stub(), L.ravel(), m_max=2)
+    assert rec["latent_diagnostics"] == d and "latent_diagnostics" not in gf.certify(Stub(), L.ravel())
