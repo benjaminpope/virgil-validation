@@ -22,7 +22,7 @@ Two machines, same virgil commit, clean trees (`validation_dirty: false` everywh
 | tier B subset (F30, F35, F32 (a), F36 xfail, two position_cells jitter tests) | MacBook Air | `e6bca5b8` | Selected tier B tests only, not the whole slow tier. |
 | `test_docs_links.py::test_findings_page_is_the_ledger` | MacBook Air | `0d3c41f9` | The Pro's `e6bca5b8` run saw a stale `docs/method/findings.md`; regenerated since, passes. |
 | F29 tests (`test_f29_*`, `test_radio_fit_staged_nuisances_recovers_gains_*`) | MacBook Air | `0d3c41f9` | F29 flipped from a strict xfail (XPASS at the RC) to a check after the Pro's run. |
-| `tests/test_m87_rings.py`, 11 rows | MacBook Air | `913fccc0` | After the M87 stage 1 rerun at the RC (see below). |
+| `tests/test_m87_rings.py` and `tests/test_campaign_stamp.py`, 19 rows | MacBook Air | `b7079323` | After the `requires=` exclusion below; the M87 ring-feature test skips on this virgil. |
 
 The Air's rows after `e6bca5b8` come from tests, docs and a campaign summary that changed later (tier B / docs / ledger
 only, no `src/` change), which is why the vv commits differ; `check_evidence_pin.py` requires one virgil commit, not one
@@ -33,8 +33,8 @@ vv commit.
 - The slow tier (tier B) is not run in full: only the subset above. The full slow tier and the OzSTAR / campaign tiers
   are not part of this file. The Toeplitz G2 verdict (OzSTAR job 22215780, virgil 4ac766ed) is recorded in
   `docs/alma_conventions.md` and `design/toeplitz_reexam_042.md`; its src tree is identical to the RC's.
-- M87 stage 1 (`trust/campaigns/m87_stage1.json`) was rerun at the RC (criteria commit `e6e4039d` unchanged). The X arm
-  (`crosscheck.ring_extraction`, 1a vs Table 1) is unchanged to the digit. `virgil.metrics.ring_features` does not exist in
-  0.4.2 (it is main-only), so the V arm and its 1c verdicts are absent from the new summary, and the virgil ring-features
-  test skips. The `--their` RingFit arm (T) was not rerun: it needs `.venv-basis`, which is not present here, and the
-  96631b9 summary did not contain it either.
+- M87 stage 1 (`trust/campaigns/m87_stage1.json`, criteria `e6e4039d` unchanged, summary untouched from main's
+  96631b9 run) is main-only and not evidence for 0.4.2: it tests `virgil.metrics.ring_features`, which 0.4.2 does not
+  ship. The exclusion is keyed to the feature, not the release name: `stamp_campaign(summary, requires="virgil.metrics.ring_features")`
+  skips the test when the installed virgil lacks the attribute; where it exists a stale summary is still stamped with its own
+  commit and fails `check_evidence_pin.py --release` (both branches are tested in `tests/test_campaign_stamp.py`).

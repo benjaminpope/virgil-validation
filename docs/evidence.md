@@ -11,6 +11,8 @@ Each cell counts the tests that check the object against that root of
 trust (see [How trust is built](method/index.md)); negative controls and checks of our own
 references are included under the object they concern.
 
+The M87\* ring-feature campaign (`tests/test_m87_rings.py`, stage 1 of the M87\* replication plan) is not part of this run: the installed virgil has no `virgil.metrics.ring_features`, so its tests skip. That evidence is main-only and is not evidence for this release.
+
 | object | mathematics | standards | dlux | pmoired | candid | fouriever | orbitize | ehtim | frank | frap | oimodeler | casa | mpol | literature | statistics | self-consistency | golden:dholakia | golden:visread |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `virgil._antenna_gains.marginal` | ✓ 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -430,7 +432,7 @@ references are included under the object they concern.
 | `crosscheck.starlet_kkt_ref` | ✓ 4 |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ 2 |  |  |  |
 | `crosscheck.toeplitz_scenes` | ✓ 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ 1 |  |  |
 | `ehtim` | ✓ 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `evidence` | ✓ 264 | ✓ 109 |  |  |  |  |  |  |  |  |  |  |  | ✓ 2 | ✓ 62 | ✓ 182 |  |  |
+| `evidence` | ✓ 264 | ✓ 109 |  |  |  |  |  |  |  |  |  |  |  | ✓ 2 | ✓ 62 | ✓ 184 |  |  |
 | `external_bridge.alma_worker` | ✓ 1 |  |  |  |  |  |  |  |  |  |  | ✓ 5 |  |  | ✓ 1 |  |  | ✓ 1 |
 | `external_bridge.candid_bridge` | ✓ 1 |  |  |  | ✓ 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | `external_bridge.candid_worker` | ✓ 1 |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
