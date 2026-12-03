@@ -213,6 +213,14 @@ def test_legend_counts_every_square_drawn_references_included():
     assert sum(int(re.search(rf"{re.escape(w)} \((\d+)\)", out).group(1)) for w in words.values()) == len(squares(tree))
 
 
+def test_the_golden_root_is_named_in_words_on_the_trust_page():
+    # `golden` has no trust.ROOT_NAMES entry; the renderer falls back to the cone's default words
+    assert trust.trust_render._root_name("golden") == "recorded reference values"
+    assert trust.trust_render._root_name("mathematics") == trust.ROOT_NAMES["mathematics"]
+    n = {"id": "x", "verdict": "verified", "strong": ["golden"], "weak": [], "because": []}
+    assert "checked against recorded reference values" in trust.trust_render._tooltip(n)
+
+
 def test_render_alias_folds_into_the_foundation():
     # trust_render receives ROOT_ALIAS from trust.py: aliased roots count under their target's class
     assert trust.trust_render.ROOT_ALIAS == trust.ROOT_ALIAS

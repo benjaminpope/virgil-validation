@@ -50,7 +50,7 @@ classes:
     cannot_catch: "Papers can be wrong, and agreement is only as fine as the published errors."
   golden-values:
     name: Recorded reference values
-    what: "Values recorded from someone else's code or from an external source, stored here and checked against; listed in trust/golden.yml. All such sources together count as one root."
+    what: "Values recorded from someone else's code, stored here and checked against; listed in trust/golden.yml. All such sources together count as one root."
     why: "The numbers come from another person's implementation, so they are not ours. Each source records which code, version or commit produced them."
     cannot_catch: "They are values, not a method: they cannot be rerun on a new case. They check only the cases that were stored, and a source can be wrong or out of date."
   self-consistency:
