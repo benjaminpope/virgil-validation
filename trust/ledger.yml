@@ -781,3 +781,31 @@
     - tests/test_detection_tier_a.py::test_injection_recovery_without_uncertainty_matches_independent_grid_search
   decision: 'raised by Carbon review of vv#282, reproduced here; whether virgil raises or documents the behaviour is for Ben (2026-11-20).'
   status: open
+
+- id: F33
+  title: ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits)
+  objects: [virgil.radio.ComplexVisData.read_ms]
+  ruling: virgil
+  kind: 'missing feature (documented: read_ms needs a parallel-hand pair XX/YY or RR/LL and raises "no XX/YY or RR/LL polarization pair in CORR_TYPE (1,)" on a Stokes I MS; the M87* checks read the visibilities from per-ddid npz files instead)'
+  referee: mathematics (a Stokes I correlation is already the quantity read_ms forms from the pair)
+  evidence: [tests/test_m87_findings.py::test_f33_read_ms_accepts_a_stokes_i_measurement_set]
+  status: open
+
+- id: P15
+  title: BASIS's sky_map renders the xsringauss floor Gaussian on the side opposite to the one its analytic visibilities imply
+  objects: [basis]
+  ruling: external:basis
+  kind: 'convention difference (BASIS 0.1.0: in a floor-only model the rendered centroid and the centroid from the analytic visibility phases lie on opposite sides of the ring centre; the likelihood uses the visibilities, so fits are unaffected, but images rendered from posteriors (stage 2 REX) may place the floor wrongly, which could shift f_c and possibly eta)'
+  referee: mathematics (centroid from the first-order phase slope of BASIS's own analytic visibilities)
+  evidence: [tests/test_m87_findings.py::test_p15_basis_floor_gaussian_render_matches_its_visibilities]
+  status: to-raise
+
+- id: F34
+  title: imaging.log_evidence takes only OIData; on ComplexVisData it crashes (AttributeError n_residuals) instead of refusing
+  objects: [virgil.imaging.log_evidence]
+  ruling: virgil
+  kind: 'missing feature (documented: log_evidence is written for OIData, visibility amplitudes or V^2 and phases, and OIData has no complex-visibility mode; ComplexVisData reaches an attribute it lacks, n_residuals, at the CI pin c2be827 and on virgil main 6f3e0d6. The DSHARP GP gate GA therefore checks the bridge''s dense Laplace evidence against log_evidence''s algorithm on virgil''s direct radio residuals, a self-consistency guard, not against log_evidence itself)'
+  referee: mathematics (the Laplace evidence of a whitened Gaussian-residual model, -1/2 chi2 - L - 1/2 |z|^2 - 1/2 sum log(1 + s^2), is defined for complex visibilities as for OIData)
+  evidence: [tests/test_alma_gp_fit.py::test_f34_log_evidence_takes_radio_visibilities]
+  decision: 'found while building the DSHARP GP multipole gate GA (vv#315); the coordinating session approved the substitute oracle and Ben makes the final call at merge (2026-12-02).'
+  status: open
