@@ -183,12 +183,12 @@
   title: fit_staged_nuisances passes Stage 2's already-minimized calibration nuisances instead of nominal calibration (g = 1) as start= to Stage 3's kkt_report, inflating nuisance grad_rel >> NUISANCE_TOL and forcing StagedFit.kkt['converged'] = False at a stationary joint solution
   objects: [virgil.radio.fit_staged_nuisances, virgil.radio.StagedFit]
   ruling: virgil
-  referee: mathematics (Stage 3 image KKT converges with pg_rel < KKT_TOL, zero_violation = 0, and kkt_w < KKT_W_TOL, and raw nuisance grad_norm ~ 5.6e-4 has grad_rel ~ 7.6e-4 < NUISANCE_TOL = 1e-3 relative to nominal g = 1, whereas dividing by Stage 2's post-optimization gradient inflates grad_rel to 1.10 >> NUISANCE_TOL)
+  referee: mathematics (Stage 3 image KKT converges with pg_rel < KKT_TOL, zero_violation = 0, and kkt_w < KKT_W_TOL, and raw nuisance grad_norm ~ 5.6e-4 has grad_rel ~ 1e-7 (9.669e-8 at virgil 1ef68e71, matching the independent kkt_nuisance_grad_rel_ref) < NUISANCE_TOL = 1e-3 relative to nominal g = 1, whereas dividing by Stage 2's post-optimization gradient inflates grad_rel to 1.10 >> NUISANCE_TOL)
   kind: bug (Stage 3 kkt_report normalizes nuisance gradients against Stage 2 optimum instead of nominal calibration)
   evidence:
     - tests/test_042_lcurve_ensemble_radio.py::test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard
     - tests/test_042_lcurve_ensemble_radio.py::test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum
-  decision: 'Fixed in virgil#793 (03d87c79: the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration). Reproduced on the Air at virgil 1ef68e71 (the frozen RC): the strict xfail XPASSed, so it is flipped to a passing check (grad_rel < NUISANCE_TOL, converged True, and grad_rel > 0 so a hardcoded zero fails). The pre-fix failure (grad_rel 1.10) is the one recorded when the finding was raised.'
+  decision: 'Fixed in virgil#793 (a2072ac and 03d87c79, merge 6120d9c8: the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration). Reproduced on the Air at virgil 1ef68e71 (the frozen RC): the strict xfail XPASSed, so it is flipped to a passing check (grad_rel < NUISANCE_TOL, converged True, and grad_rel > 0 so a hardcoded zero fails). Second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f29.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews): reproduced failing pre-fix at virgil cb459672 (grad_rel 1.27) and passing at 1ef68e71 (9.669e-8), flip not weakened.'
   status: fixed
   links: [https://github.com/benjaminpope/virgil/pull/793]
 
