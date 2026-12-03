@@ -34,7 +34,10 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import pathlib
+import shutil
+import tempfile
 import runpy
 import sys
 
@@ -165,6 +168,49 @@ def cmd_layout(a) -> None:
     print(f"layout {a.target}: {layout['n_obs']} EBs, {layout['n_ddid']} ddids, reference EB {layout['ref_obs']}: {layout['obsid_dict']}")
 
 
+def autocorrelation_rows(tb) -> list[int]:
+    """Row numbers of the open table ``tb`` with ``ANTENNA1 == ANTENNA2``."""
+    a1, a2 = tb.getcol("ANTENNA1"), tb.getcol("ANTENNA2")
+    return [int(i) for i in (a1 == a2).nonzero()[0]]
+
+
+def cross_only_ms(ms: str, scratch: str | None = None, table=None) -> tuple[str, int]:
+    """``(path, n_dropped)``: ``ms`` itself if it has no autocorrelations, else a deep copy without them.
+
+    visread asserts the MS has no autocorrelation rows (HL Tau B6's self-calibrated MS does), so the export reads the copy,
+    made under ``scratch`` (default the job's ``SLURM_TMPDIR``/``TMPDIR``); the original is never modified. ``table`` is the casatools ``table`` factory (injected in tests)."""
+    if table is None:
+        import casatools
+
+        table = casatools.table
+    tb = table()
+    tb.open(str(ms))
+    try:
+        rows = autocorrelation_rows(tb)
+    finally:
+        tb.close()
+    if not rows:
+        return str(ms), 0
+    root = scratch or os.environ.get("SLURM_TMPDIR") or os.environ.get("TMPDIR") or tempfile.gettempdir()
+    work = pathlib.Path(tempfile.mkdtemp(prefix="mpol_cross_", dir=root))
+    out = str(work / (pathlib.Path(str(ms).rstrip("/")).name or "cross.ms"))
+    try:
+        tb.open(str(ms))
+        try:
+            tb.copy(out, deep=True, valuecopy=True)
+        finally:
+            tb.close()
+        tb.open(out, nomodify=False)
+        try:
+            tb.removerows(rows)
+        finally:
+            tb.close()
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return out, len(rows)
+
+
 def cmd_export(a) -> None:
     import visread
     import visread.process
@@ -183,7 +229,14 @@ def cmd_export(a) -> None:
         {"target": layout["target"], "datacolumn": column, "visread": version, "ms": a.ms, "script": str(script), "examples_commit": EXAMPLES_COMMIT,
          "shim": "visread.process.get_processed_visibilities -> visread.process_casa.get_processed_visibilities",
          "obsid_dict": layout["obsid_dict"]}, indent=1))
-    _run_source(patch_export_source(script.read_text(), layout), str(script), [a.ms, a.outfile])
+    ms, dropped = cross_only_ms(a.ms)
+    if dropped:
+        print(f"mpol_target export: dropped {dropped} autocorrelation rows (visread refuses them); exporting from the cross-only copy {ms}", flush=True)
+    try:
+        _run_source(patch_export_source(script.read_text(), layout), str(script), [ms, a.outfile])
+    finally:
+        if dropped:
+            shutil.rmtree(pathlib.Path(ms).parent, ignore_errors=True)
 
 
 def cmd_train(a) -> None:
