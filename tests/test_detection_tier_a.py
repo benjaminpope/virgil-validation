@@ -1017,6 +1017,7 @@ def _tiny_statistics_only_runs(tmp_path):
     "virgil.detection.injection_recovery",
     roots=["mathematics"],
     headline="max_snr_queries_raising",
+    kind="guard",
     tier="B",
 )
 def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
@@ -1032,6 +1033,10 @@ def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
         lambda: mc_false.false_alarm_probability("max_snr", 3.0),
         lambda: mc_false.threshold("max_snr", 0.25),
         lambda: mc_false.completeness("max_snr", 0.25),
+        lambda: mc_false.detected("max_snr", 0.25),
+        lambda: mc_false.contrast_curve("max_snr", 0.25),
+        lambda: mc_false.roc("max_snr"),
+        lambda: mc_false.auc("max_snr"),
     ):
         try:
             query()
@@ -1047,6 +1052,7 @@ def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
     "virgil.detection.DetectionMC",
     roots=["mathematics"],
     headline="mixed_uncertainty_concatenate_raises",
+    kind="guard",
 )
 def test_f32_concatenate_refuses_mixed_uncertainty(tmp_path):
     """F32 (b), fixed in virgil#770 (fa61d957): runs that differ in ``uncertainty`` do not share a null distribution for
@@ -1055,8 +1061,9 @@ def test_f32_concatenate_refuses_mixed_uncertainty(tmp_path):
     # control: two uncertainty=False runs with different seeds do merge, so a refusal below is about ``uncertainty``
     ok = det.DetectionMC.concatenate([mc_false, mc_false_b])
     assert ok.meta["uncertainty"] is False
-    with pytest.raises(ValueError, match="uncertainty"):
-        det.DetectionMC.concatenate([mc_true, mc_false])
+    for order in ([mc_true, mc_false], [mc_false, mc_true]):
+        with pytest.raises(ValueError, match="uncertainty"):
+            det.DetectionMC.concatenate(order)
     record("mixed_uncertainty_concatenate_raises", float(len(np.asarray(ok.null["max_snr"]))))
 
 

@@ -2027,8 +2027,9 @@ def test_reference_jitter_recovers_extra_astrometric_scatter():
     ``sqrt(max(median(|r|^2 / 2) / ln 2 - median(sigma^2), 0))``. With one noise realization scaled to injected
     scatter 0.15, 0.35 and 0.7 mas (seed 21, as the old test) it is within 15% of the injected value, so a missing
     sqrt (the variance), 1 / ln 2 or 1 / 2 factor, which move it by 17% to 71%, fails; it is below 0.08 mas on
-    zero-scatter data at the quoted 0.05 mas and at 0.25 mas, where omitting the quoted-variance subtraction
-    would read about 0.25 mas; and it grows with the injected scatter (more than 2.5x the clean value at 0.35)."""
+    zero-scatter data at the quoted 0.05 mas, and also when the injected scatter equals the quoted 0.25 mas
+    (true excess zero), where omitting the quoted-variance subtraction would read about 0.2 mas (a zero-scatter
+    night has |r| = 0, so only scatter at the quoted level exercises the subtraction); and it grows with the injected scatter (more than 2.5x the clean value at 0.35)."""
     times = np.array([0.0, 2.0, 5.0, 9.0, 14.0, 19.0, 24.0]) + T0
     orbit = (12.0, 0.0, 0.0, 45.0, 0.0, 105.0, 9.0)
     dom = voc.PeriodDomain(p_cut=7.0, p_max=17.0, overridden=True)
@@ -2041,12 +2042,12 @@ def test_reference_jitter_recovers_extra_astrometric_scatter():
         return float(voc.reference_jitter(sums, dom, t_ab))
 
     jit_clean = jitter(0.05, 0.0)
-    jit_clean_wide = jitter(0.25, 0.0)
+    jit_quoted_only = jitter(0.25, 0.25)
     levels = (0.15, 0.35, 0.7)
     recovered = [jitter(0.05, level) for level in levels]
     record("reference_jitter_err_mas", max(abs(r - lv) for r, lv in zip(recovered, levels)))
     assert jit_clean < 0.08
-    assert jit_clean_wide < 0.08
+    assert jit_quoted_only < 0.08
     assert all(0.85 * lv <= r <= 1.15 * lv for r, lv in zip(recovered, levels))
     assert recovered[1] > 2.5 * jit_clean
     assert recovered[0] < recovered[1] < recovered[2]

@@ -198,7 +198,6 @@
   referee: mathematics (interior gtol=1e-13 fit() optimum on LogUniform(1e-2, 1.0) satisfies |d(-ln L)/dF| ~ 1.1e-4 in fitted flat ln F, matching Uniform(1e-2, 1.0) where grad_norm = 1.1e-4 and grad_rel = 9.4e-8 < NUISANCE_TOL; kkt_report sets boxed=True, adding -d(ln p)/dF = +1/F = 4.63 so grad_rel = 3.87e-3 > NUISANCE_TOL = 1e-3 and converged = False from a 5% nearby start)
   kind: bug (kkt_report sets boxed=True on flat-coordinate LogUniform parameters, adding +1/F to nuisance gradients at stationary fit() optima)
   evidence:
-    - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate
     - tests/test_042_scenes_starlet_kkt.py::test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start
   decision: 'Fixed in virgil#750 (210d646: kkt_report boxes the objective only for an L-BFGS-B fit, so a LogUniform nuisance of an lm fit is measured in its fitted coordinate and the +1/F is gone) and virgil#793 (a2072ac: the Uniform mirror bug that 625f9161 left, F35). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
   status: fixed
@@ -786,7 +785,7 @@
     - tests/test_detection_tier_a.py::test_injection_recovery_without_uncertainty_matches_independent_grid_search
   decision: 'Raised by Carbon review of vv#282, reproduced here; Ben ruled fix this (2026-11-20). Fixed in virgil#770 (fa61d957: DetectionMC._scores raises ValueError for max_snr on an uncertainty=False run) and, for the concatenate half, virgil#749 (af60e1a2: uncertainty is in _COMPATIBLE). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
   status: fixed
-  links: [https://github.com/benjaminpope/virgil/pull/770]
+  links: [https://github.com/benjaminpope/virgil/pull/770, https://github.com/benjaminpope/virgil/pull/749]
 
 - id: F35
   title: kkt_report on an lm fit applies the Uniform prior's value-space bounds to the unconstrained coordinate, so a stationary Uniform nuisance reports grad_norm = |z| + lower (1.35) instead of ~0 and converged = False from a nearby start
