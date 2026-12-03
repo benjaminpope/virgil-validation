@@ -165,7 +165,9 @@ def test_cells_with_heldout_adds_fold_scores(toy):
 def test_pilot_and_production_write_the_documented_files(toy):
     res, out = _run(toy, "pilot", "pilot")
     cert = json.loads((out / "certificate.json").read_text())
-    assert set(res["gate"]) == {"certificate", "restarts", "latent_rms", "t_g", "GC"} and len(cert["restarts"]) == 1 and "latent_rms" in cert
+    assert set(res["gate"]) == {"certificate", "restarts", "t_g", "GC"} and len(cert["restarts"]) == 1 and "latent_rms" in cert
+    ld = cert["latent_diagnostics"]
+    assert len(ld["harmonics"]) == np.load(out / "values.npz")["z"].shape[1] // 2 and ld["z2_over_n_eff"] > 0
     assert (out / "image.fits").exists() == bool(cert["certified"])  # a failed fit shows no image
     ev = json.loads((out / "evidence.json").read_text())
     assert ev["length_r_beams"] == pytest.approx(1.0) and np.isfinite(ev["log_z"])

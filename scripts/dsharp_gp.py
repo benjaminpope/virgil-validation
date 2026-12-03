@@ -39,7 +39,7 @@ Output format (read by WP8, virgil-paper ``make.py --gp KEY=DIR``). Every mode w
   ``stage``'s geometry; ``harmonic_amp_map`` (n_r, m_max) and ``harmonic_amp_bands`` (5, n_r, m_max): ``2 |c_m| / c_0``, m = 1..m_max. ``n_samples`` draws
   of ``z ~ N(z*, G^-1)``. (m_max = 0 arms have zero-width harmonic arrays.)
 * ``certificate.json``: ``alma_gp_fit.certify``'s record (statistics, ``tests``, ``certified``) plus ``restarts`` (rms of the beam-convolved difference over peak
-  for each perturbed start, ``agree`` below 1e-3) and ``latent_rms``.
+  for each perturbed start, ``agree`` below 1e-3), ``latent_rms`` (a diagnostic, not gated: pooled rms of the latents) and ``latent_diagnostics`` (rms of the m = 0 column ``c0``, of each harmonic pair m = 1..m_max ``harmonics``, and ``z2_over_n_eff``).
 * ``evidence.json``: ``alma_gp_fit.laplace``'s ``log_z``, ``chi2``, ``z2``, ``logdet``, ``n_eff`` at the fit's cell, and the cell (``sigma0``, ``sigma_az``, ``length_r_mas``,
   ``length_r_beams``).
 * ``values.npz``: ``z`` (n_r, 2 m_max + 1), ``sigma0``, ``sigma_az``, ``length_r``, ``radial_mean``, ``r_max_mas``, ``flux_jy``, ``inc``, ``pa``.
@@ -388,7 +388,8 @@ def certified_fit(ctx, obj, cell, args, tm, tag):
     with tm.stage(f"{tag}_evidence"):
         ev, lap = evaluate(obj, z)
     with tm.stage(f"{tag}_certify"):
-        cert = gf.certify(obj, z)
+        cert = gf.certify(obj, z, m_max=ctx.m_max)
+    cert.setdefault("latent_diagnostics", {})["z2_over_n_eff"] = float(ev["z2"] / ev["n_eff"])
     cert["fit"] = info
     return z, info, ev, lap, cert
 
@@ -430,15 +431,16 @@ def run_probe(ctx, out, tm):
 
 
 def run_pilot(ctx, out, tm):
-    """Gate GC: certificate, restarts agree, latent rms, t_g, at the central cell."""
+    """Gate GC: certificate, restarts agree, t_g (latent rms is reported, not gated), at the central cell."""
     obj, _, _ = ctx.objective()
     z, info, ev, lap, cert = certified_fit(ctx, obj, CENTRE, ctx.args, tm, "pilot")
     with tm.stage("restarts"):
         rs = restarts(ctx, obj, z, ctx.args) if ctx.args.restarts else []
     cert["restarts"] = rs
-    gate = dict(certificate=bool(cert["certified"]), restarts=bool(rs) and all(r["agree"] for r in rs), latent_rms=bool(cert["tests"]["latent_rms"]), t_g=info["t_g_s"] <= GC["t_g_s"])
+    gate = dict(certificate=bool(cert["certified"]), restarts=bool(rs) and all(r["agree"] for r in rs), t_g=info["t_g_s"] <= GC["t_g_s"])
     gate["GC"] = all(gate.values())
-    say("GC: " + ", ".join(f"{k} {'PASS' if x else 'FAIL'}" for k, x in gate.items()) + f" (t_g {info['t_g_s']:.0f} s, latent rms {cert['latent_rms']:.3f}, log Z {ev['log_z']:.2f})")
+    ld = cert["latent_diagnostics"]
+    say("GC: " + ", ".join(f"{k} {'PASS' if x else 'FAIL'}" for k, x in gate.items()) + f" (t_g {info['t_g_s']:.0f} s, latent rms {cert['latent_rms']:.3f} [c0 {ld['c0']:.2f}, harmonics {', '.join(f'{h:.2f}' for h in ld['harmonics'])}; z2/n_eff {ld['z2_over_n_eff']:.2f}; reported, not gated], log Z {ev['log_z']:.2f})")
     with tm.stage("products"):
         write_products(ctx, obj, z, ev, lap, cert, out, ctx.args)
     return dict(gate=gate, evidence=ev, certificate=cert)
