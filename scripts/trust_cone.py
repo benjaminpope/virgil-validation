@@ -58,7 +58,7 @@ CLASS_LETTER = {"mathematics": "M", "statistics": "Σ", "standards": "§", "publ
                 "other-peoples-code": "C", "golden-values": "G"}
 LETTER_ORDER = "MΣ§LCG"
 LETTER_NAMES = {"M": "mathematics", "Σ": "statistics", "§": "standards", "L": "published result",
-                "C": "other people's code", "G": "golden values"}
+                "C": "other people's code", "G": "recorded reference values"}
 
 
 def _pipeline_of(model, id):
@@ -163,7 +163,7 @@ def _ground(model, c):
 
 
 # Words for roots that the caller's ``root_names`` does not cover (``golden`` has no entry in trust.ROOT_NAMES).
-DEFAULT_ROOT_NAMES = {"golden": "golden values"}
+DEFAULT_ROOT_NAMES = {"golden": "recorded reference values"}
 
 
 def _root_word(r, names):

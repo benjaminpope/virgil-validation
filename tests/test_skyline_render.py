@@ -39,7 +39,7 @@ MODEL = {
 ROOTS = {
     "classes": {"mathematics": {"name": "Mathematics"}, "statistics": {"name": "Statistics"},
                 "standards": {"name": "Standards"}, "other-peoples-code": {"name": "Other people's code"},
-                "published-results": {"name": "Published results"}, "golden-values": {"name": "Golden values"},
+                "published-results": {"name": "Published results"}, "golden-values": {"name": "Recorded reference values"},
                 "self-consistency": {"name": "Self-consistency"}},
     "roots": [{"id": "mathematics", "class": "mathematics"}, {"id": "standards", "class": "standards"},
               {"id": "pmoired", "class": "other-peoples-code"}, {"id": "frank", "class": "other-peoples-code"},
@@ -144,7 +144,7 @@ def test_foundation_counts_are_drawn_and_weak_root_has_no_row():
     out, tree = render()
     tips = [t.text for t in tree.iter("title") if t.text and "counted check against" in t.text]
     assert "2 data parts with a counted check against standards" in tips
-    assert "1 imaging part with a counted check against golden values" in tips
+    assert "1 imaging part with a counted check against recorded reference values" in tips
     assert "Self-consistency" not in out and "Statistics" in out  # a class with no counts keeps its row
     assert len(tips) == sum(len(v) for v in sky.foundation_counts(MODEL, ROOTS, trust.ROOT_ALIAS).values())
 
