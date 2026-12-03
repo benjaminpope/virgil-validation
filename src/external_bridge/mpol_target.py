@@ -178,8 +178,8 @@ def cross_only_ms(ms: str, scratch: str | None = None, table=None, ms_tool=None)
     """``(path, n_dropped)``: ``ms`` itself if it has no autocorrelations, else a cross-correlation-only copy of it.
 
     visread asserts the MS has no autocorrelation rows (HL Tau B6's self-calibrated MS does), so the export reads the copy,
-    made with casatools' ``ms.split`` (baseline ``*&``, all data columns) under ``scratch`` (default the job's
-    ``SLURM_TMPDIR``/``TMPDIR``); the original is never modified. Rows are not deleted from a deep copy because ALMA's tiled
+    made with casatools' ``ms.split`` (baseline ``*&``, all data columns) under ``scratch`` (default ``$JOBFS``, the job's
+    ``--tmp`` space (250 MB unless requested), else ``SLURM_TMPDIR``/``TMPDIR``); the original is never modified. Rows are not deleted from a deep copy because ALMA's tiled
     column storage managers cannot remove rows. ``table`` / ``ms_tool`` are the casatools factories (injected in tests)."""
     if table is None or ms_tool is None:
         import casatools
@@ -195,7 +195,8 @@ def cross_only_ms(ms: str, scratch: str | None = None, table=None, ms_tool=None)
         tb.close()
     if not rows:
         return str(ms), 0
-    root = scratch or os.environ.get("SLURM_TMPDIR") or os.environ.get("TMPDIR") or tempfile.gettempdir()
+    root = scratch or os.environ.get("JOBFS") or os.environ.get("SLURM_TMPDIR") or os.environ.get("TMPDIR") or tempfile.gettempdir()
+    print(f"mpol_target export: cross-only copy goes under {root} ({shutil.disk_usage(root).free / 2**30:.1f} GiB free)", flush=True)
     work = pathlib.Path(tempfile.mkdtemp(prefix="mpol_cross_", dir=root))
     out = str(work / (pathlib.Path(str(ms).rstrip("/")).name or "cross.ms"))
     tool = ms_tool()

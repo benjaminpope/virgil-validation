@@ -273,3 +273,14 @@ def test_cross_only_ms_refuses_a_copy_with_the_wrong_row_count(tmp_path):
     with pytest.raises(RuntimeError, match="expected 2"):
         mt.cross_only_ms("in.ms", str(tmp_path), table=lambda: _FakeTable(store), ms_tool=lambda: _FakeMs(store, bad=True))
     assert not list(tmp_path.iterdir())  # scratch cleaned up
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
+def test_cross_only_ms_prefers_jobfs_over_tmpdir(tmp_path, monkeypatch):
+    jobfs, other = tmp_path / "jobfs", tmp_path / "tmp"
+    jobfs.mkdir(), other.mkdir()
+    monkeypatch.setenv("JOBFS", str(jobfs))
+    monkeypatch.setenv("TMPDIR", str(other))
+    store = {"in.ms": [(0, 0), (0, 1)]}
+    out, n = mt.cross_only_ms("in.ms", table=lambda: _FakeTable(store), ms_tool=lambda: _FakeMs(store))
+    assert n == 1 and out.startswith(str(jobfs)) and not list(other.iterdir())
