@@ -276,6 +276,18 @@ def test_cross_only_ms_refuses_a_copy_with_the_wrong_row_count(tmp_path):
 
 
 @pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
+def test_cross_only_ms_refuses_early_when_the_scratch_is_too_small(tmp_path, monkeypatch):
+    ms = tmp_path / "in.ms"
+    ms.mkdir()
+    (ms / "table.f16").write_bytes(b"x" * 1000)
+    monkeypatch.setattr(mt.shutil, "disk_usage", lambda p: type("U", (), {"free": 10})())
+    store = {str(ms): [(0, 0), (0, 1)]}
+    with pytest.raises(SystemExit, match="--tmp"):
+        mt.cross_only_ms(str(ms), str(tmp_path), table=lambda: _FakeTable(store), ms_tool=lambda: _FakeMs(store))
+    assert [p.name for p in tmp_path.iterdir()] == ["in.ms"]  # nothing was started
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="guard")
 def test_cross_only_ms_prefers_jobfs_over_tmpdir(tmp_path, monkeypatch):
     jobfs, other = tmp_path / "jobfs", tmp_path / "tmp"
     jobfs.mkdir(), other.mkdir()

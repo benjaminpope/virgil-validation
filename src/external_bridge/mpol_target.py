@@ -196,7 +196,11 @@ def cross_only_ms(ms: str, scratch: str | None = None, table=None, ms_tool=None)
     if not rows:
         return str(ms), 0
     root = scratch or os.environ.get("JOBFS") or os.environ.get("SLURM_TMPDIR") or os.environ.get("TMPDIR") or tempfile.gettempdir()
-    print(f"mpol_target export: cross-only copy goes under {root} ({shutil.disk_usage(root).free / 2**30:.1f} GiB free)", flush=True)
+    free = shutil.disk_usage(root).free
+    size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(str(ms)) for f in fs)
+    print(f"mpol_target export: cross-only copy goes under {root} ({free / 2**30:.1f} GiB free, MS is {size / 2**30:.1f} GiB)", flush=True)
+    if free < size:  # the copy is at most the MS's size; fail early, not partway through the split
+        raise SystemExit(f"{root} has {free / 2**30:.1f} GiB free but the MS is {size / 2**30:.1f} GiB: request more node-local space (#SBATCH --tmp=...) for the export job")
     work = pathlib.Path(tempfile.mkdtemp(prefix="mpol_cross_", dir=root))
     out = str(work / (pathlib.Path(str(ms).rstrip("/")).name or "cross.ms"))
     tool = ms_tool()
