@@ -188,8 +188,9 @@
   evidence:
     - tests/test_042_lcurve_ensemble_radio.py::test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard
     - tests/test_042_lcurve_ensemble_radio.py::test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum
-  decision: 'Fixed in virgil#793 (pending merge): the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration. The strict xfail stays until #793 merges and the release re-pin, where it should XPASS and is flipped. Status stays open until then.'
-  status: open
+  decision: 'Fixed in virgil#793 (03d87c79: the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration). Reproduced on the Air at virgil 1ef68e71 (the frozen RC): the strict xfail XPASSed, so it is flipped to a passing check (grad_rel < NUISANCE_TOL, converged True, and grad_rel > 0 so a hardcoded zero fails). The pre-fix failure (grad_rel 1.10) is the one recorded when the finding was raised.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F30
   title: kkt_report constructs _Objective(..., boxed=True) on LogUniform parameters fitted in flat ln F, adding +1/F so stationary fit() optima retain grad_norm ~ 1/F and fail NUISANCE_TOL from nearby starts
