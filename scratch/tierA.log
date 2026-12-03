@@ -1,0 +1,583 @@
+...............................x.................x...................... [  3%]
+......x................................................................. [  7%]
+.......................................................x................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 18%]
+.............s.......................................................... [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 29%]
+...s.....s.............................................................. [ 33%]
+..................................................................s..... [ 36%]
+...............................................x........................ [ 40%]
+........................................s............................... [ 44%]
+..........s............................................................. [ 48%]
+.....................................................................xs. [ 51%]
+.................sss..s................................................. [ 55%]
+................s....................................................... [ 59%]
+....................................................................x... [ 62%]
+...........................................xx.xx........................ [ 66%]
+.............x..............................................F........... [ 70%]
+........................................................................ [ 73%]
+...F......F..............ssss...s..............s........................ [ 77%]
+..ssssss................................................................ [ 81%]
+...............xs...s................................................... [ 84%]
+..........................................F............................. [ 88%]
+........................................................................ [ 92%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+......                                                                   [100%]
+=================================== FAILURES ===================================
+_________ test_hole_scale_scales_the_hole_and_the_default_is_unchanged _________
+
+    @needs_multipole
+    def test_hole_scale_scales_the_hole_and_the_default_is_unchanged():
+        from virgil.models import Image
+    
+        env = Image(np.zeros((101, 101)), 0.1)
+    
+        class Data:
+            u, v, wavel = np.array([30.0]), np.array([0.0]), np.array([1.6e-6])
+    
+        cfg = dict(sec0=None, ud0=0.01, ud_fix=0.01, hole_mas=1.2, mask_mas=1e9)
+        m1, r1 = P.hole_mask(cfg, env, Data)
+        m_half, r_half = P.hole_mask(cfg | dict(hole_scale=0.5), env, Data)
+        assert r1 == 1.2 and r_half == pytest.approx(0.6)
+        assert (~m_half).sum() < (~m1).sum() and not (m1 & ~m_half).any()  # the half hole blanks a subset of the full one
+>       assert P.cfg_of(_opts(target="PS_Gem", hole_scale=0.5))["hole_scale"] == 0.5
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_postagb_imaging.py:351: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/postagb_imaging.py:332: in cfg_of
+    setup(cfg)
+scripts/postagb_imaging.py:576: in setup
+    hdr, im, _ = zenodo_header(cfg)
+                 ^^^^^^^^^^^^^^^^^^
+scripts/postagb_imaging.py:727: in zenodo_header
+    with fits.open(ZENODO / "fits" / cfg["fits"]) as h:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:227: in fitsopen
+    return HDUList.fromfile(
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:491: in fromfile
+    return cls._readfrom(
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:1193: in _readfrom
+    fileobj = _File(
+.venv/lib/python3.12/site-packages/astropy/io/fits/file.py:239: in __init__
+    self._open_filename(fileobj, mode, overwrite)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <astropy.io.fits.file._File None>
+filename = '/Users/benpope/data/postagb_pionier/literature/obs_logs_and_images/fits/PS_Gem_image.fits'
+mode = 'readonly', overwrite = False
+
+    def _open_filename(self, filename, mode, overwrite):
+        """Open a FITS file from a filename string."""
+        if mode == "ostream":
+            self._overwrite_existing(overwrite, None, True)
+    
+        if os.path.exists(self.name):
+            with open(self.name, "rb") as f:
+                magic = f.read(6)
+        else:
+            magic = b""
+    
+        ext = os.path.splitext(self.name)[1]
+    
+        if not self._try_read_compressed(self.name, magic, mode, ext=ext):
+>           self._file = open(self.name, IO_FITS_MODES[mode])
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           FileNotFoundError: [Errno 2] No such file or directory: '/Users/benpope/data/postagb_pionier/literature/obs_logs_and_images/fits/PS_Gem_image.fits'
+
+.venv/lib/python3.12/site-packages/astropy/io/fits/file.py:711: FileNotFoundError
+____________ test_binary_none_builds_the_scene_without_a_secondary _____________
+
+    def test_binary_none_builds_the_scene_without_a_secondary():
+>       cfg = P.cfg_of(ns(binary="none", target="AI_Sco"))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_postagb_rerun_cli.py:198: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/postagb_imaging.py:332: in cfg_of
+    setup(cfg)
+scripts/postagb_imaging.py:576: in setup
+    hdr, im, _ = zenodo_header(cfg)
+                 ^^^^^^^^^^^^^^^^^^
+scripts/postagb_imaging.py:727: in zenodo_header
+    with fits.open(ZENODO / "fits" / cfg["fits"]) as h:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:227: in fitsopen
+    return HDUList.fromfile(
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:491: in fromfile
+    return cls._readfrom(
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:1193: in _readfrom
+    fileobj = _File(
+.venv/lib/python3.12/site-packages/astropy/io/fits/file.py:239: in __init__
+    self._open_filename(fileobj, mode, overwrite)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <astropy.io.fits.file._File None>
+filename = '/Users/benpope/data/postagb_pionier/literature/obs_logs_and_images/fits/AI_Sco_image.fits'
+mode = 'readonly', overwrite = False
+
+    def _open_filename(self, filename, mode, overwrite):
+        """Open a FITS file from a filename string."""
+        if mode == "ostream":
+            self._overwrite_existing(overwrite, None, True)
+    
+        if os.path.exists(self.name):
+            with open(self.name, "rb") as f:
+                magic = f.read(6)
+        else:
+            magic = b""
+    
+        ext = os.path.splitext(self.name)[1]
+    
+        if not self._try_read_compressed(self.name, magic, mode, ext=ext):
+>           self._file = open(self.name, IO_FITS_MODES[mode])
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           FileNotFoundError: [Errno 2] No such file or directory: '/Users/benpope/data/postagb_pionier/literature/obs_logs_and_images/fits/AI_Sco_image.fits'
+
+.venv/lib/python3.12/site-packages/astropy/io/fits/file.py:711: FileNotFoundError
+________________ test_field_mas_sets_the_support_and_is_tagged _________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x15ecbaf30>
+
+    def test_field_mas_sets_the_support_and_is_tagged(monkeypatch):
+        monkeypatch.setattr(P, "setup", lambda cfg: cfg.setdefault("fov_mas", 0.0))  # the geometry needs the data; only the field keys matter here
+        base = dict(P.TARGETS["HR4049"])
+        try:
+>           cfg = P.cfg_of(ns(target="HR4049", field_mas=25.0))
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_postagb_rerun_cli.py:282: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/postagb_imaging.py:336: in cfg_of
+    cfg["img_star_index"] = paper_indices(cfg)[0]
+                            ^^^^^^^^^^^^^^^^^^
+scripts/postagb_imaging.py:238: in paper_indices
+    hdr, _, _ = zenodo_header(cfg)
+                ^^^^^^^^^^^^^^^^^^
+scripts/postagb_imaging.py:727: in zenodo_header
+    with fits.open(ZENODO / "fits" / cfg["fits"]) as h:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:227: in fitsopen
+    return HDUList.fromfile(
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:491: in fromfile
+    return cls._readfrom(
+.venv/lib/python3.12/site-packages/astropy/io/fits/hdu/hdulist.py:1193: in _readfrom
+    fileobj = _File(
+.venv/lib/python3.12/site-packages/astropy/io/fits/file.py:239: in __init__
+    self._open_filename(fileobj, mode, overwrite)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <astropy.io.fits.file._File None>
+filename = '/Users/benpope/data/postagb_pionier/literature/obs_logs_and_images/fits/HR4049_image.fits'
+mode = 'readonly', overwrite = False
+
+    def _open_filename(self, filename, mode, overwrite):
+        """Open a FITS file from a filename string."""
+        if mode == "ostream":
+            self._overwrite_existing(overwrite, None, True)
+    
+        if os.path.exists(self.name):
+            with open(self.name, "rb") as f:
+                magic = f.read(6)
+        else:
+            magic = b""
+    
+        ext = os.path.splitext(self.name)[1]
+    
+        if not self._try_read_compressed(self.name, magic, mode, ext=ext):
+>           self._file = open(self.name, IO_FITS_MODES[mode])
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           FileNotFoundError: [Errno 2] No such file or directory: '/Users/benpope/data/postagb_pionier/literature/obs_logs_and_images/fits/HR4049_image.fits'
+
+.venv/lib/python3.12/site-packages/astropy/io/fits/file.py:711: FileNotFoundError
+______________ test_every_comparable_epoch_has_a_valid_covariance ______________
+
+    @pytest.mark.validates("crosscheck.astrometry", roots=["mathematics"], kind="reference")
+    @pytest.mark.skipif(not TRACKB.is_dir(), reason="Track B data are local (~/data/eso_binaries/trackb)")
+    def test_every_comparable_epoch_has_a_valid_covariance():
+        n = 0
+        for f in sorted(TRACKB.glob("*/system.json")):
+            s = json.loads(f.read_text())
+            for rec in s["reference_positions"]:
+                if not rec.get("phase3_dp_ids"):
+                    continue
+                p = A.published_for_system(f.parent.name, rec, s["reference"]["bibcode"])
+                assert np.all(np.isfinite(p["pos"])), (f.parent.name, rec["date"])
+                assert np.all(np.linalg.eigvalsh(p["cov"]) > 0), (f.parent.name, rec["date"], p["convention"])
+                n += 1
+>       assert n == 130  # 121 counted + 9 reported separately (design/trackb_criteria.md)
+        ^^^^^^^^^^^^^^^
+E       assert 0 == 130
+
+tests/test_trackb_astrometry.py:122: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/zodiax/stats.py:23
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/zodiax/stats.py:23: SyntaxWarning: invalid escape sequence '\m'
+    """
+
+.venv/lib/python3.12/site-packages/zodiax/stats.py:45
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/zodiax/stats.py:45: SyntaxWarning: invalid escape sequence '\m'
+    """
+
+tests/test_042_lcurve_ensemble_radio.py::test_ensemble_reference_starts_run_group_combine_and_end_to_end
+  /private/tmp/rjob-vv/tests/test_042_lcurve_ensemble_radio.py:827: RuntimeWarning: fit(method='lm') did not converge in 2500 steps, the step limit; raise max_steps.
+    grp_gp_direct = ve.run_group(
+
+tests/test_042_lcurve_ensemble_radio.py::test_ensemble_gp_evidence_grid_and_gp_members
+  /private/tmp/rjob-vv/tests/test_042_lcurve_ensemble_radio.py:969: RuntimeWarning: fit(method='lm') did not converge: a parameter stopped at a prior bound with the loss still falling inward (its gradient is squashed to nothing there by the bounded-to-unbounded map; see info['bound_stall']); start it inside the bound.
+    grid_pinned = ve.evidence_grid(
+
+tests/test_042_lcurve_ensemble_radio.py::test_ensemble_gp_evidence_grid_and_gp_members
+  /private/tmp/rjob-vv/tests/test_042_lcurve_ensemble_radio.py:979: RuntimeWarning: fit(method='lm') did not converge: a parameter stopped at a prior bound with the loss still falling inward (its gradient is squashed to nothing there by the bounded-to-unbounded map; see info['bound_stall']); start it inside the bound.
+    grid = ve.evidence_grid(data, draw, star=True, starts=starts, spec=spec, max_steps=400)
+
+tests/test_042_lcurve_ensemble_radio.py::test_ensemble_gp_evidence_grid_and_gp_members
+  /private/tmp/rjob-vv/tests/test_042_lcurve_ensemble_radio.py:1044: RuntimeWarning: fit(method='lm') did not converge: a parameter stopped at a prior bound with the loss still falling inward (its gradient is squashed to nothing there by the bounded-to-unbounded map; see info['bound_stall']); start it inside the bound.
+    gp_grp = ve.gp_members(data, draw, star=True, starts=starts, spec=spec, max_steps=400)
+
+tests/test_042_orbit_cells_arcs_aliases.py::test_night_motion_measures_intranight_velocity_from_moving_oifits
+  /private/tmp/rjob-vv/tests/test_042_orbit_cells_arcs_aliases.py:927: UserWarning: Raw chi2/N on the quoted errors exceeds 4 (errors underestimated by more than 2) in n0 (21.4), n1 (7.5): fit error scales for these datasets, and do not read a rescaled chi2/N of 1 as a good fit.
+    positions = ve.epoch_positions(epochs, grid, n_peaks=3)
+
+tests/test_042_orbit_cells_arcs_aliases.py::test_night_summaries_visibility_linear_motion_recovery
+  /private/tmp/rjob-vv/tests/test_042_orbit_cells_arcs_aliases.py:1200: UserWarning: Raw chi2/N on the quoted errors exceeds 4 (errors underestimated by more than 2) in n0 (22.6), n1 (12.5): fit error scales for these datasets, and do not read a rescaled chi2/N of 1 as a good fit.
+    positions = ve.epoch_positions(epochs, grid, n_peaks=2)
+
+tests/test_042_orbit_cells_arcs_aliases.py::test_estimate_primary_diameter_resolves_ud_and_rejects_point
+  /private/tmp/rjob-vv/tests/test_042_orbit_cells_arcs_aliases.py:1587: UserWarning: Raw chi2/N on the quoted errors exceeds 4 (errors underestimated by more than 2) in u0 (376.5), u1 (382.3): fit error scales for these datasets, and do not read a rescaled chi2/N of 1 as a good fit.
+    pos_ud = ve.epoch_positions(epochs_ud, grid, n_peaks=2)
+
+tests/test_alma_lambda_rule.py: 201 warnings
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:264: UserWarning: method='lbfgsb' cannot see inside a function model: 'pixels' is unbounded, so LinearImage pixels may go negative.
+    report = kkt_report(dataclasses.replace(res, model=prob.model), prob.priors, (), [reg], likelihoods=[prob.term], weight=float(w))
+
+tests/test_alma_lambda_rule.py: 107 warnings
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/virgil/fitting.py:3008: RuntimeWarning: invalid value encountered in scalar divide
+    return power[freq > cut].sum() / power.sum()
+
+tests/test_alma_lambda_rule.py::test_sweep_finds_the_root_at_the_largest_crossing
+tests/test_alma_lambda_rule.py::test_sweep_fails_without_a_sign_change_and_never_extends_the_grid
+tests/test_alma_lambda_rule.py::test_sweep_fails_when_m_stays_above_3_se_after_the_secant_steps
+tests/test_alma_lambda_rule.py::test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 14 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_lambda_rule.py::test_sweep_finds_the_root_at_the_largest_crossing
+tests/test_alma_lambda_rule.py::test_sweep_fails_without_a_sign_change_and_never_extends_the_grid
+tests/test_alma_lambda_rule.py::test_sweep_fails_when_m_stays_above_3_se_after_the_secant_steps
+tests/test_alma_lambda_rule.py::test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 17 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_lambda_rule.py::test_final_reports_item_8_and_checks_g_against_the_fast_loop
+tests/test_alma_lambda_rule.py::test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 1 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_lambda_rule.py::test_final_reports_item_8_and_checks_g_against_the_fast_loop
+tests/test_alma_lambda_rule.py::test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:419: UserWarning: method='lbfgsb' cannot see inside a function model: 'pixels' is unbounded, so LinearImage pixels may go negative.
+    staged = fit_staged_nuisances(data, prob.scene, prob.priors, [MaxEntropy(w)], init={k: v for k, v in res1.values.items() if k in prob.priors}, ref_obs=ref, edge=EDGE, weight=w,
+
+tests/test_alma_lambda_rule.py::test_final_reports_item_8_and_checks_g_against_the_fast_loop
+tests/test_alma_lambda_rule.py::test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:419: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 0 steps.
+    staged = fit_staged_nuisances(data, prob.scene, prob.priors, [MaxEntropy(w)], init={k: v for k, v in res1.values.items() if k in prob.priors}, ref_obs=ref, edge=EDGE, weight=w,
+
+tests/test_alma_lambda_rule.py::test_final_reports_item_8_and_checks_g_against_the_fast_loop
+tests/test_alma_lambda_rule.py::test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:419: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 42 steps.
+    staged = fit_staged_nuisances(data, prob.scene, prob.priors, [MaxEntropy(w)], init={k: v for k, v in res1.values.items() if k in prob.priors}, ref_obs=ref, edge=EDGE, weight=w,
+
+tests/test_alma_lambda_rule.py: 69 warnings
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 0 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 4 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 2 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 3 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_lambda_rule.py::test_item_6_fails_on_the_grid_before_the_curvature_step_runs
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_lambda.py:262: RuntimeWarning: fit(method='lbfgsb') did not converge: the line search stopped after 19 steps.
+    res = fit(prob.model, prob.priors, (), likelihoods=[prob.term], regularizers=[reg], init=x0, method="lbfgsb", lbfgs_memory=100, max_steps=max_steps, gtol=gtol, time_limit=time_limit)
+
+tests/test_alma_optim_certify.py::test_every_other_method_descends_and_snapshots[lbfgs]
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_optim.py:371: LineSearchWarning: The line search algorithm did not converge
+    alpha, _, _, Jn, _, gnew = optimize.line_search(fun, jac, x, p, gfk=gx, old_fval=J, c1=1e-4, c2=0.9, maxiter=30)
+
+tests/test_alma_optim_certify.py::test_a_run_certifies_and_the_rebuilt_fit_result_gives_the_same_kkt_w
+tests/test_alma_optim_certify.py::test_kkt_w_matches_virgils_when_the_iterate_flux_differs_from_the_reference_flux
+tests/test_alma_optim_certify.py::test_kkt_w_agrees_with_virgils_with_frozen_pixels_present
+  /private/tmp/rjob-vv/src/virgil_bridge/alma_certify.py:441: UserWarning: method='lbfgsb' cannot see inside a function model: 'pixels' is unbounded, so LinearImage pixels may go negative.
+    rep = kkt_report(fit_result(objective, f), objective.prob.priors, (), [reg], likelihoods=[_Likelihood(objective.term)], weight=float(objective.weight))
+
+tests/test_candid.py::test_chi2_map_matches_candid[v2]
+tests/test_candid.py::test_chi2_map_matches_candid[v2+cp]
+  /private/tmp/rjob-vv/tests/test_candid.py:193: FutureWarning: likelihood_grid now takes the model before the data; call likelihood_grid(model, data=..., grid=..., ...). The old order stops working in virgil 0.5.
+    loglike = np.asarray(likelihood_grid(data, tmpl, {"comp.dra": x, "comp.ddec": y, "comp.flux": [FLUX]}))[..., 0].T
+
+tests/test_candid.py::test_absil_limits_match_candids_criterion[v2]
+tests/test_candid.py::test_absil_limits_match_candids_criterion[v2+cp]
+  /private/tmp/rjob-vv/tests/test_candid.py:238: FutureWarning: absil_limits now takes the model before the data; call absil_limits(model, data, grid, ...). The old order stops working in virgil 0.5.
+    float(np.asarray(absil_limits(data, template(DIAM, 0.01), {"comp.dra": [x], "comp.ddec": [y],
+
+tests/test_candid.py::test_injection_limits_match_candids_criterion[v2]
+tests/test_candid.py::test_injection_limits_match_candids_criterion[v2+cp]
+  /private/tmp/rjob-vv/tests/test_candid.py:272: FutureWarning: injection_limits now takes the model before the data; call injection_limits(model, data, grid, ...). The old order stops working in virgil 0.5.
+    float(np.asarray(injection_limits(data, template(DIAM, 0.01), {"comp.dra": [x], "comp.ddec": [y],
+
+tests/test_candid.py::test_injection_limits_match_candids_criterion[v2]
+tests/test_candid.py::test_injection_limits_match_candids_criterion[v2+cp]
+  /private/tmp/rjob-vv/tests/test_candid.py:277: FutureWarning: injection_limits now takes the model before the data; call injection_limits(model, data, grid, ...). The old order stops working in virgil 0.5.
+    float(np.asarray(injection_limits(data, template(DIAM, 0.01), {"comp.dra": [x], "comp.ddec": [y],
+
+tests/test_contest_binaries.py::test_contest_binary_matches_published_parameters[2008]
+  /private/tmp/rjob-vv/tests/test_contest_binaries.py:88: RuntimeWarning: fit(method='lm') did not converge in 1000 steps, the step limit; raise max_steps.
+    mirrored = fit(mirror, mirror_priors, data)
+
+tests/test_contest_informed.py::test_every_start_records_its_origin_and_the_report_counts_the_starts_at_the_best_by_origin
+tests/test_contest_informed.py::test_every_start_records_its_origin_and_the_report_counts_the_starts_at_the_best_by_origin
+  /private/tmp/rjob-vv/scripts/contest_informed.py:809: RuntimeWarning: fit(method='lm') did not converge in 60 steps, the step limit; raise max_steps.
+    return fit(target_of(rung, wavel0), priors, data, noise=noise, init=shape_init(init, rung), max_steps=max_steps, time_limit=TIME_LIMIT), None
+
+tests/test_contest_informed.py::test_every_start_records_its_origin_and_the_report_counts_the_starts_at_the_best_by_origin
+tests/test_contest_informed.py::test_every_start_records_its_origin_and_the_report_counts_the_starts_at_the_best_by_origin
+  /private/tmp/rjob-vv/scripts/contest_informed.py:809: RuntimeWarning: fit(method='lbfgs') did not converge in 60 steps, the step limit; raise max_steps.
+    return fit(target_of(rung, wavel0), priors, data, noise=noise, init=shape_init(init, rung), max_steps=max_steps, time_limit=TIME_LIMIT), None
+
+tests/test_contest_informed.py::test_every_start_records_its_origin_and_the_report_counts_the_starts_at_the_best_by_origin
+tests/test_contest_informed.py::test_the_report_and_result_json_carry_the_new_fields
+tests/test_contest_informed.py::test_the_report_and_result_json_carry_the_new_fields
+  /private/tmp/rjob-vv/scripts/contest_informed.py:809: RuntimeWarning: fit(method='lm') did not converge: a parameter stopped at a prior bound with the loss still falling inward (its gradient is squashed to nothing there by the bounded-to-unbounded map; see info['bound_stall']); start it inside the bound.
+    return fit(target_of(rung, wavel0), priors, data, noise=noise, init=shape_init(init, rung), max_steps=max_steps, time_limit=TIME_LIMIT), None
+
+tests/test_contest_informed.py::test_every_start_records_its_origin_and_the_report_counts_the_starts_at_the_best_by_origin
+  /private/tmp/rjob-vv/scripts/contest_informed.py:809: RuntimeWarning: fit(method='lbfgs') did not converge: a parameter stopped at a prior bound with the loss still falling inward (its gradient is squashed to nothing there by the bounded-to-unbounded map; see info['bound_stall']); start it inside the bound.
+    return fit(target_of(rung, wavel0), priors, data, noise=noise, init=shape_init(init, rung), max_steps=max_steps, time_limit=TIME_LIMIT), None
+
+tests/test_contest_informed.py::test_the_report_and_result_json_carry_the_new_fields
+tests/test_contest_informed.py::test_the_report_and_result_json_carry_the_new_fields
+  /private/tmp/rjob-vv/scripts/contest_informed.py:809: RuntimeWarning: fit(method='lm') did not converge in 50 steps, the step limit; raise max_steps.
+    return fit(target_of(rung, wavel0), priors, data, noise=noise, init=shape_init(init, rung), max_steps=max_steps, time_limit=TIME_LIMIT), None
+
+tests/test_contest_informed.py::test_the_report_and_result_json_carry_the_new_fields
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/numpy/lib/_nanfunctions_impl.py:1213: RuntimeWarning: Mean of empty slice
+    return np.nanmean(a, axis, out=out, keepdims=keepdims)
+
+tests/test_detection.py::test_injection_limits_by_root_finding[null]
+  /private/tmp/rjob-vv/tests/test_detection.py:67: FutureWarning: injection_limits now takes the model before the data; call injection_limits(model, data, grid, ...). The old order stops working in virgil 0.5.
+    got = np.asarray(lim.injection_limits(data, vm.BinaryModelCartesian, {"dra": xs, "ddec": ys, "flux": [1e-3]}, sigma=3.0))
+
+tests/test_detection.py::test_detection_statistics_rebuilt_on_the_grid[null]
+tests/test_detection.py::test_detection_statistics_rebuilt_on_the_grid[companion]
+  /private/tmp/rjob-vv/tests/test_detection.py:104: FutureWarning: detection_statistics now takes the model before the data; call detection_statistics(model, data, grid, ...). The old order stops working in virgil 0.5.
+    got = det.detection_statistics(data, vm.BinaryModelCartesian, GRID)
+
+tests/test_detection.py::test_detection_statistics_rebuilt_on_the_grid[null]
+tests/test_detection.py::test_detection_statistics_rebuilt_on_the_grid[companion]
+  /private/tmp/rjob-vv/tests/test_detection.py:104: CheckWarning: detection_statistics(): the optimizer did not converge at 1 of 49 grid positions (2.0%); values there may be inaccurate.
+    got = det.detection_statistics(data, vm.BinaryModelCartesian, GRID)
+
+tests/test_detection.py::test_log_uniform_evidence_by_quadrature[null-bounds0]
+tests/test_detection.py::test_log_uniform_evidence_by_quadrature[null-bounds1]
+tests/test_detection.py::test_log_uniform_evidence_by_quadrature[companion-bounds0]
+tests/test_detection.py::test_log_uniform_evidence_by_quadrature[companion-bounds1]
+  /private/tmp/rjob-vv/tests/test_detection.py:147: FutureWarning: linear_flux_grid now takes the model before the data; call linear_flux_grid(model, data, grid, ...). The old order stops working in virgil 0.5.
+    res = linear_flux_grid(data, vm.BinaryModelCartesian, grid, prior=LogUniform(lo, hi))
+
+tests/test_detection.py::test_detection_statistics_rebuilt_on_the_grid[companion]
+  /private/tmp/rjob-vv/tests/test_detection.py:104: CheckWarning: detection_statistics(): the flux axis does not resolve the likelihood peak (0.27 steps across its FWHM, under 2), so log_bayes_factor is inaccurate; refine the flux axis near the best flux.
+    got = det.detection_statistics(data, vm.BinaryModelCartesian, GRID)
+
+tests/test_fouriever_limits.py::test_limits_match_fouriever_exactly[3UT]
+tests/test_fouriever_limits.py::test_limits_match_fouriever_exactly[4UT-correlated]
+  /private/tmp/rjob-vv/tests/test_fouriever_limits.py:110: FutureWarning: absil_limits now takes the model before the data; call absil_limits(model, data, grid, ...). The old order stops working in virgil 0.5.
+    out = np.asarray(fn(data, vm.BinaryModelCartesian, {"dra": XS, "ddec": YS, "flux": [1e-3]}, sigma=3.0))
+
+tests/test_fouriever_limits.py::test_limits_match_fouriever_exactly[3UT]
+tests/test_fouriever_limits.py::test_limits_match_fouriever_exactly[4UT-correlated]
+  /private/tmp/rjob-vv/tests/test_fouriever_limits.py:110: FutureWarning: injection_limits now takes the model before the data; call injection_limits(model, data, grid, ...). The old order stops working in virgil 0.5.
+    out = np.asarray(fn(data, vm.BinaryModelCartesian, {"dra": XS, "ddec": YS, "flux": [1e-3]}, sigma=3.0))
+
+tests/test_fouriever_limits.py::test_mask_chi2_map_with_correlated_closure_phases
+  /private/tmp/rjob-vv/tests/test_fouriever_limits.py:172: FutureWarning: likelihood_grid now takes the model before the data; call likelihood_grid(model, data=..., grid=..., ...). The old order stops working in virgil 0.5.
+    grid = np.asarray(likelihood_grid(data, vm.BinaryModelCartesian, {"dra": xs, "ddec": ys, "flux": [flux]}))
+
+tests/test_fouriever_limits.py::test_mask_chi2_map_with_correlated_closure_phases
+  /private/tmp/rjob-vv/tests/test_fouriever_limits.py:174: FutureWarning: likelihood_grid now takes the model before the data; call likelihood_grid(model, data=..., grid=..., ...). The old order stops working in virgil 0.5.
+    null = -2 * float(np.asarray(likelihood_grid(data, vm.BinaryModelCartesian,
+
+tests/test_grids_limits.py::test_likelihood_grid_is_minus_half_chi2[companion]
+tests/test_grids_limits.py::test_likelihood_grid_is_minus_half_chi2[none]
+  /private/tmp/rjob-vv/tests/test_grids_limits.py:60: FutureWarning: likelihood_grid now takes the model before the data; call likelihood_grid(model, data=..., grid=..., ...). The old order stops working in virgil 0.5.
+    likelihood_grid(data, vm.BinaryModelCartesian, {"dra": xs, "ddec": xs, "flux": [FLUX]})
+
+tests/test_grids_limits.py::test_best_flux_and_its_curvature_at_fixed_positions[companion]
+tests/test_grids_limits.py::test_best_flux_and_its_curvature_at_fixed_positions[none]
+  /private/tmp/rjob-vv/tests/test_grids_limits.py:133: FutureWarning: optimized_flux_grid now takes the model before the data; call optimized_flux_grid(model, data, grid, ...). The old order stops working in virgil 0.5.
+    best = np.asarray(optimized_flux_grid(data, vm.BinaryModelCartesian, samples))
+
+tests/test_grids_limits.py::test_best_flux_and_its_curvature_at_fixed_positions[companion]
+tests/test_grids_limits.py::test_best_flux_and_its_curvature_at_fixed_positions[none]
+  /private/tmp/rjob-vv/tests/test_grids_limits.py:134: FutureWarning: laplace_flux_uncertainty_grid now takes the model before the data; call laplace_flux_uncertainty_grid(model, data, grid, ...). The old order stops working in virgil 0.5.
+    sigma = np.asarray(laplace_flux_uncertainty_grid(data, vm.BinaryModelCartesian, samples, flux=best))
+
+tests/test_grids_limits.py::test_absil_limits_by_root_finding[none]
+  /private/tmp/rjob-vv/tests/test_grids_limits.py:158: FutureWarning: absil_limits now takes the model before the data; call absil_limits(model, data, grid, ...). The old order stops working in virgil 0.5.
+    got = np.asarray(absil_limits(data, vm.BinaryModelCartesian, samples, sigma=3.0))
+
+tests/test_helpers.py::test_build_model_and_loglike_against_our_chi2
+  /private/tmp/rjob-vv/tests/test_helpers.py:76: FutureWarning: loglike now takes the model before the data; call loglike(values, params, model, data, ...). The old order stops working in virgil 0.5.
+    got = float(likelihood.loglike(a, PARAMS, data, model) - likelihood.loglike(b, PARAMS, data, model))
+
+tests/test_helpers.py::test_fisher_is_the_hessian_of_half_our_chi2
+  /private/tmp/rjob-vv/tests/test_helpers.py:104: FutureWarning: fisher is now observed_information; fisher stops working in virgil 0.5.
+    got = np.asarray(inference.fisher(x0, PARAMS, data, vm.BinaryModelCartesian))
+
+tests/test_helpers.py::test_fisher_is_the_hessian_of_half_our_chi2
+  /private/tmp/rjob-vv/tests/test_helpers.py:104: FutureWarning: observed_information now takes the model before the data; call observed_information(values, params, model, data, ...). The old order stops working in virgil 0.5.
+    got = np.asarray(inference.fisher(x0, PARAMS, data, vm.BinaryModelCartesian))
+
+tests/test_inference_joint.py::test_laplace_covariance_is_exact_for_a_linear_model
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:204: FutureWarning: laplace_covariance is now objective_laplace_covariance; laplace_covariance stops working in virgil 0.5.
+    got = np.asarray(inference.laplace_covariance(nll, jnp.asarray(x), ridge=0.0))
+
+tests/test_inference_joint.py::test_laplace_covariance_is_exact_for_a_linear_model
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:206: FutureWarning: laplace_covariance is now objective_laplace_covariance; laplace_covariance stops working in virgil 0.5.
+    got = np.asarray(inference.laplace_covariance(nll, jnp.asarray(xhat)))  # default ridge 1e-10
+
+tests/test_inference_joint.py::test_laplace_covariance_is_not_unweighted
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:222: FutureWarning: laplace_covariance is now objective_laplace_covariance; laplace_covariance stops working in virgil 0.5.
+    got = np.asarray(inference.laplace_covariance(nll, jnp.zeros(3), ridge=0.0))
+
+tests/test_inference_joint.py::test_gaussian_fisher_is_exact_for_a_linear_model
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:235: FutureWarning: gaussian_fisher is now expected_fisher; gaussian_fisher stops working in virgil 0.5.
+    F, unravel = inference.gaussian_fisher(pred, params, jnp.asarray(sigma))
+
+tests/test_inference_joint.py::test_gaussian_fisher_is_exact_for_a_linear_model
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:242: FutureWarning: gaussian_fisher is now expected_fisher; gaussian_fisher stops working in virgil 0.5.
+    F2, _ = inference.gaussian_fisher(pred, params, jnp.asarray(sigma), ridge=0.25)
+
+tests/test_inference_joint.py::test_gaussian_fisher_is_not_unweighted
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:286: FutureWarning: gaussian_fisher is now expected_fisher; gaussian_fisher stops working in virgil 0.5.
+    F, _ = inference.gaussian_fisher(pred, PARAMS, likelihood.joint_errors(obs))
+
+tests/test_inference_joint.py::test_gaussian_fisher_is_not_unweighted
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:284: FutureWarning: joint_prediction now takes the model before the data; call joint_prediction(params, model, data, ...). The old order stops working in virgil 0.5.
+    return likelihood.joint_prediction(p, obs, model_fn)
+
+tests/test_inference_joint.py::test_laplace_parameter_uncertainty_is_the_curvature_of_our_chi2
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:319: FutureWarning: laplace_parameter_uncertainty now takes the model before the data; call laplace_parameter_uncertainty(values, params, model, data, ...). The old order stops working in virgil 0.5.
+    got = float(inference.laplace_parameter_uncertainty(jnp.asarray(x0), names, data,
+
+tests/test_inference_joint.py::test_joint_loglike_with_inflated_errors
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:358: FutureWarning: joint_loglike now takes the model before the data; call joint_loglike(params, model, data, ...). The old order stops working in virgil 0.5.
+    got = float(likelihood.joint_loglike(PARAMS, obs, model_fn, vis_scale=1.7, phi_scale=1.3))
+
+tests/test_inference_joint.py::test_joint_loglike_keeps_each_dataset_its_own_parameters
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:367: FutureWarning: joint_loglike now takes the model before the data; call joint_loglike(params, model, data, ...). The old order stops working in virgil 0.5.
+    got = float(likelihood.joint_loglike(PARAMS, obs, model_fn))
+
+tests/test_inference_joint.py::test_joint_vectors_match_our_files_and_observables
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:378: FutureWarning: joint_prediction now takes the model before the data; call joint_prediction(params, model, data, ...). The old order stops working in virgil 0.5.
+    m = np.asarray(likelihood.joint_prediction(PARAMS, obs, model_fn))
+
+tests/test_inference_joint.py::test_rescale_errors_sets_each_block_to_unit_reduced_chi2
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:462: FutureWarning: rescale_errors now takes the model before the data; call rescale_errors(null_scene, data, ...). The old order stops working in virgil 0.5.
+    new, factors = detection.rescale_errors(data, null)
+
+tests/test_inference_joint.py::test_bootstrap_null_sign_flip_keeps_our_whitened_residuals
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:511: FutureWarning: bootstrap_null now takes the model before the data; call bootstrap_null(null_scene, data, ...). The old order stops working in virgil 0.5.
+    simulate = detection.bootstrap_null(data, null)
+
+tests/test_inference_joint.py::test_bootstrap_null_resample_draws_within_each_block
+  /private/tmp/rjob-vv/tests/test_inference_joint.py:546: FutureWarning: bootstrap_null now takes the model before the data; call bootstrap_null(null_scene, data, ...). The old order stops working in virgil 0.5.
+    simulate = detection.bootstrap_null(data, null, method="resample")
+
+tests/test_oidb_fits.py::test_vis_amp_variant_recovers_the_orbit_and_the_per_night_losses
+  /private/tmp/rjob-vv/scripts/oidb_fit.py:674: UserWarning: Raw chi2/N on the quoted errors exceeds 4 (errors underestimated by more than 2) in n0 (9706.7), n1 (1641.3), n2 (109.0), n3 (2599.3), n4 (6375.5): fit error scales for these datasets, and do not read a rescaled chi2/N of 1 as a good fit.
+    positions = epoch_positions(Epochs(seeds), grid, n_peaks=5).positions(t_ref=t_ref)
+
+tests/test_oidb_fits.py::test_triangles_with_a_baseline_in_no_vis2_row_are_kept
+  /private/tmp/rjob-vv/scripts/oidb_fit.py:157: UserWarning: 5 closure-phase triangle legs have no visibility row (V² or amplitude) with the same wavelengths at that time, in either orientation. Each is placed at the OI_T3 table's own (u, v) as a flagged sample: the closure phases are fitted, but the V² coverage of this file is incomplete.
+    data = OIData(read_oifits(paths if len(paths) > 1 else paths[0], target=name, insname=insname))
+
+tests/test_pmoired_problems.py::test_p1_default_setup_gives_finite_models
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/pmoired/oimodels.py:3390: RuntimeWarning: divide by zero encountered in divide
+    -((x - np.mean(x)) ** 2) / (2.0 * (wlKernel / 2.35482) ** 2)
+
+tests/test_pmoired_problems.py::test_p1_default_setup_gives_finite_models
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/pmoired/oimodels.py:3390: RuntimeWarning: invalid value encountered in divide
+    -((x - np.mean(x)) ** 2) / (2.0 * (wlKernel / 2.35482) ** 2)
+
+tests/test_pmoired_vs_virgil.py::test_masking_binary
+tests/test_rotator_convention.py::test_gravity_darkened_star_pole_pa_matches_pmoired_rotastar
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:3862: RuntimeWarning: Mean of empty slice
+    return _methods._mean(a, axis=axis, dtype=dtype,
+
+tests/test_pmoired_vs_virgil.py::test_masking_binary
+  /private/tmp/rjob-vv/.venv/lib/python3.12/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+    ret = ret.dtype.type(ret / rcount)
+
+tests/test_postagb_binary.py::test_scene_evidence_integrates_the_scene_parameters_with_their_prior_precision
+  /private/tmp/rjob-vv/tests/test_postagb_binary.py:144: RuntimeWarning: fit(method='lm') did not converge in 5 steps, the step limit; raise max_steps.
+    result = fit(scene, flat, data, max_steps=5)
+
+tests/test_postagb_parametric_fit.py::test_simulated_ring_is_recovered_and_selected_by_the_rule
+tests/test_postagb_parametric_fit.py::test_simulated_ring_is_recovered_and_selected_by_the_rule
+  /private/tmp/rjob-vv/scripts/postagb_parametric.py:504: RuntimeWarning: fit(method='lm') did not converge in 2000 steps, the step limit; raise max_steps.
+    res = fit(scene, priors, data, max_steps=max_steps, time_limit=time_limit)
+
+tests/test_postagb_rerun_cli.py::test_evidence_parts_add_up_to_virgil_log_evidence
+  /private/tmp/rjob-vv/tests/test_postagb_rerun_cli.py:59: RuntimeWarning: fit(method='lm') did not converge in 5 steps, the step limit; raise max_steps.
+    f = fit(scene, pri, data, max_steps=5)
+
+tests/test_pull_campaign.py::test_smoke_real_draw
+  /private/tmp/rjob-vv/scripts/pull_campaign.py:150: FutureWarning: optimized_flux_grid now takes the model before the data; call optimized_flux_grid(model, data, grid, ...). The old order stops working in virgil 0.5.
+    best = np.asarray(optimized_flux_grid(data, vm.BinaryModelCartesian, samples))[0, 0]
+
+tests/test_pull_campaign.py::test_smoke_real_draw
+  /private/tmp/rjob-vv/scripts/pull_campaign.py:151: FutureWarning: laplace_flux_uncertainty_grid now takes the model before the data; call laplace_flux_uncertainty_grid(model, data, grid, ...). The old order stops working in virgil 0.5.
+    sig = np.asarray(laplace_flux_uncertainty_grid(data, vm.BinaryModelCartesian, samples, flux=[[best]]))[0, 0]
+
+tests/test_pull_campaign.py::test_smoke_real_draw
+  /private/tmp/rjob-vv/scripts/pull_campaign.py:160: FutureWarning: laplace_cov now takes the model before the data; call laplace_cov(values, params, model, data, ...). The old order stops working in virgil 0.5.
+    cov = np.asarray(laplace_cov(np.array([d]), ["diam"], data, result.model))
+
+tests/test_sbc_v2.py::test_sbc_v2_start_is_finite_when_the_grid_peaks_on_a_prior_bound
+  /private/tmp/rjob-vv/scripts/sbc_v2.py:123: FutureWarning: likelihood_grid now takes the model before the data; call likelihood_grid(model, data=..., grid=..., ...). The old order stops working in virgil 0.5.
+    best = best_grid_point(likelihood_grid(data, template, samples), samples)
+
+tests/test_v2_only.py::test_v2_only_fit_agrees_with_pmoired
+  /private/tmp/rjob-vv/tests/test_v2_only.py:43: FutureWarning: laplace_cov now takes the model before the data; call laplace_cov(values, params, model, data, ...). The old order stops working in virgil 0.5.
+    cov = np.asarray(laplace_cov(np.array([d]), ["diam"], data, result.model))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_postagb_imaging.py::test_hole_scale_scales_the_hole_and_the_default_is_unchanged
+FAILED tests/test_postagb_rerun_cli.py::test_binary_none_builds_the_scene_without_a_secondary
+FAILED tests/test_postagb_rerun_cli.py::test_field_mas_sets_the_support_and_is_tagged
+FAILED tests/test_trackb_astrometry.py::test_every_comparable_epoch_has_a_valid_covariance
+4 failed, 1907 passed, 26 skipped, 381 deselected, 13 xfailed, 497 warnings in 3272.87s (0:54:32)
