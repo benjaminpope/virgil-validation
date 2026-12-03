@@ -209,7 +209,7 @@ def test_ddids_spanning_several_obs_ids_are_refused_for_other_targets():
 
 
 class _FakeTable:
-    """Stands in for casatools.table over an in-memory MS (``rows`` = list of (ant1, ant2))."""
+    """Stands in for casatools.table over an in-memory MS (``store``: path -> list of (ant1, ant2))."""
 
     def __init__(self, store):
         self.store, self.cur = store, None
@@ -226,18 +226,35 @@ class _FakeTable:
         i = 0 if name == "ANTENNA1" else 1
         return np.array([r[i] for r in self.store[self.cur]])
 
-    def copy(self, out, deep=False, valuecopy=False):
-        assert deep
-        self.store[out] = list(self.store[self.cur])
+    def nrows(self):
+        return len(self.store[self.cur])
 
-    def removerows(self, rows):
-        self.store[self.cur] = [r for i, r in enumerate(self.store[self.cur]) if i not in set(rows)]
+
+class _FakeMs:
+    """Stands in for casatools.ms: ``split`` writes the baseline-selected rows."""
+
+    def __init__(self, store, bad=False):
+        self.store, self.bad, self.cur, self.sel = store, bad, None, None
+
+    def open(self, path):
+        self.cur = path
+
+    def close(self):
+        self.cur = None
+
+    def msselect(self, sel):
+        self.sel = sel
+
+    def split(self, outputms, whichcol):
+        assert self.sel == {"baseline": "*&"}
+        rows = [r for r in self.store[self.cur] if r[0] != r[1]]
+        self.store[outputms] = rows[:-1] if self.bad else rows
 
 
 @pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
 def test_cross_only_ms_drops_autocorrelations_into_a_copy(tmp_path):
     store = {"in.ms": [(0, 0), (0, 1), (1, 1), (1, 2)]}
-    out, n = mt.cross_only_ms("in.ms", str(tmp_path), table=lambda: _FakeTable(store))
+    out, n = mt.cross_only_ms("in.ms", str(tmp_path), table=lambda: _FakeTable(store), ms_tool=lambda: _FakeMs(store))
     assert n == 2 and out != "in.ms" and out.startswith(str(tmp_path))
     assert store[out] == [(0, 1), (1, 2)]
     assert len(store["in.ms"]) == 4  # original untouched
@@ -246,5 +263,13 @@ def test_cross_only_ms_drops_autocorrelations_into_a_copy(tmp_path):
 @pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
 def test_cross_only_ms_makes_no_copy_without_autocorrelations(tmp_path):
     store = {"in.ms": [(0, 1), (1, 2)]}
-    out, n = mt.cross_only_ms("in.ms", str(tmp_path), table=lambda: _FakeTable(store))
+    out, n = mt.cross_only_ms("in.ms", str(tmp_path), table=lambda: _FakeTable(store), ms_tool=lambda: _FakeMs(store))
     assert (out, n) == ("in.ms", 0) and list(store) == ["in.ms"] and not list(tmp_path.iterdir())
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
+def test_cross_only_ms_refuses_a_copy_with_the_wrong_row_count(tmp_path):
+    store = {"in.ms": [(0, 0), (0, 1), (1, 2)]}
+    with pytest.raises(RuntimeError, match="expected 2"):
+        mt.cross_only_ms("in.ms", str(tmp_path), table=lambda: _FakeTable(store), ms_tool=lambda: _FakeMs(store, bad=True))
+    assert not list(tmp_path.iterdir())  # scratch cleaned up

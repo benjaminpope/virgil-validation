@@ -174,19 +174,23 @@ def autocorrelation_rows(tb) -> list[int]:
     return [int(i) for i in (a1 == a2).nonzero()[0]]
 
 
-def cross_only_ms(ms: str, scratch: str | None = None, table=None) -> tuple[str, int]:
-    """``(path, n_dropped)``: ``ms`` itself if it has no autocorrelations, else a deep copy without them.
+def cross_only_ms(ms: str, scratch: str | None = None, table=None, ms_tool=None) -> tuple[str, int]:
+    """``(path, n_dropped)``: ``ms`` itself if it has no autocorrelations, else a cross-correlation-only copy of it.
 
     visread asserts the MS has no autocorrelation rows (HL Tau B6's self-calibrated MS does), so the export reads the copy,
-    made under ``scratch`` (default the job's ``SLURM_TMPDIR``/``TMPDIR``); the original is never modified. ``table`` is the casatools ``table`` factory (injected in tests)."""
-    if table is None:
+    made with casatools' ``ms.split`` (baseline ``*&``, all data columns) under ``scratch`` (default the job's
+    ``SLURM_TMPDIR``/``TMPDIR``); the original is never modified. Rows are not deleted from a deep copy because ALMA's tiled
+    column storage managers cannot remove rows. ``table`` / ``ms_tool`` are the casatools factories (injected in tests)."""
+    if table is None or ms_tool is None:
         import casatools
 
-        table = casatools.table
+        table = table or casatools.table
+        ms_tool = ms_tool or casatools.ms
     tb = table()
     tb.open(str(ms))
     try:
         rows = autocorrelation_rows(tb)
+        n_total = int(tb.nrows())
     finally:
         tb.close()
     if not rows:
@@ -194,17 +198,21 @@ def cross_only_ms(ms: str, scratch: str | None = None, table=None) -> tuple[str,
     root = scratch or os.environ.get("SLURM_TMPDIR") or os.environ.get("TMPDIR") or tempfile.gettempdir()
     work = pathlib.Path(tempfile.mkdtemp(prefix="mpol_cross_", dir=root))
     out = str(work / (pathlib.Path(str(ms).rstrip("/")).name or "cross.ms"))
+    tool = ms_tool()
     try:
-        tb.open(str(ms))
+        tool.open(str(ms))
         try:
-            tb.copy(out, deep=True, valuecopy=True)
+            tool.msselect({"baseline": "*&"})
+            tool.split(outputms=out, whichcol="all")
+        finally:
+            tool.close()
+        tb.open(out)
+        try:
+            n_out = int(tb.nrows())
         finally:
             tb.close()
-        tb.open(out, nomodify=False)
-        try:
-            tb.removerows(rows)
-        finally:
-            tb.close()
+        if n_out != n_total - len(rows):
+            raise RuntimeError(f"cross-only copy has {n_out} rows, expected {n_total - len(rows)} ({len(rows)} autocorrelation rows of {n_total})")
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
