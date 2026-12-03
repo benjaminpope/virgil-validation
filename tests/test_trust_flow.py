@@ -251,3 +251,56 @@ def test_a_pipeline_with_no_short_name_falls_back_to_its_id():
 def test_no_pipelines_draws_a_note_not_a_figure():
     out = tf.flow_html({**MODEL, "pipelines": []}, ROOTS, names=trust)
     assert "<svg" not in out and "No pipelines" in out
+
+
+def test_a_layer_tooltip_says_which_way_its_sums_differ_from_its_parts():
+    out = html_of().replace("&#x27;", "'")
+    # imaging has 2 parts: mathematics 2 + golden 1 on the left (one counted twice); only `lone` is in a cone on the right
+    assert ("imaging: 2 parts. The bands on the left add up to 3: 1 extra count for parts in several bands. "
+            "The bands on the right add up to 1: 1 part is in no pipeline's cone.") in out
+    # nothing left out and nothing counted twice: no sentence about the sums
+    d = data()
+    toy = {"parts": {"x": 3}, "left_out": {"x": 0}, "in_cone": {"x": 2}}
+    assert tf._why_sums(toy, "x", 3, 2) == " The bands on the right add up to 2: 1 part is in no pipeline's cone."
+    assert tf._why_sums(toy, "x", 4, 5) == (" The bands on the left add up to 4: 1 extra count for parts in several bands."
+                                            " The bands on the right add up to 5: 1 part is in no pipeline's cone; 3 extra counts for parts in several bands.")
+    assert tf._why_sums(toy, "x", 3, 3) == " The bands on the right add up to 3: 1 part is in no pipeline's cone; 1 extra count for parts in several bands."
+    assert tf._why_sums({**toy, "in_cone": {"x": 3}}, "x", 3, 3) == ""
+
+
+def test_one_part_rests_not_rest():
+    assert tf._sentence_left(1, "priors", "Statistics") == "1 part of priors rests on statistics"
+    assert tf._sentence_left(2, "priors", "Statistics") == "2 parts of priors rest on statistics"
+    out = html_of()
+    assert "1 part of priors rests on statistics" in out and "Standards: 1 part rests on it" not in out.replace("Standards: 3", "")
+
+
+def test_the_references_layer_is_drawn_when_a_cone_reaches_it_and_the_counts_stay_consistent():
+    model = {**MODEL, "pipelines": [*MODEL["pipelines"], {"id": "ref-pipe", "title": "Reads a reference", "status": "planned", "page": None, "steps": ["pmoired.fit"]}]}
+    d = data(model)
+    assert "references" in d["layers"] and d["dropped"]["layers"] == []
+    for c, per in d["sub"].items():
+        for layer, pp in per.items():
+            assert layer in d["layers"]
+            for p, n in pp.items():
+                assert n <= min(d["left"][c][layer], d["right"][layer][p])
+    for p in d["pipelines"]:
+        assert p["n"] == sum(d["right"][layer].get(p["id"], 0) for layer in d["layers"])
+    assert "feeds no pipeline" not in html_of(model)
+
+
+def test_the_right_scale_survives_no_counted_part_on_the_left_and_a_pipeline_never_has_a_zero_height_bar():
+    assert tf.scales({"left": {}, "right": {"data": {"p": 3}}}) == (tf.PX_PER_PART, tf.PX_PER_PART)
+    model = {**MODEL, "pipelines": [*MODEL["pipelines"], {"id": "empty-pipe", "title": "Nothing resolved", "status": "planned", "page": None, "steps": ["gone"]}]}
+    d = data(model)
+    g = tf.layout(d)
+    assert all(h >= tf.MIN_BAND for _, h in g["pipes"].values())
+
+
+def test_crowded_labels_move_as_a_block_and_leave_the_others_where_they_are():
+    s = tf.LABEL_STEP
+    assert tf._spread([10, 12, 100]) == [pytest.approx((10 + 12 - s) / 2), pytest.approx((10 + 12 - s) / 2 + s), 100]
+    assert tf._spread([0, 100, 101]) == [0, pytest.approx((100 + 101 - s) / 2), pytest.approx((100 + 101 - s) / 2 + s)]
+    assert tf._spread([5, 50, 90]) == [5, 50, 90] and tf._spread([]) == []
+    out = tf._spread([0, 1, 2, 3, 200])
+    assert all(b - a >= s - 1e-9 for a, b in zip(out, out[1:])) and out[-1] == 200

@@ -89,12 +89,17 @@ def flow_data(model, roots, *, alias, cone):
       (``trust_skyline.foundation_counts``, restricted to the layers shown);
     * ``right[layer][pipeline]``: parts of the layer in the pipeline's cone;
     * ``sub[class][layer][pipeline]``: parts of the layer that rest on that kind of root *and* are in the pipeline's cone;
-    * ``left_out``: parts of the layers shown with no counted kind of root; ``dropped``: what the figure leaves out.
+    * ``left_out``: parts of each layer shown with no counted kind of root; ``in_cone``: parts of each layer in at least
+      one pipeline's cone; ``dropped``: what the figure leaves out (the references layer only if no cone reaches it).
     """
     nodes = model["nodes"]
     present = {n["layer"] for n in nodes.values()}
+    pipelines = [p for p in model.get("pipelines", []) if p["id"] not in nodes]
+    members = {p["id"]: list(cone(model, p["id"])["nodes"]) for p in pipelines}
+    touched = {nodes[k]["layer"] for ks in members.values() for k in ks}
     layers = [layer for layer in FLOW_LAYERS if layer in present]
-    layers += sorted(present - set(layers) - {"references"})  # a layer added later is drawn after the others
+    # a layer added later is drawn after the others; references is left out unless some cone reaches into it
+    layers += sorted(present - set(layers) - ({"references"} - touched))
     names = {c: v.get("name", c) for c, v in roots.get("classes", {}).items()} | {"unlisted": "Root not in the registry"}
     cls_of = trust_skyline.node_classes(model, roots, alias)
     found = trust_skyline.foundation_counts(model, roots, alias)
@@ -104,20 +109,22 @@ def flow_data(model, roots, *, alias, cone):
     left = {c: left[c] for c in kept}
     dropped_classes = [c for c in class_ids if c not in kept]
 
-    pipelines = [p for p in model.get("pipelines", []) if p["id"] not in nodes]
     right, sub = collections.defaultdict(dict), collections.defaultdict(lambda: collections.defaultdict(dict))
-    sizes = {}
+    sizes, in_cone = {}, collections.Counter()
     for p in pipelines:
-        members = list(cone(model, p["id"])["nodes"])
-        sizes[p["id"]] = len(members)
-        per_layer = collections.Counter(nodes[k]["layer"] for k in members)
+        sizes[p["id"]] = len(members[p["id"]])
+        per_layer = collections.Counter(nodes[k]["layer"] for k in members[p["id"]])
         for layer in layers:
             if per_layer[layer]:
                 right[layer][p["id"]] = per_layer[layer]
-        for k in members:
+        for k in members[p["id"]]:
             layer = nodes[k]["layer"]
+            if layer not in layers:  # nothing drawn for a layer that is left out, so no band to be a part of
+                continue
             for c in cls_of[k] & set(kept):
                 sub[c][layer][p["id"]] = sub[c][layer].get(p["id"], 0) + 1
+    for k in {k for ks in members.values() for k in ks}:
+        in_cone[nodes[k]["layer"]] += 1
 
     def barycentre(weights, i):
         total = sum(weights.values())
@@ -137,6 +144,7 @@ def flow_data(model, roots, *, alias, cone):
         "right": {layer: dict(v) for layer, v in right.items()},
         "sub": {c: {layer: dict(v) for layer, v in per.items()} for c, per in sub.items()},
         "left_out": {layer: sum(1 for k, n in nodes.items() if n["layer"] == layer and not (cls_of[k] & set(kept))) for layer in layers},
+        "in_cone": {layer: in_cone[layer] for layer in layers},  # distinct parts of the layer in at least one cone
         "dropped": {"layers": sorted(present - set(layers)), "classes": dropped_classes,
                     "weak": sorted(trust_skyline.WEAK_CLASSES)},
     }
@@ -147,7 +155,7 @@ def scales(d):
     parts than the left; each half is scaled on its own so that its bands are as easy to read as the other's."""
     left = sum(sum(per.values()) for per in d["left"].values())
     right = sum(sum(per.values()) for per in d["right"].values())
-    return PX_PER_PART, (PX_PER_PART * RIGHT_FILL * left / right if right else PX_PER_PART)
+    return PX_PER_PART, (PX_PER_PART * RIGHT_FILL * left / right if left and right else PX_PER_PART)
 
 
 def _thick(count, k=PX_PER_PART):
@@ -166,7 +174,8 @@ def layout(d):
     height = sum(full.values()) + GAP_LAYER * max(len(layers) - 1, 0)
 
     csum = {c: sum(_thick(n) for n in d["left"][c].values()) for c in classes}
-    psum = {p: sum(_thick(d["right"].get(layer, {}).get(p, 0), kr) for layer in layers) for p in pipes}
+    # a pipeline with no part in the layers drawn still gets a bar to focus on
+    psum = {p: max(sum(_thick(d["right"].get(layer, {}).get(p, 0), kr) for layer in layers), MIN_BAND) for p in pipes}
     col_h = {"class": sum(csum.values()) + GAP_NODE * max(len(classes) - 1, 0),
              "layer": height, "pipe": sum(psum.values()) + GAP_NODE * max(len(pipes) - 1, 0)}
     tallest = max(col_h.values())
@@ -220,20 +229,40 @@ def ribbon(x0, y0, x1, y1, t):
 
 
 def _spread(centres):
-    """Label heights: each at its node's middle, pushed down to keep ``LABEL_STEP`` apart, then pulled back as a group."""
-    out, last = [], -1e9
-    for y in centres:
-        y = max(y, last + LABEL_STEP)
-        out.append(y)
-        last = y
-    if out:
-        shift = max(0.0, (out[-1] - centres[-1]) / 2) if len(out) > 1 else 0.0
-        out = [y - shift for y in out]
-    return out
+    """Label heights: each at its node's middle, except that labels closer than ``LABEL_STEP`` form a block, spaced
+    ``LABEL_STEP`` apart and centred on the mean of the block's own nodes, so a crowd at one end moves no other label."""
+    def first(block):  # where the block's first label goes: the mean of each node's centre less its place in the block
+        return sum(c - k * LABEL_STEP for k, c in enumerate(block)) / len(block)
+
+    blocks = []
+    for c in centres:
+        blocks.append([c])
+        while len(blocks) > 1 and first(blocks[-2]) + len(blocks[-2]) * LABEL_STEP > first(blocks[-1]):
+            last = blocks.pop()
+            blocks[-1] += last
+    return [first(b) + k * LABEL_STEP for b in blocks for k in range(len(b))]
+
+
+def _why_sums(d, layer, ls, rs):
+    """Why a layer's band sums differ from its part count: parts in no band make a sum smaller, parts in several make it larger."""
+    parts, text = d["parts"][layer], ""
+    for side, total, absent, one, many in (
+            ("left", ls, d["left_out"][layer], "rests on no counted kind of root", "rest on no counted kind of root"),
+            ("right", rs, parts - d["in_cone"][layer], "is in no pipeline's cone", "are in no pipeline's cone")):
+        extra = total - (parts - absent)  # how many times parts beyond the first are counted
+        if not absent and not extra:
+            continue
+        said = []
+        if absent:
+            said.append(f"{plural(absent, 'part')} {one if absent == 1 else many}")
+        if extra:
+            said.append(f"{plural(extra, 'extra count')} for parts in several bands")
+        text += f" The bands on the {side} add up to {total}: " + "; ".join(said) + "."
+    return text
 
 
 def _sentence_left(n, layer, name):
-    return f"{plural(n, 'part')} of {layer} rest on {name.lower()}"
+    return f"{plural(n, 'part')} of {layer} {'rests' if n == 1 else 'rest'} on {name.lower()}"
 
 
 def _sentence_right(n, layer, pipeline):
@@ -287,7 +316,7 @@ def flow_html(model, roots, base="", *, names, cone=None):
     for c, ly in zip(d["classes"], labels_c):
         y, h = g["classes"][c["id"]]
         total = sum(d["left"][c["id"]].values())
-        tip = f"{c['name']}: {plural(total, 'part')} rest on it, counted once for this kind of root"
+        tip = f"{c['name']}: {plural(total, 'part')} {'rests' if total == 1 else 'rest'} on it, counted once for this kind of root"
         out.append(f'<g class="nd" data-kind="class" data-id="{_e(c["id"])}" role="img" aria-label="{_e(tip)}"><title>{_e(tip)}</title>'
                    f'<rect x="{CLASS_X}" y="{y:.1f}" width="{NODE_W}" height="{h:.1f}" fill="{colour[c["id"]]}"/>'
                    f'<text x="{CLASS_X - 8}" y="{ly + 4:.1f}" text-anchor="end" font-size="12" fill="currentColor" class="lb">{_e(c["name"])} '
@@ -295,11 +324,7 @@ def flow_html(model, roots, base="", *, names, cone=None):
     for layer in d["layers"]:
         y, h = g["layers"][layer]
         ls, rs = sum(d["left"][c["id"]].get(layer, 0) for c in d["classes"]), sum(d["right"].get(layer, {}).values())
-        tip = f"{layer}: {plural(d['parts'][layer], 'part')}."
-        if ls != d["parts"][layer]:
-            tip += f" The bands on the left add up to {ls}: a part that rests on two kinds of root is in two bands."
-        if rs != d["parts"][layer]:
-            tip += f" The bands on the right add up to {rs}: a part in several cones is in several bands."
+        tip = f"{layer}: {plural(d['parts'][layer], 'part')}." + _why_sums(d, layer, ls, rs)
         out.append(f'<g class="nd" data-kind="layer" data-id="{_e(layer)}" role="img" aria-label="{_e(tip)}"><title>{_e(tip)}</title>'
                    f'<rect x="{LAYER_X}" y="{y:.1f}" width="{NODE_W}" height="{h:.1f}" fill="currentColor" fill-opacity=".78"/>'
                    f'<text x="{LAYER_X + NODE_W / 2}" y="{y - 6:.1f}" text-anchor="middle" font-size="11.5" fill="currentColor" class="lb lb-layer">{_e(layer)} '
@@ -327,9 +352,8 @@ def flow_html(model, roots, base="", *, names, cone=None):
         "k": scales(d), "min": MIN_BAND, "x": [xc1, xl0, xl1, xp0],
         "sub": {c: {layer: per for layer, per in per_layer.items()} for c, per_layer in d["sub"].items()},
         "cls": {c["id"]: c["name"] for c in d["classes"]}, "colour": colour,
-        "pipe": {p["id"]: {"short": p["short"], "title": p["title"], "n": p["n"], "status": p["status"]} for p in d["pipelines"]},
+        "pipe": {p["id"]: {"short": p["short"], "n": p["n"]} for p in d["pipelines"]},  # the full titles and status are in each node's own text
         "parts": d["parts"], "left_total": {c: sum(v.values()) for c, v in d["left"].items()},
-        "right_total": {layer: sum(v.values()) for layer, v in d["right"].items()},
     }
     data = json.dumps(embed, separators=(",", ":")).replace("</", "<\\/")
 

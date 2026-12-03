@@ -69,7 +69,7 @@
         if (!per[p]) order.push(p);
         per[p] = (per[p] || 0) + s; on(nodeEl("pipe", p));
       });
-      return {head: D.cls[c] + ": " + plural(total, "part") + " rest on it.",
+      return {head: D.cls[c] + ": " + plural(total, "part") + (total === 1 ? " rests" : " rest") + " on it.",
               groups: [{label: order.length ? "Of those, in the cone of" : "Of those, none in any pipeline's cone", items: order.map(function (p) { return pname(p) + " " + per[p]; })}]};
     }
     function lightPipe(p) {
@@ -100,17 +100,22 @@
       on(b);
       var l = b.getAttribute("data-l"), n = +b.getAttribute("data-n"), c = b.getAttribute("data-c"), p = b.getAttribute("data-p");
       on(nodeEl("layer", l));
-      if (c) { on(nodeEl("class", c)); return {head: n + " " + (n === 1 ? "part" : "parts") + " of " + l + " rest on " + lc(D.cls[c]) + ".", groups: []}; }
+      if (c) { on(nodeEl("class", c)); return {head: n + " " + (n === 1 ? "part" : "parts") + " of " + l + (n === 1 ? " rests" : " rest") + " on " + lc(D.cls[c]) + ".", groups: []}; }
       on(nodeEl("pipe", p));
       return {head: n + " " + (n === 1 ? "part" : "parts") + " of " + l + (n === 1 ? " is" : " are") + " in the cone of " + pname(p) + ".", groups: []};
     }
 
     var IDLE = "Hover or focus a kind of root, a layer or a pipeline to see where it leads. Select one to keep it lit.";
-    var pinned = null, hover = null, current = null, tipText = "";
+    var pinned = null, hover = null, current = null;
+    function unpin() { pinned = null; hover = null; setTip(null); refresh(); }
     function write(r) {
       live.textContent = r ? r.head : IDLE;
-      tipText = r ? r.head : "";
       if (!r) return;
+      if (pinned) {   // a visible way to let go, for the pointer, touch and the keyboard alike
+        var clear = document.createElement("button");
+        clear.type = "button"; clear.textContent = "Clear"; clear.addEventListener("click", unpin);
+        live.appendChild(clear);
+      }
       r.groups.forEach(function (g) {
         var row = document.createElement("div"), ul = document.createElement("ul");
         row.className = "vt-flow-grp";
@@ -137,13 +142,14 @@
     }
     function refresh() {
       var sel = hover || pinned;
-      var key = sel ? sel.kind + "|" + (sel.id || "") : "";
+      var key = (sel ? sel.kind + "|" + (sel.id || "") : "") + "#" + (pinned ? pinned.kind + "|" + pinned.id : "");
       if (key !== current) { current = key; show(sel); }
+      nodes.forEach(function (n) { n.setAttribute("aria-pressed", pinned && pinned.kind === n.getAttribute("data-kind") && pinned.id === n.getAttribute("data-id") ? "true" : "false"); });
     }
+    function tipOf(el) { return el.getAttribute("data-tip") || ""; }   // the words the figure carries on each node and band
     function setTip(text, ev) {
       if (!text || !ev) { tip.hidden = true; return; }
-      var first = text.split(/\.\s/)[0];   // the pointer sees the first sentence; the line under the figure has the rest
-      tip.textContent = first === text ? text : first + "."; tip.hidden = false;
+      tip.textContent = text; tip.hidden = false;
       var r = scroller.getBoundingClientRect(), x = ev.clientX - r.left + scroller.scrollLeft + 14, y = ev.clientY - r.top + 14;
       tip.style.left = Math.max(0, Math.min(x, scroller.scrollWidth - tip.offsetWidth - 4)) + "px";
       tip.style.top = Math.min(y, scroller.clientHeight - tip.offsetHeight - 2) + "px";
@@ -158,8 +164,7 @@
     function same(a, b) { return a && b && a.kind === b.kind && a.id === b.id; }
     function activate(n) {
       var s = pick(n);
-      pinned = same(pinned, s) && s.kind !== "pipe" ? null : s;
-      refresh();
+      if (same(pinned, s) && s.kind !== "pipe") unpin(); else { pinned = s; refresh(); }
       if (s.kind === "pipe" && inLens(s.id)) goLens(s.id);
     }
 
@@ -167,24 +172,24 @@
       var kind = n.getAttribute("data-kind");
       n.setAttribute("tabindex", "0"); n.setAttribute("role", "button");
       if (kind === "pipe" && inLens(n.getAttribute("data-id"))) n.setAttribute("aria-label", n.getAttribute("aria-label") + " Select to show its cone in the skyline.");
-      n.addEventListener("mouseenter", function (ev) { hover = pick(n); refresh(); setTip(tipText,ev); });
-      n.addEventListener("mousemove", function (ev) { setTip(tipText,ev); });
+      n.addEventListener("mouseenter", function (ev) { hover = pick(n); refresh(); setTip(tipOf(n), ev); });
+      n.addEventListener("mousemove", function (ev) { setTip(tipOf(n), ev); });
       n.addEventListener("mouseleave", function () { hover = null; refresh(); setTip(null); });
       n.addEventListener("focus", function () {
         n.classList.add("vt-focus"); hover = pick(n); refresh();
-        var r = n.getBoundingClientRect(); setTip(tipText,{clientX: r.right, clientY: r.top});
+        var r = n.getBoundingClientRect(); setTip(tipOf(n), {clientX: r.right, clientY: r.top});
       });
       n.addEventListener("blur", function () { n.classList.remove("vt-focus"); hover = null; refresh(); setTip(null); });
       n.addEventListener("click", function (ev) { ev.stopPropagation(); activate(n); });
       n.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); activate(n); } });
     });
     bandsL.concat(bandsR).forEach(function (b) {
-      b.addEventListener("mouseenter", function (ev) { hover = {kind: "band", id: b.getAttribute("data-c") + "|" + b.getAttribute("data-l") + "|" + (b.getAttribute("data-p") || ""), el: b}; refresh(); setTip(tipText,ev); });
-      b.addEventListener("mousemove", function (ev) { setTip(tipText,ev); });
+      b.addEventListener("mouseenter", function (ev) { hover = {kind: "band", id: b.getAttribute("data-c") + "|" + b.getAttribute("data-l") + "|" + (b.getAttribute("data-p") || ""), el: b}; refresh(); setTip(tipOf(b), ev); });
+      b.addEventListener("mousemove", function (ev) { setTip(tipOf(b), ev); });
       b.addEventListener("mouseleave", function () { hover = null; refresh(); setTip(null); });
     });
-    svg.addEventListener("click", function () { if (pinned) { pinned = null; refresh(); } });
-    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && pinned) { pinned = null; refresh(); } });
+    svg.addEventListener("click", function () { if (pinned) unpin(); });
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && (pinned || hover)) unpin(); });
   }
   if (typeof document$ !== "undefined") document$.subscribe(init); else document.addEventListener("DOMContentLoaded", init);
 })();
