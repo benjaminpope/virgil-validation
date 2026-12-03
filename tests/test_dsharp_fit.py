@@ -3,6 +3,7 @@ pre-alignment rule, the lambda pick, the starts and the optimiser interface. Not
 agreement with the direct engine (gate G1) is checked by the S1 probe job, not here."""
 
 import importlib.util
+import json
 import os
 import pathlib
 import subprocess
@@ -384,3 +385,103 @@ def test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next(mo
     fit.run_ladder(kw, data, None, fit.s2_optimiser("newton_cg", check_s=2.0), args, lambda *a: None, lambda *a: None, rungs=[2.0, 1.0, 0.5, 0.25])
     assert len(refs) == 4 and max(alive_at_build) <= 1, alive_at_build  # earlier rungs do not pile up (without the release this reads [0, 1, 2, 3]); the one allowed is the last rung's, which a frame-locals snapshot kept by jax's own tracebacks can pin
     assert len(cleared) >= 4  # the compiled executables (data baked in as constants, invisible to jax.live_arrays) are dropped every rung
+
+
+# ---------------------------------------------------------------------------------------------------- the split, resumable S3
+def _tiny_run_setup(monkeypatch):
+    import types
+
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    rng = np.random.default_rng(0)
+    z = _window(rng, 0, 0, s=1.0, n_ant=8, n_t=3)
+    z["u"], z["v"] = z["u"] / 20, z["v"] / 20
+    z["vis"] = np.exp(-(np.hypot(z["u"], z["v"]) / 2e4) ** 2) * np.ones(len(z["u"]), complex) + 0.05 * (rng.normal(size=len(z["u"])) + 1j * rng.normal(size=len(z["u"])))
+    probe = dict(gate=dict(G1=True), offset_plan=dict(drop=[]), weights={"0": dict(per_bin=False, s2=1.0)}, ref_obs=0, alpha=dict(alpha_fixed=0.0))
+    certify = lambda prob, values, data, result, out: dict(C1=dict(passed=True), weight=float(prob.weight if hasattr(prob, "weight") else 0.0))  # noqa: E731  (the certifier itself is alma_certify's tests')
+
+    def shrink(prob, start, *, max_steps, time_limit, log, on_round):  # a deterministic stand-in for the optimiser: the split is tested, not newton_cg (whose steps vary run to run)
+        return {k: np.asarray(v) * 0.9 for k, v in start.items()}, dict(steps=1, stop="converged", loss=0.0), None, "converged"
+
+    real = fit.resolve_callable
+    monkeypatch.setattr(fit, "resolve_callable", lambda spec, table=None: certify if spec == "stub:certify" else shrink if spec == "stub:optimiser" else real(spec, table))
+
+    def args_for(**kw):
+        a = dict(mode="s3", target="imlup", npix=16, pixel_mas=40.0, taper_mas=30.0, arm="mem", start="flat", rungs=[4.0, 2.0, 1.0], ref_obs="auto", optimiser="stub:optimiser", certify="stub:certify",
+                 max_steps=20000, time_limit=60.0, info=None, probe="probe.json", ladders=None, combine=False, resume=False)
+        a.update(kw)
+        return types.SimpleNamespace(**a)
+
+    return [z], probe, args_for
+
+
+def _strip_walls(o):
+    if isinstance(o, dict):
+        return {k: _strip_walls(v) for k, v in o.items() if k not in ("wall_s", "args", "provenance")}
+    if isinstance(o, list):
+        return [_strip_walls(v) for v in o]
+    return o
+
+
+def _same(a, b, path=""):
+    if isinstance(a, dict):
+        assert isinstance(b, dict) and a.keys() == b.keys(), (path, a.keys() if isinstance(a, dict) else a, b.keys() if isinstance(b, dict) else b)
+        for k in a:
+            _same(a[k], b[k], f"{path}/{k}")
+    elif isinstance(a, list):
+        assert isinstance(b, list) and len(a) == len(b), path
+        for i, (x, y) in enumerate(zip(a, b)):
+            _same(x, y, f"{path}[{i}]")
+    elif isinstance(a, float):
+        assert b == pytest.approx(a, rel=1e-8, abs=1e-12) or (a != a and b != b), (path, a, b)
+    else:
+        assert a == b, (path, a, b)
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_a_split_s3_run_combined_equals_the_serial_run_and_resumes(monkeypatch, tmp_path):
+    """(The optimiser is a deterministic stub: the split and the resume are under test, not the optimiser.) The ladders of S3 as separate tasks (--ladders), then --combine, give the serial run's result.json (walls, args and provenance aside) and the same values; --resume refits nothing that is
+    persisted and warm-starts the next rung from the last finished one; the rungs are few small files."""
+    pytest.importorskip("virgil.radio_toeplitz")
+    zs, probe, args_for = _tiny_run_setup(monkeypatch)
+    serial_out, split_out = tmp_path / "serial", tmp_path / "split"
+    for o in (serial_out, split_out):
+        o.mkdir()
+    # serial (default: all ladders)
+    fit.run_mode(args_for(out=str(serial_out)), zs, probe, serial_out)
+    # split: one task per ladder (any order, any process), then the combine
+    for ladders in ("fold2", "full", "fold3", "fold1"):
+        r = fit.run_mode(args_for(out=str(split_out), ladders=ladders), zs, probe, split_out)
+        assert r["mode"] == "s3-ladders" and not (split_out / "result.json").exists()
+    assert sorted(p.name for p in (split_out / "rungs").glob("*.json")) == ["fold1.json", "fold2.json", "fold3.json", "full.json"]
+    with pytest.raises(SystemExit, match="no finished rung"):  # the finish needs every ladder
+        (tmp_path / "empty").mkdir()
+        fit.run_mode(args_for(out=str(tmp_path / "empty"), combine=True), zs, probe, tmp_path / "empty")
+    res = fit.run_mode(args_for(out=str(split_out), combine=True), zs, probe, split_out)
+    a, b = json.loads((serial_out / "result.json").read_text()), json.loads((split_out / "result.json").read_text())
+    _same(_strip_walls(a), _strip_walls(b))
+    assert res["selected_weight"] == a["selected_weight"] and fit.g3_exit(res) == 0
+    for f in ("values.npz", "image_base.npy"):
+        x, y = (np.load(serial_out / f), np.load(split_out / f))
+        if f.endswith("npz"):
+            assert x.files == y.files
+            for k in x.files:
+                np.testing.assert_allclose(y[k], x[k], rtol=1e-8, atol=1e-12)
+        else:
+            np.testing.assert_allclose(y, x, rtol=1e-8, atol=1e-12)
+    assert len(list((split_out / "rungs").iterdir())) <= 48 and not list((split_out / "rungs").glob(".*"))  # no temporary files left, inode budget
+    # resume: nothing is refitted when everything is persisted ...
+    calls = []
+    real_fit_rung = fit.fit_rung
+    monkeypatch.setattr(fit, "fit_rung", lambda *a, **k: calls.append(a[0]["weight"]) or real_fit_rung(*a, **k))
+    res2 = fit.run_mode(args_for(out=str(split_out), resume=True), zs, probe, split_out)
+    assert calls == [] and res2["selected_weight"] == res["selected_weight"]
+    # ... and a ladder killed after its first rung continues from there, warm from that rung
+    full = json.loads((split_out / "rungs" / "full.json").read_text())
+    del full["rungs"]["1"]
+    (split_out / "rungs" / "full.json").write_text(json.dumps(full))
+    fit.run_mode(args_for(out=str(split_out), ladders="full", resume=True), zs, probe, split_out)
+    assert calls == [1.0]
+    again = fit.RungStore(split_out).get("full", "1")
+    assert again["chi2"] == pytest.approx(fit.RungStore(serial_out).get("full", "1")["chi2"], rel=1e-8)
