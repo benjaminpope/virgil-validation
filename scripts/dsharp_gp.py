@@ -389,7 +389,7 @@ def certified_fit(ctx, obj, cell, args, tm, tag):
         ev, lap = evaluate(obj, z)
     with tm.stage(f"{tag}_certify"):
         cert = gf.certify(obj, z, m_max=ctx.m_max)
-    cert.setdefault("latent_diagnostics", {})["z2_over_n_eff"] = float(ev["z2"] / ev["n_eff"])
+    cert.setdefault("latent_diagnostics", {})["z2_over_n_eff"] = float(ev["z2"] / ev["n_eff"]) if ev["n_eff"] > 0 else float("nan")
     cert["fit"] = info
     return z, info, ev, lap, cert
 

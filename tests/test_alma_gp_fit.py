@@ -287,6 +287,7 @@ def test_latent_group_rms_splits_the_m0_column_from_each_harmonic_pair():
     L[:, 0], L[:, 1:3], L[:, 3:5] = 3.0, 1.0, 0.5
     d = gf.latent_group_rms(L.ravel(), 2)
     assert d["c0"] == 3.0 and np.allclose(d["harmonics"], [1.0, 0.5])
+    assert gf.latent_group_rms(np.ones(5), 0) == dict(c0=1.0, harmonics=[])
 
     class Stub:
         def value_grad(self, z):
