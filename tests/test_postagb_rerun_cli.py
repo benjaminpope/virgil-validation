@@ -194,7 +194,7 @@ def test_resolve_white_takes_a_pair_or_the_stage_file(tmp_path):
         P.resolve_white(ns(white="neither"))
 
 
-def test_binary_none_builds_the_scene_without_a_secondary():
+def test_binary_none_builds_the_scene_without_a_secondary(fake_zenodo):
     cfg = P.cfg_of(ns(binary="none", target="AI_Sco"))
     assert cfg["secondary"] is False
     assert P.cfg_of(ns(target="AI_Sco")).get("secondary", True) is not False
@@ -275,7 +275,7 @@ def test_white_file_night_widths_are_recorded_and_tagged(tmp_path):
     assert P.option_suffix(plain) != P.option_suffix(filed) and P.option_suffix(filed).endswith("_wfile")
 
 
-def test_field_mas_sets_the_support_and_is_tagged(monkeypatch):
+def test_field_mas_sets_the_support_and_is_tagged(monkeypatch, fake_zenodo):
     monkeypatch.setattr(P, "setup", lambda cfg: cfg.setdefault("fov_mas", 0.0))  # the geometry needs the data; only the field keys matter here
     base = dict(P.TARGETS["HR4049"])
     try:
