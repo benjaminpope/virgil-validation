@@ -12,7 +12,7 @@ env:
 
   # The virgil commit that pull requests and pushes test against. Bump it
   # deliberately; the weekly and manual runs test virgil's main instead.
-  VIRGIL_REF: 56d4d9825a187f8e82d7a496f558b3a55eaa0ab2  # virgil 0.4.2 release candidate (release-0.4.2 head, virgil#557)
+  VIRGIL_REF: 73f66168ec50fa00bc70e17d17b3148ed28c3bb8  # virgil 0.4.2 release candidate (release-0.4.2 head, virgil#557)
 
   # The virgil-vlti commit (public; the loader behind tests/test_calibrated_load.py,
   # which skips without it). Bump deliberately; weekly and manual runs use main.

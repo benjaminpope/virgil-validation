@@ -1020,7 +1020,7 @@ def _tiny_statistics_only_runs(tmp_path):
     tier="B",
 )
 def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
-    """F32 (a), fixed in virgil 0.4.2: max_snr is documented NaN on an ``uncertainty=False`` run; querying it
+    """F32 (a), fixed in virgil#770 (fa61d957): max_snr is documented NaN on an ``uncertainty=False`` run; querying it
     raises ValueError rather than returning a value built from NaNs (it returned FAP = 1/(n_null+1),
     (nan, nan) and 0.0 before)."""
     mc_false, _, _ = _tiny_statistics_only_runs(tmp_path)
@@ -1049,7 +1049,7 @@ def test_f32_statistics_only_max_snr_queries_raise(tmp_path):
     headline="mixed_uncertainty_concatenate_raises",
 )
 def test_f32_concatenate_refuses_mixed_uncertainty(tmp_path):
-    """F32 (b), fixed in virgil 0.4.2: runs that differ in ``uncertainty`` do not share a null distribution for
+    """F32 (b), fixed in virgil#770 (fa61d957): runs that differ in ``uncertainty`` do not share a null distribution for
     max_snr; concatenate raises ValueError as it does for other mismatched metadata."""
     mc_false, mc_true, mc_false_b = _tiny_statistics_only_runs(tmp_path)
     # control: two uncertainty=False runs with different seeds do merge, so a refusal below is about ``uncertainty``

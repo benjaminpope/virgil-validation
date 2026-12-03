@@ -200,8 +200,9 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate
     - tests/test_042_scenes_starlet_kkt.py::test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start
-  decision: 'XPASS(strict) observed at virgil 56d4d98 (the 0.4.2 release candidate) in a local tier B run on 2026-12-02 (not in the committed evidence, which is the not-slow run); the test was flipped to a passing check. No second reviewer yet and the virgil fix PR is not identified, so the finding stays open pending that review. Technical check 2026-12-02 by Claude Opus 5.5 (same family as the first judgement, so this is not the rule-6 second review): fix present in virgil release-0.4.2 56d4d98 (F30: 210d646, virgil#750), addresses the root cause, flipped test not weakened. Tier B passes not in committed evidence. Awaiting a person or another model family before status: fixed.'
-  status: open
+  decision: 'Fixed in virgil#750 (210d646: kkt_report boxes the objective only for an L-BFGS-B fit, so a LogUniform nuisance of an lm fit is measured in its fitted coordinate and the +1/F is gone) and virgil#793 (a2072ac: the Uniform mirror bug that 625f9161 left, F35). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/750, https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F31
   title: kkt_report scales LinearImage('sqrt') dark-pixel want_grow deadband by sqrt(f_peak / f_i) > 1000 contrary to its docstring, suppressing >3.8e4x negative flux gradients and certifying converged = True
@@ -783,18 +784,32 @@
     - tests/test_detection_tier_a.py::test_f32_statistics_only_max_snr_queries_raise
     - tests/test_detection_tier_a.py::test_f32_concatenate_refuses_mixed_uncertainty
     - tests/test_detection_tier_a.py::test_injection_recovery_without_uncertainty_matches_independent_grid_search
-  decision: 'raised by Carbon review of vv#282, reproduced here; Ben ruled "fix this" (2026-11-20). Observed at virgil 56d4d98 (the 0.4.2 release candidate): both queries and concatenate raise ValueError, and the two strict xfails were flipped to passing checks. The concatenate check is in the committed tier A evidence; the max_snr query check is tier B (a local run on 2026-12-02, not in the committed evidence). No second reviewer yet and the virgil fix PR is not identified, so the finding stays open. Technical check 2026-12-02 by Claude Opus 5.5 (same family as the first judgement, so this is not the rule-6 second review): fix present in virgil release-0.4.2 56d4d98 (F32: fa61d95 virgil#770 and d63f939), addresses the root cause, flipped test not weakened. Tier B passes not in committed evidence. Awaiting a person or another model family before status: fixed.'
-  status: open
+  decision: 'Raised by Carbon review of vv#282, reproduced here; Ben ruled fix this (2026-11-20). Fixed in virgil#770 (fa61d957: DetectionMC._scores raises ValueError for max_snr on an uncertainty=False run) and, for the concatenate half, virgil#749 (af60e1a2: uncertainty is in _COMPATIBLE). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/770]
 
-- id: F34
+- id: F35
+  title: kkt_report on an lm fit applies the Uniform prior's value-space bounds to the unconstrained coordinate, so a stationary Uniform nuisance reports grad_norm = |z| + lower (1.35) instead of ~0 and converged = False from a nearby start
+  objects: [virgil.fitting.kkt_report]
+  ruling: virgil
+  referee: 'mathematics (fit() with method=lm on Uniform(1e-2, 1.0) env.flux stops at F = 0.21594; the loss gradient of the unboxed objective in the fitted coordinate z = logit((F - lo)/(hi - lo)) is 7.2e-5, but kkt_report projected z onto the Uniform value-space bounds, so grad_norm = |z| + 0.01)'
+  kind: 'bug (introduced with the F30 fix, virgil 625f9161 / #750: kkt_report boxed only L-BFGS-B fits, but _box still returned Uniform value bounds for the unboxed lm coordinates; before it the objective was always boxed and the Uniform case passed)'
+  evidence:
+    - tests/test_042_scenes_starlet_kkt.py::test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit
+  decision: 'Found on the vv#290 pin bump to virgil main 25394917 (a strict xfail there, called F34 in that PR). Fixed in virgil#793 (a2072ac: _box returns no bounds when the problem is not boxed); verified on virgil release-0.4.2 73f66168, including the 1e-9 chain-rule pin. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/793]
+
+- id: F36
   title: 'position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter'
   objects: [virgil.orbit_cells.position_cells]
   ruling: virgil
   referee: 'mathematics (the type-II-ML fit_jitter it replaced stayed below 0.08 mas on this scene; the sigma_J-marginalised path recovers 0.367 mas for an injected 0.35 mas but returns NaN with all cells flagged when no scatter is injected, n_is = 400 and 1500; measured at virgil 56d4d98)'
   kind: 'bug (position_cells(jitter=None) returns CellsResult.jitter = NaN and flags every cell on 7-night circular data with 0.05 mas errors and no extra scatter)'
   evidence:
-    - tests/test_042_orbit_cells_arcs_aliases.py::test_f34_position_cells_marginalised_jitter_finite_on_zero_scatter
-    - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginalised_jitter_recovers_extra_astrometric_scatter
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_f36_position_cells_zero_scatter_jitter_is_readable
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_recovers_extra_astrometric_scatter
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit
   decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail.'
   status: open
 
