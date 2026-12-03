@@ -37,7 +37,7 @@ from . import alma_gp as vg
 # The GP certificate (plan section 4), fixed before any run, except one change made after the IM Lup pilot (job 22212997): on 2026-12-03 Ben chose to drop the
 # pooled latent_rms band (0.7, 1.3) from the gate (it is now a reported diagnostic). The pooled rms mixes the data-pulled m = 0 column (rms 1.63 at the pilot)
 # with prior-shrunk harmonics (0.17-0.71), so it is not a calibration test. Of the calibration checks only the GD injections (known truth) can fail; the
-# sigma0 evidence grid ranks cells of one model and cannot. TODO: record this as a "yes" row in the plan's change log (virgil-paper, section 4).
+# sigma0 evidence grid ranks cells of one model and cannot. Recorded as a "yes" row in the plan's "Change log" (virgil-paper, reports/dsharp-gp-multipole-plan.md, 2026-12-03).
 GP_CERT = dict(grad_inf=1e-4, decrement=1e-5)
 BLOCK = 8  # directions per block of a dense build (plan section 4: blocks of 8 are at most 27 GB on an A100 by #314's estimate; the pilot probe measures 1, 4, 8)
 BANDS = (2.5, 16.0, 50.0, 84.0, 97.5)  # percentiles: the 68% and 95% bands and the median
