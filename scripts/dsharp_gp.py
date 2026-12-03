@@ -47,7 +47,7 @@ Output format (read by WP8, virgil-paper ``make.py --gp KEY=DIR``). Every mode w
   ``heldout_chi2`` summed over tuning folds), ``pick`` (index of the largest ``log_z``), ``pick_cell``, ``at_grid_edge`` (axes on which the pick is an extreme: report "bound by
   prior"), ``heldout_pick``; ``cells_z.npz`` holds each cell's MAP latents as ``z_<index>``.
 * ``probe.json`` (``probe``): ``peak_bytes`` and seconds at each block size, the dense build's time, the Gauss-Newton product's time, and gate ``GB``
-  (peak <= 60 GB at block 4 and a dense build <= 600 s). ``pilot``'s ``result.json`` holds gate ``GC``: certificate, restarts agree, latent rms in 0.7-1.3, t_g <= 1800 s.
+  (peak <= 60 GB at block 4 and a dense build <= 600 s). ``pilot``'s ``result.json`` holds gate ``GC``: certificate, restarts agree, t_g <= 1800 s (latent rms is reported, not gated).
 * ``inject.json`` (``inject``) and ``inject/<recipe>_s<seed>.json``: ``score_injection``'s scores per run, the evidence pick and rank when ``--selector``, and gate ``GD``.
 
 Exit codes: 4 when the probe's gate GB or the pilot's GC fails or a production fit is not certified (so an ``afterok`` chain stops), else 0. ``--target`` is an alias of
