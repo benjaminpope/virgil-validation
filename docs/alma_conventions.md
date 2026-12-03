@@ -372,11 +372,7 @@ virgil's `design/radio_imaging_innovations.md` records every radio-imaging metho
 re-judges the Toeplitz χ² from first principles under criteria pre-registered and hashed before any run (`design/toeplitz_reexam_042.md` and
 `.yml`; reference `crosscheck.radio_exact`, numpy only; four held-out scenes; absolute worst-case round-off bounds with no tuned factor).
 The old runs never passed every criterion at once (19063376 NOT ACCEPTED on gradient and memory; 19078265 NOT ACCEPTED on speed-up), and under
-these criteria they are INCOMPLETE. Under the new criteria the only run recorded in the design note's change log is 19551312 (A100, vv
-`b6249ca65ccc6b32d36fa79cb9818d3825120f06`, virgil `05e50c28f0945dcd265f9a895db71bc22eff4a9b`): **Tier I ran, 158 rows, 0 FAIL, worst error/tolerance
-2.5e-4; Tier II crashed before any row (job-snapshot and registration faults, since fixed), so there is no verdict.** The change log records
-no ACCEPTED verdict for any virgil commit, and a run at one commit is never combined with another. The verdict for the 0.4.2 release commit is
-therefore not recorded here.
+these criteria they are INCOMPLETE; run 19551312 (A100, vv `b6249ca65ccc6b32d36fa79cb9818d3825120f06`, virgil `05e50c28f0945dcd265f9a895db71bc22eff4a9b`) ran Tier I (158 rows, 0 FAIL) and crashed in Tier II before any row. **Verdict for the 0.4.2 release candidate: ACCEPTED** (OzSTAR job 22215780, NVIDIA A100-SXM4-80GB, vv `23a2887202c6b506918288608ad7f44ffa1d1c76`, criteria commit `fa439f12955e7dff9918a566bd1de7c9ddaf2e4a`, virgil `4ac766ed074df7e46a4e261afb16c30232116d47`): 184 PASS, 0 FAIL, 0 NOT EVALUATED; speed-up 33.98x against the required 30x, Toeplitz GPU peak 13.15 GB against 20 GB. A run at one commit is never combined with another; the design note's change log carries the row.
 
 **The entropy metric is w·b·(1 − b), not w·b.** The register and `gauss_newton_diag`'s docstring write the diagonal on entropy pixels as `weight * b`. Through the unit-sum softmax the Skilling–Bryan metric `weight Σ db²/b` has diagonal `weight * b * (1 − b)`, which is what virgil returns (to 1e-15). The two agree for b ≪ 1, as for any image of many pixels; the test pins the exact form (finding F23 in the ledger).
 
