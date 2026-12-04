@@ -27,7 +27,8 @@ PULL_CASES = {"B-pulls-tri": ("triangle", "tri"), "B-pulls-base": ("baseline", "
 TASKS = ("gate", "T1", "T2", "T3", "pulls", "import")
 CONFIGS = ("matched", "tight", "native", "matched-coarse")
 T3_GRID = {"matched": 40, "matched-coarse": 20}
-T3_NATIVE = {"virgil_dra_ddec": 81, "virgil_flux": 30, "pmoired_step": 2.0}
+T3_NATIVE = {"virgil_flux": 30}   # log-flux points of virgil's cube; the dra/ddec steps come from the resolution (native_grids)
+MAS_PER_UM_PER_M = 206.265        # lambda [um] / B [m] in mas
 PMOIRED_STEP = {40: 1.0256, 20: 2.1}  # exactly 40 / 20 points in PMOIRED's int((max - min) / step + 1) rule
 T2_TOL = {"matched": {"gtol": 1e-4, "ftol": 1e-5}, "native": {"gtol": 1e-4, "ftol": 1e-5},
           "tight": {"gtol": 1e-8, "ftol": 1e-10}, "matched-coarse": {"gtol": 1e-4, "ftol": 1e-5}}
@@ -50,6 +51,28 @@ def pmoired_step(n):
     step = 2 * BOX / (n - 1) * 0.9999  # just below the exact step: int((max - min) / step + 1) == n
     assert int((2 * BOX) / step + 1) == n
     return step
+
+
+def resolution_mas(nd):
+    """R = 206.265 * lambda_min / B_max in mas, from ``read_neutral`` arrays: the largest projected baseline over all
+    V2 and closure-phase rows (the three baselines of each triangle) and the shortest wavelength (metres in, mas out)."""
+    b = np.concatenate([np.hypot(nd["u"], nd["v"]), np.hypot(nd["u1"], nd["v1"]), np.hypot(nd["u2"], nd["v2_"]),
+                        np.hypot(nd["u1"] + nd["u2"], nd["v1"] + nd["v2_"])])
+    wl_um = 1e6 * min(float(np.min(nd["wl"])), float(np.min(nd["wl3"])))
+    return MAS_PER_UM_PER_M * wl_um / float(np.max(b))
+
+
+def native_grids(R, size="full"):
+    """The one rule of the T3 ``native`` config, for both codes, on the box [-BOX, BOX]: PMOIRED steps by R (its own
+    CANDID default, one fringe resolution: pmoired/oicandid.py fitMap, rstep = 206.24 / max(B / wl)); virgil's pure
+    likelihood grid steps by R / 2 (Nyquist-like), with an odd point count so that 0 is on the grid. Tiny size keeps the
+    smoke-test grids. Returns a dict of R, both steps (mas) and the point counts."""
+    if size == "tiny":
+        n_v, step_pm, n_f = 9, 8.0, 4
+    else:
+        n_v, step_pm, n_f = 2 * int(np.ceil(BOX / (R / 2))) + 1, R, T3_NATIVE["virgil_flux"]
+    return {"R_mas": float(R), "pmoired_step_mas": float(step_pm), "pmoired_n": int(2 * BOX / step_pm + 1),
+            "virgil_n": int(n_v), "virgil_step_mas": 2 * BOX / (n_v - 1), "virgil_flux_n": int(n_f)}
 
 
 def case_files(case):

@@ -151,9 +151,10 @@ def task_t3(pm, om, sw, case, config, size, threads, **_):
         oi = load(pm, files)
     ref = sh.reference(case)
     start = {"dra": 0.0, "ddec": 0.0, "flux": sh.FLUX_START_GRID}
+    native = None
     if config == "native":
-        step = sh.T3_NATIVE["pmoired_step"] if size == "full" else 8.0
-        n = int(2 * sh.BOX / step + 1)
+        native = sh.native_grids(sh.resolution_mas(sh.read_neutral(files)), size)
+        step, n = native["pmoired_step_mas"], native["pmoired_n"]
     else:
         n = sh.grid_points(config, size)
         step = sh.pmoired_step(n)
@@ -178,7 +179,7 @@ def task_t3(pm, om, sw, case, config, size, threads, **_):
     return {"n_data": ndat, "n_param": len(sh.free_names(case)),
             "iterations": {"n_starts": n * n, "grid_shape": [n, n], "nfev_best": int(oi.bestfit["info"]["nfev"])},
             "accuracy": acc,
-            "settings": {"config": config, "step_mas": step, "multi": multi, "maxfev": GRID_MAXFEV, "ftol": 1e-5,
+            "settings": {"config": config, "step_mas": step, "native_rule": native, "multi": multi, "maxfev": GRID_MAXFEV, "ftol": 1e-5,
                          "epsfcn": EPSFCN, "box_mas": sh.BOX, "MAX_THREADS": threads}}
 
 

@@ -105,10 +105,10 @@ Rough, from the smoke timings (3 processes x 5 warm repeats; 3 x 3 above 60 s; 1
 | T1, five cases, both codes | under 5 min |
 | T2, matched and tight, both codes | under 10 min |
 | pulls, 2 noise models x 200 seeds, both codes | about 10 min |
-| T3 virgil (40 x 40 matched; native 81 x 81 x 30) | under 5 min |
+| T3 virgil (40 x 40 matched; native: step R / 2, 35 x 35 x 30 at R about 2.4 mas) | under 5 min |
 | T3 PMOIRED matched, 1600 starts, about 650 s per call, 1 x 1 | about 11 min |
 | T3 PMOIRED matched-coarse (20 x 20), about 160 s per call, 3 x 3 | about 25 min |
-| T3 PMOIRED native (21 x 21), about 3 min per call, 3 x 3 | about 25 min |
+| T3 PMOIRED native (step R, 17 x 17 at R about 2.4 mas; r3 used 21 x 21 at 2 mas, about 3 min per call) | about 15 min |
 | 2-thread pass | about half of the 1-thread T3 time |
 | Total, 1-thread pass | about 1.5 h; with the 2-thread pass about 2 h |
 
@@ -118,10 +118,14 @@ Rough, from the smoke timings (3 processes x 5 warm repeats; 3 x 3 above 60 s; 1
   (`n = int((max - min) / step + 1)`) cannot be given exactly 40 points with a round step, so the step is 40/39 x 0.9999
   (`_shared.pmoired_step`, asserted). The plan said "40 x 40 starts"; the same count is kept.
 * `native` T3: the plan cites `optimized_likelihood_grid` as documented in `docs/binary_search.md`; that page (virgil
-  checkout read, not the pin) shows `likelihood_grid` with a dra x ddec x log-flux cube, which is what is used (81 x 81 x
-  30 over +-20 mas and flux 0.01 to 1). No PMOIRED binary-search example with a stated step could be read offline, so the
-  native PMOIRED grid uses the `(min, max, step)` form of the `OI.gridFit` docstring with a predeclared 2.0 mas step
-  (21 x 21 starts); it is a predeclared choice, not a cited one.
+  checkout read, not the pin) shows `likelihood_grid` with a dra x ddec x log-flux cube, which is what is used (flux 0.01
+  to 1, 30 log-spaced values). Since run r4 both codes choose their grid from the data's resolution with one rule
+  (2026-12-04, CHANGES.md): R = 206.265 x lambda_min[um] / B_max[m] mas over all V2 and closure-phase rows (about 2.4 mas
+  in every case); PMOIRED `gridFit` steps by R over the same +-20 mas box (its own CANDID default, `pmoired/oicandid.py`
+  `fitMap`, `rstep = 206.24 / max(B / wl)`, one fringe resolution); virgil's likelihood grid steps by R / 2 (Nyquist-like)
+  with an odd point count so 0 is on the grid. R, both steps and the grid shapes are recorded in each row
+  (`settings.native_rule`). Runs r1 to r3 used 81 x 81 x 30 (0.5 mas, copied from the tutorial's point count, about 5 x
+  finer than needed) for virgil and 2.0 mas (21 x 21) for PMOIRED, neither tied to the data.
 * T2 `native` coincides with `matched` (stated in `cases.yml`); the harness should run `matched` once and report both.
 * `pytest` in `benchmarks/paper_performance` collects only `tests/` (its `pytest.ini`); this directory's tests run with
   `pytest tests binary`. A one-line `testpaths = tests binary` in the shared `pytest.ini` would collect both (not edited
