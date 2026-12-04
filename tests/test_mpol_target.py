@@ -296,3 +296,41 @@ def test_cross_only_ms_prefers_jobfs_over_tmpdir(tmp_path, monkeypatch):
     store = {"in.ms": [(0, 0), (0, 1)]}
     out, n = mt.cross_only_ms("in.ms", table=lambda: _FakeTable(store), ms_tool=lambda: _FakeMs(store))
     assert n == 1 and out.startswith(str(jobfs)) and not list(other.iterdir())
+
+
+ROUNDTRIP_CODE = textwrap.dedent("""
+    import sys, torch
+    from mpol.images import GaussConvFourier
+    from external_bridge import mpol_target as mt
+
+    class Coords:
+        npix = 4
+
+    layer = GaussConvFourier.__new__(GaussConvFourier)
+    torch.nn.Module.__init__(layer)
+    layer.coords, layer.taper_2D = Coords(), torch.ones(4, 4)
+    cube = torch.zeros(1, 4, 4)
+
+    def run(imag):
+        # the round trip leaves a chosen imaginary part
+        torch.fft.ifftn = lambda x, dim=None: torch.complex(torch.zeros(x.shape), torch.full(x.shape, imag))
+        try:
+            layer(cube)
+            return "ok"
+        except AssertionError as e:
+            return "raised: " + str(e)
+
+    before = run(2e-6)
+    assert mt.relax_roundtrip_tolerance() == 1e-5
+    print(before, "|", run(2e-6), "|", run(2e-5))
+""")
+
+
+@needs_mpol
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="control")
+def test_roundtrip_tolerance_relaxed():
+    """MPoL's round-trip assertion rejects 2e-6 imaginary round-off by default, passes it once relaxed, and still raises above 1e-5."""
+    out = subprocess.run([sp.python("mpol"), "-c", ROUNDTRIP_CODE], capture_output=True, text=True, env={**sp._env("mpol"), "PYTHONPATH": str(ROOT / "src")}, cwd=WORKER_DIR)
+    assert out.returncode == 0, out.stderr[-2000:]
+    before, after_ok, after_big = (x.strip() for x in out.stdout.strip().split("|"))
+    assert before.startswith("raised") and after_ok == "ok" and after_big.startswith("raised") and "max imaginary value" in after_big

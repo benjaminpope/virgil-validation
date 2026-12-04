@@ -130,6 +130,21 @@ def _run_source(src: str, path: str, argv: list[str]) -> None:
     exec(compile(src, path, "exec"), {"__name__": "__main__", "__file__": path, "__builtins__": __builtins__})
 
 
+ROUNDTRIP_IMAG_TOL = 1e-5  # MPoL's own default is 1e-6 (GaussConvFourier.forward(thresh=1e-6))
+ROUNDTRIP_NOTE = "MPoL round-trip imaginary tolerance relaxed 1e-6 -> 1e-5 (float32 FFT round-off; no change to maths)"
+
+
+def relax_roundtrip_tolerance(tol: float = ROUNDTRIP_IMAG_TOL) -> float:
+    """Raise the default ``thresh`` of ``mpol.images.GaussConvFourier.forward`` (its assertion that the FFT round trip leaves
+    max |imag| below ``thresh``); the assertion and the maths are untouched, only the default argument. Float32 round-off
+    sat 1-4% over 1e-6 and killed HL Tau p6 (22223465) and RU Lup p2 (22212963) late in stage 0. Idempotent. Returns the
+    tolerance now in force."""
+    from mpol.images import GaussConvFourier
+
+    GaussConvFourier.forward.__defaults__ = (tol,)
+    return GaussConvFourier.forward.__defaults__[0]
+
+
 # ---------------------------------------------------------------- stages
 
 def resolve_ddid_obs(target: str, pairs: dict) -> tuple[dict, list]:
@@ -256,6 +271,7 @@ def cmd_train(a) -> None:
     layout = json.loads(pathlib.Path(a.layout).read_text())
     script = pathlib.Path(a.script)
     print(f"mpol_target train: {layout['target']}, {layout['n_obs']} EBs, reference EB {layout['ref_obs']}; sgd.py {a.asdf} {' '.join(a.sgd_args)}", flush=True)
+    print(f"mpol_target train: {ROUNDTRIP_NOTE}; thresh now {relax_roundtrip_tolerance()!r}", flush=True)
     _run_source(patch_sgd_source(script.read_text(), layout), str(script), [a.asdf, *a.sgd_args])
 
 
@@ -301,6 +317,15 @@ def _load(path):
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def _mpol_version() -> str:
+    from importlib import metadata
+
+    try:
+        return metadata.version("mpol")
+    except metadata.PackageNotFoundError:
+        return "version: see versions.txt"
+
+
 def cmd_summary(a) -> None:
     out = pathlib.Path(a.out)
     layout = _load(out / "layout.json")
@@ -315,7 +340,8 @@ def cmd_summary(a) -> None:
              *([f"   The {len(layout['merged_obs'])} concatenated SV EBs (OBSERVATION_IDs {layout['merged_obs']}) were treated as one EB, as in our virgil fits (their prep reads one OBSERVATION_ID per ddid, first row, giving one EB)."] if layout.get("merged_obs") else []),
              f"2. Fixed EB (amplitude and position): {layout['ref_obs']} (virgil's `ref_obs` for this target; the example fixes EB 0)" + ("" if layout["ref_obs"] else " (same as the example)") + ".",
              f"3. Export: visread 0.0.5 shim as p3a, data column `{(ex_meta or {}).get('datacolumn', '?')}` (the example's visread default is corrected_data; this MS has {'' if 'CORRECTED_DATA' in layout['columns'] else 'no '}CORRECTED_DATA).",
-             "4. Unchanged from p3a and the example: AdamW, minibatch 40,000, weight decay 0.01 (AdamW's default), lr 1e-2, `--FWHM 0.03`, `--lam-ent 1e-9`, 10 + 10 epochs, entropy `prior_intensity=1e-4, tot_flux=0.253` (IM Lup's flux, hard-coded in `sgd.py`: not this target's), npix 1028, cell 5 mas, `--log-interval 200` (TensorBoard only).", "",
+             "4. Unchanged from p3a and the example: AdamW, minibatch 40,000, weight decay 0.01 (AdamW's default), lr 1e-2, `--FWHM 0.03`, `--lam-ent 1e-9`, 10 + 10 epochs, entropy `prior_intensity=1e-4, tot_flux=0.253` (IM Lup's flux, hard-coded in `sgd.py`: not this target's), npix 1028, cell 5 mas, `--log-interval 200` (TensorBoard only).",
+             f"5. {ROUNDTRIP_NOTE}: `GaussConvFourier.forward`'s default `thresh`, applied by `mpol_target train` before `sgd.py` runs; MPoL {_mpol_version()}.", "",
              "## Raw chi^2/N on the quoted weights (s = 1), MPoL's fitted model", "",
              f"N = {n:,} complex visibilities. **Total raw chi^2/N = {obj['chi2_raw_total'] / (2 * n):.4f}** (chi^2 sums two squares per point, so this is chi^2 / 2N).", "",
              "| ddid | EB | N | raw chi^2/N (s = 1) | fitted-s chi^2/N | s_M |", "|---:|---:|---:|---:|---:|---:|"]
