@@ -136,7 +136,7 @@ ROUNDTRIP_NOTE = "MPoL round-trip imaginary tolerance relaxed 1e-6 -> 1e-5 (floa
 
 def relax_roundtrip_tolerance(tol: float = ROUNDTRIP_IMAG_TOL) -> float:
     """Raise the default ``thresh`` of ``mpol.images.GaussConvFourier.forward`` (its assertion that the FFT round trip leaves
-    max |imag| below ``thresh``); the assertion and the maths are untouched, only the default argument. Float32 round-off
+    signed max imag below ``thresh``, as MPoL checks it: a large negative imaginary part passes at either tolerance); the assertion and the maths are untouched, only the default argument. Float32 round-off
     sat 1-4% over 1e-6 and killed HL Tau p6 (22223465) and RU Lup p2 (22212963) late in stage 0. Idempotent. Returns the
     tolerance now in force."""
     from mpol.images import GaussConvFourier
