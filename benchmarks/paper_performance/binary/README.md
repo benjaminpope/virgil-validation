@@ -120,7 +120,7 @@ Rough, from the smoke timings (3 processes x 5 warm repeats; 3 x 3 above 60 s; 1
 * `native` T3: the plan cites `optimized_likelihood_grid` as documented in `docs/binary_search.md`; that page (virgil
   checkout read, not the pin) shows `likelihood_grid` with a dra x ddec x log-flux cube, which is what is used (flux 0.01
   to 1, 30 log-spaced values). Since run r4 both codes choose their grid from the data's resolution with one rule
-  (2026-12-04, CHANGES.md): R = 206.265 x lambda_min[um] / B_max[m] mas over all V2 and closure-phase rows (about 2.4 mas
+  (2026-12-04, CHANGES.md): R = 206.265 / max(B[m] / lambda[um]) mas, CANDID's per-sample rule over the unflagged V2 and closure-phase samples (about 2.4 mas
   in every case); PMOIRED `gridFit` steps by R (count rounded up, so the step searched is <= R: 18 points, 2.35 mas at R = 2.4) over the same +-20 mas box (its own CANDID default, `pmoired/oicandid.py`
   `fitMap`, `rstep = 206.24 / max(B / wl)`, one fringe resolution); virgil's likelihood grid steps by R / 2 (Nyquist-like)
   with an odd point count so 0 is on the grid. R, both steps and the grid shapes are recorded in each row

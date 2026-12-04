@@ -4,8 +4,8 @@ Entries after the first measured run only: date, what changed, why (never becaus
 
 - 2026-11-18: initial predeclaration (cases.yml).
 - 2026-11-19: no change to `cases.yml` after the measured run. WP-R restarted the executor once (see the top-level README, "Run log").
-- 2026-12-04: T3 `native` now chooses both codes' search grids from the data (run r4). R = 206.265 x lambda_min / B_max (mas;
-  largest projected baseline over all V2 / T3 rows, shortest wavelength). PMOIRED: `gridFit` step <= R (count rounded up) over the same +-20 mas box
+- 2026-12-04: T3 `native` now chooses both codes' search grids from the data (run r4). R = 206.265 / max(B / lambda) (mas, lambda in um, B in m;
+  CANDID's rule, the maximum taken per unflagged V2 / T3 sample, so a flagged longest baseline does not set R). PMOIRED: `gridFit` step <= R (count rounded up) over the same +-20 mas box
   (its CANDID default, one fringe resolution); virgil: `likelihood_grid` step R / 2, odd count, 30 log-flux values, then the T2
   fit and `laplace_cov`. Replaces virgil's 81 x 81 (0.5 mas, a tutorial's point count) and PMOIRED's 2.0 mas, which r1 to r3
   used and which were not comparable (R is about 2.4 mas in every case). Why: one resolution-based rule instead of two

@@ -54,19 +54,19 @@ def pmoired_step(n):
 
 
 def resolution_mas(nd):
-    """R = 206.265 * lambda_min / B_max in mas, from ``read_neutral`` arrays: the largest projected baseline over all
-    V2 and closure-phase rows (the three baselines of each triangle) and the shortest wavelength (metres in, mas out)."""
-    b = np.concatenate([np.hypot(nd["u"], nd["v"]), np.hypot(nd["u1"], nd["v1"]), np.hypot(nd["u2"], nd["v2_"]),
-                        np.hypot(nd["u1"] + nd["u2"], nd["v1"] + nd["v2_"])])
-    wl_um = 1e6 * min(float(np.min(nd["wl"])), float(np.min(nd["wl3"])))
-    return MAS_PER_UM_PER_M * wl_um / float(np.max(b))
+    """R = 206.265 / max(B / lambda) in mas (lambda in um, B in m): PMOIRED's CANDID rule (pmoired/oicandid.py fitMap,
+    rstep = 206.24 / max(B / wl)), with the maximum taken per sample over the unflagged V2 and closure-phase samples of
+    ``read_neutral`` (the three baselines of each triangle), so a longest baseline that is flagged at the shortest
+    wavelength does not set R."""
+    ratio = [np.hypot(nd["u"], nd["v"]) / nd["wl"], np.hypot(nd["u1"], nd["v1"]) / nd["wl3"],
+             np.hypot(nd["u2"], nd["v2_"]) / nd["wl3"], np.hypot(nd["u1"] + nd["u2"], nd["v1"] + nd["v2_"]) / nd["wl3"]]
+    return MAS_PER_UM_PER_M / (1e-6 * max(float(np.max(r)) for r in ratio))
 
 
 def native_grids(R, size="full"):
     """The one rule of the T3 ``native`` config, for both codes, on the box [-BOX, BOX]: PMOIRED steps by R (its own
-    CANDID default, one fringe resolution: pmoired/oicandid.py fitMap, rstep = 206.24 / max(B / wl); R here takes the
-    extremes separately, so it is a lower bound on CANDID's step when the longest baseline is flagged at the shortest
-    wavelength) with the point count rounded up so the step searched is <= R; virgil's pure
+    CANDID default, one fringe resolution: pmoired/oicandid.py fitMap, rstep = 206.24 / max(B / wl), per sample as in
+    ``resolution_mas``) with the point count rounded up so the step searched is <= R; virgil's pure
     likelihood grid steps by R / 2 (Nyquist-like), with an odd point count so that 0 is on the grid. Tiny size keeps the
     smoke-test grids. Returns a dict of R, both steps (mas) and the point counts."""
     if size == "tiny":

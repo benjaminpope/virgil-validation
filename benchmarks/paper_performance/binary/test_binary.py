@@ -37,7 +37,7 @@ def test_pmoired_step_gives_exactly_n_points(n):
     assert abs(step - 2 * sh.BOX / (n - 1)) < 1e-3 * step
 
 
-def _write_tiny_oi(path, wl_m, v2_uv, t3_uv):
+def _write_tiny_oi(path, wl_m, v2_uv, t3_uv, v2_flag=None):
     """A minimal OIFITS file: OI_WAVELENGTH, OI_VIS2 with baselines ``v2_uv`` and OI_T3 with (u1, v1, u2, v2) rows."""
     from astropy.io import fits
 
@@ -49,7 +49,8 @@ def _write_tiny_oi(path, wl_m, v2_uv, t3_uv):
         fits.Column(name="UCOORD", format="D", array=uv[:, 0]), fits.Column(name="VCOORD", format="D", array=uv[:, 1]),
         fits.Column(name="VIS2DATA", format=f"{n}D", array=np.full((m, n), 0.5)),
         fits.Column(name="VIS2ERR", format=f"{n}D", array=np.full((m, n), 0.01)),
-        fits.Column(name="FLAG", format=f"{n}L", array=np.zeros((m, n), bool))], name="OI_VIS2")
+        fits.Column(name="FLAG", format=f"{n}L", array=np.zeros((m, n), bool) if v2_flag is None else np.asarray(v2_flag, bool))],
+        name="OI_VIS2")
     t = np.asarray(t3_uv, float)
     k = len(t)
     cols = [fits.Column(name=nm, format="D", array=t[:, i]) for i, nm in enumerate(("U1COORD", "V1COORD", "U2COORD", "V2COORD"))]
@@ -59,7 +60,7 @@ def _write_tiny_oi(path, wl_m, v2_uv, t3_uv):
     fits.HDUList([fits.PrimaryHDU(), wlt, v2, fits.BinTableHDU.from_columns(cols, name="OI_T3")]).writeto(path)
 
 
-def test_resolution_uses_longest_baseline_and_shortest_wavelength(tmp_path):
+def test_resolution_is_candids_per_sample_rule(tmp_path):
     p = tmp_path / "t.fits"
     # longest V2 baseline 60 m; the closure triangle's third baseline |(-(u1+u2), -(v1+v2))| = |(30, 50)| = 58.3 m is shorter
     _write_tiny_oi(p, [1.5e-6, 1.7e-6], [(36.0, 48.0), (10.0, 0.0)], [(10.0, 20.0, 20.0, 30.0)])
@@ -69,6 +70,10 @@ def test_resolution_uses_longest_baseline_and_shortest_wavelength(tmp_path):
     q = tmp_path / "u.fits"
     _write_tiny_oi(q, [1.5e-6, 1.7e-6], [(36.0, 48.0)], [(45.0, 0.0, 45.0, 0.0)])
     assert sh.resolution_mas(sh.read_neutral([q])) == pytest.approx(206.265 * 1.5 / 90.0)
+    # per sample: the 60 m baseline is flagged at 1.5 um, so max(B / lambda) is 60 / 1.7 (not 60 / 1.5); the short triangle stays below it
+    f = tmp_path / "f.fits"
+    _write_tiny_oi(f, [1.5e-6, 1.7e-6], [(36.0, 48.0), (10.0, 0.0)], [(3.0, 4.0, 3.0, 4.0)], v2_flag=[[True, False], [False, False]])
+    assert sh.resolution_mas(sh.read_neutral([f])) == pytest.approx(206.265 * 1.7 / 60.0)
 
 
 def test_native_grids_follow_one_rule():
