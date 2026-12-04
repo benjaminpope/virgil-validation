@@ -177,7 +177,7 @@ def task_t3(pm, om, sw, case, config, size, threads, **_):
     acc, ndat = sh.accuracy_block(case, files, best, sigma)
     acc["within_3_sigma_of_reference"] = bool(all(abs(best[k] - ref[k]) < 3 * sigma[k] for k in sh.free_names(case)))
     return {"n_data": ndat, "n_param": len(sh.free_names(case)),
-            "iterations": {"n_starts": n * n, "grid_shape": [n, n], "nfev_best": int(oi.bestfit["info"]["nfev"])},
+            "iterations": {"n_starts": n * n, "grid_shape": [n, n], "n_grid_fits_run": len(oi.grid or []), "nfev_best": int(oi.bestfit["info"]["nfev"])},
             "accuracy": acc,
             "settings": {"config": config, "step_mas": native["pmoired_step_mas"] if native else step, "native_rule": native, "multi": multi, "maxfev": GRID_MAXFEV, "ftol": 1e-5,
                          "epsfcn": EPSFCN, "box_mas": sh.BOX, "MAX_THREADS": threads}}
