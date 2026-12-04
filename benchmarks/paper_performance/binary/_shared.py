@@ -60,6 +60,9 @@ def resolution_mas(nd):
     wavelength does not set R."""
     ratio = [np.hypot(nd["u"], nd["v"]) / nd["wl"], np.hypot(nd["u1"], nd["v1"]) / nd["wl3"],
              np.hypot(nd["u2"], nd["v2_"]) / nd["wl3"], np.hypot(nd["u1"] + nd["u2"], nd["v1"] + nd["v2_"]) / nd["wl3"]]
+    ratio = [r for r in ratio if r.size]       # an observable with every sample flagged contributes nothing
+    if not ratio:
+        raise ValueError("no unflagged V2 or closure-phase samples: R is undefined")
     return MAS_PER_UM_PER_M / (1e-6 * max(float(np.max(r)) for r in ratio))
 
 

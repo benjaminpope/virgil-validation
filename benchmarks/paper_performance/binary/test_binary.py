@@ -37,7 +37,7 @@ def test_pmoired_step_gives_exactly_n_points(n):
     assert abs(step - 2 * sh.BOX / (n - 1)) < 1e-3 * step
 
 
-def _write_tiny_oi(path, wl_m, v2_uv, t3_uv, v2_flag=None):
+def _write_tiny_oi(path, wl_m, v2_uv, t3_uv, v2_flag=None, t3_flag=None):
     """A minimal OIFITS file: OI_WAVELENGTH, OI_VIS2 with baselines ``v2_uv`` and OI_T3 with (u1, v1, u2, v2) rows."""
     from astropy.io import fits
 
@@ -56,7 +56,7 @@ def _write_tiny_oi(path, wl_m, v2_uv, t3_uv, v2_flag=None):
     cols = [fits.Column(name=nm, format="D", array=t[:, i]) for i, nm in enumerate(("U1COORD", "V1COORD", "U2COORD", "V2COORD"))]
     cols += [fits.Column(name="T3PHI", format=f"{n}D", array=np.zeros((k, n))),
              fits.Column(name="T3PHIERR", format=f"{n}D", array=np.full((k, n), 1.0)),
-             fits.Column(name="FLAG", format=f"{n}L", array=np.zeros((k, n), bool))]
+             fits.Column(name="FLAG", format=f"{n}L", array=np.zeros((k, n), bool) if t3_flag is None else np.asarray(t3_flag, bool))]
     fits.HDUList([fits.PrimaryHDU(), wlt, v2, fits.BinTableHDU.from_columns(cols, name="OI_T3")]).writeto(path)
 
 
@@ -74,6 +74,10 @@ def test_resolution_is_candids_per_sample_rule(tmp_path):
     f = tmp_path / "f.fits"
     _write_tiny_oi(f, [1.5e-6, 1.7e-6], [(36.0, 48.0), (10.0, 0.0)], [(3.0, 4.0, 3.0, 4.0)], v2_flag=[[True, False], [False, False]])
     assert sh.resolution_mas(sh.read_neutral([f])) == pytest.approx(206.265 * 1.7 / 60.0)
+    # every closure-phase sample flagged: R comes from the V2 samples alone (no crash on the empty T3 arrays)
+    g = tmp_path / "g.fits"
+    _write_tiny_oi(g, [1.5e-6, 1.7e-6], [(36.0, 48.0)], [(45.0, 0.0, 45.0, 0.0)], t3_flag=[[True, True]])
+    assert sh.resolution_mas(sh.read_neutral([g])) == pytest.approx(206.265 * 1.5 / 60.0)
 
 
 def test_native_grids_follow_one_rule():
