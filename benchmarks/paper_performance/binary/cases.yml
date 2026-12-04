@@ -79,7 +79,7 @@ tasks:
       native:
         rule: "(2026-12-04, run r4) one rule for both codes: R = 206.265 * lambda_min[um] / B_max[m] mas, B_max the largest projected baseline over all V2 and T3 rows (the three baselines of each triangle), lambda_min the shortest wavelength; about 2.4 mas for every case. Same +-20 mas box. R, both steps and the grid shapes are recorded in settings.native_rule (r1 to r3: virgil 81 x 81, 0.5 mas, from a tutorial point count; PMOIRED 2.0 mas)"
         virgil: "likelihood_grid (docs/binary_search.md: dra x ddec x log-flux cube, best_grid_point) with dra, ddec = linspace(-20, 20, n), n = 2 * ceil(20 / (R / 2)) + 1 (odd, so 0 is on the grid; step <= R / 2, Nyquist-like for a pure likelihood grid), flux = 10**linspace(-2, 0, 30); then the T2 fit + laplace_cov"
-        pmoired: "OI.gridFit with the (min, max, step) grid form of its docstring, step R (int(40 / R + 1) points per axis), Nfits not given (all grid points), all other arguments at their defaults, model start B,f = 0.05"
+        pmoired: "OI.gridFit with the (min, max, step) grid form of its docstring, step <= R (n = ceil(40 / R) + 1 points per axis, linspaced: PMOIRED places int((max - min) / step + 1) points, so the call step is 40 / (n - 1) x 0.9999), Nfits not given (all grid points), all other arguments at their defaults, model start B,f = 0.05"
         note: "PMOIRED's step is its own CANDID default: pmoired/oicandid.py fitMap, rstep = 206.24 / max(B / wl), 'one fringe resolution' (installed 26.10.1). Cite also: pmoired/__init__.py OI.gridFit docstring; docs/binary_search.md (virgil)"
     threads: "1 thread, and a 2-worker pass (PMOIRED multi=2, MAX_THREADS=2; JAX 2 threads)"
     cases: [B-sim-6, B-sim-60, B-real-pionier]

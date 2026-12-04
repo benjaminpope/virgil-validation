@@ -108,7 +108,7 @@ Rough, from the smoke timings (3 processes x 5 warm repeats; 3 x 3 above 60 s; 1
 | T3 virgil (40 x 40 matched; native: step R / 2, 35 x 35 x 30 at R about 2.4 mas) | under 5 min |
 | T3 PMOIRED matched, 1600 starts, about 650 s per call, 1 x 1 | about 11 min |
 | T3 PMOIRED matched-coarse (20 x 20), about 160 s per call, 3 x 3 | about 25 min |
-| T3 PMOIRED native (step R, 17 x 17 at R about 2.4 mas; r3 used 21 x 21 at 2 mas, about 3 min per call) | about 15 min |
+| T3 PMOIRED native (step <= R, 18 x 18 at R about 2.4 mas; r3 used 21 x 21 at 2 mas, about 3 min per call) | about 15 min |
 | 2-thread pass | about half of the 1-thread T3 time |
 | Total, 1-thread pass | about 1.5 h; with the 2-thread pass about 2 h |
 
@@ -121,7 +121,7 @@ Rough, from the smoke timings (3 processes x 5 warm repeats; 3 x 3 above 60 s; 1
   checkout read, not the pin) shows `likelihood_grid` with a dra x ddec x log-flux cube, which is what is used (flux 0.01
   to 1, 30 log-spaced values). Since run r4 both codes choose their grid from the data's resolution with one rule
   (2026-12-04, CHANGES.md): R = 206.265 x lambda_min[um] / B_max[m] mas over all V2 and closure-phase rows (about 2.4 mas
-  in every case); PMOIRED `gridFit` steps by R over the same +-20 mas box (its own CANDID default, `pmoired/oicandid.py`
+  in every case); PMOIRED `gridFit` steps by R (count rounded up, so the step searched is <= R: 18 points, 2.35 mas at R = 2.4) over the same +-20 mas box (its own CANDID default, `pmoired/oicandid.py`
   `fitMap`, `rstep = 206.24 / max(B / wl)`, one fringe resolution); virgil's likelihood grid steps by R / 2 (Nyquist-like)
   with an odd point count so 0 is on the grid. R, both steps and the grid shapes are recorded in each row
   (`settings.native_rule`). Runs r1 to r3 used 81 x 81 x 30 (0.5 mas, copied from the tutorial's point count, about 5 x

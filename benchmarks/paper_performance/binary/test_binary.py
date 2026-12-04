@@ -73,7 +73,10 @@ def test_resolution_uses_longest_baseline_and_shortest_wavelength(tmp_path):
 
 def test_native_grids_follow_one_rule():
     g = sh.native_grids(2.4)
-    assert g["pmoired_step_mas"] == 2.4 and g["pmoired_n"] == int(2 * sh.BOX / 2.4 + 1) == 17
+    # PMOIRED's int((max - min) / step + 1) points are linspaced: 40 / 2.4 truncates to 17 points (2.5 mas), so the count is rounded up
+    assert g["pmoired_n"] == 18 and g["pmoired_step_mas"] == pytest.approx(40 / 17)
+    assert g["pmoired_step_mas"] <= 2.4
+    assert int(2 * sh.BOX / g["pmoired_call_step_mas"] + 1) == g["pmoired_n"]
     assert g["virgil_n"] % 2 == 1 and g["virgil_n"] == 35       # odd, so 0 is on the grid
     assert g["virgil_step_mas"] <= 1.2 and g["virgil_step_mas"] == pytest.approx(2 * sh.BOX / 34)
     assert np.isclose(np.linspace(-sh.BOX, sh.BOX, g["virgil_n"]), 0).any()

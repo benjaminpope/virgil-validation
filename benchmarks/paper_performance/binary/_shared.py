@@ -64,14 +64,23 @@ def resolution_mas(nd):
 
 def native_grids(R, size="full"):
     """The one rule of the T3 ``native`` config, for both codes, on the box [-BOX, BOX]: PMOIRED steps by R (its own
-    CANDID default, one fringe resolution: pmoired/oicandid.py fitMap, rstep = 206.24 / max(B / wl)); virgil's pure
+    CANDID default, one fringe resolution: pmoired/oicandid.py fitMap, rstep = 206.24 / max(B / wl); R here takes the
+    extremes separately, so it is a lower bound on CANDID's step when the longest baseline is flagged at the shortest
+    wavelength) with the point count rounded up so the step searched is <= R; virgil's pure
     likelihood grid steps by R / 2 (Nyquist-like), with an odd point count so that 0 is on the grid. Tiny size keeps the
     smoke-test grids. Returns a dict of R, both steps (mas) and the point counts."""
     if size == "tiny":
         n_v, step_pm, n_f = 9, 8.0, 4
     else:
         n_v, step_pm, n_f = 2 * int(np.ceil(BOX / (R / 2))) + 1, R, T3_NATIVE["virgil_flux"]
-    return {"R_mas": float(R), "pmoired_step_mas": float(step_pm), "pmoired_n": int(2 * BOX / step_pm + 1),
+    # PMOIRED places int((max - min) / step + 1) points with linspace(min, max, n), so a step of R would search a coarser grid
+    # (n = 17 -> 2.5 mas at R = 2.4). Round the count up so the step is <= R, record the step actually searched, and hand
+    # PMOIRED a call step just below it (as ``pmoired_step`` does for the matched grids) so int() gives exactly n.
+    n_pm = int(np.ceil(2 * BOX / step_pm - 1e-9)) + 1
+    call_step = 2 * BOX / (n_pm - 1) * 0.9999
+    assert int(2 * BOX / call_step + 1) == n_pm
+    return {"R_mas": float(R), "pmoired_step_mas": 2 * BOX / (n_pm - 1), "pmoired_call_step_mas": call_step,
+            "pmoired_n": n_pm,
             "virgil_n": int(n_v), "virgil_step_mas": 2 * BOX / (n_v - 1), "virgil_flux_n": int(n_f)}
 
 
