@@ -16,6 +16,8 @@ orbit-aliases = ["virgil-astro[orbits] @ git+https://github.com/benjaminpope/vir
 # one virgil pin for both post-AGB pipelines (gp-polar and the parametric ladder), and virgil-vlti for the PIONIER data layer and noise
 # model (scripts/postagb_noise.py); virgil-vlti is pinned at the merge of its with_night_terms PR (public, #3)
 postagb = ["virgil-astro @ git+https://github.com/benjaminpope/virgil@6fa8afee575059fcb7068db8d526920b858bac1c", "virgil-vlti @ git+https://github.com/benjaminpope/virgil-vlti@caf2d4805433230baaf40ed5bcc18db17053d00a"]
+# The F821 (undefined name) check of tests/test_gate_criteria.py; CI installs it so that the check runs.
+lint = ["ruff==0.12.0"]
 docs = ["mkdocs<2", "mkdocs-material", "zensical>=0.0.62,<0.1"]  # built with Zensical, as virgil is
 
 # The evidence plugin loads whenever the package is installed, so its options
