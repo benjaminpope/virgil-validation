@@ -1,0 +1,129 @@
+"""The ALMA Newton-CG speed-ups on the 64^2 circulant toy (CPU): the on-device CG against the host-numpy one, and the Eisenstat-Walker forcing term against the fixed tolerance
+(same MAP, certified, fewer CG iterations)."""
+
+import jax
+import numpy as np
+import pytest
+
+import virgil_bridge.alma_certify as ac
+import virgil_bridge.alma_optim as ao
+from test_alma_optim_certify import toy
+
+jax.config.update("jax_enable_x64", True)
+
+pytestmark = pytest.mark.validates("virgil_bridge.alma_optim", roots=["self-consistency"], kind="guard")
+
+
+@pytest.fixture(scope="module")
+def problem():
+    obj, _ = toy()
+    f_ref, _ = ao.polish(obj, obj.flat(), rounds=100, cg_tol=1e-9, cg_device=False)
+    return obj, f_ref, ac.Evaluator(obj, reference=f_ref)
+
+
+@pytest.mark.parametrize("gain", [None, 1.3])
+def test_the_device_cg_matches_the_numpy_cg(gain):
+    obj, _ = toy(gain=gain)
+    f = obj.flat() * np.exp(0.3 * np.random.default_rng(5).standard_normal(obj.n))
+    g = obj.value_grad(f)[1]
+    d_host, k_host, ok_host, _ = ao.newton_cg_solve(obj, f, g, 1e-12, 500, device=False)
+    d_dev, k_dev, ok_dev, rel = ao.newton_cg_solve(obj, f, g, 1e-12, 500, device=True)
+    assert ok_host and ok_dev and rel < 1e-12
+    assert abs(k_host - k_dev) <= 1
+    assert np.max(np.abs(d_host - d_dev)) / np.max(np.abs(d_host)) < 1e-10
+
+
+def test_the_device_cg_reports_a_missed_tolerance():
+    obj, _ = toy()
+    f = obj.flat()
+    _, k, ok, rel = ao.newton_cg_solve(obj, f, obj.value_grad(f)[1], 1e-14, 2, device=True)
+    assert k == 2 and not ok and rel > 1e-14
+
+
+def test_the_forcing_term_is_loose_early_and_floored_late():
+    ft = ao.ForcingTerm("ew", floor=1e-3)
+    etas = [ft.next(b) for b in (1.0, 0.9, 0.5, 1e-2, 1e-4, 1e-8, 1e-12)]
+    assert etas[0] == 0.5 and max(etas) <= 0.5 and min(etas) >= 1e-3
+    assert etas[-1] == 1e-3
+    ft = ao.ForcingTerm("ew", floor=1e-3)  # a sharp drop: raw 0.9 * 0.01 = 0.009 is held at the safeguard 0.9 * 0.5^2 = 0.225; at step 3 the safeguard (0.0456) is below 0.1, so off
+    assert [ft.next(b) for b in (1.0, 0.1, 0.01)] == pytest.approx([0.5, 0.225, 0.009])
+    ft = ao.ForcingTerm("ew", floor=1e-3)  # pins gamma, alpha, the safeguard on (0.225 > 0.1) and off (0.0456 <= 0.1), and the floor
+    assert [ft.next(b) for b in (1.0, 0.1, 1e-3)] == pytest.approx([0.5, 0.225, 1e-3])
+    fixed = ao.ForcingTerm("fixed", floor=1e-3)
+    assert {fixed.next(b) for b in (1.0, 1e-4)} == {1e-3}
+    with pytest.raises(ValueError):
+        ao.ForcingTerm("nope")
+
+
+def _run(obj, steps, **opts):
+    return ao.run("newton_cg", obj, obj.flat(), budget_s=60.0, max_steps=steps, **opts)
+
+
+def test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_iterations(problem):
+    obj, f_ref, ev = problem
+    steps = 25
+    old = _run(obj, steps, cg_forcing="fixed", cg_device=False)
+    new = _run(obj, steps, cg_forcing="ew", cg_device=True)
+    for res in (old, new):
+        assert res.capped and res.steps == steps
+        assert np.sqrt(np.mean((res.f - f_ref) ** 2)) / f_ref.max() < 1e-6
+        assert ev.evaluate(res.f)["certified"]
+    assert new.hvps < old.hvps, (new.hvps, old.hvps)
+    print(f"CG iterations over {steps} Newton steps: fixed {old.hvps}, adaptive {new.hvps}")
+
+
+def test_the_old_options_stay_reachable_and_agree_with_the_device_path(problem):
+    obj, f_ref, _ = problem
+    a = _run(obj, 6, cg_forcing="fixed", cg_device=False)
+    b = _run(obj, 6, cg_forcing="fixed", cg_device=True)
+    assert a.hvps == b.hvps
+    assert np.max(np.abs(a.f - b.f) / a.f) < 1e-8
+
+
+class _Negative(ao.CirculantObjective):
+    def hvp(self, v):
+        return -super().hvp(v)
+
+    def hvp_jax(self, v, theta):
+        return -super().hvp_jax(v, theta)
+
+
+def test_non_positive_curvature_fails_the_solve_on_both_paths():
+    base, _ = toy()
+    obj = _Negative(base.shape, base.spectrum, base.r, base.flux, base.weight)
+    f = obj.flat()
+    g = obj.value_grad(f)[1]
+    for device in (False, True):
+        _, k, ok, _ = ao.newton_cg_solve(obj, f, g, 1e-8, 50, device=device)
+        assert not ok and k == 1
+
+
+def test_an_objective_without_hvp_jax_uses_the_host_path():
+    obj, _ = toy()
+
+    class Plain:
+        def __getattr__(self, name):
+            if name == "hvp_jax":
+                raise AttributeError(name)
+            return getattr(obj, name)
+
+    plain = Plain()
+    f = obj.flat()
+    g = obj.value_grad(f)[1]
+    assert not ao._device_cg_ok(plain)
+    assert ao.newton_cg_solve(plain, f, g, 1e-8, 200, device=True)[2]
+
+
+def test_the_device_cg_follows_a_changed_weight(problem):
+    obj, _, _ = problem
+    f = obj.flat()
+    g = obj.value_grad(f)[1]
+    ao.newton_cg_solve(obj, f, g, 1e-10, 200, device=True)  # compile and cache at the old weight
+    w = obj.weight
+    try:
+        obj.weight = 0.5 * w
+        d_host = ao.newton_cg_solve(obj, f, g, 1e-12, 500, device=False)[0]
+        d_dev = ao.newton_cg_solve(obj, f, g, 1e-12, 500, device=True)[0]
+    finally:
+        obj.weight = w
+    assert np.max(np.abs(d_host - d_dev)) / np.max(np.abs(d_host)) < 1e-9

@@ -354,6 +354,10 @@ class VirgilObjective(ao.Objective):
         v, g = self._vg(jnp.asarray(f), jnp.asarray(self.theta))
         return float(v), np.asarray(g, float)
 
+    def hvp_jax(self, v, theta):
+        """The data curvature ``T v`` as a pure jax function (``v``, ``theta`` device arrays), for the on-device CG of ``alma_optim.newton_cg_solve``."""
+        return self._hvp(self._f0, v, theta)
+
     def hvp(self, v):
         import jax.numpy as jnp
 
@@ -478,6 +482,8 @@ def _flux_pixels(values):
 
 
 # G2's tuned options (S2 tuned.json, plan section 4.3): the production optimiser and its runner-up. ``_converge`` uses them unless ``options`` says otherwise.
+# Only S2's raced settings are listed. ``alma_optim.run`` merges ``DEFAULTS[method]`` underneath, which adds the later solver defaults S2 did not race: for ``newton_cg`` an Eisenstat-Walker
+# forcing term floored at ``cg_tol`` (``cg_forcing="ew"``) and CG on the device (``cg_device``); ``lbfgsb_newton`` keeps a fixed tolerance. ``cg_forcing="fixed"``, ``cg_device=False`` reproduce G2's runs.
 TUNED = {"newton_cg": dict(cg_tol=1e-3), "lbfgsb_newton": dict(phase1=0.1, cg_tol=1e-2)}
 
 
