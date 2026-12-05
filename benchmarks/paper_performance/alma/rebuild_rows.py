@@ -3,9 +3,11 @@
 ``run.json``, ``scored.json`` and ``target.json`` are all written before the score phase's ``write_row``, so a run whose row writing failed
 (job 22286010: unknown flag ``target_set_by_budget``) is recovered from its saved run directory:
 
-    python alma/rebuild_rows.py RUN_DIR [--rows-dir DIR]
+    python alma/rebuild_rows.py RUN_DIR [--rows-dir DIR] [--run-id r3 --slurm-job-id N]
 
-``RUN_DIR`` holds ``virgil/`` and ``mpol/`` (each with ``run.json`` and ``scored.json``) and ``target.json``. One row per code is written, as
+``RUN_DIR`` holds ``target.json`` and, per code, ``{code}/run.json`` + ``{code}/scored.json`` (a run directory) or ``imlup_{code}_run.json`` + ``imlup_{code}_scored.json``
+(what ``r3_gpu.sbatch`` copies into a task archive). Old ``run.json`` files carry no run id or Slurm job id: give ``--run-id r3 --slurm-job-id 22286010`` (refused otherwise,
+so a row is never stamped with the wrong run). Both codes named in ``target.json`` must be present. One row per code is written, as
 ``run_imlup.py --score`` does, after the same gates (same problem, a start iterate at t = 0, the same J_start, a ``target.json`` whose J_start is
 theirs). It refuses what it cannot verify: a stale ``scored.json`` entry it cannot tell from the current one, or a snapshot with no score.
 """
@@ -19,7 +21,7 @@ import common  # noqa: E402
 import imlup_lib as lib  # noqa: E402
 
 
-def load_scored(run_dir):
+def load_scored(run_dir, scored_path=None):
     """The scored records of one code from its ``scored.json`` cache, sorted by ``t``, one per snapshot file.
 
     ``score_code`` keeps only the entries whose key matches a snapshot file as it is now; a rewritten snapshot leaves its old entry in the cache.
@@ -29,7 +31,7 @@ def load_scored(run_dir):
     from run_imlup import snapshot_files, snapshot_key
 
     run_dir = Path(run_dir)
-    cache = lib.read_json(run_dir / "scored.json")
+    cache = lib.read_json(scored_path or run_dir / "scored.json")
     snaps = snapshot_files(run_dir)
     if snaps:
         recs = []
@@ -60,29 +62,50 @@ def check_gates(problem, runs, scored, target):
     j0 = [scored[c][0]["J"] for c in codes]
     if max(j0) - min(j0) > 1e-6 * abs(max(j0)):
         raise SystemExit(f"the two codes did not start from the same image (J_start {j0})")
+    for c in codes:
+        want = target.get("converged", {}).get(c)
+        if want is not None and abs(lib.converged_objective(scored[c]) - want) > 1e-9 * abs(want):
+            raise SystemExit(f"{c}: converged objective of the scored records {lib.converged_objective(scored[c])} is not target.json's {want}: stale or foreign scores")
     if abs(target["j_start"] - j0[0]) > 1e-6 * abs(j0[0]):
         raise SystemExit(f"target.json J_start {target['j_start']} is not the scored J at t = 0 ({j0[0]}): a target.json from another run?")
 
 
-def rebuild(out, rows_dir=None):
+def _paths(out, c):
+    """(run.json, scored.json) of code ``c``: ``out/{c}/`` (a run directory) or ``out/imlup_{c}_*.json`` (a task archive), else None."""
+    for run, sc in ((out / c / "run.json", out / c / "scored.json"), (out / f"imlup_{c}_run.json", out / f"imlup_{c}_scored.json")):
+        if run.exists() and sc.exists():
+            return run, sc
+    return None
+
+
+def rebuild(out, rows_dir=None, *, run_id=None, slurm_job_id=None):
     from run_imlup import row_for
 
     out = Path(out)
-    codes = [c for c in ("virgil", "mpol") if (out / c / "run.json").exists() and (out / c / "scored.json").exists()]
-    if not codes or not (out / "target.json").exists():
-        raise SystemExit(f"{out}: needs target.json and, per code, run.json and scored.json (found codes: {codes})")
+    if not (out / "target.json").exists():
+        raise SystemExit(f"{out}: no target.json")
     target = lib.read_json(out / "target.json")
-    runs = {c: lib.read_json(out / c / "run.json") for c in codes}
-    problem = lib.Problem(**runs[codes[0]]["problem"])
-    scored = {c: load_scored(out / c) for c in codes}
+    want = list(target.get("converged") or ("virgil", "mpol"))
+    paths = {c: _paths(out, c) for c in want}
+    missing = [c for c, p in paths.items() if p is None]
+    if missing:
+        raise SystemExit(f"{out}: target.json names {want} but {missing} lack run.json + scored.json (run directory or imlup_CODE_*.json layout)")
+    runs = {c: lib.read_json(paths[c][0]) for c in want}
+    for c, r in runs.items():
+        if not ((run_id or r.get("run_id")) and (slurm_job_id or r.get("slurm_job_id"))):
+            raise SystemExit(f"{c}: run.json carries no run_id / slurm_job_id: pass --run-id (e.g. r3) and --slurm-job-id (e.g. 22286010) so the rows are not stamped with another run")
+    problem = lib.Problem(**runs[want[0]]["problem"])
+    scored = {c: load_scored(paths[c][0].parent, paths[c][1]) for c in want}
     check_gates(problem, runs, scored, target)
-    return [common.write_row(row_for(c, runs[c], scored[c], target, problem), out_dir=rows_dir) for c in codes]
+    return [common.write_row(row_for(c, runs[c], scored[c], target, problem, run_id=run_id, slurm_job_id=slurm_job_id), out_dir=rows_dir) for c in want]
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("run_dir")
     ap.add_argument("--rows-dir")
+    ap.add_argument("--run-id", help="the timed run's id, e.g. r3 (needed when run.json predates the field)")
+    ap.add_argument("--slurm-job-id", help="the timed run's Slurm job id, e.g. 22286010")
     a = ap.parse_args()
-    for p in rebuild(a.run_dir, a.rows_dir):
+    for p in rebuild(a.run_dir, a.rows_dir, run_id=a.run_id, slurm_job_id=a.slurm_job_id):
         print(p)

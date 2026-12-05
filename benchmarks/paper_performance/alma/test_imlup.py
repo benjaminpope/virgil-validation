@@ -311,14 +311,15 @@ def test_every_flag_a_task_emits_is_allowed():
     import re
 
     found = set()
-    for p in common.ROOT.joinpath("benchmarks", "paper_performance").rglob("*.py"):
+    base = common.ROOT.joinpath("benchmarks", "paper_performance")
+    for p in [*base.rglob("*.py"), *base.rglob("*.jl")]:
         if "tests" in p.parts or p.name.startswith("test_"):
             continue
         for line in p.read_text().splitlines():
             if re.search(r'(?<![\w\]"])flags\s*(\+?=|\.append|\.extend)|"flags"\s*:|\["flags"\]\.append', line) and "XLA" not in line:
                 found.update(a or b for a, b in re.findall(r'(?<![\w\])])\["(\w+)"\]|\.append\("(\w+)"\)', line))
     found -= {"flags"}
-    assert {"single_run", "target_set_by_budget", "target_invalid", "noisy"} <= found, found
+    assert {"single_run", "mem_children_not_summed", "likelihood_mismatch", "warm_recompiled", "threads_not_held", "target_set_by_budget", "target_invalid", "noisy"} <= found, found
     assert found <= set(common.FLAGS), found - set(common.FLAGS)
 
 
@@ -334,7 +335,7 @@ def _saved_run(tmp_path, *, files=True, j_start=100.0):
     lib.write_json(out / "target.json", t)
     for c in ("virgil", "mpol"):
         (out / c).mkdir()
-        r = dict(_run_json(c), problem=dataclasses.asdict(lib.Problem(npix=32, pixel_mas=5.0, lam_m=1e-9, n_vis=1000)), optimiser_name="newton_cg", options={}, versions={}, max_time=900, snap_every=5.0,
+        r = dict(_run_json(c), run_id="r3", slurm_job_id="22286010", problem=dataclasses.asdict(lib.Problem(npix=32, pixel_mas=5.0, lam_m=1e-9, n_vis=1000)), optimiser_name="newton_cg", options={}, versions={}, max_time=900, snap_every=5.0,
                  reason="budget", wall_s=100.0)
         lib.write_json(out / c / "run.json", r)
         cache = {f"snaps/snap_{i}.npz@1:1": dict(x, t=float(x["t"]), file=f"snaps/snap_{i}.npz")
@@ -351,6 +352,7 @@ def test_rebuild_rows_from_a_saved_run_directory(tmp_path):
     assert len(paths) == 2
     row = json.loads(paths[0].read_text())
     assert row["t_warm"] == [100.0] and "target_set_by_budget" in row["flags"] and common.validate_row(row) == []
+    assert row["settings"]["run"] == "r3" and row["settings"]["slurm_job_id"] == "22286010"      # the timed run's, not this process's environment
 
 
 def test_rebuild_refuses_a_target_from_another_run(tmp_path):
@@ -411,3 +413,41 @@ def test_rebuild_with_snapshots_takes_the_entry_matching_the_file(tmp_path):
     (out / "virgil" / "snaps" / "snap_3.npz").write_bytes(b"xx")      # a snapshot rewritten after scoring: no entry any more
     with pytest.raises(SystemExit, match="no entry"):
         rebuild_rows.load_scored(out / "virgil")
+
+
+def _flatten(out):
+    """The task archive ``r3_gpu.sbatch`` saves: ``imlup_{code}_{run,scored}.json`` beside ``target.json`` (the run directories are wiped), and run.json without run ids."""
+    for c in ("virgil", "mpol"):
+        r = lib.read_json(out / c / "run.json")
+        r.pop("run_id"), r.pop("slurm_job_id")
+        lib.write_json(out / f"imlup_{c}_run.json", r)
+        (out / c / "scored.json").rename(out / f"imlup_{c}_scored.json")
+        (out / c / "run.json").unlink()
+        (out / c).rmdir()
+
+
+def test_rebuild_from_the_task_archive_layout_needs_and_stamps_the_run_ids(tmp_path):
+    import rebuild_rows
+
+    out = _saved_run(tmp_path)
+    _flatten(out)
+    with pytest.raises(SystemExit, match="--run-id"):
+        rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+    paths = rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows", run_id="r3", slurm_job_id="22286010")
+    rows = [json.loads(p.read_text()) for p in paths]
+    assert {r["code"] for r in rows} == {"virgil", "mpol"} and all(r["settings"]["run"] == "r3" and r["settings"]["slurm_job_id"] == "22286010" for r in rows)
+
+
+def test_rebuild_refuses_a_missing_code_and_foreign_scores(tmp_path):
+    import rebuild_rows
+
+    out = _saved_run(tmp_path)
+    (out / "mpol" / "scored.json").rename(out / "mpol" / "scored.bak")
+    with pytest.raises(SystemExit, match="lack run.json"):
+        rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+    out2 = _saved_run(tmp_path / "b")
+    t = lib.read_json(out2 / "target.json")
+    t["converged"]["virgil"] = 5.0
+    lib.write_json(out2 / "target.json", t)
+    with pytest.raises(SystemExit, match="converged objective"):
+        rebuild_rows.rebuild(out2, rows_dir=tmp_path / "rows")
