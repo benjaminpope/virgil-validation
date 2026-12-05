@@ -45,6 +45,8 @@ def test_the_forcing_term_is_loose_early_and_floored_late():
     etas = [ft.next(b) for b in (1.0, 0.9, 0.5, 1e-2, 1e-4, 1e-8, 1e-12)]
     assert etas[0] == 0.5 and max(etas) <= 0.5 and min(etas) >= 1e-3
     assert etas[-1] == 1e-3
+    ft = ao.ForcingTerm("ew", floor=1e-3)  # a sharp drop: raw 0.9 * 0.01 = 0.009 is held at the safeguard 0.9 * 0.5^2 = 0.225; at step 3 the safeguard (0.0456) is below 0.1, so off
+    assert [ft.next(b) for b in (1.0, 0.1, 0.01)] == pytest.approx([0.5, 0.225, 0.009])
     fixed = ao.ForcingTerm("fixed", floor=1e-3)
     assert {fixed.next(b) for b in (1.0, 1e-4)} == {1e-3}
     with pytest.raises(ValueError):
@@ -74,3 +76,52 @@ def test_the_old_options_stay_reachable_and_agree_with_the_device_path(problem):
     b = _run(obj, 6, cg_forcing="fixed", cg_device=True)
     assert a.hvps == b.hvps
     assert np.max(np.abs(a.f - b.f) / a.f) < 1e-8
+
+
+class _Negative(ao.CirculantObjective):
+    def hvp(self, v):
+        return -super().hvp(v)
+
+    def hvp_jax(self, v, theta):
+        return -super().hvp_jax(v, theta)
+
+
+def test_non_positive_curvature_fails_the_solve_on_both_paths():
+    base, _ = toy()
+    obj = _Negative(base.shape, base.spectrum, base.r, base.flux, base.weight)
+    f = obj.flat()
+    g = obj.value_grad(f)[1]
+    for device in (False, True):
+        _, k, ok, _ = ao.newton_cg_solve(obj, f, g, 1e-8, 50, device=device)
+        assert not ok and k == 1
+
+
+def test_an_objective_without_hvp_jax_uses_the_host_path():
+    obj, _ = toy()
+
+    class Plain:
+        def __getattr__(self, name):
+            if name == "hvp_jax":
+                raise AttributeError(name)
+            return getattr(obj, name)
+
+    plain = Plain()
+    f = obj.flat()
+    g = obj.value_grad(f)[1]
+    assert not ao._device_cg_ok(plain)
+    assert ao.newton_cg_solve(plain, f, g, 1e-8, 200, device=True)[2]
+
+
+def test_the_device_cg_follows_a_changed_weight(problem):
+    obj, _, _ = problem
+    f = obj.flat()
+    g = obj.value_grad(f)[1]
+    ao.newton_cg_solve(obj, f, g, 1e-10, 200, device=True)  # compile and cache at the old weight
+    w = obj.weight
+    try:
+        obj.weight = 0.5 * w
+        d_host = ao.newton_cg_solve(obj, f, g, 1e-12, 500, device=False)[0]
+        d_dev = ao.newton_cg_solve(obj, f, g, 1e-12, 500, device=True)[0]
+    finally:
+        obj.weight = w
+    assert np.max(np.abs(d_host - d_dev)) / np.max(np.abs(d_host)) < 1e-9

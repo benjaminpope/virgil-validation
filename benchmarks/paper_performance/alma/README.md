@@ -14,7 +14,7 @@ One objective, both codes (Track A of `scripts/alma_imlup_maxent.py`, `--reg mem
 
 (`lambda_M = 1e-9`; `lam_R` from `virgil_bridge.alma.lam_r`, the weight virgil sees from `lam_f_equivalent`; the benchmark checks the two agree.)
 MPoL minimises it through its own modules (BaseCube softplus, ImageCube, `fourier.NuFFT`, `losses.neg_log_likelihood_avg + lambda_M losses.entropy`) with AdamW,
-lr 1e-2, batches of 40,000, as the IM Lup example does. virgil minimises it with `alma_optim` Newton-CG (`cg_tol` 1e-3, G2's winner, now with an Eisenstat-Walker forcing term floored at `cg_tol` and CG on the device, neither raced in S2: `alma_certify.TUNED`;
+lr 1e-2, batches of 40,000, as the IM Lup example does. virgil minimises it with `alma_optim` Newton-CG (`cg_tol` 1e-3, G2's winner, `alma_certify.TUNED`, plus the later solver defaults S2 did not race: an Eisenstat-Walker forcing term floored at `cg_tol` and CG on the device;
 `--optimiser lbfgsb_newton` is the runner-up) on its Toeplitz chi^2, in Skilling's form with the default image `p dx^2/e`, which is MPoL's entropy up to the constant `n q` (checked in the tests).
 
 Caveat: #177's MPoL run was config R (30 mas blur, free nuisances), not this objective, so its 21,728 s is not a number for this comparison. Track A is the

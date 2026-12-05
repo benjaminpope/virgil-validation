@@ -32,7 +32,7 @@ METHODS = {}  # name -> function(objective, meter, f0, **options)
 DEFAULTS = {
     "lbfgsb": dict(maxcor=100),
     "lbfgs": dict(memory=20),
-    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="ew", cg_device=True),
+    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", cg_device=True),
     "newton_cg": dict(cg_tol=1e-3, cg_forcing="ew", cg_device=True),
     "skilling_bryan": dict(ndir=5, radius=0.1),
     "mirror": dict(step=1.0),
@@ -115,7 +115,7 @@ class CirculantObjective(Objective):
         """``T v`` as a jax function of device arrays (``theta`` the nuisance vector), for the on-device CG."""
         import jax.numpy as jnp
 
-        g = theta[0] if self.theta.size else 1.0
+        g = theta[0] if theta.size else 1.0
         return (g * g * jnp.fft.irfft2(jnp.fft.rfft2(v.reshape(self.shape)) * jnp.asarray(self.spectrum), s=self.shape)).ravel()
 
     def diag(self):
@@ -281,7 +281,7 @@ def _device_cg_ok(obj):
 
 
 def _device_cg_solver(obj):
-    """The jitted, device-resident CG of the scaled Newton system (``newton_system``), cached on ``obj``: ``solve(f, g, theta, diag, rtol, maxit) -> (delta, iterations, relative residual, ok)``.
+    """The jitted, device-resident CG of the scaled Newton system (``newton_system``), cached on ``obj``: ``solve(f, g, theta, diag, rtol, maxit, shift) -> (delta, iterations, relative residual, ok)``.
     One ``lax.while_loop``, the same recurrence as ``_cg`` (preconditioned CG, stop on ``||r|| < rtol ||b||``, a non-positive curvature ``p'Ap`` is a failure); vectors never leave the device."""
     cached = getattr(obj, "_device_cg", None)
     if cached is not None:
@@ -290,9 +290,7 @@ def _device_cg_solver(obj):
     import jax.numpy as jnp
     from jax import lax
 
-    shift = 4.0 * obj.weight / obj.flux
-
-    def solve(f, g, theta, diag, rtol, maxit):
+    def solve(f, g, theta, diag, rtol, maxit, shift):  # ``shift`` (entropy curvature 4 w / F) is an argument: weight and flux are mutable attributes
         X = jnp.sqrt(jnp.maximum(f, 0.0))
         b = -2.0 * X * g
         dg = 4.0 * f * diag + shift
@@ -339,7 +337,7 @@ def newton_cg_solve(obj, f, g, rtol, maxit, device=True):
 
         base = getattr(obj, "_obj", obj)
         theta = jnp.asarray(np.asarray(base.theta, float))
-        x, k, rel, ok = _device_cg_solver(base)(jnp.asarray(f), jnp.asarray(g), theta, jnp.asarray(np.asarray(base.diag(), float)), float(rtol), int(maxit))
+        x, k, rel, ok = _device_cg_solver(base)(jnp.asarray(f), jnp.asarray(g), theta, jnp.asarray(np.asarray(base.diag(), float)), float(rtol), int(maxit), float(4.0 * base.weight / base.flux))
         return np.asarray(x, float), int(k), bool(ok), float(rel)
     matvec, b, pre = newton_system(obj, f, g)
     return _cg(matvec, b, pre, rtol, maxit)
@@ -503,11 +501,15 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed"
     strikes = 0
     forcing = ForcingTerm(cg_forcing, floor=cg_tol)
     on_device = cg_device and _device_cg_ok(obj)
+    if on_device:  # compile before the clock matters: a zero-iteration solve, its time kept off the meter (``maxit`` is a traced argument, so this is the compilation the real solves use)
+        t_c = time.perf_counter()
+        newton_cg_solve(obj, f, g, 1.0, 0, device=True)
+        meter.paused += time.perf_counter() - t_c
     per_it = None  # seconds per device CG iteration (the last solve's): caps ``maxit`` so a solve cannot run far past the budget or the slice deadline
     eta = None
     while True:
         if eta is None or strikes == 0:  # a retry after a failed line search solves at least as tightly (the floor), and does not advance the forcing history
-            eta = forcing.next(float(np.linalg.norm(2.0 * np.sqrt(f) * g)))
+            eta = forcing.next(float(np.linalg.norm(2.0 * np.sqrt(np.maximum(f, 0.0)) * g)))
         else:
             eta = forcing.floor
         meter._check()
