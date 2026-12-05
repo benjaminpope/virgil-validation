@@ -502,12 +502,24 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed"
     J, g = meter.vg(f)
     strikes = 0
     forcing = ForcingTerm(cg_forcing, floor=cg_tol)
+    on_device = cg_device and _device_cg_ok(obj)
+    per_it = None  # seconds per device CG iteration (the last solve's): caps ``maxit`` so a solve cannot run far past the budget or the slice deadline
+    eta = None
     while True:
-        eta = forcing.next(float(np.linalg.norm(2.0 * np.sqrt(f) * g)))
+        if eta is None or strikes == 0:  # a retry after a failed line search solves at least as tightly (the floor), and does not advance the forcing history
+            eta = forcing.next(float(np.linalg.norm(2.0 * np.sqrt(f) * g)))
+        else:
+            eta = forcing.floor
         meter._check()
-        delta, nit, _, _ = newton_cg_solve(obj, f, g, eta, cg_maxit, device=cg_device)
-        if cg_device and _device_cg_ok(obj):
+        maxit = cg_maxit
+        if on_device and per_it:
+            limit = meter.budget_s if meter.deadline is None else min(meter.budget_s, meter.deadline)
+            maxit = int(min(cg_maxit, max(1, (limit - meter.elapsed()) / per_it)))
+        t_cg = time.perf_counter()
+        delta, nit, _, _ = newton_cg_solve(obj, f, g, eta, maxit, device=cg_device)
+        if on_device:
             meter.hvps += nit  # the host path counts its products through ``meter.hvp``
+            per_it = (time.perf_counter() - t_cg) / max(nit, 1)
         df = 2.0 * np.sqrt(f) * delta
         if g @ df >= 0:
             df = -f * g / np.maximum(np.max(np.abs(f * g)), TINY) * np.min(f)  # steepest entropy-metric step as a fallback
@@ -880,9 +892,9 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
     return RunResult(name, meter.last, reason, meter.elapsed(), meter.grads, meter.hvps, meter.geq, meter.steps, opts, meter.snaps, meter.trace, np.asarray(obj.theta, float).copy())
 
 
-def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None, cg_device=True):
+def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None, cg_device=False):
     """Newton-CG to a tight tolerance with no budget (the reference's polish): in flux coordinates, fraction-to-boundary, Armijo; returns the polished flux and the iterations used.
-    ``decrement_tol`` (default None: off) stops once the Newton decrement of the step, ``-1/2 g.df``, is below it: the certificate's own statistic (``alma_certify.newton_decrement``).
+    ``cg_device`` (default False: the host path, so the reference solves do not share the optimiser's new code path) runs the CG on the device. ``decrement_tol`` (default None: off) stops once the Newton decrement of the step, ``-1/2 g.df``, is below it: the certificate's own statistic (``alma_certify.newton_decrement``).
     Without it the usual way out is the cap ``rounds``: the relative-step test below needs 1e-13, which a 1028^2 problem rarely reaches."""
     ob = obj
     f = np.array(f, float)

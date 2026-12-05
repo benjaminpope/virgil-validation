@@ -482,9 +482,9 @@ def _flux_pixels(values):
 
 
 # G2's tuned options (S2 tuned.json, plan section 4.3): the production optimiser and its runner-up. ``_converge`` uses them unless ``options`` says otherwise.
-# ``cg_tol`` is the floor of the Eisenstat-Walker forcing term (``cg_forcing="ew"``, ``alma_optim.ForcingTerm``), so the final steps are as tight as the old fixed tolerance;
-# ``cg_forcing="fixed"``, ``cg_device=False`` reproduce the earlier runs.
-TUNED = {"newton_cg": dict(cg_tol=1e-3, cg_forcing="ew", cg_device=True), "lbfgsb_newton": dict(phase1=0.1, cg_tol=1e-2, cg_forcing="ew", cg_device=True)}
+# They now depart from S2 for ``newton_cg``: ``cg_tol`` is the floor of an Eisenstat-Walker forcing term (``cg_forcing="ew"``, ``alma_optim.ForcingTerm``; S2 raced a fixed 1e-3) and the CG runs
+# on the device (``cg_device``). Neither was raced in S2; the final steps are as tight as G2's. ``lbfgsb_newton`` keeps S2's fixed 1e-2. ``cg_forcing="fixed"``, ``cg_device=False`` reproduce G2's runs.
+TUNED = {"newton_cg": dict(cg_tol=1e-3, cg_forcing="ew", cg_device=True), "lbfgsb_newton": dict(phase1=0.1, cg_tol=1e-2, cg_forcing="fixed", cg_device=True)}
 
 
 def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s, options=None, on_slice=None):
