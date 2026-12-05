@@ -241,6 +241,7 @@ def make_target(converged: dict, j_start: float, *, tol_frac=1e-3, tol_abs=0.0, 
     return out
 
 
+EMITTED_FLAGS = ("single_run", "target_set_by_budget", "target_invalid")      # every flag build_row can emit; main() checks them against common.FLAGS at the start of a run
 BUDGET_TAIL = 0.1                     # the worse code's best iterate in the last 10 % of its run: still descending when the budget ended
 TOL_FRACS = (1e-2, 1e-3, 1e-4)        # the declared tolerances the sensitivity of the time to target is reported at
 

@@ -432,14 +432,19 @@ def snapshot_files(run_dir):
     return sorted(Path(run_dir, "snaps").rglob("snap*.npz"))
 
 
+def snapshot_key(run_dir, p):
+    """The ``scored.json`` cache key of snapshot ``p``: a rewritten snapshot (new mtime or size) is scored again under a new key."""
+    st = Path(p).stat()
+    return f"{Path(p).relative_to(run_dir)}@{st.st_mtime_ns}:{st.st_size}"
+
+
 def score_code(scorer, run_dir, *, log=say):
     """Score every snapshot of one code (cached per file in ``scored.json``); records sorted by ``t``."""
     cache_path = Path(run_dir) / "scored.json"
     cache = lib.read_json(cache_path) if cache_path.exists() else {}
     recs = []
     for p in snapshot_files(run_dir):
-        st = p.stat()
-        key = f"{p.relative_to(run_dir)}@{st.st_mtime_ns}:{st.st_size}"     # a rewritten snapshot is scored again
+        key = snapshot_key(run_dir, p)
         if key not in cache:
             z = np.load(p)
             cache[key] = dict(scorer(z["f"]), t=float(z["t"]), steps=int(z["steps"]), geq=(int(z["geq"]) if "geq" in z else None), file=str(p.relative_to(run_dir)))
@@ -572,6 +577,9 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    unknown = sorted(set(lib.EMITTED_FLAGS) - set(common.FLAGS))
+    if unknown:                                  # fail now, not after hours of GPU time in write_row (job 22286010)
+        raise SystemExit(f"flags {unknown} emitted by imlup_lib.build_row are not in common.FLAGS")
     if args.score:
         return cmd_score(args)
     if not args.code:

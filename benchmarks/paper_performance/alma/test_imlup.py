@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import sys
@@ -306,37 +307,107 @@ def test_im_lup_row_with_invalid_target_flag_is_written(tmp_path):
 
 
 def test_every_flag_a_task_emits_is_allowed():
-    """Scan the task sources for literal flags (``flags.append("x")``, ``flags=[...]``, ``["x"] if ...``) and check each is in ``common.FLAGS``."""
+    """Scan the task sources (``common.py`` too) for literal flags: ``flags = [...]``, ``flags=...``, ``flags += ...``, ``flags.append(...)``, ``.extend``, ``"flags": [...]``."""
     import re
 
     found = set()
     for p in common.ROOT.joinpath("benchmarks", "paper_performance").rglob("*.py"):
-        if "tests" in p.parts or p.name.startswith("test_") or p == Path(common.__file__):
+        if "tests" in p.parts or p.name.startswith("test_"):
             continue
         for line in p.read_text().splitlines():
-            if re.search(r"\bflags(=|\.append)", line) and "XLA" not in line:
-                found.update(re.findall(r'flags\.append\("(\w+)"\)', line))
-                found.update(re.findall(r'(?<![\w\]])\["(\w+)"\]', line))
-    assert {"single_run", "target_set_by_budget", "target_invalid"} <= found
+            if re.search(r'(?<![\w\]"])flags\s*(\+?=|\.append|\.extend)|"flags"\s*:|\["flags"\]\.append', line) and "XLA" not in line:
+                found.update(a or b for a, b in re.findall(r'(?<![\w\])])\["(\w+)"\]|\.append\("(\w+)"\)', line))
+    found -= {"flags"}
+    assert {"single_run", "target_set_by_budget", "target_invalid", "noisy"} <= found, found
     assert found <= set(common.FLAGS), found - set(common.FLAGS)
+
+
+def test_imlup_emitted_flags_are_all_allowed():
+    assert set(lib.EMITTED_FLAGS) <= set(common.FLAGS)
+
+
+def _saved_run(tmp_path, *, files=True, j_start=100.0):
+    out = tmp_path / "run"
+    out.mkdir(parents=True)
+    t = lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=j_start, tol_frac=1e-3)
+    t["set_by_budget"] = True
+    lib.write_json(out / "target.json", t)
+    for c in ("virgil", "mpol"):
+        (out / c).mkdir()
+        r = dict(_run_json(c), problem=dataclasses.asdict(lib.Problem(npix=32, pixel_mas=5.0, lam_m=1e-9, n_vis=1000)), optimiser_name="newton_cg", options={}, versions={}, max_time=900, snap_every=5.0,
+                 reason="budget", wall_s=100.0)
+        lib.write_json(out / c / "run.json", r)
+        cache = {f"snaps/snap_{i}.npz@1:1": dict(x, t=float(x["t"]), file=f"snaps/snap_{i}.npz")
+                 for i, x in enumerate(recs([0, 10, 20, 90, 100], [100.0, 50.0, 30.0, 12.0, 10.0]))}
+        lib.write_json(out / c / "scored.json", cache)
+    return out
 
 
 def test_rebuild_rows_from_a_saved_run_directory(tmp_path):
     """The salvage path: ``run.json`` + ``scored.json`` + ``target.json`` in, the same rows ``--score`` writes out, no GPU."""
     import rebuild_rows
 
-    out = tmp_path / "run"
-    t = lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=100.0, tol_frac=1e-3)
-    t["set_by_budget"] = True
-    out.mkdir()
-    lib.write_json(out / "target.json", t)
-    for c in ("virgil", "mpol"):
-        (out / c).mkdir()
-        r = dict(_run_json(c), problem=dict(npix=32, pixel_mas=5.0, lam_m=1e-9, n_vis=1000), optimiser_name="newton_cg", options={}, versions={}, max_time=900, snap_every=5.0,
-                 reason="budget", wall_s=100.0)
-        lib.write_json(out / c / "run.json", r)
-        lib.write_json(out / c / "scored.json", {f"s{i}": dict(x, t=float(x["t"])) for i, x in enumerate(reversed(recs([0, 10, 20, 90, 100], [100.0, 50.0, 30.0, 12.0, 10.0])))})
-    paths = rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+    paths = rebuild_rows.rebuild(_saved_run(tmp_path), rows_dir=tmp_path / "rows")
     assert len(paths) == 2
     row = json.loads(paths[0].read_text())
     assert row["t_warm"] == [100.0] and "target_set_by_budget" in row["flags"] and common.validate_row(row) == []
+
+
+def test_rebuild_refuses_a_target_from_another_run(tmp_path):
+    import rebuild_rows
+
+    out = _saved_run(tmp_path)
+    t = lib.read_json(out / "target.json")
+    lib.write_json(out / "target.json", dict(t, j_start=500.0))
+    with pytest.raises(SystemExit, match="another run"):
+        rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+
+
+def test_rebuild_refuses_codes_with_different_start_or_problem(tmp_path):
+    import rebuild_rows
+
+    out = _saved_run(tmp_path)
+    r = lib.read_json(out / "mpol" / "run.json")
+    lib.write_json(out / "mpol" / "run.json", dict(r, problem=dict(r["problem"], npix=64)))
+    with pytest.raises(SystemExit, match="not the same problem"):
+        rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+    out2 = _saved_run(tmp_path / "b")
+    s = lib.read_json(out2 / "mpol" / "scored.json")
+    k = next(iter(s))
+    s[k]["J"] = 90.0
+    lib.write_json(out2 / "mpol" / "scored.json", s)
+    with pytest.raises(SystemExit, match="same image"):
+        rebuild_rows.rebuild(out2, rows_dir=tmp_path / "rows")
+
+
+def test_rebuild_refuses_stale_duplicate_scores_without_snapshots(tmp_path):
+    """A rewritten snapshot leaves its old score in ``scored.json``; with no snapshot to tell them apart the rebuild must not guess."""
+    import rebuild_rows
+
+    out = _saved_run(tmp_path)
+    s = lib.read_json(out / "virgil" / "scored.json")
+    k = "snaps/snap_4.npz@1:1"
+    s["snaps/snap_4.npz@2:1"] = dict(s[k], J=99.0)
+    lib.write_json(out / "virgil" / "scored.json", s)
+    with pytest.raises(SystemExit, match="several entries"):
+        rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+
+
+def test_rebuild_with_snapshots_takes_the_entry_matching_the_file(tmp_path):
+    import rebuild_rows
+
+    out = _saved_run(tmp_path)
+    for c in ("virgil", "mpol"):
+        s = lib.read_json(out / c / "scored.json")
+        new = {}
+        for k, r in s.items():
+            p = out / c / r["file"]
+            p.parent.mkdir(exist_ok=True)
+            p.write_bytes(b"x")
+            new[run.snapshot_key(out / c, p)] = r
+        new["snaps/snap_4.npz@2:1"] = dict(r, J=99.0, t=100.0)       # a stale entry of a rewritten snapshot: its key matches no file
+        lib.write_json(out / c / "scored.json", new)
+    assert [r["J"] for r in rebuild_rows.load_scored(out / "virgil")][-1] == 10.0
+    (out / "virgil" / "snaps" / "snap_3.npz").write_bytes(b"xx")      # a snapshot rewritten after scoring: no entry any more
+    with pytest.raises(SystemExit, match="no entry"):
+        rebuild_rows.load_scored(out / "virgil")
