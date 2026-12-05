@@ -7,7 +7,7 @@ import pytest
 
 import virgil_bridge.alma_certify as ac
 import virgil_bridge.alma_optim as ao
-from test_alma_optim_certify import FLUX, WEIGHT, toy
+from test_alma_optim_certify import toy
 
 jax.config.update("jax_enable_x64", True)
 
