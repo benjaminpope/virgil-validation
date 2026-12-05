@@ -1327,7 +1327,7 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
 
     # Image block KKT certificate converges cleanly, and raw nuisance stationarity holds (< 5e-3)
     # as well as relative stationarity against nominal calibration (g = 1, flat pixels): grad_rel < NUISANCE_TOL.
-    # (The Stage-3 start= bug that inflates staged.kkt['nuisances']['cal.gain']['grad_rel'] is pinned in F29 below.)
+    # (The Stage-3 start= bug that inflates staged.kkt['nuisances']['cal.gain']['grad_rel'] was F29, fixed; see the check below.)
     img_kkt = staged.kkt["images"]["."]
     assert img_kkt["kind"] == "linear"
     assert float(img_kkt["pg_rel"]) < float(vfit.KKT_TOL)
@@ -1365,6 +1365,8 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
     )
     assert abs(float(nuis_kkt["grad_norm"]) - nom_nuis_ref["grad_norm"]) < 1e-11
     assert nom_nuis_ref["grad_rel"] < float(vfit.NUISANCE_TOL)
+    # virgil's own grad_rel is the independent value, not merely below its tolerance (F29, fixed in virgil#793)
+    assert abs(float(nuis_kkt["grad_rel"]) - nom_nuis_ref["grad_rel"]) < 1e-9
 
     # Verify linear constrained values["cal.gain"] AND log-space box metadata in nuisances["cal.gain"]
     linear_gains = np.asarray(staged.values["cal.gain"], dtype=float)
@@ -1397,21 +1399,14 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
     "virgil.radio.fit_staged_nuisances",
     "virgil.radio.StagedFit",
     roots=["mathematics"],
-    kind="finding",
     headline="nuisance_grad_rel",
     tier="B",
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "F29: fit_staged_nuisances passes Stage 2's already-minimized calibration "
-        "nuisances instead of nominal calibration (g = 1) as start= to Stage 3's "
-        "kkt_report, inflating nuisance grad_rel >> NUISANCE_TOL and forcing "
-        "kkt['converged'] = False at a stationary joint solution."
-    ),
-)
 def test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum():
+    """F29, fixed in virgil#793 (a2072ac and 03d87c79, merge 6120d9c8): Stage 3's ``kkt_report`` takes the staged fit's initial image with nominal
+    calibration (g = 1) as ``start=``, not Stage 2's already-minimized nuisances, so the nuisance ``grad_rel`` is
+    ~1e-7 < NUISANCE_TOL at a stationary joint solution (it was 1.10 and ``converged`` False). The gain gradient is
+    not trivially zero (injected gains 1.18 / 0.84 are fitted, so ``grad_rel`` is a small positive number)."""
     rng = np.random.default_rng(121)
     n, scale = 6, 35.0
     shape = ref.gaussian_blob_ref(n, scale, sigma_mas=45.0, dra=10.0, ddec=-8.0)
@@ -1456,7 +1451,7 @@ def test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum():
     )
     nuis_grad_rel = float(staged.kkt["nuisances"]["cal.gain"]["grad_rel"])
     record("nuisance_grad_rel", nuis_grad_rel)
-    assert nuis_grad_rel < float(vfit.NUISANCE_TOL)
+    assert 0.0 < nuis_grad_rel < float(vfit.NUISANCE_TOL)
     assert staged.kkt["converged"] is True
 
 

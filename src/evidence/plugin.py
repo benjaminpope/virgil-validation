@@ -4,6 +4,7 @@
 import ast
 import collections
 import functools
+import importlib
 import json
 import math
 import os
@@ -50,7 +51,16 @@ def record(name, value):
     return value
 
 
-def stamp_campaign(summary):
+def _has_attribute(dotted):
+    """Whether the dotted path (``package.module.name``) imports in the installed environment."""
+    module, _, name = dotted.rpartition(".")
+    try:
+        return hasattr(importlib.import_module(module), name)
+    except ImportError:
+        return False
+
+
+def stamp_campaign(summary, requires=None):
     """For a test that reads a campaign summary (``trust/campaigns/*.json``): put the commits the summary was made at
     into the test's evidence record, as ``virgil_commit`` and ``criteria_commit``. The Trust page reads a test's
     ``virgil_commit`` in preference to its run's, so a campaign measured on one virgil commit is shown at that commit
@@ -58,7 +68,14 @@ def stamp_campaign(summary):
     not gate evidence (AGENTS.md), one without a ``virgil_commit`` cannot be placed, and one whose ``virgil_dirty`` is
     true or missing ran on an edited or unknown virgil tree: all skip. The record also carries ``virgil_dirty: false``,
     which ``scripts/trust.py --strict-provenance`` requires of a stamped record. ``check_evidence_pin.py --release``
-    fails a stamped record at any commit but the release's."""
+    fails a stamped record at any commit but the release's.
+
+    ``requires`` names the dotted attribute of the installed virgil the campaign tests (``"virgil.metrics.ring_features"``).
+    When the installed virgil lacks it the test skips, so a summary made on a newer virgil than the one pinned is not
+    gate evidence for a release that does not ship the feature. The exclusion is keyed to the feature, not to a release
+    name: where the feature exists, a stale summary is stamped with its own commit and fails the release gate."""
+    if requires and not _has_attribute(requires):
+        pytest.skip(f"the installed virgil has no {requires}: this campaign is not evidence for this virgil")
     if not summary.get("criteria_commit"):
         pytest.skip("the committed summary has no criteria_commit (it predates the criteria-commit scheme): "
                     "not gate evidence; rerun the campaign at the release commit")

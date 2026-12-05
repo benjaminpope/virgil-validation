@@ -183,12 +183,14 @@
   title: fit_staged_nuisances passes Stage 2's already-minimized calibration nuisances instead of nominal calibration (g = 1) as start= to Stage 3's kkt_report, inflating nuisance grad_rel >> NUISANCE_TOL and forcing StagedFit.kkt['converged'] = False at a stationary joint solution
   objects: [virgil.radio.fit_staged_nuisances, virgil.radio.StagedFit]
   ruling: virgil
-  referee: mathematics (Stage 3 image KKT converges with pg_rel < KKT_TOL, zero_violation = 0, and kkt_w < KKT_W_TOL, and raw nuisance grad_norm ~ 5.6e-4 has grad_rel ~ 7.6e-4 < NUISANCE_TOL = 1e-3 relative to nominal g = 1, whereas dividing by Stage 2's post-optimization gradient inflates grad_rel to 1.10 >> NUISANCE_TOL)
+  referee: mathematics (Stage 3 image KKT converges with pg_rel < KKT_TOL, zero_violation = 0, and kkt_w < KKT_W_TOL, and raw nuisance grad_norm ~ 5.6e-4 has grad_rel ~ 1e-7 (9.669e-8 at virgil 1ef68e71, matching the independent kkt_nuisance_grad_rel_ref) < NUISANCE_TOL = 1e-3 relative to nominal g = 1, whereas dividing by Stage 2's post-optimization gradient inflates grad_rel to 1.10 >> NUISANCE_TOL)
   kind: bug (Stage 3 kkt_report normalizes nuisance gradients against Stage 2 optimum instead of nominal calibration)
   evidence:
     - tests/test_042_lcurve_ensemble_radio.py::test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard
     - tests/test_042_lcurve_ensemble_radio.py::test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum
-  status: open
+  decision: 'Fixed in virgil#793 (a2072ac and 03d87c79, merge 6120d9c8: the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration). Reproduced on the Air at virgil 1ef68e71 (the frozen RC): the strict xfail XPASSed, so it is flipped to a passing check (grad_rel < NUISANCE_TOL, converged True, and grad_rel > 0 so a hardcoded zero fails). Second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f29.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews): reproduced failing pre-fix at virgil cb459672 (grad_rel 1.27) and passing at 1ef68e71 (9.669e-8), flip not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F30
   title: kkt_report constructs _Objective(..., boxed=True) on LogUniform parameters fitted in flat ln F, adding +1/F so stationary fit() optima retain grad_norm ~ 1/F and fail NUISANCE_TOL from nearby starts
@@ -197,9 +199,10 @@
   referee: mathematics (interior gtol=1e-13 fit() optimum on LogUniform(1e-2, 1.0) satisfies |d(-ln L)/dF| ~ 1.1e-4 in fitted flat ln F, matching Uniform(1e-2, 1.0) where grad_norm = 1.1e-4 and grad_rel = 9.4e-8 < NUISANCE_TOL; kkt_report sets boxed=True, adding -d(ln p)/dF = +1/F = 4.63 so grad_rel = 3.87e-3 > NUISANCE_TOL = 1e-3 and converged = False from a 5% nearby start)
   kind: bug (kkt_report sets boxed=True on flat-coordinate LogUniform parameters, adding +1/F to nuisance gradients at stationary fit() optima)
   evidence:
-    - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate
     - tests/test_042_scenes_starlet_kkt.py::test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start
-  status: open
+  decision: 'Fixed in virgil#750 (210d646: kkt_report boxes the objective only for an L-BFGS-B fit, so a LogUniform nuisance of an lm fit is measured in its fitted coordinate and the +1/F is gone) and virgil#793 (a2072ac: the Uniform mirror bug that 625f9161 left, F35). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/750, https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F31
   title: kkt_report scales LinearImage('sqrt') dark-pixel want_grow deadband by sqrt(f_peak / f_i) > 1000 contrary to its docstring, suppressing >3.8e4x negative flux gradients and certifying converged = True
@@ -210,6 +213,7 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel
     - tests/test_042_scenes_starlet_kkt.py::test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband
+  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02). The sqrt(f_peak/f_i) scaling is deliberate (virgil 64465fb, an x = sqrt(f) rule); diagnostic only, and kkt_report is Provisional. virgil#793 makes the public docstring describe the x-space rule and its blind spot and adds a known issue; the separating rule moves to 0.4.3. The strict xfail stays.'
   status: open
 
 - id: D5
@@ -726,6 +730,7 @@
   evidence:
     - tests/test_gains_algebra.py::test_f26_closure_offsets_scale_penalty_projects_onto_span_of_T
     - tests/test_gains_algebra.py::test_offsets_outside_the_span_of_T_do_not_enter_unscaled_and_pin_scaled
+  decision: 'Ben ruled 2026-12-02 ("Yes, defer (C)"): accepted (definitional) for 0.4.2, revisit in 0.4.3 (virgil#795 parked, #796). Reason: main''s sigma_off is the true marginal std of the raw Delta the penalty rows see, and the effect on fits is <= 2e-4 sigma. The strict xfail stays and the pin test is unchanged.'
   status: open
 
 - id: P13
@@ -779,7 +784,33 @@
     - tests/test_detection_tier_a.py::test_f32_statistics_only_max_snr_queries_raise
     - tests/test_detection_tier_a.py::test_f32_concatenate_refuses_mixed_uncertainty
     - tests/test_detection_tier_a.py::test_injection_recovery_without_uncertainty_matches_independent_grid_search
-  decision: 'raised by Carbon review of vv#282, reproduced here; whether virgil raises or documents the behaviour is for Ben (2026-11-20).'
+  decision: 'Raised by Carbon review of vv#282, reproduced here; Ben ruled fix this (2026-11-20). Fixed in virgil#770 (fa61d957: DetectionMC._scores raises ValueError for max_snr on an uncertainty=False run) and, for the concatenate half, virgil#749 (af60e1a2: uncertainty is in _COMPATIBLE). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/770, https://github.com/benjaminpope/virgil/pull/749]
+
+- id: F35
+  title: kkt_report on an lm fit applies the Uniform prior's value-space bounds to the unconstrained coordinate, so a stationary Uniform nuisance reports grad_norm = |z| + lower (1.35) instead of ~0 and converged = False from a nearby start
+  objects: [virgil.fitting.kkt_report]
+  ruling: virgil
+  referee: 'mathematics (fit() with method=lm on Uniform(1e-2, 1.0) env.flux stops at F = 0.21594; the loss gradient of the unboxed objective in the fitted coordinate z = logit((F - lo)/(hi - lo)) is 7.2e-5, but kkt_report projected z onto the Uniform value-space bounds, so grad_norm = |z| + 0.01)'
+  kind: 'bug (introduced with the F30 fix, virgil 625f9161 / #750: kkt_report boxed only L-BFGS-B fits, but _box still returned Uniform value bounds for the unboxed lm coordinates; before it the objective was always boxed and the Uniform case passed)'
+  evidence:
+    - tests/test_042_scenes_starlet_kkt.py::test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit
+  decision: 'Found on the vv#290 pin bump to virgil main 25394917 (a strict xfail there, called F34 in that PR). Fixed in virgil#793 (a2072ac: _box returns no bounds when the problem is not boxed); verified on virgil release-0.4.2 73f66168, including the 1e-9 chain-rule pin. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/793]
+
+- id: F36
+  title: 'position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter'
+  objects: [virgil.orbit_cells.position_cells]
+  ruling: virgil
+  referee: 'mathematics (the type-II-ML fit_jitter it replaced stayed below 0.08 mas on this scene; the sigma_J-marginalised path recovers 0.367 mas for an injected 0.35 mas but returns NaN with all cells flagged when no scatter is injected, n_is = 400 and 1500; measured at virgil 56d4d98)'
+  kind: 'bug (position_cells(jitter=None) returns CellsResult.jitter = NaN and flags every cell on 7-night circular data with 0.05 mas errors and no extra scatter)'
+  evidence:
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_f36_position_cells_zero_scatter_jitter_is_readable
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_recovers_extra_astrometric_scatter
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit
+  decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail.'
   status: open
 
 - id: F33
