@@ -449,6 +449,16 @@ def score_code(scorer, run_dir, *, log=say):
     return sorted(recs, key=lambda r: r["t"])
 
 
+def row_for(c, run, scored, target, problem):
+    """The row of code ``c`` from its ``run.json`` dict, scored records, ``target.json`` dict and ``Problem``: the score phase's last step, also used by ``alma/rebuild_rows.py``."""
+    return lib.build_row(code=c, size=run.get("size", "full"), run=run, scored=scored, target=target, device=run["device"], provenance=run.get("provenance"),
+                         settings=dict(optimiser=run["optimiser_name"], optimiser_options=run["options"], versions=run["versions"], max_time=run["max_time"],
+                                       snap_every=run["snap_every"], lam_m=problem.lam_m, objective="R = 1/2 chi2 + 2 N lam_M S_M, MPoL entropy (p=1e-4, F_tot=0.253), no kernel",
+                                       start_flux_jy=problem.start_flux, grid=f"{problem.npix}x{problem.npix} at {problem.pixel_mas} mas", nuisances="frozen at nominal",
+                                       weights=("as read" if not problem.shat else f"as read / s_d^2 ({problem.shat})"), evaluator="direct NUFFT eps 1e-12, float64 (virgil)",
+                                       t_cold_def="t_compile + t_warm[0] (t_init separate)", wall_s_run=run["wall_s"], run_reason=run["reason"]))
+
+
 def cmd_score(args):
     out = Path(args.out)
     os.environ.setdefault("JAX_PLATFORMS", "cuda" if args.device == "gpu" else "cpu")
@@ -516,12 +526,7 @@ def cmd_score(args):
     rows_dir = Path(args.rows_dir) if args.rows_dir else None
     for c in codes:
         run = runs[c]
-        row = lib.build_row(code=c, size=run.get("size", "full"), run=run, scored=scored[c], target=target, device=run["device"], provenance=run.get("provenance"),
-                            settings=dict(optimiser=run["optimiser_name"], optimiser_options=run["options"], versions=run["versions"], max_time=run["max_time"],
-                                          snap_every=run["snap_every"], lam_m=problem.lam_m, objective="R = 1/2 chi2 + 2 N lam_M S_M, MPoL entropy (p=1e-4, F_tot=0.253), no kernel",
-                                          start_flux_jy=problem.start_flux, grid=f"{problem.npix}x{problem.npix} at {problem.pixel_mas} mas", nuisances="frozen at nominal",
-                                          weights=("as read" if not problem.shat else f"as read / s_d^2 ({problem.shat})"), evaluator="direct NUFFT eps 1e-12, float64 (virgil)",
-                                          t_cold_def="t_compile + t_warm[0] (t_init separate)", wall_s_run=run["wall_s"], run_reason=run["reason"]))
+        row = row_for(c, run, scored[c], target, problem)
         path = common.write_row(row, out_dir=rows_dir)
         say(f"{c}: {row['status']}  matched {row['accuracy']['matched_objective']}  t_warm {row['t_warm']}  J_reached {row['accuracy']['objective_reached']:.9g}  "
             f"chi2/2N {row['accuracy']['chi2_per_n']}  -> {path}")

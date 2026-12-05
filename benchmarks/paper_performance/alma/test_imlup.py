@@ -284,3 +284,59 @@ def test_fresh_run_dir_clears_snapshots_and_cache(tmp_path):
     (d / "scored.json").write_text("{}")
     lib.fresh_run_dir(d)
     assert list((d / "snaps").iterdir()) == [] and not (d / "scored.json").exists()
+
+
+def _written_budget_row(tmp_path, *, budget, valid=True):
+    scored = recs([0, 10, 20, 90, 100], [100.0, 50.0, 30.0, 12.0, 10.0])
+    t = lib.make_target(dict(virgil=10.0, mpol=10.0 if valid else 100.0), j_start=100.0, tol_frac=1e-3)
+    t["set_by_budget"] = budget
+    row = lib.build_row(code="mpol", size="full", run=_run_json("mpol"), scored=scored, target=t, device="gpu")
+    return row, common.write_row(row, out_dir=tmp_path)
+
+
+def test_im_lup_row_with_budget_flag_passes_validation_and_is_written(tmp_path):
+    """Job 22286010 died after 8 GPU-hours in ``write_row``: ``target_set_by_budget`` was missing from ``common.FLAGS``."""
+    row, path = _written_budget_row(tmp_path, budget=True)
+    assert "target_set_by_budget" in row["flags"] and common.validate_row(row) == [] and path.exists()
+
+
+def test_im_lup_row_with_invalid_target_flag_is_written(tmp_path):
+    row, path = _written_budget_row(tmp_path, budget=False, valid=False)
+    assert "target_invalid" in row["flags"] and common.validate_row(row) == [] and path.exists()
+
+
+def test_every_flag_a_task_emits_is_allowed():
+    """Scan the task sources for literal flags (``flags.append("x")``, ``flags=[...]``, ``["x"] if ...``) and check each is in ``common.FLAGS``."""
+    import re
+
+    found = set()
+    for p in common.ROOT.joinpath("benchmarks", "paper_performance").rglob("*.py"):
+        if "tests" in p.parts or p.name.startswith("test_") or p == Path(common.__file__):
+            continue
+        for line in p.read_text().splitlines():
+            if re.search(r"\bflags(=|\.append)", line) and "XLA" not in line:
+                found.update(re.findall(r'flags\.append\("(\w+)"\)', line))
+                found.update(re.findall(r'(?<![\w\]])\["(\w+)"\]', line))
+    assert {"single_run", "target_set_by_budget", "target_invalid"} <= found
+    assert found <= set(common.FLAGS), found - set(common.FLAGS)
+
+
+def test_rebuild_rows_from_a_saved_run_directory(tmp_path):
+    """The salvage path: ``run.json`` + ``scored.json`` + ``target.json`` in, the same rows ``--score`` writes out, no GPU."""
+    import rebuild_rows
+
+    out = tmp_path / "run"
+    t = lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=100.0, tol_frac=1e-3)
+    t["set_by_budget"] = True
+    out.mkdir()
+    lib.write_json(out / "target.json", t)
+    for c in ("virgil", "mpol"):
+        (out / c).mkdir()
+        r = dict(_run_json(c), problem=dict(npix=32, pixel_mas=5.0, lam_m=1e-9, n_vis=1000), optimiser_name="newton_cg", options={}, versions={}, max_time=900, snap_every=5.0,
+                 reason="budget", wall_s=100.0)
+        lib.write_json(out / c / "run.json", r)
+        lib.write_json(out / c / "scored.json", {f"s{i}": dict(x, t=float(x["t"])) for i, x in enumerate(reversed(recs([0, 10, 20, 90, 100], [100.0, 50.0, 30.0, 12.0, 10.0])))})
+    paths = rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+    assert len(paths) == 2
+    row = json.loads(paths[0].read_text())
+    assert row["t_warm"] == [100.0] and "target_set_by_budget" in row["flags"] and common.validate_row(row) == []
