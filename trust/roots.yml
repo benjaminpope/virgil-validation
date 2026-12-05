@@ -49,8 +49,8 @@ classes:
     why: "End to end, so it tests the joins between parts that unit checks cannot."
     cannot_catch: "Papers can be wrong, and agreement is only as fine as the published errors."
   golden-values:
-    name: Golden values
-    what: "Reference numbers produced by someone else's code and stored here, listed in trust/golden.yml. All golden sources together count as one root."
+    name: Recorded reference values
+    what: "Values recorded from someone else's code, stored here and checked against; listed in trust/golden.yml. All such sources together count as one root."
     why: "The numbers come from another person's implementation, so they are not ours. Each source records which code, version or commit produced them."
     cannot_catch: "They are values, not a method: they cannot be rerun on a new case. They check only the cases that were stored, and a source can be wrong or out of date."
   self-consistency:
@@ -224,8 +224,8 @@ roots:
 
   - id: golden
     class: golden-values
-    what: "Numbers produced by other people's code and stored here (tests mark them `golden:<name>`). Listed in trust/golden.yml: dholakia (GravityDarkenedStar visibilities and ELR11 fluxes, from jax-interferometry commit 70689ed) and visread (MS reading as MPoL's reader sees it, visread 0.0.5). Engine constant `GOLDEN`; not in `ROOTS`."
-    why: "The numbers come from another person's implementation. A golden marker counts only if its source is listed in trust/golden.yml, and every source together counts as one root, because they are values and not an independent method."
+    what: "Values recorded from other people's code and stored here (tests mark them `golden:<name>`). Listed in trust/golden.yml: dholakia (GravityDarkenedStar visibilities and ELR11 fluxes, from jax-interferometry commit 70689ed) and visread (MS reading as MPoL's reader sees it, visread 0.0.5). Engine constant `GOLDEN`; not in `ROOTS`."
+    why: "The numbers come from another person's implementation. A `golden:` marker counts only if its source is listed in trust/golden.yml, and every source together counts as one root, because they are recorded values and not an independent method."
     cannot_catch: "Only the stored cases are checked. A source can be wrong, and nothing is rerun on a new case."
     citation: ""
     url: ""
