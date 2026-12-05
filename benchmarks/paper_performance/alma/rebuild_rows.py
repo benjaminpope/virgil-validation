@@ -68,6 +68,35 @@ def check_gates(problem, runs, scored, target):
             raise SystemExit(f"{c}: converged objective of the scored records {lib.converged_objective(scored[c])} is not target.json's {want}: stale or foreign scores")
     if abs(target["j_start"] - j0[0]) > 1e-6 * abs(j0[0]):
         raise SystemExit(f"target.json J_start {target['j_start']} is not the scored J at t = 0 ({j0[0]}): a target.json from another run?")
+    for c in codes:                                   # a partly written scored.json
+        n = runs[c].get("n_snapshots")
+        if n is not None and len(scored[c]) < n:
+            raise SystemExit(f"{c}: {len(scored[c])} scored records for {n} snapshots: scored.json is incomplete")
+    if target.get("rule") == "worse converged + tol":  # the target is the one these scores give
+        if set(codes) != {"virgil", "mpol"} or set(target.get("converged", ())) != set(codes):
+            raise SystemExit(f"a matched target needs both codes' scores (have {codes}, target.json has {sorted(target.get('converged', ()))})")
+        worst = max(lib.converged_objective(scored[c]) for c in codes)
+        tol = max(float(target["tol_abs"]), float(target["tol_frac"]) * (j0[0] - worst))
+        if abs(target["target"] - (worst + tol)) > 1e-9 * abs(target["target"]) or target["worse_code"] != max(codes, key=lambda c: lib.converged_objective(scored[c])):
+            raise SystemExit(f"target.json target {target['target']} is not worse converged + tol from these scores ({worst + tol}): a target.json from another run?")
+        if (worst < j0[0]) != target.get("valid", True) and target.get("valid", True) is not False:
+            raise SystemExit("target.json is marked valid but the worse code never went below J_start")
+        want_budget = lib.set_by_budget(scored[target["worse_code"]], runs[target["worse_code"]].get("wall_s"))
+        if bool(target.get("set_by_budget")) != want_budget:
+            raise SystemExit(f"target.json set_by_budget {target.get('set_by_budget')} disagrees with the scores ({want_budget})")
+    if "mpol" in codes:                                # the evaluator gate of cmd_score
+        own = runs["mpol"].get("mpol_own_chi2")
+        ec = target.get("evaluator_check")
+        if own:
+            last = max(scored["mpol"], key=lambda r: r["t"])
+            rel = abs(last["chi2_raw"] / own["chi2_raw"] - 1)
+            passed = bool(rel <= (ec or {}).get("tol", 1e-3))
+        else:
+            passed = False
+        if ec is None or bool(ec.get("passed")) != passed:
+            raise SystemExit(f"target.json evaluator_check {ec} disagrees with MPoL's own chi^2 vs the evaluator (passed {passed}): re-score")
+        if not passed and target.get("valid", True):
+            raise SystemExit("the evaluator check failed but target.json is marked valid")
 
 
 def _paths(out, c):

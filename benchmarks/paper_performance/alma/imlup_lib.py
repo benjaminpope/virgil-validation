@@ -300,6 +300,7 @@ def build_row(*, code, size, run, scored, target, device, provenance=None, setti
     )
     if not reached:
         row["settings"]["reached_after_s"] = ttt["t_best"]
+    assert set(row["flags"]) <= set(EMITTED_FLAGS), f"flags {row['flags']} not in EMITTED_FLAGS: add them there and to common.FLAGS"
     return row
 
 

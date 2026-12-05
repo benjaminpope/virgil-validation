@@ -306,19 +306,80 @@ def test_im_lup_row_with_invalid_target_flag_is_written(tmp_path):
     assert "target_invalid" in row["flags"] and common.validate_row(row) == [] and path.exists()
 
 
-def test_every_flag_a_task_emits_is_allowed():
-    """Scan the task sources (``common.py`` too) for literal flags: ``flags = [...]``, ``flags=...``, ``flags += ...``, ``flags.append(...)``, ``.extend``, ``"flags": [...]``."""
-    import re
+def _strings(node):
+    import ast
+
+    """The string elements of list / tuple / set literals in ``node`` (a flag is always written as one), not subscript keys or f-string pieces."""
+    out, stack = set(), [node]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, ast.Compare):          # `task in ("T2", "T3")` is a condition, not a flag list
+            continue
+        if isinstance(n, (ast.List, ast.Tuple, ast.Set)):
+            out |= {e.value for e in n.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+        stack.extend(ast.iter_child_nodes(n))
+    return out
+
+
+def _is_flags(node):
+    import ast
+
+    return (isinstance(node, ast.Name) and node.id == "flags") or (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value == "flags") or (
+        isinstance(node, ast.Attribute) and node.attr == "flags")
+
+
+def py_flag_literals(src):
+    """String literals that go into a flags list in Python source (``ast``): ``flags = ...`` (also tuple targets, ``+=``, annotated), ``flags=`` keyword, ``"flags":`` dict value,
+    ``flags.append / extend / insert`` arguments, and ``return`` values of functions named ``*flag*`` or ``thread_verdict`` (any layout: multi-element, multi-line, either quote)."""
+    import ast
 
     found = set()
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, ast.Assign) and any(_is_flags(t) or (isinstance(t, ast.Tuple) and any(_is_flags(e) for e in t.elts)) for t in n.targets):
+            found |= _strings(n.value)
+        elif isinstance(n, (ast.AugAssign, ast.AnnAssign)) and _is_flags(n.target) and n.value is not None:
+            found |= _strings(n.value)
+        elif isinstance(n, ast.keyword) and n.arg == "flags":
+            found |= _strings(n.value)
+        elif isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values):
+                if isinstance(k, ast.Constant) and k.value == "flags":
+                    found |= _strings(v)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("append", "extend", "insert") and _is_flags(n.func.value):
+            for a in n.args:
+                found |= _strings(a) | ({a.value} if isinstance(a, ast.Constant) and isinstance(a.value, str) else set())
+        elif isinstance(n, ast.FunctionDef) and ("flag" in n.name or n.name == "thread_verdict"):
+            for r in ast.walk(n):
+                if isinstance(r, ast.Return) and r.value is not None:
+                    found |= _strings(r.value)
+    return found
+
+
+def jl_flag_literals(src):
+    import re
+
+    return {s for line in src.splitlines() if re.search(r"\bflags\b", line) for lst in re.findall(r"\[([^\]]*)\]", line) for s in re.findall(r"[\"'](\w+)[\"']", lst)}
+
+
+def test_flag_scanner_catches_every_layout():
+    """Negative controls: the scanner must see flags however they are written."""
+    assert py_flag_literals('flags = ["a", "b"]\n') == {"a", "b"}
+    assert py_flag_literals("flags = []\nflags += ['c']\nflags.extend(['d', 'e'])\nflags.append('f')\n") == {"c", "d", "e", "f"}
+    assert py_flag_literals('held, flags = False, ["g"]\n') == {"g"}
+    assert py_flag_literals('x = dict(flags=["h"] + other)\ny = {"flags": [\n "i",\n "j"]}\nr["flags"].append("k")\n') == {"h", "i", "j", "k"}
+    assert py_flag_literals('def thread_flags(c):\n    return ["l"] if c else []\n') == {"l"}
+    assert jl_flag_literals('flags = cond ? ["m", "n"] : String[]\n') == {"m", "n"}
+
+
+def test_every_flag_a_task_emits_is_allowed():
+    """Every flag literal in the task sources (Python by ``ast``, Julia runners by line) is in ``common.FLAGS``, and the known ones are all found."""
+    found = set()
     base = common.ROOT.joinpath("benchmarks", "paper_performance")
-    for p in [*base.rglob("*.py"), *base.rglob("*.jl")]:
-        if "tests" in p.parts or p.name.startswith("test_"):
-            continue
-        for line in p.read_text().splitlines():
-            if re.search(r'(?<![\w\]"])flags\s*(\+?=|\.append|\.extend)|"flags"\s*:|\["flags"\]\.append', line) and "XLA" not in line:
-                found.update(a or b for a, b in re.findall(r'(?<![\w\])])\["(\w+)"\]|\.append\("(\w+)"\)', line))
-    found -= {"flags"}
+    for p in base.rglob("*.py"):
+        if "tests" not in p.parts and not p.name.startswith("test_"):
+            found |= py_flag_literals(p.read_text())
+    for p in base.rglob("*.jl"):
+        found |= jl_flag_literals(p.read_text())
     assert {"single_run", "mem_children_not_summed", "likelihood_mismatch", "warm_recompiled", "threads_not_held", "target_set_by_budget", "target_invalid", "noisy"} <= found, found
     assert found <= set(common.FLAGS), found - set(common.FLAGS)
 
@@ -327,18 +388,19 @@ def test_imlup_emitted_flags_are_all_allowed():
     assert set(lib.EMITTED_FLAGS) <= set(common.FLAGS)
 
 
-def _saved_run(tmp_path, *, files=True, j_start=100.0):
+def _saved_run(tmp_path, *, j_start=100.0):
     out = tmp_path / "run"
     out.mkdir(parents=True)
     t = lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=j_start, tol_frac=1e-3)
     t["set_by_budget"] = True
+    t["evaluator_check"] = dict(evaluator_chi2=2.0, mpol_chi2=2.0, rel=0.0, tol=1e-3, passed=True)
     lib.write_json(out / "target.json", t)
     for c in ("virgil", "mpol"):
         (out / c).mkdir()
         r = dict(_run_json(c), run_id="r3", slurm_job_id="22286010", problem=dataclasses.asdict(lib.Problem(npix=32, pixel_mas=5.0, lam_m=1e-9, n_vis=1000)), optimiser_name="newton_cg", options={}, versions={}, max_time=900, snap_every=5.0,
-                 reason="budget", wall_s=100.0)
+                 reason="budget", wall_s=100.0, mpol_own_chi2=dict(chi2_raw=2.0), n_snapshots=5)
         lib.write_json(out / c / "run.json", r)
-        cache = {f"snaps/snap_{i}.npz@1:1": dict(x, t=float(x["t"]), file=f"snaps/snap_{i}.npz")
+        cache = {f"snaps/snap_{i}.npz@1:1": dict(x, t=float(x["t"]), chi2_raw=2.0, file=f"snaps/snap_{i}.npz")
                  for i, x in enumerate(recs([0, 10, 20, 90, 100], [100.0, 50.0, 30.0, 12.0, 10.0]))}
         lib.write_json(out / c / "scored.json", cache)
     return out
@@ -451,3 +513,42 @@ def test_rebuild_refuses_a_missing_code_and_foreign_scores(tmp_path):
     lib.write_json(out2 / "target.json", t)
     with pytest.raises(SystemExit, match="converged objective"):
         rebuild_rows.rebuild(out2, rows_dir=tmp_path / "rows")
+
+
+def test_rebuild_refuses_evaluator_gate_mismatches_and_stale_targets(tmp_path):
+    import rebuild_rows
+
+    def tweak(d, fn_target=None, fn_run=None, fn_scored=None):
+        out = _saved_run(tmp_path / d)
+        if fn_target:
+            t = lib.read_json(out / "target.json")
+            fn_target(t)
+            lib.write_json(out / "target.json", t)
+        if fn_run:
+            r = lib.read_json(out / "mpol" / "run.json")
+            fn_run(r)
+            lib.write_json(out / "mpol" / "run.json", r)
+        if fn_scored:
+            s = lib.read_json(out / "mpol" / "scored.json")
+            fn_scored(s)
+            lib.write_json(out / "mpol" / "scored.json", s)
+        return out
+
+    def check(out, match):
+        with pytest.raises(SystemExit, match=match):
+            rebuild_rows.rebuild(out, rows_dir=tmp_path / "rows")
+
+    check(tweak("a", fn_target=lambda t: t.pop("evaluator_check")), "evaluator_check")
+    check(tweak("b", fn_run=lambda r: r.update(mpol_own_chi2=dict(chi2_raw=3.0))), "evaluator_check")           # the evaluator and MPoL disagree, target.json says passed
+    check(tweak("c", fn_target=lambda t: t.update(target=t["target"] * 2)), "another run")
+    check(tweak("d", fn_target=lambda t: t.update(set_by_budget=False)), "set_by_budget")
+    check(tweak("e", fn_run=lambda r: r.update(n_snapshots=9)), "incomplete")
+    check(tweak("f", fn_target=lambda t: t.update(converged={"virgil": 10.0})), "both codes")
+
+
+def test_build_row_rejects_a_flag_missing_from_emitted_flags(monkeypatch):
+    monkeypatch.setattr(lib, "EMITTED_FLAGS", ("single_run",))
+    t = lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=100.0)
+    t["set_by_budget"] = True
+    with pytest.raises(AssertionError, match="EMITTED_FLAGS"):
+        lib.build_row(code="mpol", size="full", run=_run_json("mpol"), scored=recs([0, 100], [100.0, 10.0]), target=t, device="gpu")
