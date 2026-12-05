@@ -135,12 +135,21 @@ ROUNDTRIP_NOTE = "MPoL round-trip imaginary tolerance relaxed 1e-6 -> 1e-5 (floa
 
 
 def relax_roundtrip_tolerance(tol: float = ROUNDTRIP_IMAG_TOL) -> float:
-    """Raise the default ``thresh`` of ``mpol.images.GaussConvFourier.forward`` (its assertion that the FFT round trip leaves
-    signed max imag below ``thresh``, as MPoL checks it: a large negative imaginary part passes at either tolerance); the assertion and the maths are untouched, only the default argument. Float32 round-off
-    sat 1-4% over 1e-6 and killed HL Tau p6 (22223465) and RU Lup p2 (22212963) late in stage 0. Idempotent. Returns the
+    """Raise the default ``thresh`` of ``mpol.images.GaussConvFourier.forward``: MPoL asserts that the FFT round trip leaves
+    the signed ``max(imag)`` below ``thresh`` (not ``max |imag|``: a large negative imaginary part passes at either
+    tolerance). The assertion and the maths are untouched, only the default argument. The float32 round-off scales as
+    ~eps_32 * max(image), so 1e-5 is 10x headroom in image brightness; HL Tau p6 (22223465) and RU Lup p2 (22212963)
+    aborted at 1.01e-6 and 1.04e-6, the first values past the 1e-6 barrier. Fails loudly if ``forward`` is not
+    ``(self, packed_cube, thresh=1e-6)``, so the one default is never bound to another parameter. Idempotent. Returns the
     tolerance now in force."""
+    import inspect
+
     from mpol.images import GaussConvFourier
 
+    params = list(inspect.signature(GaussConvFourier.forward).parameters.values())
+    ok = [p.name for p in params] == ["self", "packed_cube", "thresh"] and params[2].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD and params[2].default in (1e-6, tol)
+    if not ok:
+        raise RuntimeError(f"GaussConvFourier.forward is {inspect.signature(GaussConvFourier.forward)}, not (self, packed_cube, thresh=1e-6): the round-trip tolerance patch no longer applies")
     GaussConvFourier.forward.__defaults__ = (tol,)
     return GaussConvFourier.forward.__defaults__[0]
 
@@ -271,7 +280,9 @@ def cmd_train(a) -> None:
     layout = json.loads(pathlib.Path(a.layout).read_text())
     script = pathlib.Path(a.script)
     print(f"mpol_target train: {layout['target']}, {layout['n_obs']} EBs, reference EB {layout['ref_obs']}; sgd.py {a.asdf} {' '.join(a.sgd_args)}", flush=True)
-    print(f"mpol_target train: {ROUNDTRIP_NOTE}; thresh now {relax_roundtrip_tolerance()!r}", flush=True)
+    tol = relax_roundtrip_tolerance()
+    print(f"mpol_target train: {ROUNDTRIP_NOTE}; thresh now {tol!r}", flush=True)
+    (pathlib.Path(a.layout).parent / "roundtrip_imag_tol.json").write_text(json.dumps({"thresh": tol, "mpol_default": 1e-6}))
     _run_source(patch_sgd_source(script.read_text(), layout), str(script), [a.asdf, *a.sgd_args])
 
 
@@ -317,13 +328,13 @@ def _load(path):
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def _mpol_version() -> str:
-    from importlib import metadata
-
-    try:
-        return metadata.version("mpol")
-    except metadata.PackageNotFoundError:
-        return "version: see versions.txt"
+def _roundtrip_line(out, obj, exp) -> str:
+    """Deviation 5, only if ``train`` recorded it (a run that predates the relaxation kept MPoL's 1e-6)."""
+    rec = _load(out / "roundtrip_imag_tol.json")
+    if not rec:
+        return "5. Round-trip tolerance: not recorded for this run (it predates the relaxation); MPoL's default `thresh` of 1e-6 applied."
+    ver = (obj or {}).get("mpol_version") or (exp or {}).get("mpol_version") or "unknown"
+    return f"5. {ROUNDTRIP_NOTE}: `GaussConvFourier.forward`'s default `thresh` = {rec['thresh']:g}, applied by `mpol_target train` before `sgd.py` ran; MPoL {ver}."
 
 
 def cmd_summary(a) -> None:
@@ -341,7 +352,7 @@ def cmd_summary(a) -> None:
              f"2. Fixed EB (amplitude and position): {layout['ref_obs']} (virgil's `ref_obs` for this target; the example fixes EB 0)" + ("" if layout["ref_obs"] else " (same as the example)") + ".",
              f"3. Export: visread 0.0.5 shim as p3a, data column `{(ex_meta or {}).get('datacolumn', '?')}` (the example's visread default is corrected_data; this MS has {'' if 'CORRECTED_DATA' in layout['columns'] else 'no '}CORRECTED_DATA).",
              "4. Unchanged from p3a and the example: AdamW, minibatch 40,000, weight decay 0.01 (AdamW's default), lr 1e-2, `--FWHM 0.03`, `--lam-ent 1e-9`, 10 + 10 epochs, entropy `prior_intensity=1e-4, tot_flux=0.253` (IM Lup's flux, hard-coded in `sgd.py`: not this target's), npix 1028, cell 5 mas, `--log-interval 200` (TensorBoard only).",
-             f"5. {ROUNDTRIP_NOTE}: `GaussConvFourier.forward`'s default `thresh`, applied by `mpol_target train` before `sgd.py` runs; MPoL {_mpol_version()}.", "",
+             _roundtrip_line(out, obj, exp), "",
              "## Raw chi^2/N on the quoted weights (s = 1), MPoL's fitted model", "",
              f"N = {n:,} complex visibilities. **Total raw chi^2/N = {obj['chi2_raw_total'] / (2 * n):.4f}** (chi^2 sums two squares per point, so this is chi^2 / 2N).", "",
              "| ddid | EB | N | raw chi^2/N (s = 1) | fitted-s chi^2/N | s_M |", "|---:|---:|---:|---:|---:|---:|"]

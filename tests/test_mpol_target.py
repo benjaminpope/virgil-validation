@@ -180,6 +180,9 @@ def test_summary_reports_every_ddid_the_deviations_and_the_stage_times(tmp_path)
     (tmp_path / "export" / "objective.json").write_text(json.dumps(dict(
         n=400, n_ddid=[100] * n_dd, chi2_raw_per_dof=[3.0] * n_dd, chi2_fit_per_dof=[1.0] * n_dd, chi2_raw_total=2400.0, chi2_fit_total=800.0,
         neg_log_likelihood=-1.0, entropy=2.0, lam_ent=1e-9, objective_R=-3.0, device="cuda", batch=10**6, sparse_matrices=True)))
+    (tmp_path / "roundtrip_imag_tol.json").write_text(json.dumps({"thresh": 1e-5, "mpol_default": 1e-6}))
+    obj_p = tmp_path / "export" / "objective.json"
+    obj_p.write_text(json.dumps({**json.loads(obj_p.read_text()), "mpol_version": "0.3.1"}))
     for i in (0, 1):
         (tmp_path / f"stage{i}.time.json").write_text(json.dumps(dict(stage=i, exit=0, epochs=10, wall_s=100 * (i + 1), wall_s_per_epoch=10.0 * (i + 1), job="1")))
     mt.main(["summary", "--out", str(tmp_path), "--run", "t", "--pins", "vv@abc+mpol-examples@5a7c3f0"])
@@ -189,6 +192,10 @@ def test_summary_reports_every_ddid_the_deviations_and_the_stage_times(tmp_path)
     assert "reference EB" not in text and "Fixed EB (amplitude and position): 0" in text and "same as the example" in text
     assert "treated as one EB" in text and "[0, 1, 2, 3, 4, 5, 6, 7, 8]" in text
     assert "10.0 s/epoch" in text and "20.0 s/epoch" in text and "`data`" in text
+    assert "relaxed 1e-6 -> 1e-5" in text and "`thresh` = 1e-05" in text and "MPoL 0.3.1" in text
+    (tmp_path / "roundtrip_imag_tol.json").unlink()
+    mt.main(["summary", "--out", str(tmp_path), "--run", "t", "--pins", "p"])
+    assert "relaxed" not in (tmp_path / "summary.md").read_text() and "predates the relaxation" in (tmp_path / "summary.md").read_text()
 
 
 @pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
@@ -299,38 +306,35 @@ def test_cross_only_ms_prefers_jobfs_over_tmpdir(tmp_path, monkeypatch):
 
 
 ROUNDTRIP_CODE = textwrap.dedent("""
-    import sys, torch
+    import json, torch
+    from mpol.coordinates import GridCoords
     from mpol.images import GaussConvFourier
     from external_bridge import mpol_target as mt
 
-    class Coords:
-        npix = 4
-
-    layer = GaussConvFourier.__new__(GaussConvFourier)
-    torch.nn.Module.__init__(layer)
-    layer.coords, layer.taper_2D = Coords(), torch.ones(4, 4)
-    cube = torch.zeros(1, 4, 4)
+    layer = GaussConvFourier(GridCoords(cell_size=0.005, npix=8), 0.03, 0.03)  # real layer, float32
+    cube = torch.rand(1, 8, 8)
+    real_ifftn = torch.fft.ifftn
 
     def run(imag):
-        # the round trip leaves a chosen imaginary part
-        torch.fft.ifftn = lambda x, dim=None: torch.complex(torch.zeros(x.shape), torch.full(x.shape, imag))
+        # the round trip leaves a chosen imaginary part; the real part is MPoL's own
+        torch.fft.ifftn = lambda x, dim=None: torch.complex(real_ifftn(x, dim=dim).real, torch.full(x.shape, imag))
         try:
-            layer(cube)
-            return "ok"
+            out = layer(cube)
+            return "ok" if torch.equal(out, real_ifftn(torch.fft.fftn(cube, dim=(1, 2)) * layer.taper_2D, dim=(1, 2)).real) else "wrong real part"
         except AssertionError as e:
             return "raised: " + str(e)
 
     before = run(2e-6)
     assert mt.relax_roundtrip_tolerance() == 1e-5
-    print(before, "|", run(2e-6), "|", run(2e-5))
+    print(json.dumps([before, run(2e-6), run(2e-5)]))
 """)
 
 
 @needs_mpol
-@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="control")
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mpol"], kind="reference")
 def test_roundtrip_tolerance_relaxed():
     """MPoL's round-trip assertion rejects 2e-6 imaginary round-off by default, passes it once relaxed, and still raises above 1e-5."""
     out = subprocess.run([sp.python("mpol"), "-c", ROUNDTRIP_CODE], capture_output=True, text=True, env={**sp._env("mpol"), "PYTHONPATH": str(ROOT / "src")}, cwd=WORKER_DIR)
     assert out.returncode == 0, out.stderr[-2000:]
-    before, after_ok, after_big = (x.strip() for x in out.stdout.strip().split("|"))
+    before, after_ok, after_big = json.loads(out.stdout.strip().splitlines()[-1])
     assert before.startswith("raised") and after_ok == "ok" and after_big.startswith("raised") and "max imaginary value" in after_big
