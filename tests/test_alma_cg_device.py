@@ -47,6 +47,8 @@ def test_the_forcing_term_is_loose_early_and_floored_late():
     assert etas[-1] == 1e-3
     ft = ao.ForcingTerm("ew", floor=1e-3)  # a sharp drop: raw 0.9 * 0.01 = 0.009 is held at the safeguard 0.9 * 0.5^2 = 0.225; at step 3 the safeguard (0.0456) is below 0.1, so off
     assert [ft.next(b) for b in (1.0, 0.1, 0.01)] == pytest.approx([0.5, 0.225, 0.009])
+    ft = ao.ForcingTerm("ew", floor=1e-3)  # pins gamma, alpha, the safeguard on (0.225 > 0.1) and off (0.0456 <= 0.1), and the floor
+    assert [ft.next(b) for b in (1.0, 0.1, 1e-3)] == pytest.approx([0.5, 0.225, 1e-3])
     fixed = ao.ForcingTerm("fixed", floor=1e-3)
     assert {fixed.next(b) for b in (1.0, 1e-4)} == {1e-3}
     with pytest.raises(ValueError):

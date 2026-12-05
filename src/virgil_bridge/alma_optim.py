@@ -337,7 +337,7 @@ def newton_cg_solve(obj, f, g, rtol, maxit, device=True):
 
         base = getattr(obj, "_obj", obj)
         theta = jnp.asarray(np.asarray(base.theta, float))
-        x, k, rel, ok = _device_cg_solver(base)(jnp.asarray(f), jnp.asarray(g), theta, jnp.asarray(np.asarray(base.diag(), float)), float(rtol), int(maxit), float(4.0 * base.weight / base.flux))
+        x, k, rel, ok = _device_cg_solver(base)(jnp.asarray(f, float), jnp.asarray(g, float), theta, jnp.asarray(np.asarray(base.diag(), float)), float(rtol), int(maxit), float(4.0 * base.weight / base.flux))
         return np.asarray(x, float), int(k), bool(ok), float(rel)
     matvec, b, pre = newton_system(obj, f, g)
     return _cg(matvec, b, pre, rtol, maxit)
@@ -502,10 +502,14 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed"
     forcing = ForcingTerm(cg_forcing, floor=cg_tol)
     on_device = cg_device and _device_cg_ok(obj)
     if on_device:  # compile before the clock matters: a zero-iteration solve, its time kept off the meter (``maxit`` is a traced argument, so this is the compilation the real solves use)
-        t_c = time.perf_counter()
+        t_c = meter.clock()
         newton_cg_solve(obj, f, g, 1.0, 0, device=True)
-        meter.paused += time.perf_counter() - t_c
-    per_it = None  # seconds per device CG iteration (the last solve's): caps ``maxit`` so a solve cannot run far past the budget or the slice deadline
+        meter.paused += meter.clock() - t_c
+    base = getattr(obj, "_obj", obj)
+    state = getattr(base, "_cg_state", None)  # the forcing history and the CG speed survive the slice restarts of ``run`` (they live on the objective)
+    if state is not None and state["mode"] == cg_forcing:
+        forcing.eta, forcing.prev = state["eta"], state["prev"]
+    per_it = None if state is None else state["per_it"]  # seconds per device CG iteration (the last solve's): caps ``maxit`` so a solve cannot run far past the budget or the slice deadline
     eta = None
     while True:
         if eta is None or strikes == 0:  # a retry after a failed line search solves at least as tightly (the floor), and does not advance the forcing history
@@ -517,11 +521,15 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed"
         if on_device and per_it:
             limit = meter.budget_s if meter.deadline is None else min(meter.budget_s, meter.deadline)
             maxit = int(min(cg_maxit, max(1, (limit - meter.elapsed()) / per_it)))
-        t_cg = time.perf_counter()
+        t_cg = meter.clock()
         delta, nit, _, _ = newton_cg_solve(obj, f, g, eta, maxit, device=cg_device)
         if on_device:
             meter.hvps += nit  # the host path counts its products through ``meter.hvp``
-            per_it = (time.perf_counter() - t_cg) / max(nit, 1)
+            per_it = (meter.clock() - t_cg) / max(nit, 1)
+        try:
+            base._cg_state = dict(mode=cg_forcing, eta=forcing.eta, prev=forcing.prev, per_it=per_it)
+        except AttributeError:
+            pass
         df = 2.0 * np.sqrt(f) * delta
         if g @ df >= 0:
             df = -f * g / np.maximum(np.max(np.abs(f * g)), TINY) * np.min(f)  # steepest entropy-metric step as a fallback
@@ -564,7 +572,7 @@ def newton_cg(obj, meter, f0, cg_tol=1e-3, cg_forcing="ew", cg_device=True, **_)
     _newton_cg_loop(_CountedHvp(obj, meter), meter, np.array(f0, float), cg_tol=cg_tol, cg_forcing=cg_forcing, cg_device=cg_device)
 
 
-def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="ew", cg_device=True, **_):
+def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", cg_device=True, **_):
     """L-BFGS-B for the fraction ``phase1`` of the budget, then Newton-CG polish in flux coordinates (the first draft's choice)."""
     outer = meter.deadline  # a joint slice's deadline, else None (the whole budget): phase 1 takes ``phase1`` of what is left of it
     start = meter.elapsed()
