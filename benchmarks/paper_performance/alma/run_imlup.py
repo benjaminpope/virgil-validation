@@ -198,7 +198,7 @@ def run_virgil(args, problem, data_dir, out):
     np.savez(d / "snaps" / "snap_start.npz", f=f0, t=0.0, steps=0, geq=0)
     res = ao.run(args.optimiser, obj, f0, budget_s=args.max_time, out=d / "snaps" / "ao", snap_every=args.snap_every, **opts)
     stats = (jax.local_devices()[0].memory_stats() or {}) if args.device == "gpu" else {}
-    run = dict(code="virgil", device=args.device, problem=asdict(problem), n_vis=problem.n_vis, n_param=problem.npix**2, optimiser=f"{args.optimiser} (alma_optim) {opts}",
+    run = dict(code="virgil", run_id=os.environ.get("BENCH_RUN_ID"), slurm_job_id=os.environ.get("SLURM_JOB_ID"), device=args.device, problem=asdict(problem), n_vis=problem.n_vis, n_param=problem.npix**2, optimiser=f"{args.optimiser} (alma_optim) {opts}",
                optimiser_name=args.optimiser, options=opts, t_load=t_load, t_init=t_init, t_cold_steps=t_cold_steps, t_warm_steps=t_warm_steps,
                t_compile=max(0.0, t_cold_steps - t_warm_steps), warmup_steps=steps, wall_s=res.wall, reason=res.reason, steps=res.steps, geq=res.geq, grads=res.grads, hvps=res.hvps,
                n_snapshots=len(res.snapshots), peak_gpu_gb=stats.get("peak_bytes_in_use", float("nan")) / 1e9 if stats else None, gpu=_jax_gpu_name(), max_time=args.max_time,
@@ -349,7 +349,7 @@ def run_mpol(args, problem, data_dir, out):
     stats = torch.cuda.max_memory_allocated() / 1e9 if gpu else None
     gpu_name = torch.cuda.get_device_name(0) if gpu else None
     check_rec = mpol_own_chi2(args, problem, bcube, uu, vv, dat, wt, dev) if args.mpol_check else None
-    run = dict(code="mpol", device=args.device, problem=asdict(problem), n_vis=problem.n_vis, n_param=problem.npix**2, optimiser=OPTIMISER_MPOL, optimiser_name="adamw",
+    run = dict(code="mpol", run_id=os.environ.get("BENCH_RUN_ID"), slurm_job_id=os.environ.get("SLURM_JOB_ID"), device=args.device, problem=asdict(problem), n_vis=problem.n_vis, n_param=problem.npix**2, optimiser=OPTIMISER_MPOL, optimiser_name="adamw",
                options=dict(lr=args.lr, batch=lib.BATCH, weight_decay=0.01, betas=[0.9, 0.999], seed=args.seed, dtype="float32", nufft="torchkbnufft table interpolation"),
                t_load=t_load, t_init=t_init, t_warmup=t_warmup, t_first_step=step_t[0], t_step_median=float(np.median(step_t[1:])), t_compile=t_compile,
                warmup_steps=len(step_t), wall_s=wall, reason="budget", steps=step, epochs=epoch, n_snapshots=len(snaps), peak_gpu_gb=stats, gpu=gpu_name, max_time=args.max_time,
@@ -432,14 +432,19 @@ def snapshot_files(run_dir):
     return sorted(Path(run_dir, "snaps").rglob("snap*.npz"))
 
 
+def snapshot_key(run_dir, p):
+    """The ``scored.json`` cache key of snapshot ``p``: a rewritten snapshot (new mtime or size) is scored again under a new key."""
+    st = Path(p).stat()
+    return f"{Path(p).relative_to(run_dir)}@{st.st_mtime_ns}:{st.st_size}"
+
+
 def score_code(scorer, run_dir, *, log=say):
     """Score every snapshot of one code (cached per file in ``scored.json``); records sorted by ``t``."""
     cache_path = Path(run_dir) / "scored.json"
     cache = lib.read_json(cache_path) if cache_path.exists() else {}
     recs = []
     for p in snapshot_files(run_dir):
-        st = p.stat()
-        key = f"{p.relative_to(run_dir)}@{st.st_mtime_ns}:{st.st_size}"     # a rewritten snapshot is scored again
+        key = snapshot_key(run_dir, p)
         if key not in cache:
             z = np.load(p)
             cache[key] = dict(scorer(z["f"]), t=float(z["t"]), steps=int(z["steps"]), geq=(int(z["geq"]) if "geq" in z else None), file=str(p.relative_to(run_dir)))
@@ -447,6 +452,20 @@ def score_code(scorer, run_dir, *, log=say):
             lib.write_json(cache_path, cache)
         recs.append(cache[key])
     return sorted(recs, key=lambda r: r["t"])
+
+
+def row_for(c, run, scored, target, problem, *, run_id=None, slurm_job_id=None):
+    """The row of code ``c`` from its ``run.json`` dict, scored records, ``target.json`` dict and ``Problem``: the score phase's last step, also used by ``alma/rebuild_rows.py``.
+
+    ``settings["run"]`` and ``["slurm_job_id"]`` are the timed run's (``run.json``'s ``run_id`` / ``slurm_job_id``, or the arguments), not the scoring process's
+    environment; with neither, ``build_row``'s own environment fallback applies (the score phase in the same job)."""
+    ident = {k: v for k, v in (("run", run_id or run.get("run_id")), ("slurm_job_id", slurm_job_id or run.get("slurm_job_id"))) if v}
+    return lib.build_row(code=c, size=run.get("size", "full"), run=run, scored=scored, target=target, device=run["device"], provenance=run.get("provenance"),
+                         settings=dict(optimiser=run["optimiser_name"], optimiser_options=run["options"], versions=run["versions"], max_time=run["max_time"],
+                                       snap_every=run["snap_every"], lam_m=problem.lam_m, objective="R = 1/2 chi2 + 2 N lam_M S_M, MPoL entropy (p=1e-4, F_tot=0.253), no kernel",
+                                       start_flux_jy=problem.start_flux, grid=f"{problem.npix}x{problem.npix} at {problem.pixel_mas} mas", nuisances="frozen at nominal",
+                                       weights=("as read" if not problem.shat else f"as read / s_d^2 ({problem.shat})"), evaluator="direct NUFFT eps 1e-12, float64 (virgil)",
+                                       t_cold_def="t_compile + t_warm[0] (t_init separate)", wall_s_run=run["wall_s"], run_reason=run["reason"], **ident))
 
 
 def cmd_score(args):
@@ -516,12 +535,7 @@ def cmd_score(args):
     rows_dir = Path(args.rows_dir) if args.rows_dir else None
     for c in codes:
         run = runs[c]
-        row = lib.build_row(code=c, size=run.get("size", "full"), run=run, scored=scored[c], target=target, device=run["device"], provenance=run.get("provenance"),
-                            settings=dict(optimiser=run["optimiser_name"], optimiser_options=run["options"], versions=run["versions"], max_time=run["max_time"],
-                                          snap_every=run["snap_every"], lam_m=problem.lam_m, objective="R = 1/2 chi2 + 2 N lam_M S_M, MPoL entropy (p=1e-4, F_tot=0.253), no kernel",
-                                          start_flux_jy=problem.start_flux, grid=f"{problem.npix}x{problem.npix} at {problem.pixel_mas} mas", nuisances="frozen at nominal",
-                                          weights=("as read" if not problem.shat else f"as read / s_d^2 ({problem.shat})"), evaluator="direct NUFFT eps 1e-12, float64 (virgil)",
-                                          t_cold_def="t_compile + t_warm[0] (t_init separate)", wall_s_run=run["wall_s"], run_reason=run["reason"]))
+        row = row_for(c, run, scored[c], target, problem)
         path = common.write_row(row, out_dir=rows_dir)
         say(f"{c}: {row['status']}  matched {row['accuracy']['matched_objective']}  t_warm {row['t_warm']}  J_reached {row['accuracy']['objective_reached']:.9g}  "
             f"chi2/2N {row['accuracy']['chi2_per_n']}  -> {path}")
@@ -567,6 +581,9 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    unknown = sorted(set(lib.EMITTED_FLAGS) - set(common.FLAGS))
+    if unknown:                                  # fail now, not after hours of GPU time in write_row (job 22286010)
+        raise SystemExit(f"flags {unknown} emitted by imlup_lib.build_row are not in common.FLAGS")
     if args.score:
         return cmd_score(args)
     if not args.code:

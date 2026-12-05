@@ -5,7 +5,7 @@
 #   ~/.claude/bin/pyslot bash run_tests.sh
 set -u
 rc=0
-for t in tests binary imaging orbit; do
+for t in tests alma binary imaging orbit; do
   echo "== $t"
   "${BENCH_PYTHON:?source ~/.cache/virgil-bench/activate.sh first}" -m pytest "$t" || rc=1
 done
