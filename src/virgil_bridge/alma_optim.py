@@ -14,7 +14,8 @@ exits (line-search failure) restart the method from its last iterate, and the ru
 
 An *objective* offers ``n``, ``flux``, ``weight``, ``data_vg(f)`` (value and gradient of the data term at the objective's current nuisances), ``hvp(v)`` (the data curvature ``T v``),
 ``diag()`` (``diag T``) and ``lipschitz()`` (largest eigenvalue of ``T``). Joint (tier B) objectives add ``theta``, ``set_theta`` and ``nuisance_gh(f)`` (gradient and dense Hessian of the
-data term in the nuisance block). ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
+data term in the nuisance block). An objective may also offer ``hvp_jax(v, theta)``, a pure jax function of device arrays (``T v``), which lets the Newton-CG solve run entirely on the
+device (``cg_device``). ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
 """
 
 import dataclasses
@@ -31,8 +32,8 @@ METHODS = {}  # name -> function(objective, meter, f0, **options)
 DEFAULTS = {
     "lbfgsb": dict(maxcor=100),
     "lbfgs": dict(memory=20),
-    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3),
-    "newton_cg": dict(cg_tol=1e-3),
+    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="ew", cg_device=True),
+    "newton_cg": dict(cg_tol=1e-3, cg_forcing="ew", cg_device=True),
     "skilling_bryan": dict(ndir=5, radius=0.1),
     "mirror": dict(step=1.0),
     "mirror_accel": dict(step=1.0),
@@ -109,6 +110,13 @@ class CirculantObjective(Objective):
 
     def hvp(self, v):
         return self.gain**2 * self._T(v)
+
+    def hvp_jax(self, v, theta):
+        """``T v`` as a jax function of device arrays (``theta`` the nuisance vector), for the on-device CG."""
+        import jax.numpy as jnp
+
+        g = theta[0] if self.theta.size else 1.0
+        return (g * g * jnp.fft.irfft2(jnp.fft.rfft2(v.reshape(self.shape)) * jnp.asarray(self.spectrum), s=self.shape)).ravel()
 
     def diag(self):
         return np.full(self.n, self.gain**2 * float(self.spectrum_mean()))
@@ -263,6 +271,107 @@ def _cg(matvec, b, precond, rtol, maxit, count=None):
     return x, maxit, False, rel
 
 
+def _device_cg_ok(obj):
+    """Whether ``obj`` can run its CG on the device: it offers ``hvp_jax`` and jax is in float64."""
+    if not hasattr(obj, "hvp_jax"):
+        return False
+    import jax
+
+    return bool(jax.config.jax_enable_x64)
+
+
+def _device_cg_solver(obj):
+    """The jitted, device-resident CG of the scaled Newton system (``newton_system``), cached on ``obj``: ``solve(f, g, theta, diag, rtol, maxit) -> (delta, iterations, relative residual, ok)``.
+    One ``lax.while_loop``, the same recurrence as ``_cg`` (preconditioned CG, stop on ``||r|| < rtol ||b||``, a non-positive curvature ``p'Ap`` is a failure); vectors never leave the device."""
+    cached = getattr(obj, "_device_cg", None)
+    if cached is not None:
+        return cached
+    import jax
+    import jax.numpy as jnp
+    from jax import lax
+
+    shift = 4.0 * obj.weight / obj.flux
+
+    def solve(f, g, theta, diag, rtol, maxit):
+        X = jnp.sqrt(jnp.maximum(f, 0.0))
+        b = -2.0 * X * g
+        dg = 4.0 * f * diag + shift
+        mv = lambda v: 4.0 * X * obj.hvp_jax(X * v, theta) + shift * v  # noqa: E731
+        nb = jnp.linalg.norm(b)
+        z0 = b / dg
+        init = (jnp.zeros_like(b), b, z0, jnp.vdot(b, z0), jnp.int32(0), jnp.array(False), jnp.array(False))
+
+        def cond(c):
+            _, _, _, _, k, bad, done = c
+            return (k < maxit) & ~bad & ~done & (nb > 0)
+
+        def body(c):
+            x, r, p, rz, k, bad, done = c
+            Ap = mv(p)
+            den = jnp.vdot(p, Ap)
+            bad = den <= 0
+            a = jnp.where(bad, 0.0, rz / jnp.where(bad, 1.0, den))
+            x = x + a * p
+            r = r - a * Ap
+            done = (jnp.linalg.norm(r) < rtol * nb) & ~bad
+            z = r / dg
+            rzn = jnp.vdot(r, z)
+            p = z + (rzn / rz) * p
+            return (x, r, p, rzn, k + 1, bad, done)
+
+        x, r, _, _, k, _, done = lax.while_loop(cond, body, init)
+        rel = jnp.where(nb > 0, jnp.linalg.norm(r) / jnp.where(nb > 0, nb, 1.0), 0.0)
+        return x, k, rel, done | (nb == 0)
+
+    fn = jax.jit(solve)
+    try:
+        obj._device_cg = fn
+    except AttributeError:
+        pass
+    return fn
+
+
+def newton_cg_solve(obj, f, g, rtol, maxit, device=True):
+    """Solve the scaled Newton system at ``f`` by CG; ``(delta, iterations, converged, relative residual)``. On the device (one jitted ``while_loop``) when ``device`` and the objective
+    offers ``hvp_jax`` in float64, else the host-numpy ``_cg`` through ``obj.hvp`` (a metered view counts those products itself; the caller counts the device ones)."""
+    if device and _device_cg_ok(obj):
+        import jax.numpy as jnp
+
+        base = getattr(obj, "_obj", obj)
+        theta = jnp.asarray(np.asarray(base.theta, float))
+        x, k, rel, ok = _device_cg_solver(base)(jnp.asarray(f), jnp.asarray(g), theta, jnp.asarray(np.asarray(base.diag(), float)), float(rtol), int(maxit))
+        return np.asarray(x, float), int(k), bool(ok), float(rel)
+    matvec, b, pre = newton_system(obj, f, g)
+    return _cg(matvec, b, pre, rtol, maxit)
+
+
+class ForcingTerm:
+    """The inexact-Newton forcing term ``eta_k``: the CG tolerance of Newton step ``k``, relative to the scaled gradient norm ``||b_k||`` (``b = -2 X g``).
+
+    ``"fixed"``: ``eta_k = floor`` (the old behaviour, ``cg_tol``). ``"ew"``: Eisenstat and Walker (1996), choice 2, ``eta_k = gamma (||b_k|| / ||b_{k-1}||)^alpha`` with
+    ``gamma = 0.9``, ``alpha = 2``, their safeguard (``eta`` may not fall faster than ``gamma eta_{k-1}^alpha`` while that exceeds 0.1), clipped to ``[floor, eta_max = 0.5]``,
+    ``eta_0 = eta_max``. The floor is ``cg_tol``, so the last steps are solved at least as tightly as the fixed-tolerance runs (the certificate sees the same final accuracy);
+    the early steps, where the quadratic model is poor, are solved loosely."""
+
+    def __init__(self, mode="ew", floor=1e-3, eta_max=0.5, gamma=0.9, alpha=2.0):
+        if mode not in ("fixed", "ew"):
+            raise ValueError(f"cg_forcing must be 'fixed' or 'ew', not {mode!r}")
+        self.mode, self.floor, self.eta_max, self.gamma, self.alpha = mode, float(floor), max(float(eta_max), float(floor)), gamma, alpha
+        self.eta, self.prev = self.eta_max, None
+
+    def next(self, bnorm):
+        if self.mode == "fixed":
+            return self.floor
+        if self.prev is not None and self.prev > 0:
+            eta = self.gamma * (bnorm / self.prev) ** self.alpha
+            safe = self.gamma * self.eta**self.alpha
+            if safe > 0.1:
+                eta = max(eta, safe)
+            self.eta = float(np.clip(eta, self.floor, self.eta_max))
+        self.prev = bnorm
+        return self.eta
+
+
 def lambertw_exp(L):
     """``W(exp(L))`` for real ``L`` (any size, no overflow): Newton on ``w + ln w = L``."""
     L = np.asarray(L, float)
@@ -387,13 +496,18 @@ def lbfgs(obj, meter, f0, memory=20, **_):
         meter.accept(x * x)
 
 
-def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300):
-    """Truncated Newton-CG in the scaled flux coordinates of the plan, fraction-to-boundary and Armijo backtracking (steps in f, then 'mapped' to sqrt f by the caller's snapshots)."""
+def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed", cg_device=False):
+    """Truncated Newton-CG in the scaled flux coordinates of the plan, fraction-to-boundary and Armijo backtracking (steps in f, then 'mapped' to sqrt f by the caller's snapshots).
+    The CG tolerance of each step is ``ForcingTerm(cg_forcing, floor=cg_tol)``; ``cg_device`` runs the CG on the device when the objective allows (``newton_cg_solve``)."""
     J, g = meter.vg(f)
     strikes = 0
+    forcing = ForcingTerm(cg_forcing, floor=cg_tol)
     while True:
-        matvec, b, pre = newton_system(obj, f, g)
-        delta, _, _, _ = _cg(matvec, b, pre, cg_tol, cg_maxit)
+        eta = forcing.next(float(np.linalg.norm(2.0 * np.sqrt(f) * g)))
+        meter._check()
+        delta, nit, _, _ = newton_cg_solve(obj, f, g, eta, cg_maxit, device=cg_device)
+        if cg_device and _device_cg_ok(obj):
+            meter.hvps += nit  # the host path counts its products through ``meter.hvp``
         df = 2.0 * np.sqrt(f) * delta
         if g @ df >= 0:
             df = -f * g / np.maximum(np.max(np.abs(f * g)), TINY) * np.min(f)  # steepest entropy-metric step as a fallback
@@ -414,7 +528,6 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300):
         strikes = 0
         f, J, g = fn, Jn, gn
         meter.accept(f)
-        # the hvps of the CG were counted through ``meter.hvp`` via obj; see ``newton_cg`` which wires that
 
 
 class _CountedHvp:
@@ -430,12 +543,14 @@ class _CountedHvp:
         return self._meter.hvp(v)
 
 
-def newton_cg(obj, meter, f0, cg_tol=1e-3, **_):
-    """Truncated Newton-CG from ``f0`` (the plan starts it flat), CG to relative residual ``cg_tol`` on the scaled system."""
-    _newton_cg_loop(_CountedHvp(obj, meter), meter, np.array(f0, float), cg_tol=cg_tol)
+def newton_cg(obj, meter, f0, cg_tol=1e-3, cg_forcing="ew", cg_device=True, **_):
+    """Truncated (inexact) Newton-CG from ``f0`` (the plan starts it flat) on the scaled system. ``cg_forcing="ew"`` (default): Eisenstat-Walker forcing term with floor ``cg_tol``
+    (``ForcingTerm``); ``"fixed"``: CG to relative residual ``cg_tol`` every step (the old behaviour). ``cg_device``: CG on the device when the objective has ``hvp_jax`` (float64);
+    ``False``: host numpy."""
+    _newton_cg_loop(_CountedHvp(obj, meter), meter, np.array(f0, float), cg_tol=cg_tol, cg_forcing=cg_forcing, cg_device=cg_device)
 
 
-def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, **_):
+def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="ew", cg_device=True, **_):
     """L-BFGS-B for the fraction ``phase1`` of the budget, then Newton-CG polish in flux coordinates (the first draft's choice)."""
     outer = meter.deadline  # a joint slice's deadline, else None (the whole budget): phase 1 takes ``phase1`` of what is left of it
     start = meter.elapsed()
@@ -449,7 +564,7 @@ def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, **_):
     finally:
         meter.deadline = outer
     f = meter.last if meter.last is not None else np.array(f0, float)
-    _newton_cg_loop(_CountedHvp(obj, meter), meter, f, cg_tol=cg_tol)
+    _newton_cg_loop(_CountedHvp(obj, meter), meter, f, cg_tol=cg_tol, cg_forcing=cg_forcing, cg_device=cg_device)
 
 
 def skilling_bryan(obj, meter, f0, ndir=5, radius=0.1, **_):
@@ -765,7 +880,7 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
     return RunResult(name, meter.last, reason, meter.elapsed(), meter.grads, meter.hvps, meter.geq, meter.steps, opts, meter.snaps, meter.trace, np.asarray(obj.theta, float).copy())
 
 
-def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None):
+def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None, cg_device=True):
     """Newton-CG to a tight tolerance with no budget (the reference's polish): in flux coordinates, fraction-to-boundary, Armijo; returns the polished flux and the iterations used.
     ``decrement_tol`` (default None: off) stops once the Newton decrement of the step, ``-1/2 g.df``, is below it: the certificate's own statistic (``alma_certify.newton_decrement``).
     Without it the usual way out is the cap ``rounds``: the relative-step test below needs 1e-13, which a 1028^2 problem rarely reaches."""
@@ -775,8 +890,7 @@ def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None)
     for k in range(rounds):
         if deadline is not None and time.time() > deadline:  # wall clock (``time.time()``): the caller's budget, checked per round
             return f, k
-        matvec, b, pre = newton_system(ob, f, g)
-        delta, _, ok, _ = _cg(matvec, b, pre, cg_tol, 2000)
+        delta, _, ok, _ = newton_cg_solve(ob, f, g, cg_tol, 2000, device=cg_device)
         df = 2.0 * np.sqrt(f) * delta
         if decrement_tol is not None and ok and -0.5 * float(g @ df) < decrement_tol:
             return f, k
