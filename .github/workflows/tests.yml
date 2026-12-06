@@ -21,8 +21,8 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    # pull requests and pushes (fast tests, about 45 min); the weekly and manual run is every test and may take hours
-    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 360 || 90 }}  # a stalled or thrashing run fails with its log instead of 'lost communication' at 6 h
+    # pull requests and pushes (fast tests, about 80-90 min on a shared runner by 2026-12); the weekly and manual run is every test and may take hours
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 360 || 150 }}  # a stalled or thrashing run fails with its log instead of 'lost communication' at 6 h
     steps:
       - uses: actions/checkout@v4
         with:
