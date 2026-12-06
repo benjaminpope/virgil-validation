@@ -15,12 +15,13 @@ exits (line-search failure) restart the method from its last iterate, and the ru
 An *objective* offers ``n``, ``flux``, ``weight``, ``data_vg(f)`` (value and gradient of the data term at the objective's current nuisances), ``hvp(v)`` (the data curvature ``T v``),
 ``diag()`` (``diag T``) and ``lipschitz()`` (largest eigenvalue of ``T``). Joint (tier B) objectives add ``theta``, ``set_theta`` and ``nuisance_gh(f)`` (gradient and dense Hessian of the
 data term in the nuisance block). The ``newton_cg`` and ``lbfgsb_newton`` methods run on ``virgil.newton_cg`` and need jax functions of the data term: ``vg_jax(f, theta)`` and ``hvp_jax(v, theta)`` (``T v``), and for
-``cg_precision="float32"`` ``hvp_lowprec_jax(theta)``; ``cg_device`` is accepted and ignored. ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
+``cg_precision="float32"`` ``hvp_lowprec_jax(v, theta)``; ``cg_device`` is accepted and ignored. ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
 """
 
 import dataclasses
 import pathlib
 import time
+import weakref
 
 import numpy as np
 from scipy import linalg, optimize
@@ -140,13 +141,12 @@ class CirculantObjective(Objective):
         Tf = self._T_jax(f, jnp.asarray(self.spectrum))
         return 0.5 * g * g * (f @ Tf) - g * (r @ f), g * g * Tf - g * r
 
-    def hvp_lowprec_jax(self, theta):
-        """``v -> T v`` with a float32 spectrum and float32 FFTs, for the float32 CG of ``virgil.newton_cg``."""
+    def hvp_lowprec_jax(self, v, theta):
+        """``T v`` with a float32 spectrum and float32 FFTs (``theta`` arrives as a float32 copy), for the float32 CG of ``virgil.newton_cg``."""
         import jax.numpy as jnp
 
         g2 = jnp.asarray((theta[0] if theta.size else 1.0) ** 2, jnp.float32)
-        spec = jnp.asarray(self.spectrum, jnp.float32)
-        return lambda v: g2 * self._T_jax(v.astype(jnp.float32), spec)
+        return g2 * self._T_jax(v.astype(jnp.float32), jnp.asarray(self.spectrum, jnp.float32))
 
     def diag(self):
         return np.full(self.n, self.gain**2 * float(self.spectrum_mean()))
@@ -190,6 +190,7 @@ class Meter:
         if self.out is not None:
             self.out.mkdir(parents=True, exist_ok=True)
         self.t0, self.paused, self.grads, self.hvps, self.steps = clock(), 0.0, 0, 0, 0
+        self.forcing_state = None  # Eisenstat-Walker state carried across the Newton-CG slices of one run
         self.compile_s = 0.0  # compile time of the Newton-CG solver (kept off the clock), for the benchmark's report
         self.last, self.last_snap, self.snaps, self.deadline = None, 0.0, [], None
         self.trace = []  # (t, gradient-equivalents) at every accepted iterate
@@ -450,25 +451,31 @@ def lbfgs(obj, meter, f0, memory=20, **_):
         meter.accept(x * x)
 
 
-def _newton_problem(obj, theta, low):
-    """``(value_and_grad, hvp, hvp_lowprec)`` of ``obj``'s data term at fixed nuisances ``theta``, as the jax functions ``virgil.newton_cg.newton_cg`` wants (``hvp_lowprec`` None unless ``low``)."""
+def _newton_problem(obj, low):
+    """``(value_and_grad, hvp, hvp_lowprec)`` of ``obj``'s data term as the jax functions ``virgil.newton_cg.newton_cg`` wants, each taking the nuisances as its traced ``context``
+    (``f, theta`` / ``v, theta``; ``hvp_lowprec`` None unless ``low``). Built once per objective and reused: virgil caches its compiled kernels on the callables' identity, so every
+    slice of a joint run (new nuisances) shares one compile."""
     missing = [m for m in ("vg_jax", "hvp_jax") + (("hvp_lowprec_jax",) if low else ()) if not hasattr(obj, m)]
     if missing:
         raise TypeError(f"{type(obj).__name__} lacks {missing}: newton_cg runs on virgil.newton_cg, which needs jax functions of the data term (cg_precision='float32' needs hvp_lowprec_jax)")
-    return (lambda f: obj.vg_jax(f, theta)), (lambda v: obj.hvp_jax(v, theta)), (obj.hvp_lowprec_jax(theta) if low else None)
+    cache = obj.__dict__.setdefault("_newton_fns", {}) if hasattr(obj, "__dict__") else {}
+    if low not in cache:
+        ref = weakref.ref(obj)  # weak: the cache lives on the objective, and a strong reference would be a cycle that outlives a ladder rung
+        cache[low] = (lambda f, theta: ref().vg_jax(f, theta)), (lambda v, theta: ref().hvp_jax(v, theta)), ((lambda v, theta: ref().hvp_lowprec_jax(v, theta)) if low else None)
+    return cache[low]
 
 
 def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed", line_search="exact", cg_precision="float64", refresh=5):
     """One run of ``virgil.newton_cg.newton_cg`` from ``f`` under the meter: its budget and the slice deadline become ``time_budget_s``, the step cap its ``max_steps``, and its counters and per-step
     trace are charged to the meter afterwards. The solver's clock excludes compilation; the rest of the call's wall time (compilation, the exact closing evaluation) is added to ``meter.paused``.
     Snapshots are taken in the step callback (a copy of the iterate) and written once the call returns, when the counters are known: their ``geq`` is the final count scaled by step number
-    (an interpolation; ``t`` is exact). The forcing history restarts with each call (each slice of a joint run)."""
+    (an interpolation; ``t`` is exact). The nuisances are virgil's traced ``context`` (one compile for all slices of a joint run) and the forcing state is carried across the slices of one ``run``."""
     import jax.numpy as jnp
     from virgil.newton_cg import newton_cg as vnewton
 
     meter._check()
     theta = jnp.asarray(np.asarray(obj.theta, float))
-    vg, hv, low = _newton_problem(obj, theta, cg_precision == "float32")
+    vg, hv, low = _newton_problem(obj, cg_precision == "float32")
     limit = meter.budget_s if meter.deadline is None else min(meter.budget_s, meter.deadline)
     cap = 10**9 if meter.max_steps is None else max(meter.max_steps - meter.steps, 0)
     snaps, anchor = [], []  # anchor: (perf_counter at the first step, seconds since the last snapshot at that point); set after the compile
@@ -482,11 +489,12 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed"
             anchor[0] = (now, 0.0)
 
     t_call, e0 = time.perf_counter(), meter.elapsed()
-    res = vnewton(vg, hv, f, weight=obj.weight, flux=obj.flux, prior_level=obj.q, hessian_diag=np.asarray(obj.diag(), float), hvp_lowprec=low, cg_tol=cg_tol, cg_forcing=cg_forcing, cg_maxit=cg_maxit,
+    res = vnewton(vg, hv, f, weight=obj.weight, flux=obj.flux, prior_level=obj.q, hessian_diag=np.asarray(obj.diag(), float), hvp_lowprec=low, context=theta, forcing_state=getattr(meter, "forcing_state", None) if cg_forcing == "ew" else None, cg_tol=cg_tol, cg_forcing=cg_forcing, cg_maxit=cg_maxit,
                   cg_precision=cg_precision, line_search=line_search, refresh=refresh, max_steps=cap, time_budget_s=max(limit - e0, 0.0), callback=cb)
     extra = max(time.perf_counter() - t_call - res.wall, 0.0)  # compilation and the closing exact evaluation, on the solver's own (perf_counter) clock
     meter.paused += extra
     meter.compile_s += extra
+    meter.forcing_state = res.forcing_state  # the next slice of this run continues the forcing history
     meter.grads += res.value_grads
     meter.hvps += res.hvps
     total, base = max(res.steps, 1), meter.steps

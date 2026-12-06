@@ -198,3 +198,19 @@ def test_optimiser_options_are_laid_over_the_tuned_settings():
     assert ac.tuned_options("newton_cg", "{}") == ac.TUNED["newton_cg"] and ac.tuned_options("newton_cg") == ac.TUNED["newton_cg"]
     with pytest.raises(ValueError, match="JSON object"):
         ac.tuned_options("newton_cg", "[1]")
+
+
+def test_joint_slices_share_one_compile_and_one_forcing_history():
+    traces = []
+
+    def traced(rounds):
+        obj, _ = toy(gain=1.3)
+        real = obj.vg_jax
+        obj.vg_jax = lambda f, theta: (traces.append(rounds), real(f, theta))[1]  # python runs only when jax traces
+        res = ao.run("newton_cg", obj, obj.flat(), budget_s=6.0, joint_rounds=rounds)
+        return res, traces.count(rounds)
+
+    r4, n4 = traced(4)
+    r12, n12 = traced(12)
+    assert n4 == n12 and n12 <= 3  # the nuisances are traced context: more slices, no more traces (a closure per slice traced once per slice)
+    assert r12.steps > 0
