@@ -10,6 +10,11 @@ For another target these are the only things that must change. This module chang
   ``fixed_position_index`` to ``Net``. Each replacement is an exact substring that must occur once, so a different
   example commit fails loudly instead of being half-patched. For IM Lup itself the patched file is the same program as
   the original (``tests/test_mpol_target.py`` compares the syntax trees), so p3a is the same procedure.
+* ``train --weight-decay`` / ``--match-virgil-weight`` (optional; off by default, so p3a and the earlier runs are unchanged)
+  change the objective the example trains on: AdamW's decoupled weight decay (0.01, AdamW's default, which the example
+  never sets) and the entropy term's weight, prior and normalisation, set so that MPoL's full-data objective has exactly
+  virgil's MaxEnt penalty (``matched_entropy``). Each is again one exact substring of ``sgd.py``; the settings are
+  recorded in ``mpol_objective.json`` in the run directory, which stage 1 and ``worker objective_full`` read back.
 * ``export`` also applies the p3a visread shim (``visread.process.get_processed_visibilities`` is
   ``visread.process_casa.get_processed_visibilities``, disagreement 10 of the IM Lup notes) with the data column given on the
   command line (``data``: these DSHARP measurement sets have no CORRECTED_DATA, or hold the self-calibrated visibilities in DATA).
@@ -68,6 +73,62 @@ def estimated_hours(target: str, stage: int) -> float:
     return P3A_SEC_PER_EPOCH[stage] * 10 * TARGETS[target]["n_vis"] / P3A_N / 3600.0
 
 
+# The example's training objective as it stands at EXAMPLES_COMMIT (sgd.py lines 300-302 and 444).
+SGD_OPTIMIZER_LINE = "optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)"
+SGD_ENTROPY_TEXT = "prior_intensity=1e-4, tot_flux=0.253"
+EXAMPLE_OBJECTIVE = dict(weight_decay=0.01, lam_ent=1e-9, prior_intensity=1e-4, tot_flux=0.253)  # 0.01: torch AdamW's default
+CELL_ARCSEC, NPIX = 0.005, 1028  # sgd.py's GridCoords, the same grid as the virgil fits (1028 x 5 mas)
+OBJECTIVE_FILE = "mpol_objective.json"
+
+
+def start_flux(u, v, vis, weight, fraction=0.01) -> float:
+    """The reference flux virgil's DSHARP fits use (``crosscheck.dsharp.auto_flux``, restated so this file needs no virgil
+    code): the weighted mean real part of the visibilities on the shortest ``fraction`` of baselines, in Jy."""
+    import numpy as np
+
+    q = np.hypot(np.asarray(u, float), np.asarray(v, float))
+    sel = q <= np.quantile(q, fraction)
+    w = np.asarray(weight, float)[sel]
+    return float(np.sum(w * np.real(np.asarray(vis)[sel])) / np.sum(w))
+
+
+def matched_entropy(weight: float, ref_flux: float, n_vis: int, *, cell_arcsec: float = CELL_ARCSEC, npix: int = NPIX) -> dict:
+    """MPoL entropy settings whose full-data penalty equals virgil's MaxEnt penalty at ``weight``, up to a constant.
+
+    virgil (``virgil.imaging.MaxEntropy`` on a sqrt ``LinearImage`` with reference flux F, flat default over the
+    npix^2 grid): R_v = w sum_i [b_i ln(b_i/q) - b_i + q], b_i = f_i/F (f_i in Jy/pixel), q = 1/npix^2, added to
+    chi^2/2. Its gradient is dR_v/df_i = (w/F) ln(f_i npix^2 / F).
+    MPoL (``losses.entropy``; ``sgd.py``'s loss is the batch mean -ln L/(2N) + lam S_M, so the full-data objective is
+    -ln L + 2 N lam S_M, -ln L = chi^2/2 + const): S_M = (1/F_M) sum_i I_i ln(I_i/p), I_i = f_i/Omega (Jy/arcsec^2,
+    Omega the pixel solid angle). Its penalty's gradient is (2 N lam / (F_M Omega)) [ln(f_i/(Omega p)) + 1].
+    The two are equal for every image when F_M = F, lam = w Omega / (2 N) and p = e F / (npix^2 Omega); the penalties
+    then differ by a constant only. ``n_vis`` is MPoL's own count of complex visibilities (the N of its -ln L/(2N))."""
+    import math
+
+    if not (math.isfinite(weight) and math.isfinite(ref_flux)) or weight <= 0 or ref_flux <= 0 or n_vis <= 0:
+        raise ValueError(f"matched_entropy needs a positive weight, flux and N (got {weight}, {ref_flux}, {n_vis})")
+    omega = cell_arcsec**2
+    return dict(lam_ent=weight * omega / (2.0 * n_vis), prior_intensity=math.e * ref_flux / (npix**2 * omega), tot_flux=float(ref_flux))
+
+
+def objective_config(*, weight_decay=None, match_weight=None, ref_flux=None, n_vis=None) -> dict:
+    """The training objective of a run: the example's (no options) or the changed one, as recorded in ``OBJECTIVE_FILE``."""
+    import math
+
+    cfg = dict(EXAMPLE_OBJECTIVE, mode="example", match_virgil_weight=None, ref_flux=None, n_vis=None)
+    if weight_decay is not None:
+        if not math.isfinite(weight_decay) or weight_decay < 0:
+            raise ValueError(f"weight decay must be >= 0 (got {weight_decay})")
+        cfg["weight_decay"] = float(weight_decay)
+    if match_weight is not None:
+        if ref_flux is None or n_vis is None:
+            raise ValueError("--match-virgil-weight needs the reference flux and MPoL's visibility count")
+        cfg.update(matched_entropy(float(match_weight), float(ref_flux), int(n_vis)), match_virgil_weight=float(match_weight), ref_flux=float(ref_flux), n_vis=int(n_vis))
+    if cfg["weight_decay"] != EXAMPLE_OBJECTIVE["weight_decay"] or match_weight is not None:
+        cfg["mode"] = "changed"
+    return cfg
+
+
 # ---------------------------------------------------------------- layout
 
 def build_layout(target: str, obs_of_ddid: dict) -> dict:
@@ -116,13 +177,43 @@ def patch_export_source(src: str, layout: dict) -> str:
     return _replace_once(src, EXPORT_LINE, f"obsid = {_literal(layout)}", "export_asdf.py obsid")
 
 
-def patch_sgd_source(src: str, layout: dict) -> str:
-    """``sgd.py`` with the target's map and, if the reference EB is not 0, ``Net``'s fixed EB (amplitude and position)."""
+def patch_sgd_source(src: str, layout: dict, objective: dict | None = None) -> str:
+    """``sgd.py`` with the target's map and, if the reference EB is not 0, ``Net``'s fixed EB (amplitude and position).
+    With ``objective`` (``objective_config``), also AdamW's weight decay and the entropy's prior and normalisation, each
+    only where it differs from the example (the entropy weight itself is sgd.py's ``--lam-ent``)."""
     out = _replace_once(src, SGD_LINE, f"obsid_dict = {_literal(layout)}", "sgd.py obsid_dict")
     ref = int(layout["ref_obs"])
     if ref != 0:  # Net's defaults are fixed_amp_index=0, fixed_position_index=0
         out = _replace_once(out, SGD_NET_TAIL, f"freeze_positions=args.freeze_positions, fixed_amp_index={ref}, fixed_position_index={ref}).to(device)", "sgd.py Net call")
+    if objective:
+        if objective["weight_decay"] != EXAMPLE_OBJECTIVE["weight_decay"]:
+            out = _replace_once(out, SGD_OPTIMIZER_LINE, SGD_OPTIMIZER_LINE[:-1] + f", weight_decay={objective['weight_decay']!r})", "sgd.py optimizer")
+        if (objective["prior_intensity"], objective["tot_flux"]) != (EXAMPLE_OBJECTIVE["prior_intensity"], EXAMPLE_OBJECTIVE["tot_flux"]):
+            out = _replace_once(out, SGD_ENTROPY_TEXT, f"prior_intensity={objective['prior_intensity']!r}, tot_flux={objective['tot_flux']!r}", "sgd.py entropy")
     return out
+
+
+def _lam_ent_in(sgd_args: list[str]) -> float | None:
+    """The value of ``--lam-ent`` in ``sgd_args`` (None if absent)."""
+    if "--lam-ent" not in sgd_args:
+        return None
+    i = sgd_args.index("--lam-ent")
+    if i + 1 >= len(sgd_args):
+        raise ValueError("--lam-ent has no value")
+    return float(sgd_args[i + 1])
+
+
+def with_lam_ent(sgd_args: list[str], lam: float) -> list[str]:
+    """``sgd_args`` with ``--lam-ent`` set to ``lam`` (replaced if present, else appended)."""
+    args = list(sgd_args)
+    if "--lam-ent" in args:
+        i = args.index("--lam-ent")
+        if i + 1 >= len(args):
+            raise ValueError("--lam-ent has no value")
+        args[i + 1] = repr(float(lam))
+    else:
+        args += ["--lam-ent", repr(float(lam))]
+    return args
 
 
 def _run_source(src: str, path: str, argv: list[str]) -> None:
@@ -276,14 +367,69 @@ def cmd_export(a) -> None:
             shutil.rmtree(pathlib.Path(ms).parent, ignore_errors=True)
 
 
+def _asdf_flux_and_count(script: pathlib.Path, asdf: str) -> tuple[float, int]:
+    """``(start_flux, N)`` of the asdf as ``sgd.py`` loads it (the example's own ``loaddata.get_ddid_data``)."""
+    sys.path.insert(0, str(script.parent))
+    import loaddata
+
+    uu, vv, data, weight, _ = loaddata.get_ddid_data(asdf, False)  # sgd.py: get_ddid_data(args.asdf, args.sb_only), sb_only False
+    return start_flux(uu, vv, data, weight), int(len(uu))
+
+
+def resolve_objective(a, out_dir: pathlib.Path, measure=None) -> dict | None:
+    """The run's objective: ``None`` with no option (the example as is), else ``objective_config``, recorded in
+    ``out_dir/OBJECTIVE_FILE``. A second stage finds the record and must ask for the same options; it reuses the
+    recorded flux and N. ``measure()`` gives ``(flux, N)`` (by default from the asdf); ``--ref-flux`` overrides the flux."""
+    wd, mw, rf = a.weight_decay, a.match_virgil_weight, a.ref_flux
+    rec_path = out_dir / OBJECTIVE_FILE
+    rec = json.loads(rec_path.read_text()) if rec_path.exists() else None
+    if wd is None and mw is None:
+        if rf is not None:
+            raise SystemExit("--ref-flux is only used with --match-virgil-weight")
+        if rec is not None and rec.get("mode") != "example":
+            raise SystemExit(f"{rec_path} records a changed objective ({rec}) but this stage asks for the example's: pass the same options")
+        return None
+    if rec is None and "--load-checkpoint" in a.sgd_args:
+        raise SystemExit(f"{rec_path} is missing but this is a later stage (--load-checkpoint) asking for a changed objective: stage 0 did not record one, so the run would switch objective mid-way")
+    if rec is not None:
+        want_wd = EXAMPLE_OBJECTIVE["weight_decay"] if wd is None else float(wd)
+        if rec["weight_decay"] != want_wd or rec.get("match_virgil_weight") != (None if mw is None else float(mw)) or bool(rec.get("ref_flux_given")) != (rf is not None) or (rf is not None and rec.get("ref_flux") != float(rf)):
+            raise SystemExit(f"{rec_path} records {rec}, not weight decay {want_wd}, matched weight {mw}, ref flux {rf}: a stage must not change the objective")
+        return rec
+    n_vis = None
+    if mw is not None:
+        flux, n_vis = (measure or (lambda: _asdf_flux_and_count(pathlib.Path(a.script), a.asdf)))()
+        if rf is not None:
+            print(f"mpol_target train: reference flux {rf} Jy given (the asdf's start flux is {flux:.5f} Jy)", flush=True)
+            flux = float(rf)
+        rf = flux
+    elif rf is not None:
+        raise SystemExit("--ref-flux is only used with --match-virgil-weight")
+    cfg = objective_config(weight_decay=wd, match_weight=mw, ref_flux=rf, n_vis=n_vis)
+    cfg["ref_flux_given"] = a.ref_flux is not None  # a later stage must pass the same --ref-flux (or none)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rec_path.write_text(json.dumps(cfg, indent=1))
+    return cfg
+
+
 def cmd_train(a) -> None:
     layout = json.loads(pathlib.Path(a.layout).read_text())
     script = pathlib.Path(a.script)
-    print(f"mpol_target train: {layout['target']}, {layout['n_obs']} EBs, reference EB {layout['ref_obs']}; sgd.py {a.asdf} {' '.join(a.sgd_args)}", flush=True)
+    given_lam = _lam_ent_in(a.sgd_args)
+    if a.match_virgil_weight is not None and given_lam is not None:
+        raise SystemExit("--lam-ent cannot be combined with --match-virgil-weight (the matched weight sets it)")
+    objective = resolve_objective(a, pathlib.Path(a.objective_dir))
+    if objective is not None and a.match_virgil_weight is None and given_lam is not None:
+        objective = dict(objective, lam_ent=given_lam)  # weight decay only: the user's --lam-ent is what runs, so it is what is recorded
+        (pathlib.Path(a.objective_dir) / OBJECTIVE_FILE).write_text(json.dumps(objective, indent=1))
+    sgd_args = a.sgd_args if objective is None or a.match_virgil_weight is None else with_lam_ent(a.sgd_args, objective["lam_ent"])
+    if objective is not None and objective["mode"] == "changed":
+        print(f"mpol_target train: objective changed from the example's: {json.dumps(objective)}", flush=True)
+    print(f"mpol_target train: {layout['target']}, {layout['n_obs']} EBs, reference EB {layout['ref_obs']}; sgd.py {a.asdf} {' '.join(sgd_args)}", flush=True)
     tol = relax_roundtrip_tolerance()
     print(f"mpol_target train: {ROUNDTRIP_NOTE}; thresh now {tol!r}", flush=True)
     (pathlib.Path(a.layout).parent / "roundtrip_imag_tol.json").write_text(json.dumps({"thresh": tol, "mpol_default": 1e-6}))
-    _run_source(patch_sgd_source(script.read_text(), layout), str(script), [a.asdf, *a.sgd_args])
+    _run_source(patch_sgd_source(script.read_text(), layout, objective), str(script), [a.asdf, *sgd_args])
 
 
 def cmd_fits(a) -> None:
@@ -300,14 +446,18 @@ def cmd_fits(a) -> None:
     print("MPoL flux", icube.flux.item(), "Jy")
 
 
-def worker_task(name: str, layout: dict, examples: str, checkpoint: str, *, asdf: str | None = None, out_npz: str | None = None) -> dict:
+def worker_task(name: str, layout: dict, examples: str, checkpoint: str, *, asdf: str | None = None, out_npz: str | None = None, objective: dict | None = None) -> dict:
     """The ``mpol_worker.py`` task JSON of ``name`` (export_checkpoint or objective_full) for this target: the layout's
-    ``obsid_dict`` and reference EB, so the worker rebuilds ``Net`` as the run's ``sgd.py`` did."""
+    ``obsid_dict`` and reference EB, so the worker rebuilds ``Net`` as the run's ``sgd.py`` did; for objective_full, the
+    run's entropy settings (``objective``, default the example's)."""
     task = {"task": name, "examples_dir": examples, "checkpoint": checkpoint, "obsid_dict": layout["obsid_dict"], "ref_obs": int(layout["ref_obs"])}
     if name == "export_checkpoint":
         task["out_npz"] = out_npz
     elif name == "objective_full":
-        task.update(asdf=asdf, batch=1_000_000, sparse_matrices=True, lam_ent=1e-9)  # as p3a's analyze.sbatch
+        o = objective or EXAMPLE_OBJECTIVE
+        task.update(asdf=asdf, batch=1_000_000, sparse_matrices=True, lam_ent=o["lam_ent"],  # as p3a's analyze.sbatch
+                    entropy_prior=o["prior_intensity"], entropy_tot_flux=o["tot_flux"], weight_decay=o["weight_decay"],
+                    match_virgil_weight=o.get("match_virgil_weight"), ref_flux=o.get("ref_flux"), n_vis=o.get("n_vis"))
     else:
         raise ValueError(f"unknown worker task {name!r}")
     return task
@@ -317,7 +467,12 @@ def cmd_worker(a) -> None:
     import subprocess
 
     layout = json.loads(pathlib.Path(a.layout).read_text())
-    task = worker_task(a.name, layout, a.examples, a.checkpoint, asdf=a.asdf, out_npz=a.out_npz)
+    rec = pathlib.Path(a.objective_dir or pathlib.Path(a.checkpoint).parent) / OBJECTIVE_FILE  # train wrote it in the run directory, next to the checkpoints
+    if a.objective_dir and not rec.exists():
+        raise SystemExit(f"--objective-dir given but {rec} does not exist")
+    objective = json.loads(rec.read_text()) if rec.exists() else None
+    print(f"mpol_target worker: objective record {rec}: " + ("read" if objective else "NOT FOUND, scoring the example's objective (right only for a run trained without --weight-decay/--match-virgil-weight)"), flush=True)
+    task = worker_task(a.name, layout, a.examples, a.checkpoint, asdf=a.asdf, out_npz=a.out_npz, objective=objective)
     task_path = pathlib.Path(a.result).with_suffix(".task.json")
     task_path.write_text(json.dumps(task))
     subprocess.run([sys.executable, "-X", "faulthandler", str(pathlib.Path(__file__).resolve().parent / "mpol_worker.py"), str(task_path), a.result], check=True)
@@ -337,6 +492,18 @@ def _roundtrip_line(out, obj, exp) -> str:
     return f"5. {ROUNDTRIP_NOTE}: `GaussConvFourier.forward`'s default `thresh` = {rec['thresh']:g}, applied by `mpol_target train` before `sgd.py` ran; MPoL {ver}."
 
 
+def _objective_lines(obj) -> list[str]:
+    """Deviation 4 (and 6 if the objective was changed), from the settings ``objective_full`` used (``objective.json``)."""
+    o = obj or {}
+    wd = o.get("weight_decay", EXAMPLE_OBJECTIVE["weight_decay"])
+    lam, prior, flux = o.get("lam_ent", 1e-9), o.get("entropy_prior", 1e-4), o.get("entropy_tot_flux", 0.253)
+    if (wd, lam, prior, flux) == tuple(EXAMPLE_OBJECTIVE[k] for k in ("weight_decay", "lam_ent", "prior_intensity", "tot_flux")):
+        return ["4. Unchanged from p3a and the example: AdamW, minibatch 40,000, weight decay 0.01 (AdamW's default), lr 1e-2, `--FWHM 0.03`, `--lam-ent 1e-9`, 10 + 10 epochs, entropy `prior_intensity=1e-4, tot_flux=0.253` (IM Lup's flux, hard-coded in `sgd.py`: not this target's), npix 1028, cell 5 mas, `--log-interval 200` (TensorBoard only)."]
+    return ["4. Unchanged from p3a and the example: AdamW, minibatch 40,000, lr 1e-2, `--FWHM 0.03`, 10 + 10 epochs, npix 1028, cell 5 mas, `--log-interval 200` (TensorBoard only).",
+            f"6. Objective changed from the example's (`{OBJECTIVE_FILE}`): AdamW weight decay {wd:g} (example: 0.01, AdamW's default); entropy `--lam-ent {lam:.6g}`, `prior_intensity={prior:.6g}`, `tot_flux={flux:.6g}` (example: 1e-9, 1e-4, 0.253)"
+            + (f", matched to virgil's MaxEnt penalty at w = {o['match_virgil_weight']:g} with reference flux {o['ref_flux']:.5g} Jy and N = {o['n_vis']:,} (`matched_entropy`)." if o.get("match_virgil_weight") else ".")]
+
+
 def cmd_summary(a) -> None:
     out = pathlib.Path(a.out)
     layout = _load(out / "layout.json")
@@ -351,8 +518,8 @@ def cmd_summary(a) -> None:
              *([f"   The {len(layout['merged_obs'])} concatenated SV EBs (OBSERVATION_IDs {layout['merged_obs']}) were treated as one EB, as in our virgil fits (their prep reads one OBSERVATION_ID per ddid, first row, giving one EB)."] if layout.get("merged_obs") else []),
              f"2. Fixed EB (amplitude and position): {layout['ref_obs']} (virgil's `ref_obs` for this target; the example fixes EB 0)" + ("" if layout["ref_obs"] else " (same as the example)") + ".",
              f"3. Export: visread 0.0.5 shim as p3a, data column `{(ex_meta or {}).get('datacolumn', '?')}` (the example's visread default is corrected_data; this MS has {'' if 'CORRECTED_DATA' in layout['columns'] else 'no '}CORRECTED_DATA).",
-             "4. Unchanged from p3a and the example: AdamW, minibatch 40,000, weight decay 0.01 (AdamW's default), lr 1e-2, `--FWHM 0.03`, `--lam-ent 1e-9`, 10 + 10 epochs, entropy `prior_intensity=1e-4, tot_flux=0.253` (IM Lup's flux, hard-coded in `sgd.py`: not this target's), npix 1028, cell 5 mas, `--log-interval 200` (TensorBoard only).",
-             _roundtrip_line(out, obj, exp), "",
+             *_objective_lines(obj)[:1],
+             _roundtrip_line(out, obj, exp), *_objective_lines(obj)[1:], "",
              "## Raw chi^2/N on the quoted weights (s = 1), MPoL's fitted model", "",
              f"N = {n:,} complex visibilities. **Total raw chi^2/N = {obj['chi2_raw_total'] / (2 * n):.4f}** (chi^2 sums two squares per point, so this is chi^2 / 2N).", "",
              "| ddid | EB | N | raw chi^2/N (s = 1) | fitted-s chi^2/N | s_M |", "|---:|---:|---:|---:|---:|---:|"]
@@ -384,10 +551,15 @@ def main(argv=None) -> None:
     s = sub.add_parser("layout"); s.add_argument("--ms", required=True); s.add_argument("--target", required=True, choices=sorted(TARGETS)); s.add_argument("--out", required=True); s.set_defaults(f=cmd_layout)
     s = sub.add_parser("export"); s.add_argument("--script", required=True, help="the example's export_asdf.py"); s.add_argument("--layout", required=True); s.add_argument("--datacolumn", default="data")
     s.add_argument("ms"); s.add_argument("outfile"); s.set_defaults(f=cmd_export)
-    s = sub.add_parser("train"); s.add_argument("--script", required=True, help="the example's sgd.py"); s.add_argument("--layout", required=True); s.add_argument("asdf"); s.add_argument("sgd_args", nargs=argparse.REMAINDER); s.set_defaults(f=cmd_train)
+    s = sub.add_parser("train"); s.add_argument("--script", required=True, help="the example's sgd.py"); s.add_argument("--layout", required=True)
+    s.add_argument("--weight-decay", type=float, help="AdamW weight decay (default: the example's, AdamW's 0.01)")
+    s.add_argument("--match-virgil-weight", type=float, help="set the entropy so MPoL's penalty is virgil's MaxEnt at this weight (matched_entropy)")
+    s.add_argument("--ref-flux", type=float, help="reference flux F in Jy for --match-virgil-weight (default: start_flux of the asdf)")
+    s.add_argument("--objective-dir", default=".", help=f"where {OBJECTIVE_FILE} is written or read (default: the working directory, the run directory)")
+    s.add_argument("asdf"); s.add_argument("sgd_args", nargs=argparse.REMAINDER); s.set_defaults(f=cmd_train)
     s = sub.add_parser("fits"); s.add_argument("checkpoint"); s.add_argument("out"); s.set_defaults(f=cmd_fits)
     s = sub.add_parser("worker"); s.add_argument("name", choices=["export_checkpoint", "objective_full"]); s.add_argument("--layout", required=True); s.add_argument("--examples", required=True)
-    s.add_argument("--checkpoint", required=True); s.add_argument("--asdf"); s.add_argument("--out-npz"); s.add_argument("--result", required=True); s.set_defaults(f=cmd_worker)
+    s.add_argument("--checkpoint", required=True); s.add_argument("--objective-dir", help=f"directory holding {OBJECTIVE_FILE} (default: the checkpoint's directory)"); s.add_argument("--asdf"); s.add_argument("--out-npz"); s.add_argument("--result", required=True); s.set_defaults(f=cmd_worker)
     s = sub.add_parser("summary"); s.add_argument("--out", required=True); s.add_argument("--run", required=True); s.add_argument("--pins", required=True); s.set_defaults(f=cmd_summary)
     a = p.parse_args(argv)
     a.f(a)
