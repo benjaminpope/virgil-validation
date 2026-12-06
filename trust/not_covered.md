@@ -8,7 +8,7 @@
   built), so there is nothing to validate yet: not yet validated. B4's published parts are now independently checked here:
   the multi-scale CLEAN cold start (`tests/test_alma_clean.py`, `tests/test_radio_trust_casa.py`) and three-stage
   calibration-nuisance plus image fitting (`virgil.radio.fit_staged_nuisances` / `StagedFit` in
-  `tests/test_042_lcurve_ensemble_radio.py`, with Stage 3's `kkt_report` nuisance normalization recorded as open finding `F29`).
+  `tests/test_042_lcurve_ensemble_radio.py`, with Stage 3's `kkt_report` nuisance normalization, finding `F29`, fixed in virgil#793).
 - **Non-scientific, CLI, plotting, and legacy surfaces.** Plotting helpers (`virgil.plotting.*`, matplotlib styling `STYLE`),
   command-line entry points (`virgil.pipeline.cli`), the deprecated `oifits_implaneia` compatibility shim
   (`virgil.legacy.oifits_implaneia.*`), static scalar/tuple constants and schema/tolerance registries (`GAIN_GROUPS`,
