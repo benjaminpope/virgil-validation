@@ -9,7 +9,7 @@ Modes (one line each)
 ---------------------
 ``probe``       gate GB: peak memory and seconds per Gauss-Newton product and per dense build at block sizes 1, 4, 8 (``--blocks``), on the headline arm at z = 0.
 ``pilot``       the certified fit at the central cell (sigma_0 = 1, l_r = 1 beam): certificate, two perturbed restarts, latent rms, t_g, evidence, posterior bands; gate GC.
-``cells``       the exact Laplace evidence on the 9 bounded cells (sigma_0 in 0.5, 1, 2 x l_r in 1/2, 1, 2 beams; every cell cold); ``--heldout`` adds
+``cells``       the exact Laplace evidence on the 15 cells (sigma_0 in 0.25, 0.5, 1, 2, 4 x l_r in 1/2, 1, 2 beams, plus the central cell when a custom grid lacks it; every cell cold); ``--heldout`` adds
                 the held-out chi^2 of tuning folds 1-3 (the pilot's cross-check, 27 more fits); the pick and whether it sits on the grid's edge ("bound by prior").
 ``inject``      injection-recovery (plan section 5) through ``alma_synth``'s injection API (PR #316: ``injection_suite``, ``injection_image``, ``make_data``,
                 ``perturbed_files``, ``score_injection``): each recipe x seed on the disc's own sampling and rescaled weights, fitted at the central cell
@@ -22,8 +22,11 @@ defaults and a warning); geometry and envelope **held** from ``--stage`` (see be
 objective is built once per (disc, arm, data): ``set_hyper`` changes the cell without a recompile; ``release_memory`` runs between arms and before an
 injection's fresh data (the Toeplitz term holds the data as constants, so each injection must build its own).
 
-``stage.json`` (the m = 0 stage's result, held in every mode; ``--stage``): ``inc_deg``, ``pa_deg``, optional ``dra_mas``, ``ddec_mas``, ``flux_jy``, optional
-``beam_pa_deg``, and ``envelope = {peak, r_c_mas, gamma}`` (``alma_gp.envelope``, peak in Jy/arcsec^2). Absent: geometry from ``GEOMETRY`` (IM Lup, HD 163296: DSHARP
+``stage.json`` (the m = 0 stage's result, held in every mode; ``--stage``): ``inc_deg``, ``pa_deg``, optional ``dra_mas``, ``ddec_mas`` (the disc centre East and North of the
+phase centre, mas: the field evaluates at ``pixel offset - dra``; the profiles and the envelope fit are taken about it), ``flux_jy``, optional ``beam_pa_deg``, ``r_max_mas`` (the radial
+nodes end here, rounded up to a whole half-beam; absent: where the envelope meets its floor) and ``edge_mas`` (the disc edge: only for the ``c0_z2_outside_edge`` diagnostic and the
+envelope fit's range), and ``envelope = {peak, r_c_mas, gamma}`` (``alma_gp.envelope``, peak in Jy/arcsec^2). ``dsharp_gp_stage.py`` builds all of this from the released CLEAN
+image (the prior mean is that image's own deprojected profile, not a MaxEnt fit's). Absent: geometry from ``GEOMETRY`` (IM Lup, HD 163296: DSHARP
 II and the plan's values), the flux from the shortest baselines (``ds.auto_flux``), the envelope fitted (``fit_envelope``) to the deprojected profile of ``--ref-image``
 (an ``.npy`` in Jy/arcsec^2, rows North first, e.g. a MaxEnt ``image_base.npy``); with neither, or for a disc without default geometry, the run stops. The m = 0
 stage's own geometry *fit* is not in this driver: ``stage.json`` is where its result goes. The resolved stage is written to ``OUT/stage.json``.
@@ -39,7 +42,8 @@ Output format (read by WP8, virgil-paper ``make.py --gp KEY=DIR``). Every mode w
   ``stage``'s geometry; ``harmonic_amp_map`` (n_r, m_max) and ``harmonic_amp_bands`` (5, n_r, m_max): ``2 |c_m| / c_0``, m = 1..m_max. ``n_samples`` draws
   of ``z ~ N(z*, G^-1)``. (m_max = 0 arms have zero-width harmonic arrays.)
 * ``certificate.json``: ``alma_gp_fit.certify``'s record (statistics, ``tests``, ``certified``) plus ``restarts`` (rms of the beam-convolved difference over peak
-  for each perturbed start, ``agree`` below 1e-3), ``latent_rms`` (a diagnostic, not gated: pooled rms of the latents) and ``latent_diagnostics`` (rms of the m = 0 column ``c0``, of each harmonic pair m = 1..m_max ``harmonics``, and ``z2_over_n_eff``).
+  for each perturbed start, ``agree`` below 1e-3), ``latent_rms`` (a diagnostic, not gated: pooled rms of the latents) and ``latent_diagnostics`` (rms of the m = 0 column ``c0``, of each harmonic pair m = 1..m_max ``harmonics``, ``z2_over_n_eff``, ``z2_by_block``, ``latent_rms_by_block`` and, with the
+  stage's ``edge_mas``, ``c0_z2_inside_edge`` / ``c0_z2_outside_edge``: all reported, none gated; the same blocks are in each ``cells.json`` row).
 * ``evidence.json``: ``alma_gp_fit.laplace``'s ``log_z``, ``chi2``, ``z2``, ``logdet``, ``n_eff`` at the fit's cell, and the cell (``sigma0``, ``sigma_az``, ``length_r_mas``,
   ``length_r_beams``).
 * ``values.npz``: ``z`` (n_r, 2 m_max + 1), ``sigma0``, ``sigma_az``, ``length_r``, ``radial_mean``, ``r_max_mas``, ``flux_jy``, ``inc``, ``pa``.
@@ -71,13 +75,15 @@ from crosscheck import dsharp as ds  # noqa: E402
 
 MODES = ("probe", "pilot", "cells", "inject", "production")
 ARMS = ("headline", "check", "m0")
-SIGMA0_GRID, LENGTH_BEAMS_GRID = (0.5, 1.0, 2.0), (0.5, 1.0, 2.0)  # plan section 3.3: 9 cells; the central one is the pilot's
+SIGMA0_GRID, LENGTH_BEAMS_GRID = (0.25, 0.5, 1.0, 2.0, 4.0), (0.5, 1.0, 2.0)  # final-round plan section 9.3: 15 cells, so neither outcome need land on an edge; the central one is the pilot's
 CENTRE = (1.0, 1.0)
 GEOMETRY = {"imlup": (47.5, 144.5), "hd163296": (46.7, 133.3)}  # (inc, PA) deg: DSHARP II; the plan's HD 163296 values. Others come from --stage
 BOX_MAS = df.BOX_MAS
 BLOCKS = (1, 4, 8)
 GB = dict(peak_bytes=60e9, block=4, dense_s=600.0)  # gate GB (plan section 7)
 GC = dict(t_g_s=1800.0, restart_rel=1e-3)  # gate GC
+EDGE_FACTOR, EDGE_SIGMA = 1.2, 3.0  # r_max = 1.2 x the radius where the deprojected CLEAN profile falls to 3 x its own noise rms (final-round plan section 9.3)
+GRAD_CONVERGED = 1e-4  # cells.json flags (``pick_converged``) whether the pick's fit ended below the certificate's gradient limit; it is a report, not a gate
 GD = dict(resid_sigma=3.0, null_amp=0.02, cover68=(0.5, 0.85), rank_best=3, rank_seeds=2)  # gate GD
 LEVELS = (2.5, 16.0, 50.0, 84.0, 97.5)
 N_SAMPLES = 200
@@ -134,31 +140,38 @@ def write_json(path, obj):
 
 
 # ---------------------------------------------------------------------------------------------------- the stage: geometry, flux, envelope
-def disc_frame(npix, pixel_mas, inc_deg, pa_deg):
-    """Deprojected radius (mas) and disc-plane angle (rad, from the major axis) of each cell of the repository's layout (row 0 North, column 0 East)."""
+def _centre(npix, centre):
     from crosscheck.alma_maxent import phase_centre_cell
 
-    r0, c0 = phase_centre_cell(npix)
+    return phase_centre_cell(npix) if centre is None else centre
+
+
+def disc_frame(npix, pixel_mas, inc_deg, pa_deg, dra_mas=0.0, ddec_mas=0.0, centre=None):
+    """Deprojected radius (mas) and disc-plane angle (rad, from the major axis) of each cell of the repository's layout (row 0 North, column 0 East), about the
+    disc centre ``(dra_mas, ddec_mas)`` East and North of the phase centre (the field's convention: ``MultipoleField`` evaluates at ``pixel offset - dra``).
+    ``centre`` is the phase-centre ``(row, column)`` (default ``phase_centre_cell(npix)``)."""
+    r0, c0 = _centre(npix, centre)
     rr, cc = np.meshgrid(np.arange(npix), np.arange(npix), indexing="ij")
-    north, east = (r0 - rr) * pixel_mas, (c0 - cc) * pixel_mas
+    north, east = (r0 - rr) * pixel_mas - ddec_mas, (c0 - cc) * pixel_mas - dra_mas
     pa, inc = np.deg2rad(pa_deg), np.deg2rad(inc_deg)
     major = east * np.sin(pa) + north * np.cos(pa)
     minor = (east * np.cos(pa) - north * np.sin(pa)) / np.cos(inc)
     return np.hypot(major, minor), np.arctan2(minor, major)
 
 
-def polar_sample(image, pixel_mas, inc_deg, pa_deg, r_mas, n_theta=128):
-    """``image`` (row 0 North) sampled bilinearly on the disc-plane polar grid ``r_mas`` x ``n_theta`` angles from the major axis; shape ``(len(r_mas), n_theta)``."""
-    from crosscheck.alma_maxent import phase_centre_cell
+def polar_sample(image, pixel_mas, inc_deg, pa_deg, r_mas, n_theta=128, dra_mas=0.0, ddec_mas=0.0, centre=None):
+    """``image`` (row 0 North) sampled bilinearly on the disc-plane polar grid ``r_mas`` x ``n_theta`` angles from the major axis, about the disc centre
+    ``(dra_mas, ddec_mas)`` East and North of the phase centre; shape ``(len(r_mas), n_theta)``."""
     from scipy import ndimage
 
     image = np.asarray(image, float)
-    r0, c0 = phase_centre_cell(image.shape[0])
+    r0, c0 = _centre(image.shape[0], centre)
     th = 2 * np.pi * np.arange(n_theta) / n_theta
     rr, tt = np.meshgrid(np.asarray(r_mas, float), th, indexing="ij")
     major, minor_sky = rr * np.cos(tt), rr * np.sin(tt) * np.cos(np.deg2rad(inc_deg))
     pa = np.deg2rad(pa_deg)
-    east, north = major * np.sin(pa) + minor_sky * np.cos(pa), major * np.cos(pa) - minor_sky * np.sin(pa)
+    east = major * np.sin(pa) + minor_sky * np.cos(pa) + dra_mas
+    north = major * np.cos(pa) - minor_sky * np.sin(pa) + ddec_mas
     return ndimage.map_coordinates(image, [r0 - north / pixel_mas, c0 - east / pixel_mas], order=1, mode="constant")
 
 
@@ -177,10 +190,47 @@ def harmonic_amplitude(polar, m_max):
         return 2 * np.abs(c[:, 1 : m_max + 1]) / np.abs(c[:, :1])
 
 
-def fit_envelope(image, pixel_mas, inc_deg, pa_deg, beam_mas, *, r_max_mas=None):
-    """``(peak, r_c_mas, gamma)`` of ``alma_gp.envelope`` fitted to the deprojected profile of ``image`` (Jy/arcsec^2) by least squares in the logarithm
-    over the radii where the profile exceeds 1e-3 of its peak. ``r_c`` is bounded below at 2 beams (the guard of plan section 3.1: a mean fitted without a bound
-    collapsed to a delta core on post-AGB data) and ``gamma`` in [-1, 1.9]."""
+def disc_edge(image, pixel_mas, inc_deg, pa_deg, beam_mas, *, dra_mas=0.0, ddec_mas=0.0, centre=None, sigma=EDGE_SIGMA, hold_beams=2.0, noise_from=0.75):
+    """``(edge_mas, noise)``: where the deprojected, azimuthally averaged profile of ``image`` (Jy/arcsec^2, about the disc centre) falls to ``sigma`` times *its own* rms: the
+    profile is sampled every half-beam out to 0.8 of the image's half-width (less the centre offset), its noise level is the median and robust rms (1.4826 MAD) of the
+    outermost ``1 - noise_from`` of those radii (far beyond any disc), and the edge is the first radius past the profile's peak from which it stays below ``median + sigma rms``
+    for ``hold_beams``. The pixel rms would be the wrong yardstick: the average over an annulus of many beams reaches well below it, and the outer IM Lup disc does too.
+    ``noise`` is ``dict(median, rms, threshold)``."""
+    image = np.asarray(image, float)
+    limit = 0.8 * 0.5 * image.shape[0] * pixel_mas - float(np.hypot(dra_mas, ddec_mas))
+    r = half_beam_radii(limit, beam_mas)
+    prof = polar_sample(image, pixel_mas, inc_deg, pa_deg, r, dra_mas=dra_mas, ddec_mas=ddec_mas, centre=centre).mean(axis=1)
+    far = prof[int(noise_from * len(r)) :]
+    med = float(np.median(far))
+    rms = float(1.4826 * np.median(np.abs(far - med)))
+    thr = med + sigma * rms
+    hold = max(2, int(round(2.0 * hold_beams)))
+    below = prof < thr
+    for i in range(int(np.argmax(prof)), int(noise_from * len(r))):
+        if below[i : i + hold].all():
+            return float(r[max(i - 1, 0)]), dict(median=med, rms=rms, threshold=thr)
+    raise ValueError(f"the profile never falls below {sigma:g} x its noise rms ({rms:.3g}) before the noise region: no disc edge")
+
+
+def pixel_rms(image, pixel_mas, centre=None, outer=0.8):
+    """Robust rms (1.4826 MAD about the median) of the pixels beyond ``outer`` of the image's half-width: the CLEAN image's pixel noise (Jy/arcsec^2)."""
+    image = np.asarray(image, float)
+    r0, c0 = _centre(image.shape[0], centre)
+    rr, cc = np.indices(image.shape)
+    v = image[(np.hypot(rr - r0, cc - c0) * pixel_mas > outer * 0.5 * image.shape[0] * pixel_mas) & np.isfinite(image)]
+    if v.size < 100:
+        raise ValueError("too few pixels beyond the disc to estimate the image rms")
+    return float(1.4826 * np.median(np.abs(v - np.median(v))))
+
+
+def fit_envelope(image, pixel_mas, inc_deg, pa_deg, beam_mas, *, r_max_mas=None, dra_mas=0.0, ddec_mas=0.0, centre=None, floor=0.0):
+    """``(peak, r_c_mas, gamma)`` of ``alma_gp.envelope`` fitted to the deprojected profile of ``image`` (Jy/arcsec^2) about the disc centre ``(dra_mas, ddec_mas)``, by least
+    squares in the logarithm over the radii to ``r_max_mas`` (default 0.45 of the image's width). ``r_c`` is bounded below at 2 beams (the guard of plan section 3.1: a mean
+    fitted without a bound collapsed to a delta core on post-AGB data) and ``gamma`` in [-1, 1.9].
+
+    ``floor = 0`` (the pilot's fit): the radii where the profile exceeds 1e-3 of its peak, from one start. ``floor > 0`` (the CLEAN-profile mean, plan section 9.3): *all* radii, in
+    the model the field uses, ``log(envelope + floor)`` against ``log(max(profile, 0) + floor)``, from nine starts and the best kept; with ``r_max_mas`` the grid's outer radius the
+    fit sees the disc's cliff and the floor beyond it, so the mean does not run on past the edge and pin the outer nodes."""
     from scipy.optimize import least_squares
 
     from virgil_bridge import alma_gp as vg
@@ -188,19 +238,45 @@ def fit_envelope(image, pixel_mas, inc_deg, pa_deg, beam_mas, *, r_max_mas=None)
     beam = vg.beam_mean_mas(beam_mas)
     r_max = float(r_max_mas or 0.45 * image.shape[0] * pixel_mas)
     r = half_beam_radii(r_max, beam_mas)
-    prof = polar_sample(image, pixel_mas, inc_deg, pa_deg, r).mean(axis=1)
-    keep = prof > 1e-3 * prof.max()
-    if keep.sum() < 4:
-        raise ValueError("the reference image's profile has fewer than 4 radii above 1e-3 of its peak: no envelope to fit")
-    r, lp = r[keep], np.log(prof[keep])
+    prof = polar_sample(image, pixel_mas, inc_deg, pa_deg, r, dra_mas=dra_mas, ddec_mas=ddec_mas, centre=centre).mean(axis=1)
+    if floor > 0:
+        lp = np.log(np.maximum(prof, 0.0) + floor)
+    else:
+        keep = prof > 1e-3 * prof.max()
+        if keep.sum() < 4:
+            raise ValueError("the reference image's profile has fewer than 4 radii above 1e-3 of its peak: no envelope to fit")
+        r, lp = r[keep], np.log(prof[keep])
 
     def resid(p):
-        return np.log(np.asarray(vg.envelope(r, np.exp(p[0]), p[1], p[2], 0.5 * beam))) - lp
+        return np.log(np.asarray(vg.envelope(r, np.exp(p[0]), p[1], p[2], 0.5 * beam)) + floor) - lp
 
     lo, hi = [np.log(prof.max()) - 5.0, 2.0 * beam, -1.0], [np.log(prof.max()) + 5.0, 10.0 * r_max, 1.9]
-    x0 = [np.log(prof.max()), np.clip(0.3 * r_max, 2.0 * beam * 1.01, 10.0 * r_max), 0.5]
-    sol = least_squares(resid, x0, bounds=(lo, hi))
-    return float(np.exp(sol.x[0])), float(sol.x[1]), float(sol.x[2])
+    starts = [(0.3, 0.5)] if floor <= 0 else [(f, g) for f in (0.15, 0.3, 0.6) for g in (0.0, 0.5, 1.0)]
+    best = None
+    for frac, gamma0 in starts:
+        sol = least_squares(resid, [np.log(prof.max()), np.clip(frac * r_max, 2.0 * beam * 1.01, 10.0 * r_max), gamma0], bounds=(lo, hi))
+        best = sol if best is None or sol.cost < best.cost else best
+    return float(np.exp(best.x[0])), float(best.x[1]), float(best.x[2])
+
+
+def mean_excess(profile, radial_mean, nodes_mas, length_r_mas, edge_mas, *, nu=1.5):
+    """Whitened distance of a log-profile from the prior mean: ``z = L_r^-1 (ln profile - radial_mean - c)`` at the radial nodes, with ``L_r`` the radial Matern factor of the
+    field (``virgil.fields._radial_factor``) and ``c`` the median offset inside ``edge_mas`` (the softmax drops a constant). Returns ``z`` (n_r), ``z2_inside`` and
+    ``z2_outside`` (sums of ``z^2`` at the nodes inside and beyond the edge) and ``n_outside``. A prior mean that matches the disc gives ``z2_outside`` near zero; a mean
+    that runs on beyond the edge pins the outer nodes at several sigma (plan section 9.3)."""
+    import jax
+
+    jax.config.update("jax_enable_x64", True)  # as the driver's Context: the factor's jitter depends on the working precision
+    import jax.numpy as jnp
+    from virgil.fields import _radial_factor
+
+    nodes = np.asarray(nodes_mas, float)
+    d = np.log(np.maximum(np.asarray(profile, float), 1e-300)) - np.asarray(radial_mean, float)
+    inside = nodes <= edge_mas
+    d = d - np.median(d[inside])
+    L = np.asarray(_radial_factor(jnp.asarray(nodes), float(length_r_mas), nu))
+    z = np.linalg.solve(L, d)
+    return dict(z=z, z2_inside=float(np.sum(z[inside] ** 2)), z2_outside=float(np.sum(z[~inside] ** 2)), n_outside=int((~inside).sum()))
 
 
 def resolve_stage(args, data, beam_mas):
@@ -217,7 +293,8 @@ def resolve_stage(args, data, beam_mas):
     if "envelope" not in st:
         if not args.ref_image:
             raise SystemExit("no envelope: pass --stage with `envelope` or --ref-image (a Jy/arcsec^2 .npy, rows North first) to fit one")
-        peak, r_c, gamma = fit_envelope(np.load(args.ref_image), ds_pixel(args), st["inc_deg"], st["pa_deg"], beam_mas)
+        peak, r_c, gamma = fit_envelope(np.load(args.ref_image), ds_pixel(args), st["inc_deg"], st["pa_deg"], beam_mas, r_max_mas=st.get("edge_mas"),
+                                        dra_mas=st["dra_mas"], ddec_mas=st["ddec_mas"])
         st["envelope"] = dict(peak=peak, r_c_mas=r_c, gamma=gamma, fitted_to=str(args.ref_image))
     return st
 
@@ -265,12 +342,17 @@ class Context:
         env, vg = self.stage["envelope"], self.vg
         area = ds.beam_area_arcsec2(*self.beam_mas)
         self.floor = vg.FOURIER["floor_noise"] * vg.natural_noise(np.asarray(self.data.weight), area)
-        r_env = vg.envelope_r_max(env["peak"], env["r_c_mas"], env["gamma"], self.floor)
-        r_max = min(r_env, 0.5 * self.npix * self.pixel_mas)  # the polar grid must fit on the pixel grid
+        # r_max: the stage's ``r_max_mas`` (the disc edge, from the CLEAN profile) when given, else where the envelope meets its floor (the pilot's rule, which ran the nodes
+        # out to 2.58 arcsec on a disc that ends near 1.85 and pinned them at -2 to -3 sigma)
+        r_want = float(self.stage["r_max_mas"]) if self.stage.get("r_max_mas") else vg.envelope_r_max(env["peak"], env["r_c_mas"], env["gamma"], self.floor)
+        offset = float(np.hypot(self.stage["dra_mas"], self.stage["ddec_mas"]))
+        r_max = min(r_want, 0.5 * self.npix * self.pixel_mas - offset)  # the polar grid must fit on the pixel grid about the disc centre
         self.n_r, self.r_max = vg.radial_nodes(r_max, self.beam_mas)
         nodes = np.linspace(0.0, self.r_max, self.n_r)
         self.radial_mean = np.asarray(vg.envelope_log_mean(nodes, env["peak"], env["r_c_mas"], env["gamma"], self.floor, beam_mas=self.beam_mas))
         self.inc, self.pa = float(inc), float(pa)
+        self.nodes = nodes
+        self.edge_mas = float(self.stage["edge_mas"]) if self.stage.get("edge_mas") else None
 
     def load_held(self):
         if not self.args.held:
@@ -348,7 +430,7 @@ def posterior_products(ctx, obj, z, lap, args):
     n_r = len(radii)
 
     def fn(pixels):
-        polar = polar_sample(ctx.to_jy_arcsec2(pixels), ctx.pixel_mas, ctx.inc, ctx.pa, radii)
+        polar = polar_sample(ctx.to_jy_arcsec2(pixels), ctx.pixel_mas, ctx.inc, ctx.pa, radii, dra_mas=ctx.stage["dra_mas"], ddec_mas=ctx.stage["ddec_mas"])
         return np.concatenate([polar.mean(axis=1), harmonic_amplitude(polar, m).ravel()])
 
     samples = gf.posterior_samples(z, lap["chol"], args.n_samples, rng=args.seed)
@@ -363,7 +445,7 @@ def write_products(ctx, obj, z, ev, lap, cert, out, args, *, image=True):
     z = np.asarray(z, float).reshape(obj.shape)
     h = obj.hyper
     np.savez(out / "values.npz", z=z, sigma0=float(h["sigma0"]), sigma_az=float(h["sigma_az"]), length_r=float(h["length_r"]), radial_mean=ctx.radial_mean, r_max_mas=ctx.r_max,
-             flux_jy=ctx.flux, inc=ctx.inc, pa=ctx.pa)
+             flux_jy=ctx.flux, inc=ctx.inc, pa=ctx.pa, dra_mas=ctx.stage["dra_mas"], ddec_mas=ctx.stage["ddec_mas"], edge_mas=ctx.edge_mas or np.nan)
     write_json(out / "evidence.json", dict(ev, sigma0=float(h["sigma0"]), sigma_az=float(h["sigma_az"]), length_r_mas=float(h["length_r"]), length_r_beams=float(h["length_r"]) / ctx.beam_mean))
     write_json(out / "certificate.json", cert)
     if cert["certified"] and image:
@@ -378,6 +460,22 @@ def write_products(ctx, obj, z, ev, lap, cert, out, args, *, image=True):
         np.savez(out / "posterior.npz", **posterior_products(ctx, obj, z.ravel(), lap, args))
 
 
+def latent_blocks(ctx, z, ev):
+    """Diagnostics of the whitened latents ``z`` (reported, never gated): ``z2_over_n_eff`` (``|z|^2`` over the Laplace evidence's effective number of constrained latents:
+    near 1 when the prior scale fits), ``z2_by_block`` (``|z|^2`` of the m = 0 column ``c0`` and of each harmonic pair), ``latent_rms_by_block`` (``c0``, ``harmonics``: the
+    rms of the same blocks) and, with the stage's ``edge_mas``, ``c0_z2_inside_edge`` / ``c0_z2_outside_edge`` / ``c0_n_outside_edge`` (the m = 0 latents' ``|z|^2`` at the radial nodes
+    inside and beyond the disc edge: a prior mean that is wrong at the edge pins the outer nodes, plan section 9.3)."""
+    L = np.asarray(z, float).reshape(ctx.n_r, 2 * ctx.m_max + 1)
+    pairs = [L[:, 1 + 2 * (m - 1) : 3 + 2 * (m - 1)] for m in range(1, ctx.m_max + 1)]
+    out = dict(z2_over_n_eff=float(ev["z2"] / ev["n_eff"]) if ev["n_eff"] > 0 else float("nan"),
+               z2_by_block=dict(c0=float(np.sum(L[:, 0] ** 2)), harmonics=[float(np.sum(p**2)) for p in pairs]),
+               latent_rms_by_block=dict(c0=float(np.sqrt(np.mean(L[:, 0] ** 2))), harmonics=[float(np.sqrt(np.mean(p**2))) for p in pairs]))
+    if ctx.edge_mas:
+        out_edge = ctx.nodes > ctx.edge_mas
+        out.update(c0_z2_inside_edge=float(np.sum(L[~out_edge, 0] ** 2)), c0_z2_outside_edge=float(np.sum(L[out_edge, 0] ** 2)), c0_n_outside_edge=int(out_edge.sum()))
+    return out
+
+
 def certified_fit(ctx, obj, cell, args, tm, tag):
     """Fit at ``cell`` from z = 0 and certify; returns ``(z, info, ev, lap, cert)``."""
     from virgil_bridge import alma_gp_fit as gf
@@ -389,7 +487,7 @@ def certified_fit(ctx, obj, cell, args, tm, tag):
         ev, lap = evaluate(obj, z)
     with tm.stage(f"{tag}_certify"):
         cert = gf.certify(obj, z, m_max=ctx.m_max)
-    cert.setdefault("latent_diagnostics", {})["z2_over_n_eff"] = float(ev["z2"] / ev["n_eff"]) if ev["n_eff"] > 0 else float("nan")
+    cert.setdefault("latent_diagnostics", {}).update(latent_blocks(ctx, z, ev))
     cert["fit"] = info
     return z, info, ev, lap, cert
 
@@ -456,14 +554,25 @@ def central_fit_cells(ctx, grid, args, tm, mask=None, data=None):
             z, info = fit_cell(obj, np.zeros(obj.n), args)
             ev, _ = evaluate(obj, z)
         _, g = obj.value_grad(z)
-        rows.append(dict(index=i, sigma0=s0, length_r_beams=lb, latent_rms=float(np.sqrt(np.mean(z**2))), grad_inf=float(np.max(np.abs(g))), t_g_s=info["t_g_s"], stop=info["stop"], **ev))
+        rows.append(dict(index=i, sigma0=s0, length_r_beams=lb, latent_rms=float(np.sqrt(np.mean(z**2))), grad_inf=float(np.max(np.abs(g))), t_g_s=info["t_g_s"], stop=info["stop"], **ev,
+                         **latent_blocks(ctx, z, ev)))
         zs.append(z)
         say(f"  cell {i} (sigma0 {s0:g}, l_r {lb:g} beam): log Z {ev['log_z']:.2f}, chi2 {ev['chi2']:.1f}, {info['t_g_s']:.0f} s")
     return rows, zs, obj
 
 
 def grid_of(args):
-    return [(s0, lb) for s0 in args.sigma0_grid for lb in args.length_grid]
+    """The cells of ``--sigma0-grid`` x ``--length-grid``, plus the central cell (the fallback image's) at the end when the grid does not hold it."""
+    grid = [(s0, lb) for s0 in args.sigma0_grid for lb in args.length_grid]
+    return grid if CENTRE in grid else grid + [CENTRE]
+
+
+def choose_pick(rows, grid):
+    """``(index, status)``: the cell of the largest finite ``log_z`` (``"evidence"``), else the central cell (``"fallback_central"``: no cell has a usable evidence)."""
+    ok = [i for i, r in enumerate(rows) if np.isfinite(r["log_z"])]
+    if ok:
+        return max(ok, key=lambda i: rows[i]["log_z"]), "evidence"
+    return grid.index(CENTRE), "fallback_central"
 
 
 def edge_axes(grid_vals, pick):
@@ -501,9 +610,11 @@ def heldout_scores(ctx, grid, args, tm):
 def run_cells(ctx, out, tm):
     grid = grid_of(ctx.args)
     rows, zs, obj = central_fit_cells(ctx, grid, ctx.args, tm)
-    pick = int(np.argmax([r["log_z"] for r in rows]))
-    res = dict(cells=rows, pick=pick, pick_cell=dict(sigma0=grid[pick][0], length_r_beams=grid[pick][1]), grid=dict(sigma0=list(ctx.args.sigma0_grid), length_r_beams=list(ctx.args.length_grid)),
-               at_grid_edge=edge_axes(([c[0] for c in grid], [c[1] for c in grid]), grid[pick]), n_compiles=ctx.n_compiles, sigma_az=ctx.args.sigma_az)
+    pick, status = choose_pick(rows, grid)
+    res = dict(cells=rows, pick=pick, pick_status=status, pick_converged=bool(rows[pick]["grad_inf"] <= GRAD_CONVERGED), pick_cell=dict(sigma0=grid[pick][0], length_r_beams=grid[pick][1]),
+               central_index=grid.index(CENTRE), fallback_cell=dict(sigma0=CENTRE[0], length_r_beams=CENTRE[1]),
+               grid=dict(sigma0=list(ctx.args.sigma0_grid), length_r_beams=list(ctx.args.length_grid)),
+               at_grid_edge=edge_axes((list(ctx.args.sigma0_grid), list(ctx.args.length_grid)), grid[pick]), n_compiles=ctx.n_compiles, sigma_az=ctx.args.sigma_az)
     np.savez(out / "cells_z.npz", **{f"z_{i}": z for i, z in enumerate(zs)})
     del obj
     df.release_memory()
@@ -513,7 +624,7 @@ def run_cells(ctx, out, tm):
             r["heldout_chi2"] = float(t)
         res.update(heldout_pick=int(np.argmin(total)), heldout_by_fold={str(j): v for j, v in per_fold.items()})
     write_json(out / "cells.json", res)
-    say(f"evidence pick: cell {pick} {res['pick_cell']}" + (f", on the grid edge in {res['at_grid_edge']}: bound by prior" if res["at_grid_edge"] else ""))
+    say(f"evidence pick ({status}): cell {pick} {res['pick_cell']}" +(f", on the grid edge in {res['at_grid_edge']}: bound by prior" if res["at_grid_edge"] else ""))
     return res
 
 
