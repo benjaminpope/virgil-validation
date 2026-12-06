@@ -1,5 +1,5 @@
-"""The ALMA Newton-CG speed-ups on the 64^2 circulant toy (CPU): the on-device CG against the host-numpy one, and the Eisenstat-Walker forcing term against the fixed tolerance
-(same MAP, certified, fewer CG iterations)."""
+"""``alma_optim``'s Newton-CG on ``virgil.newton_cg``, on the 64^2 circulant toy (CPU): virgil's device CG and its trajectory against vv's host-numpy CG and polish, the Eisenstat-Walker forcing
+term against the fixed tolerance (same MAP, certified, fewer CG iterations), the optional line search and float32 CG, and the certificate's decrement."""
 
 import jax
 import numpy as np
@@ -21,7 +21,7 @@ def problem():
     return obj, f_ref, ac.Evaluator(obj, reference=f_ref)
 
 
-@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="reference")
+@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 @pytest.mark.parametrize("gain", [None, 1.3])
 def test_the_device_cg_matches_the_numpy_cg(gain):
     obj, _ = toy(gain=gain)
@@ -41,7 +41,7 @@ def test_the_device_cg_reports_a_missed_tolerance():
     assert k == 2 and not ok and rel > 1e-14
 
 
-@pytest.mark.validates("virgil.newton_cg", roots=["literature"], kind="reference")
+@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_the_forcing_term_is_loose_early_and_floored_late():
     ft = ao.ForcingTerm("ew", floor=1e-3)
     etas = [ft.next(b) for b in (1.0, 0.9, 0.5, 1e-2, 1e-4, 1e-8, 1e-12)]
@@ -61,7 +61,7 @@ def _run(obj, steps, **opts):
     return ao.run("newton_cg", obj, obj.flat(), budget_s=60.0, max_steps=steps, **opts)
 
 
-@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="reference")
+@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_iterations(problem):
     obj, f_ref, ev = problem
     steps = 25
@@ -80,7 +80,30 @@ def test_the_old_cg_device_option_is_still_accepted(problem):
     assert _run(obj, 1, cg_device=False).steps == 1  # accepted and ignored (the CG is virgil's, on the device); no agreement is claimed
 
 
-@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="reference")
+@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
+def test_a_fixed_tolerance_run_follows_the_host_polish_step_for_step(problem):
+    obj, _, _ = problem
+    run = _run(obj, 6, cg_forcing="fixed", cg_tol=1e-3)
+    f_host, _ = ao.polish(obj, obj.flat(), rounds=6, cg_tol=1e-3, cg_device=False)  # vv's own numpy CG and line search
+    assert np.max(np.abs(run.f - f_host) / f_host) < 1e-4
+
+
+@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
+def test_virgils_certificate_agrees_with_the_host_newton_decrement(problem):
+    import jax.numpy as jnp
+    from virgil.newton_cg import newton_certificate
+
+    obj, _, _ = problem
+    f = obj.flat() * np.exp(0.2 * np.random.default_rng(3).standard_normal(obj.n))
+    theta = jnp.asarray(np.asarray(obj.theta, float))
+    cert = newton_certificate(lambda x: obj.vg_jax(x, theta), lambda v: obj.hvp_jax(v, theta), f, weight=obj.weight, flux=obj.flux, prior_level=obj.q, rtol=1e-10, maxit=2000, hessian_diag=obj.diag())
+    g = obj.value_grad(f)[1]
+    D, info = ac.newton_decrement(obj, f, g, rtol=1e-10, maxit=2000)
+    assert cert["converged"] and info["converged"]
+    assert cert["decrement"] == pytest.approx(D, rel=1e-6) and cert["grad_inf"] == pytest.approx(np.max(np.abs(g)), rel=1e-10)
+
+
+@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 @pytest.mark.parametrize("opts", [dict(line_search="quadratic"), dict(cg_precision="float32"), dict(line_search="quadratic", cg_precision="float32")])
 def test_the_virgil_speed_ups_reach_the_same_map_and_certify(problem, opts):
     obj, f_ref, ev = problem
@@ -89,17 +112,22 @@ def test_the_virgil_speed_ups_reach_the_same_map_and_certify(problem, opts):
     assert ev.evaluate(res.f)["certified"]
 
 
-def test_the_quadratic_line_search_spends_no_value_and_gradient_call_per_backtrack(problem):
+@pytest.mark.parametrize("refresh", [5, 3])
+def test_the_quadratic_line_search_spends_a_value_and_gradient_call_only_per_refresh(problem, refresh):
     obj, _, _ = problem
-    exact, quad = _run(obj, 10), _run(obj, 10, line_search="quadratic")
-    assert quad.grads < exact.grads
+    exact, quad = _run(obj, 10), _run(obj, 10, line_search="quadratic", refresh=refresh)
+    assert quad.grads == 2 + 10 // refresh  # the start, one exact refresh per `refresh` accepted steps, and the closing evaluation
+    assert exact.grads > quad.grads
 
 
 def test_the_meter_counts_the_solvers_products_and_snapshots(problem, tmp_path):
     obj, _, _ = problem
     res = ao.run("newton_cg", obj, obj.flat(), budget_s=60.0, max_steps=6, out=tmp_path, snap_every=0.0)
     assert res.steps == 6 and res.hvps > 0 and res.grads > 0 and res.geq == res.grads + 2 * res.hvps
-    assert len(res.trace) == 6 and res.snapshots and np.load(res.snapshots[0]["path"])["geq"] <= res.geq
+    assert len(res.trace) == 6 and res.snapshots
+    for snap in res.snapshots:
+        z = np.load(snap["path"])
+        assert z["geq"] == z["grads"] + 2 * z["hvps"] and z["geq"] <= res.geq
 
 
 def test_float32_cg_needs_a_low_precision_product():
@@ -149,12 +177,12 @@ def test_an_objective_without_hvp_jax_uses_the_host_path():
     assert ao.newton_cg_solve(plain, f, g, 1e-8, 200, device=True)[2]
 
 
-@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="reference")
+@pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_the_device_cg_follows_a_changed_weight(problem):
     obj, _, _ = problem
     f = obj.flat()
     g = obj.value_grad(f)[1]
-    ao.newton_cg_solve(obj, f, g, 1e-10, 200, device=True)  # compile and cache at the old weight
+    ao.newton_cg_solve(obj, f, g, 1e-10, 200, device=True)  # compile at the old weight
     w = obj.weight
     try:
         obj.weight = 0.5 * w
@@ -163,3 +191,10 @@ def test_the_device_cg_follows_a_changed_weight(problem):
     finally:
         obj.weight = w
     assert np.max(np.abs(d_host - d_dev)) / np.max(np.abs(d_host)) < 1e-9
+
+
+def test_optimiser_options_are_laid_over_the_tuned_settings():
+    assert ac.tuned_options("lbfgsb_newton", '{"line_search": "quadratic"}') == dict(phase1=0.1, cg_tol=1e-2, line_search="quadratic")
+    assert ac.tuned_options("newton_cg", "{}") == ac.TUNED["newton_cg"] and ac.tuned_options("newton_cg") == ac.TUNED["newton_cg"]
+    with pytest.raises(ValueError, match="JSON object"):
+        ac.tuned_options("newton_cg", "[1]")

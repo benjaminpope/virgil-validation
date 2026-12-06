@@ -489,7 +489,7 @@ def test_prepared_data_follow_the_probe_exactly(virgil_chain, tmp_path):
 
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 @pytest.mark.parametrize("method", ["newton_cg", "lbfgsb_newton"])
-def test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver(virgil_chain, method):
+def test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver(virgil_chain, method, monkeypatch):
     """``dsharp_fit``'s optimiser contract on a namespace shaped like ``build_production_problem``'s: warm start from ``init``, joint nuisances, ``why`` is ``converged`` only if certified."""
     import types
 
@@ -502,9 +502,10 @@ def test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_t
     assert vals["pixels"].shape == (prob.npix, prob.npix) and np.all(vals["pixels"] > 0) and info["steps"] > 0 and rounds and logs
     f = np.asarray(vals["pixels"], float).ravel() ** 2
     assert ac.Evaluator(ac.production_objective(ns, vals)).evaluate(f)["certified"]  # the returned point passes the stop test on its own
-    # a budget too short to certify is a failed rung, not a result (none at all: virgil.newton_cg's clock excludes compilation, so a 0.01 s budget still takes a step)
-    _, info2, _, why2 = ac.production_optimiser(method, check_s=0.0)(ns, dict(ns.init), max_steps=20000, time_limit=0.0, log=lambda *a: None, on_round=None)
-    assert why2 == "budget" and not info2["certified"]
+    # a budget too short to certify is a failed rung, not a result: one slice runs and is evaluated (the polish, which could certify a cold start by itself, is stubbed out)
+    monkeypatch.setattr(ao, "polish", lambda obj, f, **k: (f, 0))
+    _, info2, _, why2 = ac.production_optimiser(method, check_s=1e-6)(ns, dict(ns.init), max_steps=20000, time_limit=1e-6, log=lambda *a: None, on_round=None)
+    assert why2 == "budget" and not info2["certified"] and info2["record"] is not None
 
 
 def _s2_driver():

@@ -14,8 +14,8 @@ exits (line-search failure) restart the method from its last iterate, and the ru
 
 An *objective* offers ``n``, ``flux``, ``weight``, ``data_vg(f)`` (value and gradient of the data term at the objective's current nuisances), ``hvp(v)`` (the data curvature ``T v``),
 ``diag()`` (``diag T``) and ``lipschitz()`` (largest eigenvalue of ``T``). Joint (tier B) objectives add ``theta``, ``set_theta`` and ``nuisance_gh(f)`` (gradient and dense Hessian of the
-data term in the nuisance block). An objective may also offer ``hvp_jax(v, theta)``, a pure jax function of device arrays (``T v``), which lets the Newton-CG solve run entirely on the
-device (``cg_device``). ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
+data term in the nuisance block). The ``newton_cg`` and ``lbfgsb_newton`` methods run on ``virgil.newton_cg`` and need jax functions of the data term: ``vg_jax(f, theta)`` and ``hvp_jax(v, theta)`` (``T v``), and for
+``cg_precision="float32"`` ``hvp_lowprec_jax(theta)``; ``cg_device`` is accepted and ignored. ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
 """
 
 import dataclasses
@@ -25,7 +25,14 @@ import time
 import numpy as np
 from scipy import linalg, optimize
 from scipy.special import xlogy
-from virgil.newton_cg import ForcingTerm  # noqa: F401  (re-exported: the forcing term is virgil's)
+
+def __getattr__(name):  # ``ForcingTerm`` is virgil's, re-exported lazily so that importing this module needs no jax
+    if name == "ForcingTerm":
+        from virgil.newton_cg import ForcingTerm
+
+        return ForcingTerm
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 TINY = 1e-300
 METHODS = {}  # name -> function(objective, meter, f0, **options)
@@ -33,8 +40,8 @@ METHODS = {}  # name -> function(objective, meter, f0, **options)
 DEFAULTS = {
     "lbfgsb": dict(maxcor=100),
     "lbfgs": dict(memory=20),
-    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", line_search="exact", cg_precision="float64"),
-    "newton_cg": dict(cg_tol=1e-3, cg_forcing="ew", line_search="exact", cg_precision="float64"),
+    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", cg_maxit=300, line_search="exact", cg_precision="float64", refresh=5),
+    "newton_cg": dict(cg_tol=1e-3, cg_forcing="ew", cg_maxit=300, line_search="exact", cg_precision="float64", refresh=5),
     "skilling_bryan": dict(ndir=5, radius=0.1),
     "mirror": dict(step=1.0),
     "mirror_accel": dict(step=1.0),
@@ -183,6 +190,7 @@ class Meter:
         if self.out is not None:
             self.out.mkdir(parents=True, exist_ok=True)
         self.t0, self.paused, self.grads, self.hvps, self.steps = clock(), 0.0, 0, 0, 0
+        self.compile_s = 0.0  # compile time of the Newton-CG solver (kept off the clock), for the benchmark's report
         self.last, self.last_snap, self.snaps, self.deadline = None, 0.0, [], None
         self.trace = []  # (t, gradient-equivalents) at every accepted iterate
 
@@ -463,17 +471,22 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed"
     vg, hv, low = _newton_problem(obj, theta, cg_precision == "float32")
     limit = meter.budget_s if meter.deadline is None else min(meter.budget_s, meter.deadline)
     cap = 10**9 if meter.max_steps is None else max(meter.max_steps - meter.steps, 0)
-    snaps, last_pc = [], [time.perf_counter()]
+    snaps, anchor = [], []  # anchor: (perf_counter at the first step, seconds since the last snapshot at that point); set after the compile
 
     def cb(step, f_, _J):
-        if meter.out is not None and time.perf_counter() - last_pc[0] >= meter.snap_every:
+        now = time.perf_counter()
+        if not anchor:
+            anchor.append((now, max(e0 - meter.last_snap, 0.0)))
+        if meter.out is not None and anchor[0][1] + now - anchor[0][0] >= meter.snap_every:
             snaps.append((step, np.array(f_, float, copy=True)))
-            last_pc[0] = time.perf_counter()
+            anchor[0] = (now, 0.0)
 
-    t_call, e0 = meter.clock(), meter.elapsed()
+    t_call, e0 = time.perf_counter(), meter.elapsed()
     res = vnewton(vg, hv, f, weight=obj.weight, flux=obj.flux, prior_level=obj.q, hessian_diag=np.asarray(obj.diag(), float), hvp_lowprec=low, cg_tol=cg_tol, cg_forcing=cg_forcing, cg_maxit=cg_maxit,
                   cg_precision=cg_precision, line_search=line_search, refresh=refresh, max_steps=cap, time_budget_s=max(limit - e0, 0.0), callback=cb)
-    meter.paused += max(meter.clock() - t_call - res.wall, 0.0)
+    extra = max(time.perf_counter() - t_call - res.wall, 0.0)  # compilation and the closing exact evaluation, on the solver's own (perf_counter) clock
+    meter.paused += extra
+    meter.compile_s += extra
     meter.grads += res.value_grads
     meter.hvps += res.hvps
     total, base = max(res.steps, 1), meter.steps
@@ -482,15 +495,21 @@ def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed"
     def geq_at(k):  # the call's counters scaled by step number
         return geq_end - (total - k) * call_geq // total
 
+    def scaled(end, call, k):
+        return end - (total - k) * call // total
+
+    grads_end, hvps_end = meter.grads, meter.hvps
+
     for k, (_, wall, _J) in enumerate(res.trace, 1):
         meter.trace.append((e0 + wall, geq_at(k)))
     meter.steps = base + res.steps
     meter.last = np.array(res.f, float, copy=True)
     for step, f_ in snaps:
-        t, geq = e0 + res.trace[step - 1][1], geq_at(step)
+        t = e0 + res.trace[step - 1][1]
+        geq = scaled(grads_end, res.value_grads, step) + 2 * scaled(hvps_end, res.hvps, step)
         c0 = meter.clock()
         pth = meter.out / f"snap_{len(meter.snaps):04d}.npz"
-        np.savez(pth, f=f_, theta=np.asarray(obj.theta, float), t=t, grads=meter.grads, hvps=meter.hvps, geq=geq, steps=base + step)
+        np.savez(pth, f=f_, theta=np.asarray(obj.theta, float), t=t, grads=scaled(grads_end, res.value_grads, step), hvps=scaled(hvps_end, res.hvps, step), geq=scaled(grads_end, res.value_grads, step) + 2 * scaled(hvps_end, res.hvps, step), steps=base + step)
         meter.paused += meter.clock() - c0
         meter.last_snap = t
         meter.snaps.append(dict(path=str(pth), t=t, geq=geq, steps=base + step))
@@ -522,7 +541,7 @@ def newton_cg(obj, meter, f0, cg_tol=1e-3, cg_forcing="ew", cg_maxit=300, line_s
     _newton_cg_loop(obj, meter, np.array(f0, float), cg_tol=cg_tol, cg_maxit=cg_maxit, cg_forcing=cg_forcing, line_search=line_search, cg_precision=cg_precision, refresh=refresh)
 
 
-def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", cg_device=True, line_search="exact", cg_precision="float64", refresh=5, **_):
+def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", cg_maxit=300, cg_device=True, line_search="exact", cg_precision="float64", refresh=5, **_):
     """L-BFGS-B for the fraction ``phase1`` of the budget, then Newton-CG polish in flux coordinates (the first draft's choice)."""
     outer = meter.deadline  # a joint slice's deadline, else None (the whole budget): phase 1 takes ``phase1`` of what is left of it
     start = meter.elapsed()
@@ -536,7 +555,7 @@ def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcin
     finally:
         meter.deadline = outer
     f = meter.last if meter.last is not None else np.array(f0, float)
-    _newton_cg_loop(obj, meter, f, cg_tol=cg_tol, cg_forcing=cg_forcing, line_search=line_search, cg_precision=cg_precision, refresh=refresh)
+    _newton_cg_loop(obj, meter, f, cg_tol=cg_tol, cg_maxit=cg_maxit, cg_forcing=cg_forcing, line_search=line_search, cg_precision=cg_precision, refresh=refresh)
 
 
 def skilling_bryan(obj, meter, f0, ndir=5, radius=0.1, **_):

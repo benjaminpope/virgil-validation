@@ -770,7 +770,7 @@ def run_stamp(args, probe):
     import hashlib
 
     pv = provenance()
-    return dict(virgil_commit=pv["virgil_commit"], virgil_dirty=pv["virgil_dirty"], validation_commit=pv["validation_commit"], optimiser=args.optimiser, npix=args.npix, pixel_mas=args.pixel_mas,
+    return dict(virgil_commit=pv["virgil_commit"], virgil_dirty=pv["virgil_dirty"], validation_commit=pv["validation_commit"], optimiser=args.optimiser, optimiser_opts=json.dumps(json.loads(args.optimiser_opts), sort_keys=True) if getattr(args, "optimiser_opts", None) else None, npix=args.npix, pixel_mas=args.pixel_mas,
                 arm=args.arm, start=args.start, taper_mas=args.taper_mas, probe_sha256=hashlib.sha256(json.dumps(jsonable(probe), sort_keys=True).encode()).hexdigest())
 
 
@@ -809,10 +809,15 @@ def run_mode(args, zs, probe, out):
     if args.arm == "r":
         raise SystemExit("--arm r (MPoL's R, the labelled illustration) runs through alma_imlup_maxent.py's R objective, not the production model; see the plan's section 5.1")
     optimiser = resolve_callable(args.optimiser, OPTIMISERS)
-    if getattr(args, "optimiser_opts", None):  # JSON options of the S2 method (alma_optim.run), replacing alma_certify.TUNED: e.g. {"cg_tol": 1e-3, "line_search": "quadratic"}
+    if getattr(args, "optimiser_opts", None) is not None:  # JSON object laid over alma_certify.TUNED[method]: e.g. {"line_search": "quadratic"}
+        import virgil_bridge.alma_certify as ac
+
         if args.optimiser not in ("newton_cg", "lbfgsb_newton"):
             raise SystemExit("--optimiser-opts applies to --optimiser newton_cg or lbfgsb_newton")
-        optimiser = s2_optimiser(args.optimiser, options=json.loads(args.optimiser_opts))
+        try:
+            optimiser = s2_optimiser(args.optimiser, options=ac.tuned_options(args.optimiser, args.optimiser_opts))
+        except (ValueError, json.JSONDecodeError) as e:
+            raise SystemExit(f"--optimiser-opts: {e}")
     certify = resolve_callable(args.certify, {}) if args.certify else None
     prob_kw = dict(npix=npix, pixel_mas=px, ref_obs=probe["ref_obs"], alpha=probe["alpha"]["alpha_fixed"], box_mas=BOX_MAS, blur_mas=blur, flux=flux0)
     say(f"{t['name']}: {len(data.u):,} points, mode {args.mode}, arm {args.arm}, start {args.start}, optimiser {args.optimiser}, engine toeplitz, alpha {prob_kw['alpha']:g}, "
@@ -969,7 +974,7 @@ def main(argv=None):
     p.add_argument("--rungs", type=float, nargs="*", default=None, help="the weights of the ladder (default: the plan's six)")
     p.add_argument("--ref-obs", default="auto")
     p.add_argument("--optimiser", default=PRODUCTION_OPTIMISER, help="name in OPTIMISERS or module:function (default: G2's pick, truncated Newton-CG)")
-    p.add_argument("--optimiser-opts", default=None, help="JSON options for newton_cg / lbfgsb_newton (alma_optim.run), replacing alma_certify.TUNED; e.g. line_search=quadratic, cg_precision=float32 (default: TUNED, the certified settings)")
+    p.add_argument("--optimiser-opts", default=None, help="JSON object of options for newton_cg / lbfgsb_newton (alma_optim.run), laid over alma_certify.TUNED; e.g. {\"line_search\": \"quadratic\"} (cg_precision=float32 needs hvp_lowprec_jax, which the production objective lacks)")
     p.add_argument("--certify", default=None, help=f"module:function of alma_certify (default for s3 and s5: {CERTIFY}; ALMA_CERTIFY_RUNNER_UP names C4's optimiser, G2's {RUNNER_UP})")
     p.add_argument("--ladders", default=None, help="comma-separated subset of full,fold1,fold2,fold3,test (default: all, the serial run). A subset runs only those ladders, "
                    "persisting each finished rung under <out>/rungs, and writes no result; test is the finish (pick, test-fold fit, restarts, certification), which reads the other ladders from <out>/rungs")
