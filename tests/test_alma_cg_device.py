@@ -62,8 +62,8 @@ def _run(obj, steps, **opts):
 def test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_iterations(problem):
     obj, f_ref, ev = problem
     steps = 25
-    old = _run(obj, steps, cg_forcing="fixed", cg_device=False)
-    new = _run(obj, steps, cg_forcing="ew", cg_device=True)
+    old = _run(obj, steps, cg_forcing="fixed")
+    new = _run(obj, steps, cg_forcing="ew")
     for res in (old, new):
         assert res.capped and res.steps == steps
         assert np.sqrt(np.mean((res.f - f_ref) ** 2)) / f_ref.max() < 1e-6
@@ -72,12 +72,46 @@ def test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_itera
     print(f"CG iterations over {steps} Newton steps: fixed {old.hvps}, adaptive {new.hvps}")
 
 
-def test_the_old_options_stay_reachable_and_agree_with_the_device_path(problem):
+def test_the_old_option_names_stay_accepted(problem):
     obj, f_ref, _ = problem
-    a = _run(obj, 6, cg_forcing="fixed", cg_device=False)
+    a = _run(obj, 6, cg_forcing="fixed", cg_device=False)  # cg_device is accepted and ignored: the CG is virgil.newton_cg's, on the device
     b = _run(obj, 6, cg_forcing="fixed", cg_device=True)
     assert a.hvps == b.hvps
     assert np.max(np.abs(a.f - b.f) / a.f) < 1e-8
+
+
+@pytest.mark.parametrize("opts", [dict(line_search="quadratic"), dict(cg_precision="float32"), dict(line_search="quadratic", cg_precision="float32")])
+def test_the_virgil_speed_ups_reach_the_same_map_and_certify(problem, opts):
+    obj, f_ref, ev = problem
+    res = _run(obj, 40, **opts)
+    assert np.sqrt(np.mean((res.f - f_ref) ** 2)) / f_ref.max() < 1e-6
+    assert ev.evaluate(res.f)["certified"]
+
+
+def test_the_quadratic_line_search_spends_no_value_and_gradient_call_per_backtrack(problem):
+    obj, _, _ = problem
+    exact, quad = _run(obj, 10), _run(obj, 10, line_search="quadratic")
+    assert quad.grads < exact.grads
+
+
+def test_the_meter_counts_the_solvers_products_and_snapshots(problem, tmp_path):
+    obj, _, _ = problem
+    res = ao.run("newton_cg", obj, obj.flat(), budget_s=60.0, max_steps=6, out=tmp_path, snap_every=0.0)
+    assert res.steps == 6 and res.hvps > 0 and res.grads > 0 and res.geq == res.grads + 2 * res.hvps
+    assert len(res.trace) == 6 and res.snapshots and np.load(res.snapshots[0]["path"])["geq"] <= res.geq
+
+
+def test_float32_cg_needs_a_low_precision_product():
+    obj, _ = toy()
+
+    class Plain:
+        def __getattr__(self, name):
+            if name == "hvp_lowprec_jax":
+                raise AttributeError(name)
+            return getattr(obj, name)
+
+    with pytest.raises(TypeError, match="hvp_lowprec_jax"):
+        ao.run("newton_cg", Plain(), obj.flat(), budget_s=5.0, max_steps=1, cg_precision="float32")
 
 
 class _Negative(ao.CirculantObjective):

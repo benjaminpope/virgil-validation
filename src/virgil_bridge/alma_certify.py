@@ -354,6 +354,10 @@ class VirgilObjective(ao.Objective):
         v, g = self._vg(jnp.asarray(f), jnp.asarray(self.theta))
         return float(v), np.asarray(g, float)
 
+    def vg_jax(self, f, theta):
+        """The data term's value and gradient as a pure jax function of ``f`` (``theta`` the nuisance vector), for ``virgil.newton_cg``."""
+        return self._vg(f, theta)
+
     def hvp_jax(self, v, theta):
         """The data curvature ``T v`` as a pure jax function (``v``, ``theta`` device arrays), for the on-device CG of ``alma_optim.newton_cg_solve``."""
         return self._hvp(self._f0, v, theta)
@@ -515,7 +519,7 @@ def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s, options=None, o
     return f, np.array(obj.theta, float), rec, spent
 
 
-def production_optimiser(method, *, check_s=30.0):
+def production_optimiser(method, *, check_s=30.0, options=None):
     """The ``dsharp_fit.py`` optimiser of S2 method ``method`` (G2's pick, ``newton_cg``): ``(prob, init, *, max_steps, time_limit, log, on_round) -> (values, info, traj, why)``.
     It reconverges ``_converge``-style, in slices of ``check_s`` seconds (S2's snapshot interval; a method never stops itself, so a slice always runs its full length) with a polish, until the section 5.3 stop test (``Evaluator``, tests 1-4) passes or ``time_limit``: ``why`` is ``"converged"``
     only for a certified iterate, otherwise ``"budget"`` (a failed rung, as for a cap). The nuisances present in ``init`` (gains, offsets) are fitted jointly; ``max_steps`` is not used (the
@@ -537,7 +541,7 @@ def production_optimiser(method, *, check_s=30.0):
             if on_round is not None:
                 on_round(merged(f), dict(steps=steps[0], stop="converged" if rec["certified"] else "budget", loss=rec["J"]), [], steps[0])
 
-        f, theta, rec, spent = _converge(obj, method, f0, np.array(obj.theta, float), ev, budget_s=time_limit, check_s=min(check_s, time_limit), on_slice=on_slice)
+        f, theta, rec, spent = _converge(obj, method, f0, np.array(obj.theta, float), ev, budget_s=time_limit, check_s=min(check_s, time_limit), options=options, on_slice=on_slice)
         obj.set_theta(theta)
         certified = bool(rec is not None and rec["certified"])
         info = dict(steps=steps[0], stop="converged" if certified else "budget", loss=None if rec is None else rec["J"], certified=certified, seconds=spent,

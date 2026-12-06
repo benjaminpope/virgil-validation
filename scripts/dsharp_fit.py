@@ -809,6 +809,10 @@ def run_mode(args, zs, probe, out):
     if args.arm == "r":
         raise SystemExit("--arm r (MPoL's R, the labelled illustration) runs through alma_imlup_maxent.py's R objective, not the production model; see the plan's section 5.1")
     optimiser = resolve_callable(args.optimiser, OPTIMISERS)
+    if getattr(args, "optimiser_opts", None):  # JSON options of the S2 method (alma_optim.run), replacing alma_certify.TUNED: e.g. {"cg_tol": 1e-3, "line_search": "quadratic"}
+        if args.optimiser not in ("newton_cg", "lbfgsb_newton"):
+            raise SystemExit("--optimiser-opts applies to --optimiser newton_cg or lbfgsb_newton")
+        optimiser = s2_optimiser(args.optimiser, options=json.loads(args.optimiser_opts))
     certify = resolve_callable(args.certify, {}) if args.certify else None
     prob_kw = dict(npix=npix, pixel_mas=px, ref_obs=probe["ref_obs"], alpha=probe["alpha"]["alpha_fixed"], box_mas=BOX_MAS, blur_mas=blur, flux=flux0)
     say(f"{t['name']}: {len(data.u):,} points, mode {args.mode}, arm {args.arm}, start {args.start}, optimiser {args.optimiser}, engine toeplitz, alpha {prob_kw['alpha']:g}, "
@@ -965,6 +969,7 @@ def main(argv=None):
     p.add_argument("--rungs", type=float, nargs="*", default=None, help="the weights of the ladder (default: the plan's six)")
     p.add_argument("--ref-obs", default="auto")
     p.add_argument("--optimiser", default=PRODUCTION_OPTIMISER, help="name in OPTIMISERS or module:function (default: G2's pick, truncated Newton-CG)")
+    p.add_argument("--optimiser-opts", default=None, help="JSON options for newton_cg / lbfgsb_newton (alma_optim.run), replacing alma_certify.TUNED; e.g. line_search=quadratic, cg_precision=float32 (default: TUNED, the certified settings)")
     p.add_argument("--certify", default=None, help=f"module:function of alma_certify (default for s3 and s5: {CERTIFY}; ALMA_CERTIFY_RUNNER_UP names C4's optimiser, G2's {RUNNER_UP})")
     p.add_argument("--ladders", default=None, help="comma-separated subset of full,fold1,fold2,fold3,test (default: all, the serial run). A subset runs only those ladders, "
                    "persisting each finished rung under <out>/rungs, and writes no result; test is the finish (pick, test-fold fit, restarts, certification), which reads the other ladders from <out>/rungs")
