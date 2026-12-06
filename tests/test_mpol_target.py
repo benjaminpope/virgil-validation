@@ -466,6 +466,13 @@ def test_worker_task_and_summary_carry_the_changed_objective(tmp_path):
     assert t["lam_ent"] == cfg["lam_ent"] and t["entropy_prior"] == cfg["prior_intensity"] and t["entropy_tot_flux"] == 0.26 and t["weight_decay"] == 0.0
     t0 = mt.worker_task("objective_full", lay, "/ex", "/c.pt", asdf="/a.asdf")
     assert (t0["lam_ent"], t0["entropy_prior"], t0["entropy_tot_flux"], t0["weight_decay"]) == (1e-9, 1e-4, 0.253, 0.01)
-    lines = mt._objective_lines(dict(lam_ent=cfg["lam_ent"], entropy_prior=cfg["prior_intensity"], entropy_tot_flux=0.26, weight_decay=0.0, match_virgil_weight=3e4, ref_flux=0.26, n_vis=44_044_146))
+    assert (t["match_virgil_weight"], t["ref_flux"], t["n_vis"]) == (3e4, 0.26, 44_044_146)
+    # the summary's input is what the worker returns: the provenance keys come from the task
+    lines = mt._objective_lines({k: t[k] for k in ("lam_ent", "entropy_prior", "entropy_tot_flux", "weight_decay", "match_virgil_weight", "ref_flux", "n_vis")})
     assert len(lines) == 2 and "weight decay 0 " in lines[1] and "w = 30000" in lines[1] and "--lam-ent 1e-9" not in lines[0]
     assert len(mt._objective_lines({})) == 1 and "weight decay 0.01" in mt._objective_lines({})[0]
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
+def test_lam_ent_in():
+    assert mt._lam_ent_in(["--lam-ent", "1e-8", "--FWHM", "0.03"]) == 1e-8 and mt._lam_ent_in(["--FWHM", "0.03"]) is None

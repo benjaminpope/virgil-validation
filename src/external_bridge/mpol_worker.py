@@ -355,7 +355,9 @@ def objective_full(task):
         per = lambda c: (c / (2 * cnt)).tolist()  # noqa: E731
     return {
         "n": int(n), "neg_log_likelihood": nll, "neg_log_likelihood_avg": nll / (2 * n), "entropy": entropy,
-        "lam_ent": lam, "entropy_prior": prior, "entropy_tot_flux": tot_flux, "weight_decay": float(task.get("weight_decay", 0.01)), "loss_mpol": nll / (2 * n) + lam * entropy,  # the example's loss, averaged over the data
+        "lam_ent": lam, "entropy_prior": prior, "entropy_tot_flux": tot_flux, "weight_decay": float(task.get("weight_decay", 0.01)),
+        **{k: task[k] for k in ("match_virgil_weight", "ref_flux", "n_vis") if task.get(k) is not None},  # provenance of a matched run, for summary.md
+        "loss_mpol": nll / (2 * n) + lam * entropy,  # the example's loss, averaged over the data
         "objective_R": nll + 2 * n * lam * entropy,  # -ln L + 2N lam_M S_M (C4)
         "n_ddid": cnt.astype(int).tolist(), "chi2_fit": c_fit.tolist(), "chi2_raw": c_raw.tolist(),
         "chi2_fit_per_dof": per(c_fit), "chi2_raw_per_dof": per(c_raw),

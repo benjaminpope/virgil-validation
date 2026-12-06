@@ -191,6 +191,16 @@ def patch_sgd_source(src: str, layout: dict, objective: dict | None = None) -> s
     return out
 
 
+def _lam_ent_in(sgd_args: list[str]) -> float | None:
+    """The value of ``--lam-ent`` in ``sgd_args`` (None if absent)."""
+    if "--lam-ent" not in sgd_args:
+        return None
+    i = sgd_args.index("--lam-ent")
+    if i + 1 >= len(sgd_args):
+        raise ValueError("--lam-ent has no value")
+    return float(sgd_args[i + 1])
+
+
 def with_lam_ent(sgd_args: list[str], lam: float) -> list[str]:
     """``sgd_args`` with ``--lam-ent`` set to ``lam`` (replaced if present, else appended)."""
     args = list(sgd_args)
@@ -400,8 +410,14 @@ def resolve_objective(a, out_dir: pathlib.Path, measure=None) -> dict | None:
 def cmd_train(a) -> None:
     layout = json.loads(pathlib.Path(a.layout).read_text())
     script = pathlib.Path(a.script)
+    given_lam = _lam_ent_in(a.sgd_args)
+    if a.match_virgil_weight is not None and given_lam is not None:
+        raise SystemExit("--lam-ent cannot be combined with --match-virgil-weight (the matched weight sets it)")
     objective = resolve_objective(a, pathlib.Path(a.objective_dir))
-    sgd_args = a.sgd_args if objective is None else with_lam_ent(a.sgd_args, objective["lam_ent"])
+    if objective is not None and a.match_virgil_weight is None and given_lam is not None:
+        objective = dict(objective, lam_ent=given_lam)  # weight decay only: the user's --lam-ent is what runs, so it is what is recorded
+        (pathlib.Path(a.objective_dir) / OBJECTIVE_FILE).write_text(json.dumps(objective, indent=1))
+    sgd_args = a.sgd_args if objective is None or a.match_virgil_weight is None else with_lam_ent(a.sgd_args, objective["lam_ent"])
     if objective is not None:
         print(f"mpol_target train: objective changed from the example's: {json.dumps(objective)}", flush=True)
     print(f"mpol_target train: {layout['target']}, {layout['n_obs']} EBs, reference EB {layout['ref_obs']}; sgd.py {a.asdf} {' '.join(sgd_args)}", flush=True)
@@ -435,7 +451,8 @@ def worker_task(name: str, layout: dict, examples: str, checkpoint: str, *, asdf
     elif name == "objective_full":
         o = objective or EXAMPLE_OBJECTIVE
         task.update(asdf=asdf, batch=1_000_000, sparse_matrices=True, lam_ent=o["lam_ent"],  # as p3a's analyze.sbatch
-                    entropy_prior=o["prior_intensity"], entropy_tot_flux=o["tot_flux"], weight_decay=o["weight_decay"])
+                    entropy_prior=o["prior_intensity"], entropy_tot_flux=o["tot_flux"], weight_decay=o["weight_decay"],
+                    match_virgil_weight=o.get("match_virgil_weight"), ref_flux=o.get("ref_flux"), n_vis=o.get("n_vis"))
     else:
         raise ValueError(f"unknown worker task {name!r}")
     return task
@@ -447,6 +464,7 @@ def cmd_worker(a) -> None:
     layout = json.loads(pathlib.Path(a.layout).read_text())
     rec = pathlib.Path(a.checkpoint).parent / OBJECTIVE_FILE  # train wrote it in the run directory, next to the checkpoints
     objective = json.loads(rec.read_text()) if rec.exists() else None
+    print(f"mpol_target worker: objective record {rec}: " + ("read" if objective else "NOT FOUND, scoring the example's objective (right only for a run trained without --weight-decay/--match-virgil-weight)"), flush=True)
     task = worker_task(a.name, layout, a.examples, a.checkpoint, asdf=a.asdf, out_npz=a.out_npz, objective=objective)
     task_path = pathlib.Path(a.result).with_suffix(".task.json")
     task_path.write_text(json.dumps(task))
