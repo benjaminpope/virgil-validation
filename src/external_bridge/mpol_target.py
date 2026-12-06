@@ -105,7 +105,7 @@ def matched_entropy(weight: float, ref_flux: float, n_vis: int, *, cell_arcsec: 
     then differ by a constant only. ``n_vis`` is MPoL's own count of complex visibilities (the N of its -ln L/(2N))."""
     import math
 
-    if weight <= 0 or ref_flux <= 0 or n_vis <= 0:
+    if not (math.isfinite(weight) and math.isfinite(ref_flux)) or weight <= 0 or ref_flux <= 0 or n_vis <= 0:
         raise ValueError(f"matched_entropy needs a positive weight, flux and N (got {weight}, {ref_flux}, {n_vis})")
     omega = cell_arcsec**2
     return dict(lam_ent=weight * omega / (2.0 * n_vis), prior_intensity=math.e * ref_flux / (npix**2 * omega), tot_flux=float(ref_flux))
@@ -113,9 +113,11 @@ def matched_entropy(weight: float, ref_flux: float, n_vis: int, *, cell_arcsec: 
 
 def objective_config(*, weight_decay=None, match_weight=None, ref_flux=None, n_vis=None) -> dict:
     """The training objective of a run: the example's (no options) or the changed one, as recorded in ``OBJECTIVE_FILE``."""
+    import math
+
     cfg = dict(EXAMPLE_OBJECTIVE, mode="example", match_virgil_weight=None, ref_flux=None, n_vis=None)
     if weight_decay is not None:
-        if weight_decay < 0:
+        if not math.isfinite(weight_decay) or weight_decay < 0:
             raise ValueError(f"weight decay must be >= 0 (got {weight_decay})")
         cfg["weight_decay"] = float(weight_decay)
     if match_weight is not None:
@@ -387,9 +389,11 @@ def resolve_objective(a, out_dir: pathlib.Path, measure=None) -> dict | None:
         if rec is not None and rec.get("mode") != "example":
             raise SystemExit(f"{rec_path} records a changed objective ({rec}) but this stage asks for the example's: pass the same options")
         return None
+    if rec is None and "--load-checkpoint" in a.sgd_args:
+        raise SystemExit(f"{rec_path} is missing but this is a later stage (--load-checkpoint) asking for a changed objective: stage 0 did not record one, so the run would switch objective mid-way")
     if rec is not None:
         want_wd = EXAMPLE_OBJECTIVE["weight_decay"] if wd is None else float(wd)
-        if rec["weight_decay"] != want_wd or rec.get("match_virgil_weight") != (None if mw is None else float(mw)) or (rf is not None and rec.get("ref_flux") != float(rf)):
+        if rec["weight_decay"] != want_wd or rec.get("match_virgil_weight") != (None if mw is None else float(mw)) or bool(rec.get("ref_flux_given")) != (rf is not None) or (rf is not None and rec.get("ref_flux") != float(rf)):
             raise SystemExit(f"{rec_path} records {rec}, not weight decay {want_wd}, matched weight {mw}, ref flux {rf}: a stage must not change the objective")
         return rec
     n_vis = None
@@ -402,6 +406,7 @@ def resolve_objective(a, out_dir: pathlib.Path, measure=None) -> dict | None:
     elif rf is not None:
         raise SystemExit("--ref-flux is only used with --match-virgil-weight")
     cfg = objective_config(weight_decay=wd, match_weight=mw, ref_flux=rf, n_vis=n_vis)
+    cfg["ref_flux_given"] = a.ref_flux is not None  # a later stage must pass the same --ref-flux (or none)
     out_dir.mkdir(parents=True, exist_ok=True)
     rec_path.write_text(json.dumps(cfg, indent=1))
     return cfg
@@ -418,7 +423,7 @@ def cmd_train(a) -> None:
         objective = dict(objective, lam_ent=given_lam)  # weight decay only: the user's --lam-ent is what runs, so it is what is recorded
         (pathlib.Path(a.objective_dir) / OBJECTIVE_FILE).write_text(json.dumps(objective, indent=1))
     sgd_args = a.sgd_args if objective is None or a.match_virgil_weight is None else with_lam_ent(a.sgd_args, objective["lam_ent"])
-    if objective is not None:
+    if objective is not None and objective["mode"] == "changed":
         print(f"mpol_target train: objective changed from the example's: {json.dumps(objective)}", flush=True)
     print(f"mpol_target train: {layout['target']}, {layout['n_obs']} EBs, reference EB {layout['ref_obs']}; sgd.py {a.asdf} {' '.join(sgd_args)}", flush=True)
     tol = relax_roundtrip_tolerance()
@@ -462,7 +467,9 @@ def cmd_worker(a) -> None:
     import subprocess
 
     layout = json.loads(pathlib.Path(a.layout).read_text())
-    rec = pathlib.Path(a.checkpoint).parent / OBJECTIVE_FILE  # train wrote it in the run directory, next to the checkpoints
+    rec = pathlib.Path(a.objective_dir or pathlib.Path(a.checkpoint).parent) / OBJECTIVE_FILE  # train wrote it in the run directory, next to the checkpoints
+    if a.objective_dir and not rec.exists():
+        raise SystemExit(f"--objective-dir given but {rec} does not exist")
     objective = json.loads(rec.read_text()) if rec.exists() else None
     print(f"mpol_target worker: objective record {rec}: " + ("read" if objective else "NOT FOUND, scoring the example's objective (right only for a run trained without --weight-decay/--match-virgil-weight)"), flush=True)
     task = worker_task(a.name, layout, a.examples, a.checkpoint, asdf=a.asdf, out_npz=a.out_npz, objective=objective)
@@ -511,8 +518,8 @@ def cmd_summary(a) -> None:
              *([f"   The {len(layout['merged_obs'])} concatenated SV EBs (OBSERVATION_IDs {layout['merged_obs']}) were treated as one EB, as in our virgil fits (their prep reads one OBSERVATION_ID per ddid, first row, giving one EB)."] if layout.get("merged_obs") else []),
              f"2. Fixed EB (amplitude and position): {layout['ref_obs']} (virgil's `ref_obs` for this target; the example fixes EB 0)" + ("" if layout["ref_obs"] else " (same as the example)") + ".",
              f"3. Export: visread 0.0.5 shim as p3a, data column `{(ex_meta or {}).get('datacolumn', '?')}` (the example's visread default is corrected_data; this MS has {'' if 'CORRECTED_DATA' in layout['columns'] else 'no '}CORRECTED_DATA).",
-             *_objective_lines(obj),
-             _roundtrip_line(out, obj, exp), "",
+             *_objective_lines(obj)[:1],
+             _roundtrip_line(out, obj, exp), *_objective_lines(obj)[1:], "",
              "## Raw chi^2/N on the quoted weights (s = 1), MPoL's fitted model", "",
              f"N = {n:,} complex visibilities. **Total raw chi^2/N = {obj['chi2_raw_total'] / (2 * n):.4f}** (chi^2 sums two squares per point, so this is chi^2 / 2N).", "",
              "| ddid | EB | N | raw chi^2/N (s = 1) | fitted-s chi^2/N | s_M |", "|---:|---:|---:|---:|---:|---:|"]
@@ -552,7 +559,7 @@ def main(argv=None) -> None:
     s.add_argument("asdf"); s.add_argument("sgd_args", nargs=argparse.REMAINDER); s.set_defaults(f=cmd_train)
     s = sub.add_parser("fits"); s.add_argument("checkpoint"); s.add_argument("out"); s.set_defaults(f=cmd_fits)
     s = sub.add_parser("worker"); s.add_argument("name", choices=["export_checkpoint", "objective_full"]); s.add_argument("--layout", required=True); s.add_argument("--examples", required=True)
-    s.add_argument("--checkpoint", required=True); s.add_argument("--asdf"); s.add_argument("--out-npz"); s.add_argument("--result", required=True); s.set_defaults(f=cmd_worker)
+    s.add_argument("--checkpoint", required=True); s.add_argument("--objective-dir", help=f"directory holding {OBJECTIVE_FILE} (default: the checkpoint's directory)"); s.add_argument("--asdf"); s.add_argument("--out-npz"); s.add_argument("--result", required=True); s.set_defaults(f=cmd_worker)
     s = sub.add_parser("summary"); s.add_argument("--out", required=True); s.add_argument("--run", required=True); s.add_argument("--pins", required=True); s.set_defaults(f=cmd_summary)
     a = p.parse_args(argv)
     a.f(a)

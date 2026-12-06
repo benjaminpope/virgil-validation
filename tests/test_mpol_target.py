@@ -430,7 +430,7 @@ def test_with_lam_ent_replaces_or_appends():
 def _train_args(**kw):
     import types
 
-    base = dict(weight_decay=None, match_virgil_weight=None, ref_flux=None, script="sgd.py", asdf="x.asdf")
+    base = dict(weight_decay=None, match_virgil_weight=None, ref_flux=None, script="sgd.py", asdf="x.asdf", sgd_args=[])
     return types.SimpleNamespace(**{**base, **kw})
 
 
@@ -476,3 +476,20 @@ def test_worker_task_and_summary_carry_the_changed_objective(tmp_path):
 @pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="reference")
 def test_lam_ent_in():
     assert mt._lam_ent_in(["--lam-ent", "1e-8", "--FWHM", "0.03"]) == 1e-8 and mt._lam_ent_in(["--FWHM", "0.03"]) is None
+
+
+@pytest.mark.validates("external_bridge.mpol_target", roots=["mathematics"], kind="control")
+def test_stage_consistency_and_finite_inputs(tmp_path):
+    with pytest.raises(SystemExit):  # stage 1 asks for a changed objective but stage 0 recorded none
+        mt.resolve_objective(_train_args(match_virgil_weight=3e4, sgd_args=["--load-checkpoint", "chk0.pt"]), tmp_path, measure=lambda: (0.26, 10))
+    mt.resolve_objective(_train_args(match_virgil_weight=3e4, ref_flux=0.7), tmp_path, measure=lambda: (0.26, 10))
+    with pytest.raises(SystemExit):  # stage 0 gave --ref-flux, stage 1 omits it
+        mt.resolve_objective(_train_args(match_virgil_weight=3e4), tmp_path, measure=lambda: (0.26, 10))
+    assert mt.resolve_objective(_train_args(match_virgil_weight=3e4, ref_flux=0.7), tmp_path)["ref_flux"] == 0.7
+    for bad in (float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            mt.matched_entropy(bad, 0.26, 10)
+        with pytest.raises(ValueError):
+            mt.matched_entropy(3e4, bad, 10)
+        with pytest.raises(ValueError):
+            mt.objective_config(weight_decay=bad)
