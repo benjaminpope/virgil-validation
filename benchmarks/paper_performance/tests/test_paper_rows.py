@@ -5,10 +5,10 @@ import paper_rows
 
 
 def _row(tmp, code, warm, *, device="cpu", held=True, comparison="binary", case="B-sim-6", task="T3", acc=None,
-         threads=1):
+         threads=1, job="100"):
     r = common.new_row(case=case, comparison=comparison, code=code, config="matched", threads=threads, t_cold=1.0,
                        t_warm=warm, threads_held=None if device == "gpu" else held, accuracy=acc or {},
-                       settings={"task": task, "case_id": case, "device": device, "run": "r3"},
+                       settings={"task": task, "case_id": case, "device": device, "run": "r3", "slurm_job_id": job},
                        flags=["threads_not_held"] if held is False and device != "gpu" else [])
     common.write_row(r, out_dir=tmp)
 
@@ -75,7 +75,7 @@ def test_a_failed_process_unmatches_the_group(tmp_path):
     for status in ("ok", "timeout"):
         r = common.new_row(case="IM-Lup", comparison="alma", code="mpol", config="maxent", threads=1, t_cold=1.0,
                            t_warm=[5.0] if status == "ok" else [], status=status, accuracy=hit if status == "ok" else
-                           {**hit, "matched_objective": False}, settings={"task": "maxent", "device": "gpu", "run": "r3"})
+                           {**hit, "matched_objective": False}, settings={"task": "maxent", "device": "gpu", "run": "r3", "slurm_job_id": "100"})
         common.write_row(r, out_dir=tmp_path)
     row = paper_rows.build(tmp_path, "r3")["rows"][0]
     assert row["n_ok"] == 1 and row["n_processes"] == 2 and row["matched_objective"] is False
@@ -92,3 +92,97 @@ def test_time_to_tolerance_fields_pass_through(tmp_path):
     assert row["j_target"] == acc["j_target"] and row["tol_frac"] == "0.001"
     other = next(r for r in res["rows"] if r["package"] == "pmoired")
     assert "t_at_tol_frac" not in other
+
+
+# ---- row selection: one run, one job per cell, one row per process, rows with provenance ----
+
+def _write(tmp, name, **kw):
+    """A virgil binary row written under an explicit file name (as ingest_rows.py names them)."""
+    r = common.new_row(case="B-sim-6", comparison="binary", code="virgil", config="matched", threads=1, t_cold=1.0,
+                       t_warm=kw.pop("warm", [1.0]), threads_held=True,
+                       settings={"task": "T3", "case_id": "B-sim-6", "device": "cpu", "run": kw.pop("run", "r3"),
+                                 **({"slurm_job_id": kw.pop("job")} if "job" in kw else {})},
+                       provenance={"vv_commit": kw.pop("commit", "aaaaaaa1")})
+    (tmp / name).write_text(__import__("json").dumps(r))
+
+
+
+
+def test_clean_selection_gives_the_same_median_as_before(tmp_path):
+    for i, w in enumerate((3.0, 1.0, 2.0)):
+        _write(tmp_path, f"binary__B-sim-6__virgil__matched__t1__p{i}__r3.json", warm=[w], job="200")
+    row = paper_rows.build(tmp_path, "r3")["rows"][0]
+    assert row["t_warm_median"] == 2.0 and row["n_processes"] == 3
+    assert paper_rows.build(tmp_path, "r3", select_jobs=["200"])["rows"][0]["t_warm_median"] == 2.0
+    assert paper_rows.build(tmp_path, "r3")["run"]["slurm_job_ids"] == ["200"]
+
+
+def test_a_stale_unsuffixed_row_from_another_job_raises(tmp_path):
+    """The IM Lup hazard: a hand-rebuilt ``..__p0.json`` (older job) next to the new job's ``..__p1__r3gpu.json``."""
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0.json", warm=[100.0], job="22286010", commit="bbbbbbb2")
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p1__r3.json", warm=[1.0], job="22340327")
+    import pytest
+    with pytest.raises(paper_rows.RowSelectionError, match="mixes jobs .*22286010.*22340327"):
+        paper_rows.build(tmp_path, "r3")
+    # an explicit job selection drops the stale row and pools only the intended job
+    res = paper_rows.build(tmp_path, "r3", select_jobs=["22340327"])
+    assert res["rows"][0]["t_warm_median"] == 1.0 and res["rows"][0]["n_processes"] == 1
+
+
+def test_a_different_commit_in_one_cell_raises(tmp_path):
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0__r3.json", job="200", commit="aaaaaaa1")
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p1__r3.json", job="200", commit="ccccccc3")
+    import pytest
+    with pytest.raises(paper_rows.RowSelectionError, match="vv commits"):
+        paper_rows.build(tmp_path, "r3")
+
+
+def test_the_same_process_twice_raises(tmp_path):
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0.json", job="200")
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0__r3.json", job="200")
+    import pytest
+    with pytest.raises(paper_rows.RowSelectionError, match="duplicate rows .* p0"):
+        paper_rows.build(tmp_path, "r3")
+
+
+def test_rows_of_another_run_raise_unless_allowed(tmp_path):
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0__r3.json", job="200")
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0__r2.json", job="100", run="r2")
+    import pytest
+    with pytest.raises(paper_rows.RowSelectionError, match="run.*r2.*selected for run 'r3'"):
+        paper_rows.build(tmp_path, "r3")
+    assert paper_rows.build(tmp_path, "r3", allow_other_runs=True)["rows"][0]["n_processes"] == 1
+
+
+def test_rows_without_run_or_job_raise(tmp_path):
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0__r3.json", job="200")
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p1__r3.json")           # no slurm_job_id
+    import pytest
+    with pytest.raises(paper_rows.RowSelectionError, match="lack settings.run or settings.slurm_job_id.*p1"):
+        paper_rows.build(tmp_path, "r3")
+
+
+def test_cells_of_one_run_may_come_from_different_jobs(tmp_path):
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0__r3.json", job="200")
+    r = common.new_row(case="B-sim-6", comparison="binary", code="pmoired", config="matched", threads=1, t_cold=1.0,
+                       t_warm=[5.0], threads_held=True, settings={"task": "T3", "case_id": "B-sim-6", "device": "cpu",
+                                                                    "run": "r3", "slurm_job_id": "300"})
+    (tmp_path / "binary__B-sim-6__pmoired__matched__t1__p0__r3.json").write_text(__import__("json").dumps(r))
+    assert paper_rows.build(tmp_path, "r3")["run"]["slurm_job_ids"] == ["200", "300"]
+
+
+def test_appledouble_files_are_ignored(tmp_path):
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0__r3.json", job="200")
+    (tmp_path / "._binary__B-sim-6__virgil__matched__t1__p0__r3.json").write_bytes(b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \xff\xfe")
+    assert paper_rows.build(tmp_path, "r3")["rows"][0]["n_processes"] == 1
+
+
+def test_run_is_a_required_cli_option(tmp_path, capsys):
+    import pytest
+    with pytest.raises(SystemExit) as e:
+        paper_rows.main(["--raw", str(tmp_path), "--out", str(tmp_path / "o.json")])
+    assert e.value.code == 2 and "--run" in capsys.readouterr().err
+    _write(tmp_path, "binary__B-sim-6__virgil__matched__t1__p0.json", job="1", run="r2")
+    with pytest.raises(SystemExit) as e:
+        paper_rows.main(["--raw", str(tmp_path), "--run", "r3", "--out", str(tmp_path / "o.json")])
+    assert "paper_rows:" in str(e.value) and "r2" in str(e.value)

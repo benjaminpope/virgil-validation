@@ -5,7 +5,13 @@ Schema (``SCHEMA_VERSION`` 1; additive changes bump the minor part, removals or 
 of the newest run; one entry in ``comparisons`` per ratio the paper may quote, each with an explicit numerator and
 denominator, so "virgil on GPU against the other package on CPU" is a stated definition, not a reading.
 
-  $BENCH_PYTHON paper_rows.py --raw results/raw --out results/r3/paper_rows.json [--run r3]
+  $BENCH_PYTHON paper_rows.py --raw results/r3/raw --run r3 --out results/r3/paper_rows.json [--job-id N ...]
+
+``--run`` is required. Rows are pooled only if they are provably one run's: every row must carry ``settings.run`` and
+``settings.slurm_job_id``; a row of another run, two rows for one process of one cell, or rows of one cell from different
+Slurm jobs (or vv commits) raise ``RowSelectionError`` (the script exits with its message) instead of entering a median.
+``--job-id`` (repeatable) keeps only the rows of those Slurm jobs. A run's cells may legitimately come from several jobs (one
+per array task); the rows of one cell may not.
 
 Pure bookkeeping: reads the raw rows (CPU and GPU arm) through ``summarise.load`` / ``summarise.group``, times nothing.
 """
@@ -14,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -170,12 +177,77 @@ def git_head(path: Path) -> str | None:
         return None
 
 
-def build(raw, run: str | None = None) -> dict:
+class RowSelectionError(ValueError):
+    """The raw rows are not one run's, one job's per cell, one row per process: nothing is pooled."""
+
+
+PROCESS = re.compile(r"__p(\d+)(?:__r\d+(?:gpu)?)?\.json$")
+
+
+def _vv_commit(r: dict):
+    p = r.get("provenance")
+    return p.get("vv_commit") if isinstance(p, dict) else None
+
+
+def _names(files: list[str]) -> str:
+    return ", ".join(files[:5]) + (" ..." if len(files) > 5 else "")
+
+
+def select_rows(loaded: list[dict], run: str, jobs=(), *, allow_other_runs: bool = False) -> list[dict]:
+    """The rows of run ``run`` (and, if given, of Slurm jobs ``jobs``), after the provenance checks (RowSelectionError).
+
+    Checked on the rows of one device arm: each row names its run and its Slurm job (``settings.run``, ``settings.slurm_job_id``);
+    no row of another run is present (unless ``allow_other_runs``, which drops them); a process of a cell appears once (the
+    ``__p<n>`` of the file name, whatever its suffix); all rows of a cell (the ``summarise.group`` key, plus the populated-cache
+    flag) come from one Slurm job and one vv commit, so a hand-rebuilt or older row never joins a newer run's processes.
+    """
+    # a not_run row (a documented skip the matrix writes with no process behind it) has no job to name; it measures nothing
+    lacking = [r["_file"] for r in loaded
+               if not r["settings"].get("run") or not (r["settings"].get("slurm_job_id") or r["status"] == "not_run")]
+    if lacking:
+        raise RowSelectionError(f"{len(lacking)} row(s) lack settings.run or settings.slurm_job_id, so their run cannot be "
+                                f"verified: {_names(lacking)}. Move them out of the raw directory or regenerate them with "
+                                f"--run-id / --slurm-job-id")
+    other = sorted({str(r["settings"]["run"]) for r in loaded} - {run})
+    if other and not allow_other_runs:
+        files = [r["_file"] for r in loaded if str(r["settings"]["run"]) != run]
+        raise RowSelectionError(f"rows of run(s) {other} in the raw directory selected for run {run!r}: {_names(files)}. "
+                                f"Use the run's own directory (or --allow-other-runs)")
+    rows = [r for r in loaded if str(r["settings"]["run"]) == run]
+    if jobs:
+        rows = [r for r in rows if str(r["settings"].get("slurm_job_id")) in {str(j) for j in jobs}]
+    seen, cells = {}, {}
+    for r in rows:
+        key, variant = summarise.ident(r)
+        cell = (key, r["code"], variant, r["settings"].get("jax_cache") == "populated")
+        m = PROCESS.search(r["_file"])
+        if m:
+            if (cell, m.group(1)) in seen:
+                raise RowSelectionError(f"duplicate rows for {cell[0]} {r['code']} process p{m.group(1)}: "
+                                        f"{seen[(cell, m.group(1))]} and {r['_file']}")
+            seen[(cell, m.group(1))] = r["_file"]
+        cells.setdefault(cell, []).append(r)
+    for cell, rs in cells.items():
+        by = {}
+        for r in rs:
+            if r["settings"].get("slurm_job_id"):
+                by.setdefault((str(r["settings"]["slurm_job_id"]), _vv_commit(r)), []).append(r["_file"])
+        jobs_here = {j for j, _ in by}
+        commits = {c for _, c in by if c}
+        if len(jobs_here) > 1 or len(commits) > 1:
+            raise RowSelectionError(f"cell {cell[0]} {cell[1]} mixes jobs {sorted(jobs_here)} / vv commits "
+                                    f"{sorted(c[:7] for c in commits)}: "
+                                    + "; ".join(f"job {j} commit {str(c)[:7]}: {_names(f)}" for (j, c), f in by.items())
+                                    + ". Pool one run only: move the stale rows aside, or pass --job-id")
+    return rows
+
+
+def build(raw, run: str | None = None, select_jobs=(), *, allow_other_runs: bool = False) -> dict:
     rows, jobs, pins = [], set(), set()
     for hardware, gpu in (("cpu", False), ("gpu", True)):
         loaded = summarise.load(raw, gpu=gpu)
         if run:
-            loaded = [r for r in loaded if str(r["settings"].get("run", "r1")) == run]
+            loaded = select_rows(loaded, run, select_jobs, allow_other_runs=allow_other_runs)
         jobs |= {str(r["settings"]["slurm_job_id"]) for r in loaded if r["settings"].get("slurm_job_id")}
         pins |= {r["provenance"].get("virgil_pin") for r in loaded if r["provenance"].get("virgil_pin")}
         rows += [row_entry(g, hardware) for g in summarise.group(loaded).values()]
@@ -196,9 +268,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--raw", default=str(HERE / "results" / "raw"))
     ap.add_argument("--out", required=True)
-    ap.add_argument("--run", default=None, help="keep only rows of this BENCH_RUN_ID (e.g. r3)")
+    ap.add_argument("--run", required=True, help="the BENCH_RUN_ID to pool (e.g. r3); rows of any other run raise")
+    ap.add_argument("--job-id", action="append", default=[], help="keep only rows of this Slurm job (repeatable)")
+    ap.add_argument("--allow-other-runs", action="store_true", help="drop, rather than refuse, rows of other runs in --raw")
     a = ap.parse_args(argv)
-    res = build(a.raw, a.run)
+    try:
+        res = build(a.raw, a.run, a.job_id, allow_other_runs=a.allow_other_runs)
+    except RowSelectionError as e:
+        raise SystemExit(f"paper_rows: {e}") from None
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1, default=float) + "\n")
     print(f"{len(res['rows'])} rows, {len(res['comparisons'])} comparisons -> {a.out}")
