@@ -152,17 +152,18 @@ def test_the_stage_r_max_ends_the_radial_nodes_at_the_edge_and_the_offset_is_kep
 
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
-def test_the_field_at_z_zero_puts_the_disc_east_of_the_phase_centre_for_a_positive_dra():
-    """V1 in miniature: the stage's sign is the field's. The render's brightness centroid sits East (lower column) and North (lower row) of the phase centre as dra, ddec say."""
+@pytest.mark.parametrize("npix", [256, 257])
+def test_the_field_at_z_zero_puts_the_disc_east_of_the_phase_centre_for_a_positive_dra(npix):
+    """V1 in miniature: the stage's sign is the field's. The render's brightness centroid sits East (lower column) and North (lower row) of the phase centre as dra, ddec say, to half a mas on even and odd grids (the field measures its offsets from the array midpoint)."""
     pytest.importorskip("virgil.fields")
     from crosscheck.alma_maxent import phase_centre_cell
 
     st = dict(inc_deg=TOY_INC, pa_deg=TOY_PA, dra_mas=100.0, ddec_mas=-60.0, r_max_mas=400.0, beam_mas=list(TOY_BEAM), envelope=dict(peak=1.0, r_c_mas=200.0, gamma=0.5))
-    img = dgs.render_field(st, 5.0, 257)
+    img = dgs.render_field(st, 5.0, npix)
     rr, cc = np.indices(img.shape)
-    r0, c0 = phase_centre_cell(257)
+    r0, c0 = phase_centre_cell(npix)
     east, north = (c0 - (img * cc).sum() / img.sum()) * 5.0, (r0 - (img * rr).sum() / img.sum()) * 5.0
-    assert east == pytest.approx(100.0, abs=8.0) and north == pytest.approx(-60.0, abs=8.0), (east, north)
+    assert east == pytest.approx(100.0, abs=0.5) and north == pytest.approx(-60.0, abs=0.5), (east, north)
 
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
@@ -378,3 +379,37 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_
         from astropy.io import fits
 
         assert fits.getdata(out / "image.fits").shape[-2:] == (NPIX, NPIX)
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_field_offsets_move_the_midpoint_origin_to_the_phase_centre_cell():
+    assert dg.field_offsets(256, 5.0, 10.0, -4.0) == pytest.approx((12.5, -1.5))  # even grid: the midpoint is half a pixel West and South of the phase-centre cell
+    assert dg.field_offsets(257, 5.0, 10.0, -4.0) == pytest.approx((15.0, 1.0))
+
+
+@needs_virgil
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_sign_check_follows_each_axis_beyond_a_beam_and_is_undecided_below_one():
+    from crosscheck.alma_maxent import phase_centre_cell
+
+    beam = (20.0, 20.0)
+    for dra, ddec, want in ((60.0, -40.0, True), (60.0, 3.0, True), (4.0, -3.0, None)):
+        img, _ = _toy_disc(n=129, dra=dra, ddec=ddec, edge=150.0, floor=2e-4, noise=2e-3)
+        st = dgs.build_stage("imlup", img, 5.0, phase_centre_cell(129), beam)
+        res = dgs.sign_check(st, img, 5.0, phase_centre_cell(129), npix=129)
+        assert res["ok"] is want, (dra, ddec, res)
+        if want:  # the stage's own signs beat every flip of a decisive axis
+            assert res["correlation"]["+,+"] == max(res["correlation"].values()) or res["decisive_axes"]["dra"] != res["decisive_axes"]["ddec"]
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_disc_edge_refuses_a_noise_free_or_tiny_image():
+    with pytest.raises(ValueError, match="no noise|rms 0"):
+        dg.disc_edge(np.ones((257, 257)), 5.0, TOY_INC, TOY_PA, TOY_BEAM)
+    with pytest.raises(ValueError, match="noise region"):
+        dg.disc_edge(np.ones((33, 33)), 5.0, TOY_INC, TOY_PA, TOY_BEAM)
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_a_pick_outside_a_custom_grid_is_at_its_edge():
+    assert dg.edge_axes(([2.0, 4.0], [0.5, 1.0, 2.0]), (1.0, 1.0)) == ["sigma0"]

@@ -118,10 +118,11 @@ def render_field(stage, pixel_mas=5.0, npix=514, dra=None, ddec=None):
     n_r, r_max = vg.radial_nodes(r_max, beam)
     nodes = np.linspace(0.0, r_max, n_r)
     mean = np.asarray(vg.envelope_log_mean(nodes, env["peak"], env["r_c_mas"], env["gamma"], 1e-4 * env["peak"], beam_mas=beam))
+    fdra, fddec = dg.field_offsets(npix, pixel_mas, stage["dra_mas"] if dra is None else dra, stage["ddec_mas"] if ddec is None else ddec)
     fld = vg.fourier_field(np.zeros((n_r, 1)), (npix, npix), r_max, m_max=0, inc=stage["inc_deg"], pa=stage["pa_deg"], length_r=vg.beam_mean_mas(beam), radial_mean=mean,
-                           dra=stage["dra_mas"] if dra is None else dra, ddec=stage["ddec_mas"] if ddec is None else ddec)
-    shift = -pixel_mas / 2.0
-    pix = np.asarray(Image(fld, pixel_scale_mas=pixel_mas, dra=shift, ddec=shift).brightness, float)
+                           dra=fdra, ddec=fddec)
+
+    pix = np.asarray(Image(fld, pixel_scale_mas=pixel_mas).brightness, float)
     return pix / (pixel_mas / 1e3) ** 2
 
 
@@ -137,15 +138,18 @@ def sign_check(stage, image, pixel_mas, centre, *, render_pixel_mas=5.0, npix=51
     rr, cc = np.meshgrid(np.arange(npix), np.arange(npix), indexing="ij")
     north, east = (r0 - rr) * render_pixel_mas, (c0 - cc) * render_pixel_mas
     ref = ndimage.map_coordinates(np.asarray(image, float), [centre[0] - north / pixel_mas, centre[1] - east / pixel_mas], order=1, mode="constant")
-    sig = np.array(stage["beam_mas"]).mean() / 2.3548 / render_pixel_mas
-    ref = ndimage.gaussian_filter(ref, sig)
+    sig = np.array(stage["beam_mas"]).mean() / 2.3548 / render_pixel_mas  # the CLEAN image is already restored with the beam: blur only the model (circular, at the mean beam)
     out = {}
     for name, (sa, sd) in {"+,+": (1, 1), "-,-": (-1, -1), "-,+": (-1, 1), "+,-": (1, -1)}.items():
         mod = ndimage.gaussian_filter(render_field(stage, render_pixel_mas, npix, sa * stage["dra_mas"], sd * stage["ddec_mas"]), sig)
         out[name] = float(np.corrcoef(mod.ravel(), ref.ravel())[0, 1])
     offset = float(np.hypot(stage["dra_mas"], stage["ddec_mas"]))
-    decisive = offset > np.array(stage["beam_mas"]).mean()  # under a beam the four choices are the same image to noise
-    return dict(correlation=out, offset_mas=offset, ok=bool(max(out, key=out.get) == "+,+") if decisive else None)
+    beam = float(np.array(stage["beam_mas"]).mean())
+    decisive = [abs(stage["dra_mas"]) > beam, abs(stage["ddec_mas"]) > beam]  # an axis under a beam is the same image either way, to noise
+    flips = {"-,-": (True, True), "-,+": (True, False), "+,-": (False, True)}  # a flip is tested when it reverses an axis that is decisive
+    tested = [k for k, f in flips.items() if any(fi and di for fi, di in zip(f, decisive))]
+    ok = bool(all(out["+,+"] > out[k] for k in tested)) if tested else None
+    return dict(correlation=out, offset_mas=offset, decisive_axes=dict(dra=decisive[0], ddec=decisive[1]), ok=ok)
 
 
 def main(argv=None):
