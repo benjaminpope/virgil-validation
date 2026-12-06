@@ -468,6 +468,25 @@ def row_for(c, run, scored, target, problem, *, run_id=None, slurm_job_id=None):
                                        t_cold_def="t_compile + t_warm[0] (t_init separate)", wall_s_run=run["wall_s"], run_reason=run["reason"], **ident))
 
 
+def stored_target(path, j_start):
+    """A ``target.json`` kept from an earlier run (``--target-file``), after the checks that make it this problem's: it must carry a target, a tolerance and
+    the objective at the shared start, and that start must be the J of the iterates being scored (a target of another grid, data set or flat start would
+    otherwise be charged to the codes silently). ``target["source"]`` records the file and its sha256; the row keeps it."""
+    import hashlib
+
+    raw = Path(path).read_bytes()
+    target = json.loads(raw)
+    missing = [k for k in ("target", "tol", "j_start", "rule", "converged", "worse_converged", "worse_code") if k not in target]
+    if missing:
+        raise SystemExit(f"--target-file {path}: no {missing} (not a target.json written by --score)")
+    if abs(target["j_start"] - j_start) > 1e-6 * abs(j_start):
+        raise SystemExit(f"--target-file {path}: its J_start {target['j_start']:.9g} is not the J of the iterates at t = 0 ({j_start:.9g}): a target of another problem or start")
+    if target.get("valid", True) is False:
+        raise SystemExit(f"--target-file {path} is marked invalid: {target.get('why_invalid')}")
+    target["source"] = dict(file=Path(path).name, sha256=hashlib.sha256(raw).hexdigest())
+    return target
+
+
 def cmd_score(args):
     out = Path(args.out)
     os.environ.setdefault("JAX_PLATFORMS", "cuda" if args.device == "gpu" else "cpu")
@@ -503,7 +522,7 @@ def cmd_score(args):
     if max(j0) - min(j0) > 1e-6 * abs(max(j0)):             # MPoL starts in float32
         raise SystemExit(f"the two codes did not start from the same image (J_start {j0})")
     if args.target_file:
-        target = lib.read_json(args.target_file)
+        target = stored_target(args.target_file, j0[0])
     else:
         if len(codes) < 2 and args.target is None:
             raise SystemExit("one code only: give --target J or --target-file (the matched target needs both codes' converged objectives)")

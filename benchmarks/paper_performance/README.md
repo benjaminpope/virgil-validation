@@ -122,7 +122,7 @@ Self-test of the scorers, tests, and a dummy row (each under `pyquick`):
 
 ## Paper results file (`paper_rows.py`, schema 1.x)
 
-`python paper_rows.py --raw results/r3/raw --run r3 --out results/r3/paper_rows.json` (stdlib only; the OzSTAR
+`python paper_rows.py --raw results/r3/raw --run r3 --out results/r3/paper_rows.json [--job-id N]` (`--run` is required; rows of another run, two rows for one process, rows of one cell from different Slurm jobs or vv commits, or rows with no run / Slurm job id raise instead of being pooled) (stdlib only; the OzSTAR
 `download.sh` runs it and copies the file to `~/data/bench-r3/paper_rows.json`). This is the input of the virgil-paper
 macro generator: additive changes bump the minor version, a removed or renamed key the major.
 

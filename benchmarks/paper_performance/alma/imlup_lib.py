@@ -275,7 +275,7 @@ def build_row(*, code, size, run, scored, target, device, provenance=None, setti
     acc = dict(
         objective_target=target["target"], objective_reached=ttt["J_hit"] if reached else ttt["J_best"], matched_objective=bool(reached and valid),
         target_valid=valid, target_why_invalid=target.get("why_invalid"), target_set_by_budget=target.get("set_by_budget"),
-        evaluator_check=target.get("evaluator_check"), t_at_tol_frac=times_at_tolerances(scored, target),
+        evaluator_check=target.get("evaluator_check"), target_source=target.get("source"), t_at_tol_frac=times_at_tolerances(scored, target),
         t_resolution_s=(float(recs[ttt["index"]]["t"] - recs[ttt["index"] - 1]["t"]) if reached and ttt["index"] else 0.0),
         chi2_per_n=hit.get("chi2_per_n"), chi2_raw=hit.get("chi2_raw"), n_vis=run.get("n_vis"), steps=hit.get("steps"), optimiser=run.get("optimiser"),
         objective_best=ttt["J_best"], t_interp=ttt["t_interp"], t_best=ttt["t_best"], tol=target["tol"], target_rule=target["rule"],
