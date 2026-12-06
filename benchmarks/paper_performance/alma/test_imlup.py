@@ -552,3 +552,50 @@ def test_build_row_rejects_a_flag_missing_from_emitted_flags(monkeypatch):
     t["set_by_budget"] = True
     with pytest.raises(AssertionError, match="EMITTED_FLAGS"):
         lib.build_row(code="mpol", size="full", run=_run_json("mpol"), scored=recs([0, 100], [100.0, 10.0]), target=t, device="gpu")
+
+
+# ---- a stored target (--target-file), and repeats of one code under a new run tag (the r5 timing round) ----------------------
+
+
+def _target_file(tmp_path, **over):
+    t = dict(lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=100.0, tol_frac=1e-3), set_by_budget=True, **over)
+    p = tmp_path / "stored" / "target.json"
+    p.parent.mkdir(exist_ok=True)
+    lib.write_json(p, t)
+    return p
+
+
+def test_stored_target_records_its_source_and_refuses_another_problems(tmp_path):
+    p = _target_file(tmp_path)
+    t = run.stored_target(p, 100.0)
+    assert t["target"] == pytest.approx(10.09) and t["source"]["file"] == "target.json" and len(t["source"]["sha256"]) == 64
+    row = lib.build_row(code="virgil", size="full", run=_run_json(), scored=recs([0, 10, 20], [100.0, 50.0, 10.0]), target=t, device="gpu")
+    assert row["accuracy"]["target_source"] == t["source"] and common.validate_row(row) == []
+    with pytest.raises(SystemExit, match="another problem or start"):
+        run.stored_target(p, 99.0)                                    # J at t = 0 of a different grid / start
+    lib.write_json(p, {"target": 1.0})
+    with pytest.raises(SystemExit, match="not a target.json"):
+        run.stored_target(p, 100.0)
+    lib.write_json(p, dict(lib.make_target(dict(virgil=120.0, mpol=130.0), j_start=100.0), set_by_budget=False))
+    with pytest.raises(SystemExit, match="invalid"):
+        run.stored_target(p, 100.0)
+
+
+def test_repeats_of_one_code_pool_under_a_new_run_tag_and_not_with_r3(tmp_path):
+    """Three virgil repeats scored in turn into one rows directory are p0..p2 of one cell, one job: paper_rows pools them under r5 and refuses r3 rows beside them."""
+    import paper_rows
+
+    t = lib.make_target(dict(virgil=10.0, mpol=10.0), j_start=100.0)
+    for i, (t_hit, c) in enumerate([(12.0, "virgil"), (13.0, "virgil"), (11.0, "virgil"), (110.0, "mpol")]):
+        r = dict(_run_json(c), run_id="r5", slurm_job_id="900")
+        row = lib.build_row(code=c, size="full", run=r, scored=recs([0, t_hit], [100.0, 10.0]), target=t, device="gpu",
+                            settings={"run": "r5", "slurm_job_id": "900"})
+        common.write_row(row, out_dir=tmp_path)
+    assert sorted(p.name for p in tmp_path.glob("*virgil*")) == [f"alma__IM-Lup__virgil__maxent__t1__p{i}.json" for i in range(3)]
+    res = paper_rows.build(tmp_path, "r5")
+    v = next(r for r in res["rows"] if r["package"] == "virgil" and r["hardware"] == "gpu")
+    assert v["n_processes"] == 3 and res["run"]["slurm_job_ids"] == ["900"]
+    stale = lib.build_row(code="virgil", size="full", run=_run_json(), scored=recs([0, 99.0], [100.0, 10.0]), target=t, device="gpu", settings={"run": "r3", "slurm_job_id": "5"})
+    common.write_row(stale, out_dir=tmp_path)
+    with pytest.raises(paper_rows.RowSelectionError, match="r3"):
+        paper_rows.build(tmp_path, "r5")
