@@ -83,7 +83,6 @@ BLOCKS = (1, 4, 8)
 GB = dict(peak_bytes=60e9, block=4, dense_s=600.0)  # gate GB (plan section 7)
 GC = dict(t_g_s=1800.0, restart_rel=1e-3)  # gate GC
 EDGE_FACTOR, EDGE_SIGMA = 1.2, 3.0  # r_max = 1.2 x the radius where the deprojected CLEAN profile falls to 3 x its own noise rms (final-round plan section 9.3)
-GRAD_CONVERGED = 1e-4  # cells.json flags (``pick_converged``) whether the pick's fit ended below the certificate's gradient limit; it is a report, not a gate
 GD = dict(resid_sigma=3.0, null_amp=0.02, cover68=(0.5, 0.85), rank_best=3, rank_seeds=2)  # gate GD
 LEVELS = (2.5, 16.0, 50.0, 84.0, 97.5)
 N_SAMPLES = 200
@@ -263,7 +262,9 @@ def mean_excess(profile, radial_mean, nodes_mas, length_r_mas, edge_mas, *, nu=1
     """Whitened distance of a log-profile from the prior mean: ``z = L_r^-1 (ln profile - radial_mean - c)`` at the radial nodes, with ``L_r`` the radial Matern factor of the
     field (``virgil.fields._radial_factor``) and ``c`` the median offset inside ``edge_mas`` (the softmax drops a constant). Returns ``z`` (n_r), ``z2_inside`` and
     ``z2_outside`` (sums of ``z^2`` at the nodes inside and beyond the edge) and ``n_outside``. A prior mean that matches the disc gives ``z2_outside`` near zero; a mean
-    that runs on beyond the edge pins the outer nodes at several sigma (plan section 9.3)."""
+    that runs on beyond the edge pins the outer nodes at several sigma (plan section 9.3). Caveats: it uses the private ``virgil.fields._radial_factor``, so it is a
+    self-consistency check of the driver's grid and mean against the field's own prior, not an independent one; and it whitens with the factor alone (``z = L^-1 d``,
+    no ``sigma0``), which is the field's latent only at ``sigma0 = 1`` (the central grid cell), a diagnostic of the mean's mismatch rather than of a fit's ``z``."""
     import jax
 
     jax.config.update("jax_enable_x64", True)  # as the driver's Context: the factor's jitter depends on the working precision
@@ -293,9 +294,13 @@ def resolve_stage(args, data, beam_mas):
     if "envelope" not in st:
         if not args.ref_image:
             raise SystemExit("no envelope: pass --stage with `envelope` or --ref-image (a Jy/arcsec^2 .npy, rows North first) to fit one")
-        peak, r_c, gamma = fit_envelope(np.load(args.ref_image), ds_pixel(args), st["inc_deg"], st["pa_deg"], beam_mas, r_max_mas=st.get("edge_mas"),
-                                        dra_mas=st["dra_mas"], ddec_mas=st["ddec_mas"])
-        st["envelope"] = dict(peak=peak, r_c_mas=r_c, gamma=gamma, fitted_to=str(args.ref_image))
+        ref = np.load(args.ref_image)
+        r_fit = st.get("r_max_mas") or st.get("edge_mas")  # as the stage builder: fit out to the grid's end, in the field's floor model, so the mean does not run on past the disc
+        from virgil_bridge import alma_gp as vg
+
+        floor = vg.FOURIER["floor_noise"] * pixel_rms(ref, ds_pixel(args)) if r_fit else 0.0
+        peak, r_c, gamma = fit_envelope(ref, ds_pixel(args), st["inc_deg"], st["pa_deg"], beam_mas, r_max_mas=r_fit, dra_mas=st["dra_mas"], ddec_mas=st["ddec_mas"], floor=floor)
+        st["envelope"] = dict(peak=peak, r_c_mas=r_c, gamma=gamma, fit_r_max_mas=r_fit, fit_floor=floor, fitted_to=str(args.ref_image))
     return st
 
 
@@ -342,6 +347,11 @@ class Context:
         env, vg = self.stage["envelope"], self.vg
         area = ds.beam_area_arcsec2(*self.beam_mas)
         self.floor = vg.FOURIER["floor_noise"] * vg.natural_noise(np.asarray(self.data.weight), area)
+        # the stage's envelope was fitted in a floor model from the CLEAN image's pixel noise; the field uses this one, from the data's weights. They should agree to a factor of a
+        # few, else the mean's tail differs from the one the fit assumed (reported in stage.json as ``floor_ratio``, and warned on)
+        self.floor_ratio = float(self.floor / env["fit_floor"]) if env.get("fit_floor") else None
+        if self.floor_ratio is not None and not 0.5 <= self.floor_ratio <= 2.0:
+            print(f"warning: the field's floor ({self.floor:.3g}) is {self.floor_ratio:.2g} x the floor the stage's envelope was fitted with ({env['fit_floor']:.3g}); the mean's tail may not match", flush=True)
         # r_max: the stage's ``r_max_mas`` (the disc edge, from the CLEAN profile) when given, else where the envelope meets its floor (the pilot's rule, which ran the nodes
         # out to 2.58 arcsec on a disc that ends near 1.85 and pinned them at -2 to -3 sigma)
         r_want = float(self.stage["r_max_mas"]) if self.stage.get("r_max_mas") else vg.envelope_r_max(env["peak"], env["r_c_mas"], env["gamma"], self.floor)
@@ -608,10 +618,12 @@ def heldout_scores(ctx, grid, args, tm):
 
 
 def run_cells(ctx, out, tm):
-    grid = grid_of(ctx.args)
+    from virgil_bridge import alma_gp_fit as gf
+
+    grid = grid_of(ctx.args)  # pick_converged: the certificate's own gradient test (strict <), a report not a gate
     rows, zs, obj = central_fit_cells(ctx, grid, ctx.args, tm)
     pick, status = choose_pick(rows, grid)
-    res = dict(cells=rows, pick=pick, pick_status=status, pick_converged=bool(rows[pick]["grad_inf"] <= GRAD_CONVERGED), pick_cell=dict(sigma0=grid[pick][0], length_r_beams=grid[pick][1]),
+    res = dict(cells=rows, pick=pick, pick_status=status, pick_converged=bool(rows[pick]["grad_inf"] < gf.GP_CERT["grad_inf"]), pick_cell=dict(sigma0=grid[pick][0], length_r_beams=grid[pick][1]),
                central_index=grid.index(CENTRE), fallback_cell=dict(sigma0=CENTRE[0], length_r_beams=CENTRE[1]),
                grid=dict(sigma0=list(ctx.args.sigma0_grid), length_r_beams=list(ctx.args.length_grid)),
                at_grid_edge=edge_axes((list(ctx.args.sigma0_grid), list(ctx.args.length_grid)), grid[pick]), n_compiles=ctx.n_compiles, sigma_az=ctx.args.sigma_az)
@@ -822,7 +834,7 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     tm = Timer()
     ctx = Context(args)
-    write_json(out / "stage.json", dict(ctx.stage, disc=args.disc, m_max=ctx.m_max, n_r=ctx.n_r, r_max_mas=ctx.r_max, floor=ctx.floor, beam_mas=ctx.beam_mas))
+    write_json(out / "stage.json", dict(ctx.stage, disc=args.disc, m_max=ctx.m_max, n_r=ctx.n_r, r_max_mas=ctx.r_max, floor=ctx.floor, floor_ratio=ctx.floor_ratio, beam_mas=ctx.beam_mas))
     say(f"{args.disc}: mode {args.mode}, arm {args.arm}, m_max {ctx.m_max}, n_r {ctx.n_r} (r_max {ctx.r_max:.0f} mas), {ctx.n_r * (2 * ctx.m_max + 1)} latents, {len(ctx.data.u):,} points")
     res = RUNNERS[args.mode](ctx, out, tm)
     res = dict(dict(mode=args.mode, disc=args.disc, arm=args.arm, m_max=ctx.m_max, n_latent=ctx.n_r * (2 * ctx.m_max + 1), n_compiles=ctx.n_compiles, provenance=df.provenance(), args=vars(args)), **res)

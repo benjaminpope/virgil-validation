@@ -118,6 +118,7 @@ def test_the_stage_is_built_from_the_clean_profile_edge_envelope_and_offset():
 def test_the_clean_profile_mean_removes_the_edge_pinning_of_the_old_envelope():
     """Plan section 9.3: the pilot's mean (fitted to the profile above 1e-3 of its peak, nodes to where it meets the floor) and even a fit inside the edge run on past the
     disc and pin the outer nodes; the fit to the profile out to the grid's end in the field's own floor model (nodes end at 1.2 x the edge) does not."""
+    pytest.importorskip("virgil.fields")
     from virgil_bridge import alma_gp as vg
 
     img, profile = _toy_disc()
@@ -350,7 +351,6 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_
     """The new path end to end on CPU: a CLEAN-like toy image -> ``build_stage`` -> ``stage.json`` -> a pilot on the toy data, through ``image.fits``."""
     from crosscheck.alma_maxent import phase_centre_cell
 
-    img, _ = _toy_disc(n=129, edge=110.0, floor=2e-4, noise=2e-3)
     r, _ = dg.disc_frame(129, 5.0, 47.5, 144.5, 20.0, -10.0)
     img = np.exp(-r / 40.0) * 0.5 * (1 + np.tanh((110.0 - r) / 12.0)) + 2e-4 + np.random.default_rng(1).normal(0.0, 2e-3, r.shape)
     st = dgs.build_stage("imlup", img, 5.0, phase_centre_cell(129), (44.0, 43.5))
@@ -364,8 +364,12 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_
     assert st["r_max_mas"] - 1.0 <= v["r_max_mas"] < st["r_max_mas"] + 22.0 and v["dra_mas"] == pytest.approx(st["dra_mas"]) and v["edge_mas"] == pytest.approx(st["edge_mas"])
     ld = json.loads((out / "certificate.json").read_text())["latent_diagnostics"]
     n_r = v["z"].shape[0]
+    nodes = np.linspace(0.0, float(v["r_max_mas"]), n_r)
+    outside = nodes > st["edge_mas"]
     assert len(ld["z2_by_block"]["harmonics"]) == len(ld["latent_rms_by_block"]["harmonics"]) == 1 and ld["z2_over_n_eff"] > 0
-    assert ld["c0_n_outside_edge"] + (v["z"].shape[0] - ld["c0_n_outside_edge"]) == n_r and ld["c0_z2_outside_edge"] >= 0.0
+    assert ld["c0_n_outside_edge"] == int(outside.sum()) > 0
+    assert ld["c0_z2_outside_edge"] == pytest.approx(float(np.sum(v["z"][outside, 0] ** 2)))
+    assert ld["c0_z2_inside_edge"] == pytest.approx(float(np.sum(v["z"][~outside, 0] ** 2)))
     assert ld["z2_by_block"]["c0"] == pytest.approx(ld["c0_z2_inside_edge"] + ld["c0_z2_outside_edge"])
     cert = json.loads((out / "certificate.json").read_text())
     assert (out / "image.fits").exists() == bool(cert["certified"]) and "GC" in res["gate"]  # written exactly when the certificate passes
