@@ -48,7 +48,7 @@ def check_summary(s, freeze_sha=None):
     assert isinstance(s["seed_base"], int) and 0 <= s["seed_base"] < 16**8
     if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
         assert s["seed_base"] == cp.campaign_seed_base(freeze_sha)
-    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_file_hash" in s and "env_hash" in s
     assert s["vv_dirty"] is False and s["aggregate_vv_dirty"] is False  # run code and aggregating checkout were clean
     assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
     n_tasks = S["counts"]["tasks_per_cell"]
@@ -258,7 +258,7 @@ def test_a_synthetic_passing_campaign_passes_the_tier_c_rule(passing, capsys):
     check_summary(s)
     assert s["pass"] and s["seed_base"] == 7 and s["virgil_dirty"] is False and not s["smoke"]
     assert s["criteria_commit"] == criteria_commit(cp.CRITERIA_FILE) and s["precision_criteria_commit"] == criteria_commit(cp.PRECISION_FILE)
-    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s and s["lock_file"] in (None, *cp.LOCK_FILES)
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_file_hash" in s and "env_hash" in s and s["lock_file"] in (None, *cp.LOCK_FILES)
     assert s["tasks"] == 78 and all(e["draws"] == 1625 for e in s["cells"].values())
     assert s["criteria_sha256"] == hashlib.sha256(cp.CRITERIA_FILE.read_bytes()).hexdigest()
     for e in s["cells"].values():  # every parameter's pull mean and sd are written with their intervals
@@ -306,7 +306,7 @@ def test_a_smoke_summary_is_marked_and_never_a_pass_and_is_not_mixed_with_real_r
     s = synthetic_summary(tmp_path, monkeypatch, tasks=1, draws=4, smoke=True)
     assert s["smoke"] is True and s["pass"] is False and s["provisional"] is True
     assert s["virgil_dirty"] is False and s["seed_base"] == 7 and len(s["virgil_tree_sha256"]) == 64
-    assert s["criteria_commit"] and s["precision_criteria_commit"] and "lock_sha256" in s
+    assert s["criteria_commit"] and s["precision_criteria_commit"] and "lock_file_hash" in s and "env_hash" in s
     with pytest.raises(AssertionError, match="smoke"):
         check_summary(s)
     cp.run(argparse.Namespace(cell="binary_bright", task=1, draws=2, seed_base=7, out=str(tmp_path)), draw_fn=fake_draw())
@@ -435,11 +435,14 @@ def test_an_unknown_virgil_commit_is_recorded_as_null_not_a_crash(tmp_path, monk
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
-def test_the_virgil_tree_digest_recipe_is_git_ls_tree_order_with_delimiters(tmp_path, monkeypatch):
-    """Same recipe as the other VR-1 campaign scripts: relative POSIX paths sorted as git ls-tree sorts them, each as
-    path NUL bytes NUL (so foo.py precedes foo/__init__.py, which Path ordering would reverse)."""
+def test_the_provenance_digests_come_from_evidence_fields_not_a_copy(tmp_path, monkeypatch):
+    """V04's ``evidence.fields`` is the one recipe: the tree digest is its ``tree_digest`` of the imported package, ``env_hash``
+    is its ``lock_hash`` (the installed environment) and ``lock_file_hash`` is the committed lock file's SHA-256 (or null),
+    a different thing under a different key (there is no ``lock_hash`` or ``lock_sha256`` key)."""
     import sys
     import types
+
+    from evidence import fields
 
     pkg = tmp_path / "fakevirgil"
     (pkg / "foo").mkdir(parents=True)
@@ -449,8 +452,14 @@ def test_the_virgil_tree_digest_recipe_is_git_ls_tree_order_with_delimiters(tmp_
     mod = types.ModuleType("virgil")
     mod.__file__ = str(pkg / "__init__.py")
     monkeypatch.setitem(sys.modules, "virgil", mod)
-    expected = hashlib.sha256(b"__init__.py\0a\0foo.py\0b\0foo/__init__.py\0c\0").hexdigest()
-    assert cp.virgil_tree_sha256() == expected
+    assert cp.virgil_tree_sha256() == fields.tree_digest(pkg) == fields.tree_digest(fields.virgil_package_dir())
+    assert cp.env_hash() == fields.lock_hash()
+    prov = cp.provenance()
+    assert prov["env_hash"] == fields.lock_hash() and prov["virgil_tree_sha256"] == fields.tree_digest(pkg)
+    assert "lock_hash" not in prov and "lock_sha256" not in prov
+    assert (prov["lock_file"], prov["lock_file_hash"]) == cp.lock_file_hash()
+    src = (ROOT / "scripts" / "coldstart_pull.py").read_text()
+    assert "rglob" not in src  # no copy of the digest recipe
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")

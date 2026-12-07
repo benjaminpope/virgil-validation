@@ -65,22 +65,26 @@ def file_sha256(path):
 
 
 def virgil_tree_sha256():
-    """N1: SHA-256 over the ``.py`` files (relative path, then bytes, in sorted order) of the virgil package this
-    process actually imported. It is informational: recorded and compared between tasks, but tied to no expected value
-    here (the readout compares it with ``git ls-tree`` of TAG, N1), so on its own it does not prove which virgil ran. It is required in every task and the summary; ``virgil_commit`` is
-    recorded when known and is null otherwise (never a reason to crash). The readout (V11) compares every campaign's
-    digest with ``git ls-tree`` of TAG, by design: nothing here does."""
-    import virgil
+    """N1: the digest of the virgil package this process actually imported, computed by ``evidence.fields.tree_digest``
+    (V04's function, the one recipe of every VR-1 record; this script keeps no copy of it). It is informational:
+    recorded and compared between tasks, tied to no expected value here (the readout compares it with TAG, N1), so on its
+    own it does not prove which virgil ran. Required in every task and the summary; ``virgil_commit`` is recorded when
+    known and is null otherwise (never a reason to crash)."""
+    from evidence import fields
 
-    base = pathlib.Path(virgil.__file__).resolve().parent
-    h = hashlib.sha256()
-    for f in sorted(base.rglob("*.py"), key=lambda f: f.relative_to(base).as_posix()):  # git ls-tree order, as V08a
-        h.update(f.relative_to(base).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-    return h.hexdigest()
+    return fields.tree_digest(fields.virgil_package_dir())
 
 
-def lock_hash():
-    """(file name, SHA-256) of the first lock file present in the repository, or (None, None) before V12 adds one."""
+def env_hash():
+    """The installed-environment hash of ``evidence.fields.lock_hash`` (name, version and git commit of every installed
+    distribution), recorded as ``env_hash``: what was installed, not what a requirements file says."""
+    from evidence import fields
+
+    return fields.lock_hash()
+
+
+def lock_file_hash():
+    """(file name, SHA-256) of the first committed lock file present in the repository, or (None, None) before V12 adds one."""
     for name in LOCK_FILES:
         if (ROOT / name).exists():
             return name, file_sha256(ROOT / name)
@@ -105,7 +109,7 @@ def provenance():
     the virgil tree digest, the lock hash. Refuses uncommitted criteria."""
     import subprocess
 
-    lock_name, lock_sha = lock_hash()
+    lock_name, lock_sha = lock_file_hash()
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
     head, status = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
     in_git = head.returncode == 0 and status.returncode == 0
@@ -116,7 +120,7 @@ def provenance():
             "criteria_commit": git_criteria_commit(CRITERIA_FILE),
             "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
             "criteria_sha256": file_sha256(CRITERIA_FILE), "precision_criteria_sha256": file_sha256(PRECISION_FILE),
-            "virgil_tree_sha256": virgil_tree_sha256(), "lock_file": lock_name, "lock_sha256": lock_sha}
+            "virgil_tree_sha256": virgil_tree_sha256(), "lock_file": lock_name, "lock_file_hash": lock_sha, "env_hash": env_hash()}
 
 
 def campaign_seed_base(freeze_sha, name="coldstart"):
@@ -595,10 +599,10 @@ def aggregate(args):
             raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
         if seen != {None} and seen != {prov[key]}:
             raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
-    for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256",
+    for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_file_hash", "env_hash",
                 "vv_commit", "vv_dirty"):
         seen = {r.get(key) for r in runs}
-        if len(seen) != 1 or (key in prov and seen != {prov[key]} and key not in ("virgil_tree_sha256", "vv_commit", "vv_dirty")):
+        if len(seen) != 1 or (key in prov and seen != {prov[key]} and key not in ("virgil_tree_sha256", "env_hash", "vv_commit", "vv_dirty")):
             raise SystemExit(f"{key} differs between the tasks or from this checkout: {sorted(map(str, seen))}; rerun")
     if designs != {design_hash()}:
         raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
