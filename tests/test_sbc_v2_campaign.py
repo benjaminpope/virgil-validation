@@ -44,7 +44,7 @@ def check_summary(s, freeze_sha=None):
     assert isinstance(s["seed_base"], int) and not isinstance(s["seed_base"], bool) and 0 <= s["seed_base"] < 16**8
     if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
         assert s["seed_base"] == sbc.campaign_seed_base(freeze_sha)
-    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s
+    assert len(s["virgil_tree_sha256"]) == 64 and "env_hash" in s and "lock_file_hash" in s
     assert s["vv_dirty"] is False and s["aggregate_vv_dirty"] is False  # the run code and the aggregating checkout were clean
     assert s["provenance_ok"] is True and not s["provenance_problems"]
     assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
@@ -164,7 +164,7 @@ def test_a_calibrated_campaign_passes_the_rule(tmp_path, monkeypatch, capsys):
     assert s["outcome"] == "pass" and s["tests"] == 60 and s["precision"]["all_met"] and not s["signals"]
     assert s["seed_base"] == 7 and s["virgil_dirty"] is False and len(s["virgil_tree_sha256"]) == 64
     assert s["criteria_sha256"] == hashlib.sha256(sbc.CRITERIA_FILE.read_bytes()).hexdigest()
-    assert s["lock_file"] in (None, *sbc.LOCK_FILES) and s["provenance_ok"]
+    assert (s["lock_file_hash"] is None or len(s["lock_file_hash"]) == 64) and s["provenance_ok"]
     for v in s["precision"]["tests"].values():  # every interval is published with its estimate
         assert v["ci"][0] <= v["estimate"] <= v["ci"][1]
 

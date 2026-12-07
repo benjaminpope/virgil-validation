@@ -68,8 +68,9 @@ def violations(summary, spec, crit_commit, seed_base):
     for key in ("virgil_commit", "virgil_tree_sha256", "criteria_sha256"):
         if not summary.get(key):
             bad.append(key)
-    if "lock_hash" not in summary:
-        bad.append("lock_hash")
+    for key in ("env_hash", "lock_file_hash"):
+        if key not in summary:
+            bad.append(key)
     c, n = spec["counts"], summary["counts"]
     cpu = n["virgil"].get("cpu", 0)
     other = max([v for d, v in n["virgil"].items() if d != "cpu"] or [0])
@@ -121,7 +122,7 @@ def synthetic(spec, crit_commit="c" * 40, seed_base=12345):
     return {
         "version": 3, "virgil_dirty": False, "virgil_commit": "a" * 40, "virgil_tree_sha256": "b" * 64,
         "criteria_file": "design/detection_v3.yml", "criteria_commit": crit_commit, "criteria_sha256": "d" * 64,
-        "seed_base": seed_base, "lock_hash": None, "design_hash": "0" * 16,
+        "seed_base": seed_base, "env_hash": "c" * 64, "lock_file_hash": None, "design_hash": "0" * 16,
         "primary": {name: {"ratio": 1.0, "log_se": 0.05, "p": 0.0} for name in spec["primary"]["tests"]},
         "pvalues": {"chernoff_zero_fraction": 0.5, "chernoff_positive": 0.4, "chernoff_mean": 0.3,
                     "simulators_ad_delta_chi2": 0.2, "simulators_ad_log_bayes_factor": 0.3, "simulators_ad_max_snr": 0.4,
@@ -151,7 +152,8 @@ def test_the_registered_pass_rule_passes_a_synthetic_pass_and_fails_each_clause(
     assert broken(lambda s: s.update(seed_base=1)) == ["seed_base"]
     assert broken(lambda s: s.update(virgil_dirty=True)) == ["virgil_dirty"]
     assert broken(lambda s: s.pop("virgil_dirty")) == ["virgil_dirty"]
-    assert broken(lambda s: s.pop("lock_hash")) == ["lock_hash"]
+    assert broken(lambda s: s.pop("env_hash")) == ["env_hash"]
+    assert broken(lambda s: s.pop("lock_file_hash")) == ["lock_file_hash"]
     assert broken(lambda s: s["counts"].update(null=spec["counts"]["min_null"] - 1)) == ["counts"]
     assert broken(lambda s: s["counts"]["virgil"].pop("gpu")) == ["counts"]
     assert broken(lambda s: s["primary"]["e2e_tail_1e-3"].update(ratio=1.25, log_se=0.08, p=1e-6)) == ["primary equivalence"]
@@ -211,7 +213,7 @@ def test_detection_v3_aggregate_refuses_empty_mixed_and_foreign_runs(tmp_path):
     assert "no results found" in aggregate(tmp_path).stderr
     head = {"part": "check", "draws": 1, "device": "cpu", "threshold": None, "criteria_commit": criteria_commit(s.CRITERIA_FILE),
             "criteria_sha256": s.criteria_sha256(), "virgil_tree_sha256": "b" * 64, "virgil_dirty": False, "seed_base": 7,
-            "lock_hash": None, "design_hash": s.design_hash(), "complete": True, "rows": [{"seed": 1, "real": 0.0, "proxy": 0.0}]}
+            "env_hash": "c" * 64, "lock_file_hash": None, "design_hash": s.design_hash(), "complete": True, "rows": [{"seed": 1, "real": 0.0, "proxy": 0.0}]}
     make = lambda d, name, **kw: (d / name).write_text(json.dumps({**head, **kw}))  # noqa: E731
     make(tmp_path, "check_cpu_0000.json", task=0, seed0=1, virgil_commit="a" * 40)
     make(tmp_path, "check_cpu_0001.json", task=1, seed0=2, virgil_commit="b" * 40, rows=[{"seed": 2, "real": 0.0, "proxy": 0.0}])
@@ -259,7 +261,7 @@ def test_detection_v3_runs_record_their_provenance_and_the_aggregate_carries_it(
                               "--out", str(tmp_path)], capture_output=True, text=True, env=env)
         assert out.returncode == 0, out.stderr[-2000:]
     run_file = json.loads(next(tmp_path.glob("proxy_ours_*.json")).read_text())
-    assert run_file["seed_base"] == 4242 and "virgil_dirty" in run_file and "lock_hash" in run_file
+    assert run_file["seed_base"] == 4242 and "virgil_dirty" in run_file and "env_hash" in run_file and "lock_file_hash" in run_file
     out = subprocess.run([*cmd, "aggregate", str(tmp_path), "--summary", str(tmp_path / "summary.json")],
                          capture_output=True, text=True, env=env)
     assert out.returncode == 0, out.stderr[-2000:]

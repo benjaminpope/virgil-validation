@@ -59,6 +59,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import crosscheck.preregistration as prereg  # noqa: E402
+from evidence import fields  # noqa: E402
 
 CRITERIA_FILE = ROOT / "design" / "sbc_v2.yml"
 ADDENDUM_FILE = ROOT / "design" / "sbc_v2_addendum.yml"  # replaces the low regime (see the file)
@@ -115,24 +116,24 @@ def file_sha256(path):
 
 
 def virgil_tree_sha256():
-    """N1: SHA-256 over the ``.py`` files (relative path, then bytes, in sorted order) of the virgil package this
-    process actually imported. It is recorded and compared between tasks but tied to no expected value here: the
-    readout (V11) compares it with ``git ls-tree`` of TAG. ``virgil_commit`` is recorded when known and null otherwise."""
-    import virgil
-
-    base = pathlib.Path(virgil.__file__).resolve().parent
-    h = hashlib.sha256()
-    for f in sorted(base.rglob("*.py"), key=lambda f: f.relative_to(base).as_posix()):  # git ls-tree order
-        h.update(f.relative_to(base).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-    return h.hexdigest()
+    """N1: SHA-256 over the ``.py`` files of the virgil package this process imported, by the one recipe of
+    ``evidence.fields.tree_digest`` (path, length, bytes per file) that V04 also records, so every campaign and the
+    pytest header agree. Recorded and compared between tasks, tied to no expected value here: the readout (V11)
+    compares it with TAG. ``virgil_commit`` is recorded when known and null otherwise."""
+    return fields.tree_digest(fields.virgil_package_dir())
 
 
-def lock_hash():
-    """(file name, SHA-256) of the first lock file present in the repository, or (None, None) before V12 adds one."""
+def env_hash():
+    """The installed-environment hash of ``evidence.fields.lock_hash`` (the V04 meaning of "lock hash")."""
+    return fields.lock_hash()
+
+
+def lock_file_hash():
+    """SHA-256 of the committed lock file, or None while the repository has none (V12 adds one)."""
     for name in LOCK_FILES:
-        if (ROOT / name).exists():
-            return name, file_sha256(ROOT / name)
-    return None, None
+        if (ROOT / name).is_file():
+            return file_sha256(ROOT / name)
+    return None
 
 
 def git_criteria_commit(path):
@@ -148,7 +149,6 @@ def git_criteria_commit(path):
 def provenance():
     """What a task or a summary records about the code and criteria it ran. Refuses uncommitted criteria (the
     registered file first)."""
-    lock_name, lock_sha = lock_hash()
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)  # noqa: E731
     head, status = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
     in_git = head.returncode == 0 and status.returncode == 0
@@ -160,7 +160,7 @@ def provenance():
             "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
             "criteria_sha256": file_sha256(CRITERIA_FILE), "addendum_criteria_sha256": file_sha256(ADDENDUM_FILE),
             "precision_criteria_sha256": file_sha256(PRECISION_FILE),
-            "virgil_tree_sha256": virgil_tree_sha256(), "lock_file": lock_name, "lock_sha256": lock_sha}
+            "virgil_tree_sha256": virgil_tree_sha256(), "env_hash": env_hash(), "lock_file_hash": lock_file_hash()}
 
 
 def campaign_seed_base(freeze_sha, name="sbc_v2"):
@@ -599,9 +599,9 @@ def aggregate(args):
         seen = {r.get(key) for r in runs}
         if seen - {None} and seen != {prov[key]}:
             raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
-    for key in ("virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256", "vv_commit", "vv_dirty"):
+    for key in ("virgil_tree_sha256", "seed_base", "env_hash", "lock_file_hash", "vv_commit", "vv_dirty"):
         seen = {r.get(key) for r in runs}
-        if len(seen) != 1 or (key in ("lock_file", "lock_sha256") and seen != {prov[key]}):
+        if len(seen) != 1 or (key == "lock_file_hash" and seen != {prov[key]}):
             raise SystemExit(f"{key} differs between the tasks or from this checkout: {sorted(map(str, seen))}; rerun")
     # what the summary needs in order to be able to pass (N1, N6): fail closed, never an exception, so that a run
     # that lacks any of it is still aggregated and reported, as a summary that cannot pass

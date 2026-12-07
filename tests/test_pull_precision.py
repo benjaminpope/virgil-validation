@@ -39,7 +39,7 @@ def check_summary(s, freeze_sha=None):
     assert isinstance(s["seed_base"], int) and 0 <= s["seed_base"] < 16**8
     if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
         assert s["seed_base"] == pc.campaign_seed_base(freeze_sha)
-    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s 
+    assert len(s["virgil_tree_sha256"]) == 64 and "env_hash" in s and "lock_file_hash" in s
     assert s["vv_dirty"] is False and s["aggregate_vv_dirty"] is False  # run code and aggregating checkout were clean
     assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
     n_tasks = PRE["counts"]["tasks_per_cell"]
@@ -141,7 +141,7 @@ def test_a_calibrated_campaign_is_equivalent_and_passes_the_rule(tmp_path, monke
     assert n_params == 20
     assert s["seed_base"] == 7 and s["virgil_dirty"] is False and len(s["virgil_tree_sha256"]) == 64
     assert s["criteria_sha256"] == hashlib.sha256(pc.CRITERIA_FILE.read_bytes()).hexdigest()
-    assert s["lock_file"] in (None, *pc.LOCK_FILES)
+    assert s["lock_file_hash"] is None or len(s["lock_file_hash"]) == 64
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
@@ -322,9 +322,9 @@ def test_an_unknown_virgil_commit_is_recorded_as_null_not_a_crash(tmp_path, monk
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
-def test_the_virgil_tree_digest_recipe_is_git_ls_tree_order_with_delimiters(tmp_path, monkeypatch):
-    """Same recipe as the other VR-1 campaign scripts: relative POSIX paths sorted as git ls-tree sorts them, each as
-    path NUL bytes NUL (so foo.py precedes foo/__init__.py, which Path ordering would reverse)."""
+def test_the_virgil_tree_digest_is_the_one_recipe_of_evidence_fields(tmp_path, monkeypatch):
+    """N1 unified: the campaign scripts call ``evidence.fields.tree_digest`` (path NUL length NUL bytes per file, sorted
+    by relative POSIX path), the digest V04 records in the pytest header, not a copy of its recipe."""
     import sys
     import types
 
@@ -336,8 +336,10 @@ def test_the_virgil_tree_digest_recipe_is_git_ls_tree_order_with_delimiters(tmp_
     mod = types.ModuleType("virgil")
     mod.__file__ = str(pkg / "__init__.py")
     monkeypatch.setitem(sys.modules, "virgil", mod)
-    expected = hashlib.sha256(b"__init__.py\0a\0foo.py\0b\0foo/__init__.py\0c\0").hexdigest()
-    assert pc.virgil_tree_sha256() == expected
+    from evidence import fields
+
+    expected = hashlib.sha256(b"__init__.py\x001\x00afoo.py\x001\x00bfoo/__init__.py\x001\x00c").hexdigest()
+    assert pc.virgil_tree_sha256() == fields.tree_digest(pkg) == expected
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
