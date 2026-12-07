@@ -355,5 +355,5 @@
   class: skip_list_changed
   hunk_sha256: "5d55b2a4f1cb48fc43b9aad5a8fd457e6cd4f683fa945d8f8b691bba00c5e94e"
   reason: "33 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
