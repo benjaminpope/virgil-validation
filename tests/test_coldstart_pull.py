@@ -1,0 +1,474 @@
+"""Cold-start campaign (scripts/coldstart_pull.py; criteria in design/coldstart_pull.yml and its addendum
+design/coldstart_pull_precision.yml, both under the criteria-commit scheme). The tier C test reads the committed
+campaign summary (it skips until the OzSTAR job has run and been aggregated) and applies the registered pass rule,
+recomputed from the stored counts. The rest check the registered files, the classification and the aggregator on
+synthetic rows (including a synthetic passing summary that passes the rule and synthetic failing ones that fail it),
+the recorded provenance, and that a real draw runs the user path with no truth in the fit."""
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import pathlib
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from crosscheck import precision as P
+from crosscheck.preregistration import CriteriaError, criteria_commit
+from evidence.plugin import stamp_campaign
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+spec_ = importlib.util.spec_from_file_location("coldstart_pull", ROOT / "scripts" / "coldstart_pull.py")
+cp = importlib.util.module_from_spec(spec_)
+spec_.loader.exec_module(cp)
+
+S = cp.spec()
+SUMMARY = ROOT / "trust" / "campaigns" / "coldstart_pull.json"
+CELL_BOUNDS = {"binary_bright": 0.01, "binary_faint": 0.05, "binary_wide": 0.05, "binary_sparse": 0.05,
+               "resolved_companion": 0.02, "envelope": 0.02}
+
+
+def check_summary(s, freeze_sha=None):
+    """The tier C rule. The summary is a real (not smoke) one, made at the committed criteria (both files), carries its
+    provenance and the seed base, has every planned task, and every cell passes the registered test recomputed from its
+    counts: the failure rate is not significantly above its bound (exact binomial, Holm over the cells at the family
+    alpha) and its one-sided upper limit is at most the rule-out rate. The pull flags are published, never pass/fail.
+    Raises AssertionError otherwise."""
+    assert not s.get("smoke"), "a smoke summary is never evidence"
+    assert s["criteria_commit"] == criteria_commit(cp.CRITERIA_FILE)
+    assert s["precision_criteria_commit"] == criteria_commit(cp.PRECISION_FILE)
+    assert s["criteria_sha256"] == cp.file_sha256(cp.CRITERIA_FILE)
+    assert s["precision_criteria_sha256"] == cp.file_sha256(cp.PRECISION_FILE)
+    assert s["design_hash"] == cp.design_hash()
+    assert s["virgil_dirty"] is False
+    assert isinstance(s["seed_base"], int) and 0 <= s["seed_base"] < 16**8
+    if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
+        assert s["seed_base"] == cp.campaign_seed_base(freeze_sha)
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s
+    assert s["vv_dirty"] is False and s["aggregate_vv_dirty"] is False  # run code and aggregating checkout were clean
+    assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
+    n_tasks = S["counts"]["tasks_per_cell"]
+    assert s["tasks"] == n_tasks * len(S["cells"]) and all(t == list(range(n_tasks)) for t in s["task_ids"].values()), \
+        "every planned task of every cell is in the summary"
+    assert set(s["cells"]) == set(S["cells"])
+    pvalues = {}
+    for cell, e in s["cells"].items():
+        n, k = e["n"], e["failures"]
+        assert n >= S["counts"]["min_draws_per_cell"], cell
+        assert e["reference_failed"] <= S["reference_failures"]["max_fraction"] * e["draws"], cell
+        pvalues[cell] = stats.binomtest(k, n, S["cells"][cell]["failure_bound"], alternative="greater").pvalue
+        rule_out = S["precision"]["cells"][cell]["rule_out"]
+        assert P.cp_upper(k, n, S["precision"]["alpha"]) <= rule_out, (cell, k, n, "the rule-out rate is not ruled out")
+    rejected = cp.holm(pvalues, S["family_alpha"])
+    assert not any(rejected.values()), [c for c, v in rejected.items() if v]
+    assert s["pass"] is True  # the stored verdict agrees with the recomputed one (it is never the only evidence)
+
+
+@pytest.mark.skipif(not SUMMARY.exists(), reason="the VR-1 cold-start campaign has not run (no committed trust/campaigns/coldstart_pull.json)")
+@pytest.mark.validates("virgil.grid_fit.likelihood_grid", roots=["statistics"], tier="C")
+def test_coldstart_campaign_failure_rates_within_bounds():
+    import os
+
+    s = json.loads(SUMMARY.read_text())
+    check_summary(s, os.environ.get("VR1_FREEZE_SHA"))  # first: a dirty, smoke or incomplete summary fails here, not skips
+    from evidence.plugin import record
+
+    record("worst_failure_rate_over_bound", max(e["rate"] / e["bound"] for e in s["cells"].values()))
+    record("worst_upper_limit_over_rule_out", max(e["upper_limit"] / e["rule_out"] for e in s["cells"].values()))
+    flags = [v.get("equivalent") for e in s["cells"].values() for v in e["pulls"].values()]
+    record("pull_flags_not_equivalent", sum(f is False for f in flags))  # a flag, never pass/fail
+    # the gate of this test is the addendum (rule-out, margins): stamp its commit as the criteria commit of the record
+    stamp_campaign(dict(s, criteria_commit=s["precision_criteria_commit"]))
+
+
+# ---- the registered files ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_registered_design():
+    assert S["family_alpha"] == 0.01 and S["failure_delta_chi2"] == 1.0
+    assert (S["counts"]["draws_per_task"], S["counts"]["tasks_per_cell"]) == (125, 13)  # 1625 per cell, 78 tasks (the addendum)
+    assert S["counts"]["min_draws_per_cell"] == 1510
+    assert {c: v["failure_bound"] for c, v in S["cells"].items()} == CELL_BOUNDS
+    assert {c: v["rule_out"] for c, v in S["precision"]["cells"].items()} == {
+        "binary_bright": 0.025, "binary_faint": 0.075, "binary_wide": 0.075, "binary_sparse": 0.075,
+        "resolved_companion": 0.04, "envelope": 0.04}
+    assert {c: v["bound"] for c, v in S["precision"]["cells"].items()} == CELL_BOUNDS
+    assert S["precision"]["alpha"] == 0.01
+    for cell in S["cells"]:
+        assert len(cp.param_names(cell)) in (3, 4)
+        cell_spec = S["cells"][cell]
+        grid = cp.grid_axes(cell_spec) | (cp.stage1_axes(cell_spec) or {})
+        assert set(grid) == set(cp.param_names(cell))  # one axis per fitted parameter
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_pull_flag_is_at_bens_vr1_margins_not_the_first_registered_ones():
+    q = S["pull_equivalence"]
+    assert (q["mean_margin"], q["sd_interval"], q["alpha"], q["min_draws"]) == (0.2, [0.8, 1.2], 0.05, 450)
+    head = cp.PRECISION_FILE.read_text().split("\n\n")[0]
+    assert "+-0.15 / [0.9, 1.1] to Ben's VR-1 pull margins +-0.2 / [0.8, 1.2]" in head and "Q2" in head
+    assert "rerun_seed_base" not in S and "30261012" not in json.dumps(S)  # the fresh-seed rerun rule is withdrawn (logged)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+@pytest.mark.parametrize("path", [cp.CRITERIA_FILE, cp.PRECISION_FILE])
+def test_the_criteria_files_are_tracked_and_have_the_port_row_in_their_change_log(path):
+    assert criteria_commit(path)  # tracked, committed and clean
+    head = path.read_text().split("\n\n")[0]
+    assert head.startswith("# CHANGE LOG") and "changed after seeing a result" in head
+    assert "ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG" in head
+    row = next(r for r in head.splitlines() if "ported from review/integration 506359da" in r)
+    assert "| no |" in row  # changed after seeing a result: no
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_no_truth_in_the_cold_path():
+    """grid, priors and start depend on the cell alone: two draws of a cell with different
+    truths see identical grids and priors (the grid_axes/priors_of signatures take no truth)."""
+    import inspect
+
+    for fn in (cp.grid_axes, cp.stage1_axes):
+        assert list(inspect.signature(fn).parameters) == ["cell_spec"]
+    assert list(inspect.signature(cp.priors_of).parameters) == ["scene_name"]
+    assert list(inspect.signature(cp.generic_template).parameters) == ["scene_name"]
+    assert list(inspect.signature(cp.cold_start).parameters) == ["cell_spec", "data"]  # the data, no truth, no scene
+
+
+# ---- classification and analysis on synthetic rows -----------------------------------------------------------------
+
+
+def row(cold, ref, far=(0.0,), **kw):
+    return {"seed": 0, "cold_chi2": cold, "ref_chi2": ref, "ref_distance_sigma": list(far), "pulls": [0.0], "snr": 10.0,
+            "sep": 5.0, "contrast": 0.05, **kw}  # kw may override the defaults, e.g. pulls
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_classification():
+    assert cp.classify(row(100.5, 100.0), S) == "same_mode"
+    assert cp.classify(row(102.0, 100.0), S) == "failure"
+    assert cp.classify(row(90.0, 100.0), S) == "better"
+    assert cp.classify(row(100.0, 100.0, far=(7.0,)), S) == "alias"
+    assert cp.classify({"cold_failed": True}, S) == "failure"
+    assert cp.classify({"ref_failed": True}, S) == "reference_failed"
+
+
+def synthetic(rate, n, rng, npar):
+    k = round(rate * n)  # exactly k failures
+    return [row(100.0 + (5.0 if i < k else 0.0), 100.0, pulls=list(rng.standard_normal(npar))) for i in range(n)]
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_analysis_flags_rates_over_bound():
+    rng = np.random.default_rng(1)
+    n = S["counts"]["min_draws_per_cell"]
+    ok = {c: (cp.param_names(c), synthetic(0.3 * S["cells"][c]["failure_bound"], n, rng, len(cp.param_names(c)))) for c in S["cells"]}
+    out = cp.analyse(ok, S)
+    assert out["pass"] and out["rejected"] == []
+    bad = dict(ok)
+    bad["binary_bright"] = (cp.param_names("binary_bright"), synthetic(0.04, n, rng, 3))
+    out = cp.analyse(bad, S)
+    assert not out["pass"] and out["rejected"] == ["binary_bright"]
+    clean = cp.analyse(ok, S)
+    assert all(e["rule_out_met"] for e in clean["cells"].values()) and not clean["signals"] and not clean["provisional"]
+    # 56 failures in 1000 against a 5% bound: not rejected (p about 0.2), but the 99% upper limit, 7.9%, does not
+    # rule out 7.5%: a signal, so the summary is provisional (a pass needs the rule-out)
+    wide = dict(ok)
+    wide["binary_faint"] = (cp.param_names("binary_faint"), [row(105.0 if i < 56 else 100.0, 100.0, pulls=[0.0] * 3) for i in range(1000)])
+    w = cp.analyse(wide, S)
+    assert w["rejected"] == [] and not w["cells"]["binary_faint"]["rule_out_met"] and not w["pass"]
+    assert "rule_out:binary_faint" in w["signals"] and w["provisional"]
+    few = {c: (n_, r[:50]) for c, (n_, r) in ok.items()}
+    assert not cp.analyse(few, S)["pass"]  # too few draws is not a pass
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_pull_flag_uses_the_registered_margins_and_is_never_pass_fail():
+    rng = np.random.default_rng(5)
+    n = 1000
+
+    def cells(shift, scale):
+        out = {}
+        for c in S["cells"]:
+            npar = len(cp.param_names(c))
+            rows = [row(100.0, 100.0, pulls=list(shift + scale * rng.standard_normal(npar))) for _ in range(n)]
+            out[c] = (cp.param_names(c), rows)
+        return out
+
+    def flags(a):
+        return [v["equivalent"] for e in a["cells"].values() for v in e["pulls"].values()]
+
+    good = cp.analyse(cells(0.0, 1.0), S)
+    assert all(flags(good)) and good["pass"]
+    for shift, scale in ((0.0, 1.3), (0.35, 1.0)):  # outside the margins: a flag, a signal, and not a failed pass
+        a = cp.analyse(cells(shift, scale), S)
+        assert not any(flags(a)) and a["provisional"] and a["pass"]
+    inside = cp.analyse(cells(0.1, 1.1), S)  # the first registered band (+-0.15, [0.9, 1.1]) would flag; Ben's does not
+    assert all(flags(inside))
+    small = {c: (nm, r[:300]) for c, (nm, r) in cells(0.0, 1.0).items()}  # 100 <= N < 450: underpowered, not tested
+    assert all(v["underpowered"] and v["equivalent"] is None for e in cp.analyse(small, S)["cells"].values() for v in e["pulls"].values())
+
+
+# ---- synthetic campaigns through run and aggregate -----------------------------------------------------------------
+
+
+def fake_draw(fail=None, shift=0.0):
+    """A draw function with no virgil in it: failure rates per cell hit exactly (a low-discrepancy sequence of the seed)."""
+    fail = fail or {}
+
+    def f(cell, seed, tmp):
+        rng = np.random.default_rng(seed)
+        npar = len(cp.param_names(cell))
+        bad = (seed * 0.6180339887498949) % 1.0 < fail.get(cell, 0.0)
+        return row(105.0 if bad else 100.0, 100.0, pulls=list(shift + rng.standard_normal(npar)), seed=seed)
+
+    return f
+
+
+def synthetic_summary(out, monkeypatch, seed_base=7, tasks=None, draws=None, smoke=False, **kw):
+    """Run every cell (``tasks`` tasks of ``draws`` fake draws), aggregate, and return the summary."""
+    tasks = tasks or S["counts"]["tasks_per_cell"]
+    draws = draws or S["counts"]["draws_per_task"]
+    for cell in S["cells"]:
+        for task in range(tasks):
+            cp.run(argparse.Namespace(cell=cell, task=task, draws=draws, seed_base=seed_base, out=str(out), smoke=smoke),
+                   draw_fn=fake_draw(**kw))
+    cp.aggregate(argparse.Namespace(dirs=[str(out)], summary=str(out / "s.json")))
+    return json.loads((out / "s.json").read_text())
+
+
+@pytest.fixture(scope="module")
+def passing(tmp_path_factory):
+    """One full synthetic campaign (78 tasks of 125 fake draws) at rates well inside the bounds."""
+    mp = pytest.MonkeyPatch()
+    out = tmp_path_factory.mktemp("cs_pass")
+    try:
+        return synthetic_summary(out, mp, fail={c: 0.3 * b for c, b in CELL_BOUNDS.items()}), out
+    finally:
+        mp.undo()
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_synthetic_passing_campaign_passes_the_tier_c_rule(passing, capsys):
+    s, _ = passing
+    check_summary(s)
+    assert s["pass"] and s["seed_base"] == 7 and s["virgil_dirty"] is False and not s["smoke"]
+    assert s["criteria_commit"] == criteria_commit(cp.CRITERIA_FILE) and s["precision_criteria_commit"] == criteria_commit(cp.PRECISION_FILE)
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s and s["lock_file"] in (None, *cp.LOCK_FILES)
+    assert s["tasks"] == 78 and all(e["draws"] == 1625 for e in s["cells"].values())
+    assert s["criteria_sha256"] == hashlib.sha256(cp.CRITERIA_FILE.read_bytes()).hexdigest()
+    for e in s["cells"].values():  # every parameter's pull mean and sd are written with their intervals
+        assert all({"mean", "sd", "mean_ci", "sd_ci", "equivalent"} <= set(v) for v in e["pulls"].values())
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+@pytest.mark.parametrize("edit", [
+    lambda s: s["cells"]["binary_bright"].update(failures=40),  # a rate far over its bound
+    lambda s: s["cells"]["binary_faint"].update(failures=100),  # rule-out rate 7.5 % not ruled out (upper limit about 7.8 %)
+    lambda s: s["cells"]["envelope"].update(failures=60),  # over the rule-out rate 4 %
+    lambda s: s["cells"]["binary_wide"].update(n=1000),  # fewer draws than the minimum
+    lambda s: s["cells"]["binary_wide"].update(reference_failed=200),  # reference fits failing
+    lambda s: s.update(virgil_dirty=True),
+    lambda s: s.update(vv_dirty=True),
+    lambda s: s.update(aggregate_vv_dirty=True),
+    lambda s: s.update(smoke=True),
+    lambda s: s.update(criteria_commit="0" * 40),
+    lambda s: s.update(precision_criteria_commit="0" * 40),
+    lambda s: s.pop("criteria_commit"),
+    lambda s: s.update(seed_base=None),
+    lambda s: s.update(incomplete_tasks=1),
+    lambda s: s.update(tasks=77),
+    lambda s: s.update(virgil_commit=None),
+    lambda s: s.update(**{"pass": False}),  # the stored verdict must agree with the recomputed one
+], ids=lambda f: "")
+def test_a_synthetic_failing_summary_fails_the_tier_c_rule(passing, edit):
+    s = json.loads(json.dumps(passing[0]))
+    edit(s)
+    with pytest.raises((AssertionError, KeyError, TypeError)):
+        check_summary(s)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_really_aggregated_failing_campaign_does_not_pass(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(S["counts"], "tasks_per_cell", 2)
+    s = synthetic_summary(tmp_path, monkeypatch, tasks=2, draws=800, fail={"binary_bright": 0.04})
+    assert not s["pass"] and "binary_bright" in s["rejected"] and s["provisional"]
+    with pytest.raises(AssertionError):
+        check_summary(s)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_smoke_summary_is_marked_and_never_a_pass_and_is_not_mixed_with_real_runs(tmp_path, monkeypatch, capsys):
+    s = synthetic_summary(tmp_path, monkeypatch, tasks=1, draws=4, smoke=True)
+    assert s["smoke"] is True and s["pass"] is False and s["provisional"] is True
+    assert s["virgil_dirty"] is False and s["seed_base"] == 7 and len(s["virgil_tree_sha256"]) == 64
+    assert s["criteria_commit"] and s["precision_criteria_commit"] and "lock_sha256" in s
+    with pytest.raises(AssertionError, match="smoke"):
+        check_summary(s)
+    cp.run(argparse.Namespace(cell="binary_bright", task=1, draws=2, seed_base=7, out=str(tmp_path)), draw_fn=fake_draw())
+    with pytest.raises(SystemExit, match="mixed"):
+        cp.aggregate(argparse.Namespace(dirs=[str(tmp_path)], summary=None))
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_environment_does_not_set_a_commit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PIN_COMMIT", "a" * 40)
+    monkeypatch.setenv("CRITERIA_COMMIT", "b" * 40)
+    s = synthetic_summary(tmp_path, monkeypatch, tasks=1, draws=3, smoke=True)
+    assert s["virgil_commit"] != "a" * 40
+    assert s["criteria_commit"] == criteria_commit(cp.CRITERIA_FILE) != "b" * 40
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_runs_with_different_seed_bases_or_criteria_digests_are_refused(tmp_path, monkeypatch, capsys):
+    synthetic_summary(tmp_path, monkeypatch, tasks=1, draws=3, smoke=True)
+    f = next(tmp_path.glob("coldstart_*.json"))
+    for key, bad in (("seed_base", 99), ("precision_criteria_sha256", "0" * 64), ("precision_criteria_commit", "0" * 40),
+                     ("criteria_commit", "0" * 40), ("criteria_sha256", "0" * 64), ("virgil_tree_sha256", "x"), ("design_hash", "0")):
+        r = json.loads(f.read_text())
+        good = r[key]
+        r[key] = bad
+        f.write_text(json.dumps(r))
+        with pytest.raises(SystemExit):
+            cp.aggregate(argparse.Namespace(dirs=[str(tmp_path)], summary=None))
+        r[key] = good
+        f.write_text(json.dumps(r))
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_relabelled_or_shopped_task_is_refused(tmp_path, monkeypatch, capsys):
+    synthetic_summary(tmp_path, monkeypatch, tasks=1, draws=3, smoke=True)
+    f = sorted(tmp_path.glob("coldstart_*.json"))[0]
+    r0 = json.loads(f.read_text())
+
+    def aggregate_with(edit):
+        r = json.loads(json.dumps(r0))
+        edit(r)
+        f.write_text(json.dumps(r))
+        with pytest.raises(SystemExit):
+            cp.aggregate(argparse.Namespace(dirs=[str(tmp_path)], summary=None))
+        f.write_text(json.dumps(r0))
+
+    aggregate_with(lambda r: r.update(seed_base=99, seed0=99))  # relabelled consistently in the header: rows disagree
+    aggregate_with(lambda r: r.update(task=99))  # a task outside the registered thirteen
+    aggregate_with(lambda r: r.update(seed_base=None))
+    aggregate_with(lambda r: r["rows"][0].update(seed=5))
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_seed_base_comes_from_the_freeze_sha_and_has_no_default(monkeypatch):
+    assert cp.campaign_seed_base("rehearsal") == int(hashlib.sha256(b"rehearsal:campaign:coldstart").hexdigest()[:8], 16)
+    assert cp.campaign_seed_base("a" * 40) != cp.campaign_seed_base("b" * 40)
+    import sys
+
+    for argv in (["run", "--cell", "binary_bright", "--task", "0", "--out", "x"], ["smoke", "--out", "x"]):
+        with pytest.raises(SystemExit):  # --seed-base has no default
+            monkeypatch.setattr(sys, "argv", ["coldstart_pull.py", *argv])
+            cp.main()
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_resume(tmp_path):
+    a = argparse.Namespace(cell="binary_bright", task=0, draws=6, seed_base=1, out=str(tmp_path))
+    calls = []
+
+    def f(cell, seed, tmp):
+        calls.append(seed)
+        if len(calls) == 4:
+            raise KeyboardInterrupt
+        return row(100.0, 100.0)
+
+    with pytest.raises(KeyboardInterrupt):
+        cp.run(a, draw_fn=f)
+    calls.clear()
+    cp.run(a, draw_fn=f)
+    assert len(calls) == 3
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+@pytest.mark.parametrize("edited", ["coldstart_pull_precision.yml", "coldstart_pull.yml"])
+def test_run_and_aggregate_refuse_an_edited_criteria_file_before_any_draw_and_a_snapshot_records_no_commit(tmp_path, monkeypatch, edited):
+    repo = tmp_path / "repo"
+    (repo / "design").mkdir(parents=True)
+    for f in (cp.CRITERIA_FILE, cp.PRECISION_FILE):
+        shutil.copy(f, repo / "design" / f.name)
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)  # noqa: E731
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "x")
+    monkeypatch.setattr(cp, "ROOT", repo)
+    monkeypatch.setattr(cp, "CRITERIA_FILE", repo / "design" / "coldstart_pull.yml")
+    monkeypatch.setattr(cp, "PRECISION_FILE", repo / "design" / "coldstart_pull_precision.yml")
+    assert cp.provenance()["precision_criteria_commit"]  # committed and clean: the gate goes on
+    (repo / "design" / edited).write_text("# edited\n" + (repo / "design" / edited).read_text())
+    out = tmp_path / "out"
+    with pytest.raises(CriteriaError, match="uncommitted changes"):
+        cp.run(argparse.Namespace(cell="binary_bright", task=0, draws=2, seed_base=1, out=str(out)), draw_fn=fake_draw())
+    assert not out.exists() or not list(out.glob("*.json"))  # refused before any draw
+    with pytest.raises(CriteriaError, match="uncommitted changes"):
+        cp.aggregate(argparse.Namespace(dirs=[str(out)], summary=None))
+    snap = tmp_path / "snapshot"  # a git-archive snapshot: no repository
+    (snap / "design").mkdir(parents=True)
+    for f in (cp.CRITERIA_FILE, cp.PRECISION_FILE):
+        shutil.copy(f, snap / "design" / f.name)
+    monkeypatch.setattr(cp, "ROOT", snap)
+    monkeypatch.setattr(cp, "CRITERIA_FILE", snap / "design" / "coldstart_pull.yml")
+    monkeypatch.setattr(cp, "PRECISION_FILE", snap / "design" / "coldstart_pull_precision.yml")
+    monkeypatch.setenv("CRITERIA_COMMIT", "c" * 40)  # never read
+    prov = cp.provenance()
+    assert prov["criteria_commit"] is None and prov["precision_criteria_commit"] is None
+    assert prov["criteria_sha256"] == cp.file_sha256(snap / "design" / "coldstart_pull.yml")
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_an_unknown_virgil_commit_is_recorded_as_null_not_a_crash(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cp, "virgil_commit", lambda: None)
+    s = synthetic_summary(tmp_path, monkeypatch, tasks=1, draws=3, smoke=True)
+    assert s["virgil_commit"] is None and len(s["virgil_tree_sha256"]) == 64
+    s["smoke"] = False
+    with pytest.raises(AssertionError):  # such a summary cannot pass the tier C rule
+        check_summary(s)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_virgil_tree_digest_recipe_is_git_ls_tree_order_with_delimiters(tmp_path, monkeypatch):
+    """Same recipe as the other VR-1 campaign scripts: relative POSIX paths sorted as git ls-tree sorts them, each as
+    path NUL bytes NUL (so foo.py precedes foo/__init__.py, which Path ordering would reverse)."""
+    import sys
+    import types
+
+    pkg = tmp_path / "fakevirgil"
+    (pkg / "foo").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("a")
+    (pkg / "foo.py").write_text("b")
+    (pkg / "foo" / "__init__.py").write_text("c")
+    mod = types.ModuleType("virgil")
+    mod.__file__ = str(pkg / "__init__.py")
+    monkeypatch.setitem(sys.modules, "virgil", mod)
+    expected = hashlib.sha256(b"__init__.py\0a\0foo.py\0b\0foo/__init__.py\0c\0").hexdigest()
+    assert cp.virgil_tree_sha256() == expected
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_an_unknown_or_dirty_virgil_record_is_dirty(monkeypatch):
+    import evidence.meta as meta
+
+    for src in ({"commit": "a" * 40, "url": "https://x", "dirty": None}, {"commit": None, "url": None, "dirty": False},
+                {"commit": "a" * 40, "url": None, "dirty": False}):
+        monkeypatch.setattr(meta, "virgil_source", lambda src=src: src)
+        assert cp.virgil_dirty() is True
+
+
+@pytest.mark.validates("virgil.grid_fit.likelihood_grid", roots=["statistics"])
+def test_smoke_real_draw(tmp_path):
+    """One real draw of the binary cell: the cold fit finds the reference fit's mode."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    r = cp.draw("binary_bright", 12345, tmp_path)
+    assert not r["cold_failed"] and not r["ref_failed"]
+    assert cp.classify(r, S) in ("same_mode", "better", "alias", "failure")
+    assert np.isfinite(r["snr"]) and len(r["pulls"]) == 3
