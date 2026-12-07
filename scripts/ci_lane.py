@@ -3,11 +3,10 @@
 
     ci_lane.py BASE HEAD            # prints GitHub step outputs: lane=fast|full and tests=<space-separated files>
 
-The fast lane is for a pull request whose changed files are all *new* and none of which is on the protected
-surface (``scripts/freeze_diff.py``: ``on_surface``), except new ``tests/test_*.py`` files, which are free under N3.
-It runs those new test files and the trust tests (``tests/test_trust_*.py``), not the suite. Anything else (a modified
-or deleted file, a new ``conftest.py`` or ``pytest.ini``, a new file under ``src/evidence``, ``pyproject.toml``)
-takes the full lane. A pull request that changes no file takes the full lane.
+The fast lane is for a pull request whose changed files are all new ``tests/test_*.py`` files (free under N3). Existing
+tests read files all over the repository (``docs/``, ``oidb/``, ``scripts/``), most off the protected surface, so any
+other change takes the full lane. The fast lane runs those new test files and the trust tests (``tests/test_trust_*.py``),
+not the suite. Anything else (a modified or deleted file, a new ``conftest.py``, a new doc or data file) takes the full lane. A pull request that changes no file takes the full lane.
 
 Git and the standard library only, plus freeze_diff's own imports (PyYAML).
 """
@@ -37,10 +36,10 @@ def lane(files):
     for status, path in files:
         if status != "A" or path.rsplit("/", 1)[-1] in freeze_diff.CONFIG_FILES or path in freeze_diff.ROOT_CONFIG:
             return "full", []
-        if freeze_diff.is_test_file(path):
-            new_tests.append(path)
-        elif freeze_diff.on_surface(path):
+        if not freeze_diff.is_test_file(path):
+            # existing tests read docs/, oidb/, scripts/ and more, none on the surface: only new tests are safe to run alone
             return "full", []
+        new_tests.append(path)
     return "fast", sorted(new_tests)
 
 

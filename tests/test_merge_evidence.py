@@ -192,7 +192,9 @@ def test_control_a_mixed_header_fails_the_merge(runs, tmp_path, capsys):
     header, *records = _records(runs / "s2.jsonl")
     for field, mutate in (("virgil_tree_digest", lambda h: h.update(virgil_tree_digest="0" * 64)),
                           ("validation_commit", lambda h: h.update(validation_commit="f" * 40)),
-                          ("virgil.commit", lambda h: h["virgil"].update(commit="e" * 40))):
+                          ("virgil.commit", lambda h: h["virgil"].update(commit="e" * 40)),
+                          ("virgil.dirty", lambda h: h["virgil"].update(dirty=not h["virgil"].get("dirty"))),
+                          ("validation_dirty", lambda h: h.update(validation_dirty=not h.get("validation_dirty")))):
         h = json.loads(json.dumps(header))
         mutate(h)
         bad = tmp_path / "bad.jsonl"
@@ -226,8 +228,10 @@ ci_lane = _load("ci_lane", ROOT / "scripts" / "ci_lane.py")
 
 @GUARD
 @pytest.mark.parametrize("files, expected", [
-    ([("A", "tests/test_new.py"), ("A", "docs/new.md")], ("fast", ["tests/test_new.py"])),
-    ([("A", "docs/new.md")], ("fast", [])),
+    ([("A", "tests/test_new.py"), ("A", "tests/test_new2.py")], ("fast", ["tests/test_new.py", "tests/test_new2.py"])),
+    ([("A", "docs/new.md")], ("full", [])),  # tests read docs/
+    ([("A", "oidb/trackb/new.json")], ("full", [])),
+    ([("A", "tests/test_x.py"), ("A", "docs/new.md")], ("full", [])),
     ([("M", "tests/test_old.py")], ("full", [])),  # a modified test
     ([("D", "docs/old.md")], ("full", [])),  # a deletion
     ([("A", "tests/conftest.py")], ("full", [])),  # new collection config

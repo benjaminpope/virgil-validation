@@ -230,12 +230,11 @@ jobs:
           path: parts
       - name: merge and check
         run: |
-          set -o pipefail
           status=0
           for ref in tag pin; do
             mkdir -p merged
             .venv/bin/python scripts/merge_evidence.py "merged/evidence-$ref.jsonl" parts/suite-$ref-shard-*/evidence.jsonl \
-              --manifest "parts/manifest-$ref/manifest.json" 2>&1 | tee -a merge.log | head -n 20 || status=1
+              --manifest "parts/manifest-$ref/manifest.json" >> merge.log 2>&1 || { status=1; tail -n 20 merge.log; }
             # N10: nothing may go missing silently. A module that could not be imported is named here; it fails the batch.
             if [ -s "parts/manifest-$ref/collection_errors.txt" ]; then
               { echo "## collection errors at $ref"; echo '```'; head -n 40 "parts/manifest-$ref/collection_errors.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

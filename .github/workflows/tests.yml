@@ -54,8 +54,8 @@ jobs:
           echo "## WARNING - the change freeze (rule N3) FAILED on this manual run. See the 'change freeze' step log. The tests were not affected." >> "$GITHUB_STEP_SUMMARY"
 
   plan:
-    # Which lane, which virgil, which tests, how many shards (VR-1 V03). A pull request whose changed files are all new and
-    # outside the protected surface (new tests are free under N3) takes the fast lane: its own new tests and the trust tests,
+    # Which lane, which virgil, which tests, how many shards (VR-1 V03). A pull request whose changed files are all new
+    # test files (free under N3; existing tests read docs/, oidb/ and scripts/, so nothing else qualifies) takes the fast lane: its own new tests and the trust tests,
     # one job. Every other run takes the full lane: the suite in 8 shards by trust/shards.yml, merged in `collect`.
     runs-on: ubuntu-latest
     timeout-minutes: 10

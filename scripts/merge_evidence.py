@@ -8,13 +8,13 @@ Each IN is the ``--evidence`` file of one shard (``pytest --shard K/N``). MANIFE
 would write. The merge refuses (exit 1, nothing written) when
 
 * a test id appears in more than one input (two shards ran the same test, or one shard file was passed twice);
-* the inputs disagree on the virgil commit, the virgil tree digest, the vv commit, the virgil-vlti sha or the lock
-  hash (they ran on different code or environments);
+* the inputs disagree on the virgil commit, the virgil tree digest, the vv commit, the virgil-vlti sha, the lock
+  hash or the virgil / vv dirty flags (they ran on different code or environments);
 * the merged id set differs from the manifest's: a shard is missing, ran too little or ran something else;
 * an input has no header, or two inputs claim the same shard.
 
-OUT is the first input's header, extended with ``merged`` (one entry per input: its shard, its SHA-256, and its
-record count, so the readout can check each file against the workflow's manifest), followed by every record in the
+OUT is the first input's header, extended with ``merged`` (one entry per input: its shard, its SHA-256, its
+record count and its argv (the header's own `invocation.argv` is the first shard's), so the readout can check each file against the workflow's manifest), followed by every record in the
 manifest's order, which is the order a serial run writes. Apart from ``shard``, ``duration_s`` and the header, the
 records are those a serial run writes. Nothing is printed except the summary line and the refusals.
 """
@@ -32,6 +32,9 @@ SAME = (
     ("validation_commit", ("validation_commit",)),
     ("vlti_sha", ("vlti_sha",)),
     ("lock_hash", ("lock_hash",)),
+    # a dirty tree in any shard must stay visible: the merged header is the first input's
+    ("virgil.dirty", ("virgil", "dirty")),
+    ("validation_dirty", ("validation_dirty",)),
 )
 
 
@@ -98,8 +101,9 @@ def merge(parts, manifest_ids):
     header = json.loads(json.dumps(parts[0][1]))
     header["merged"] = [
         {"file": name, "shard": next((r.get("shard") for r in records if r.get("shard")), None),
-         "sha256": sha, "records": len(records)}
-        for name, _, records, sha in parts
+         "sha256": sha, "records": len(records),
+         "argv": (h.get("invocation") or {}).get("argv")}
+        for name, h, records, sha in parts
     ]
     rank = {tid: i for i, tid in enumerate(manifest_ids)}
     records = [r for _, _, recs, _ in parts for r in recs]
