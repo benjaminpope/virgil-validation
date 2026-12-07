@@ -65,6 +65,7 @@ SURFACE = ("tests/**", "src/crosscheck/**", "src/external_bridge/**", "src/virgi
            "trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "design/*.yml", "pyproject.toml")
 # an added file of these names changes how existing tests are collected or imported
 CONFIG_FILES = {"conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "__init__.py"}
+SPECIAL_FILES = {"trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "pyproject.toml"}
 REQUIREMENT_KEYS = {"roots", "convention", "properties"}
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -478,13 +479,16 @@ def classify_yaml(path, old_text, new_text):
 
 
 def classify_pyproject(old_text, new_text):
-    """None if the hunk leaves ``[tool.pytest.ini_options]`` as it was (not on the surface)."""
+    """None if the change leaves ``[tool.pytest.ini_options]`` and the ``pytest11`` entry points (the plugins that enforce
+    ``validates`` and record evidence) as they were: not on the surface."""
+    def tables(text):
+        d = tomllib.loads(text)
+        return d.get("tool", {}).get("pytest", {}).get("ini_options"), d.get("project", {}).get("entry-points", {}).get("pytest11")
     try:
-        o = tomllib.loads(old_text).get("tool", {}).get("pytest", {}).get("ini_options")
-        n = tomllib.loads(new_text).get("tool", {}).get("pytest", {}).get("ini_options")
+        same = tables(old_text) == tables(new_text)
     except tomllib.TOMLDecodeError:
         return "pytest_option_changed"
-    return None if o == n else "pytest_option_changed"
+    return None if same else "pytest_option_changed"
 
 
 def is_test_file(path):
@@ -513,7 +517,9 @@ def upgrade(path, old_text, new_text, classes):
     try/except across two hunks that each fail to parse). Where every hunk of a file is free but the whole file's class is listed, they all take that class; a
     ``code_changed`` hunk takes a more specific whole-file class."""
     whole = classify_texts(path, old_text, new_text)
-    if whole is None or whole in FREE:
+    if whole is None:  # pyproject.toml: the pytest tables are untouched overall, so no hunk is on the surface
+        return [None] * len(classes)
+    if whole in FREE:
         return classes
     all_free = all(c is None or c in FREE for c in classes)
     out = []
@@ -551,6 +557,20 @@ def _commit_of(repo, base, head, path, h):
             or git(repo, "log", "-1", "--format=%H", f"{base}..{head}", "--", path, check=False).strip())
 
 
+def added_class(repo, head, path):
+    """``file_added``, except a file that changes how existing tests are collected (``config_added``) and a new test
+    module that skips or xfails (``skip_added``)."""
+    if path.rsplit("/", 1)[-1] in CONFIG_FILES:
+        return "config_added"
+    if path.startswith("tests/") and path.endswith(".py"):
+        try:
+            if _scoped_calls(ast.parse(show(repo, head, path)), SKIP_NAMES):
+                return "skip_added"
+        except SyntaxError:
+            return "code_changed"
+    return "file_added"
+
+
 def classify(base, head, repo="."):
     """All rows of the protected surface between two revisions."""
     base = git(repo, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
@@ -575,16 +595,13 @@ def classify(base, head, repo="."):
             continue
         if st == "A" or (st == "R" and not on_surface(old_path)):
             if on_surface(new_path):
-                base_name = new_path.rsplit("/", 1)[-1]
-                add(new_path, "(file added)", "config_added" if base_name in CONFIG_FILES else "file_added")
+                add(new_path, "(file added)", added_class(repo, head, new_path))
             continue
         if st == "D":
             add(old_path, "(file deleted)", "file_deleted")
             continue
         if st == "R":
             add(new_path, f"(renamed from {old_path})", "file_renamed")
-            if not on_surface(new_path):
-                continue
         elif st != "M":
             add(new_path, f"(status {st})", "file_changed" if st != "T" else "file_mode_changed")
             continue
@@ -598,8 +615,10 @@ def classify(base, head, repo="."):
                 add(new_path, "(mode change)", "file_mode_changed")
             continue
         old_text, new_text = show(repo, base, old_path), show(repo, head, new_path)
-        classes = [classify_hunk(new_path, old_text, h) for h in hunks]
-        for h, cls in zip(hunks, upgrade(new_path, old_text, new_text, classes)):
+        # a file moved off the surface, or a special file moved elsewhere, is still judged as what it was
+        cpath = old_path if old_path in SPECIAL_FILES or not on_surface(new_path) else new_path
+        classes = [classify_hunk(cpath, old_text, h) for h in hunks]
+        for h, cls in zip(hunks, upgrade(cpath, old_text, new_text, classes)):
             if cls is not None:
                 add(new_path, h.header, cls, h)
     return rows
@@ -621,17 +640,24 @@ def load_list(path):
     return data
 
 
-def authors_of(repo, commit):
-    """Lower-case names and emails of the commit's author and its Co-Authored-By trailers."""
-    if not commit:
-        return set()
-    lines = git(repo, "log", "-1", "--format=%an%n%ae%n%b", commit, check=False).split("\n")
-    toks = {x.strip().lower() for x in lines[:2] if x.strip()}
-    for line in lines[2:]:
-        m = re.match(r"(?i)co-authored-by:\s*(.*?)\s*(?:<(.*)>)?\s*$", line.strip())
-        if m:
-            toks |= {t.strip().lower() for t in m.groups() if t and t.strip()}
+def authors_of(repo, commits):
+    """Lower-case author and committer names and emails and Co-Authored-By trailers of the given commits."""
+    toks = set()
+    for c in commits:
+        lines = git(repo, "log", "-1", "--format=%an%n%ae%n%cn%n%ce%n%b", c, check=False).split("\n")
+        toks |= {x.strip().lower() for x in lines[:4] if x.strip()}
+        for line in lines[4:]:
+            m = re.match(r"(?i)co-authored-by:\s*(.*?)\s*(?:<(.*)>)?\s*$", line.strip())
+            if m:
+                toks |= {t.strip().lower() for t in m.groups() if t and t.strip()}
     return toks
+
+
+def contributors(repo, base, head, path, row_commit):
+    """Every commit of BASE..HEAD (merges included) that touched the file, with the row's own commit: whoever wrote any
+    of them cannot be the second reader of a hunk in it."""
+    out = git(repo, "log", "--format=%H", f"{base}..{head}", "--", path, check=False).split() if base and head else []
+    return set(out) | ({row_commit} if row_commit else set())
 
 
 PLACEHOLDERS = {"", "null", "none", "tbd", "todo", "n/a", "na", "unknown", "?", "xxx"}
@@ -641,7 +667,7 @@ def _text(v):
     return v.strip() if isinstance(v, str) else ""
 
 
-def check(rows, listed, repo="."):
+def check(rows, listed, repo=".", base=None, head=None):
     """Mark each row; return (unlisted rows, soft problems, hard problems, stale list keys).
 
     Hard (always fail): a duplicate list key, a reason that is not real text, a second reader who is the commit's author
@@ -673,8 +699,8 @@ def check(rows, listed, repo="."):
             soft.append(f"{where}: no second_reader")
         else:
             low = sr.lower()
-            if any(a and a in low for a in authors_of(repo, row.commit)):
-                hard.append(f"{where}: second_reader {sr!r} names the author of {row.commit[:8]}")
+            if any(a and a in low for a in authors_of(repo, contributors(repo, base, head, row.file, row.commit))):
+                hard.append(f"{where}: second_reader {sr!r} names an author of a commit that touched the file")
         digest = r.get("hunk_sha256")
         if digest is None:
             soft.append(f"{where}: no hunk_sha256")
@@ -707,7 +733,7 @@ def main(argv=None):
         print(f"freeze_diff: {e}", file=sys.stderr)
         return 2
     listed = load_list(args.list_file) if args.list_file else []
-    unlisted, soft, hard, stale = check(rows, listed, args.repo)
+    unlisted, soft, hard, stale = check(rows, listed, args.repo, args.base, args.head)
     for r in rows:
         print(f"{r.status:8} {r.cls:20} {r.file}  {r.hunk_header}  {r.commit[:8]}")
     n_free = sum(r.free for r in rows)

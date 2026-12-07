@@ -96,6 +96,7 @@ CASES = {
     "node_added": (_sub("trust/graph.yml", "pipelines:", "  c:\n    layer: models\n    roots: 1\npipelines:"), "node_added"),
     "depends_added": (_sub("trust/graph.yml", "depends: [b]", "depends: [b, c]"), "depends_added"),
     # listed
+    "new_test_module_that_xfails": (lambda r: (r / "tests" / "test_new.py").write_text("import pytest\n\n\n@pytest.mark.xfail(strict=True)\ndef test_n():\n    pass\n"), "skip_added"),
     "conftest_added": (lambda r: (r / "tests" / "conftest.py").write_text("def helper():\n    pass\n"), "config_added"),
     "test_deleted": (_sub("tests/test_x.py", "def test_two():\n    assert 1 + 1 == 2\n", ""), "function_removed"),
     "parametrize_changed": (_sub("tests/test_x.py", "[1, 2]", "[1]"), "parametrize_changed"),
@@ -313,3 +314,19 @@ def test_main_exit_codes(tmp_path, capsys):
     assert fd.main(args) == 0 and fd.main(args + ["--strict"]) == 1
     lst.write_text(yaml.safe_dump([_row(rows[0])]))
     assert fd.main(args + ["--strict"]) == 0
+
+
+def test_a_pytest11_entry_point_change_is_on_the_surface_and_a_reformat_is_not(tmp_path):
+    base = '[project]\nname = "x"\nclassifiers = [\n  "a",\n\n  "b",\n]\n\n[project.entry-points.pytest11]\nevidence = "evidence.plugin"\n'
+    rows = _with_base(tmp_path / "a", {"pyproject.toml": base}, _sub("pyproject.toml", "evidence.plugin", "other.plugin"))
+    assert _classes(rows) == ["pytest_option_changed"]
+    rows = _with_base(tmp_path / "b", {"pyproject.toml": base}, _sub("pyproject.toml", '  "a",\n\n  "b",\n', '  "a", "b",\n'))
+    assert rows == []
+
+
+def test_a_graph_file_renamed_off_the_surface_is_still_judged_as_the_graph(tmp_path):
+    def edit(root):
+        subprocess.run(["git", "mv", "trust/graph.yml", "tests/graph_copy.yml"], cwd=root, check=True)
+        _sub("tests/graph_copy.yml", "roots: 2", "roots: 1")(root)
+    rows = _run(tmp_path, edit)
+    assert "requirement_changed" in _classes(rows) and "file_renamed" in _classes(rows)
