@@ -141,3 +141,19 @@
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: afe7d5d6
+  file: tests/test_detection_v3.py
+  hunk_header: (file added)
+  class: skip_added
+  hunk_sha256: ''
+  reason: "V08c, coordinator request: unify N1 provenance across the campaigns; my edits to this test file (added by #344, whose skipif fires only when the campaign summary is absent) make the classifier report its skip again as skip_added."
+  second_reader: null
+  ledger: null
+- commit: afe7d5d6
+  file: tests/test_pull_precision.py
+  hunk_header: (file added)
+  class: skip_added
+  hunk_sha256: ''
+  reason: "V08c, coordinator request: unify N1 provenance across the campaigns; my edits to this test file (added by #345, whose skipif fires only when the campaign summary is absent) make the classifier report its skip again as skip_added."
+  second_reader: null
+  ledger: null
