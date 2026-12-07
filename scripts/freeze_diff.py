@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import builtins
 import copy
 import fnmatch
 import hashlib
@@ -64,7 +65,9 @@ LISTED = {
 SURFACE = ("tests/**", "src/crosscheck/**", "src/external_bridge/**", "src/virgil_bridge/**",
            "trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "design/*.yml", "pyproject.toml")
 # an added file of these names changes how existing tests are collected or imported
-CONFIG_FILES = {"conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "__init__.py"}
+CONFIG_FILES = {"conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg", "__init__.py"}
+# pytest configuration at the repository root (a pytest.ini overrides pyproject.toml): on the surface too
+ROOT_CONFIG = {"conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg", "src/conftest.py"}
 SPECIAL_FILES = {"trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "pyproject.toml"}
 REQUIREMENT_KEYS = {"roots", "convention", "properties"}
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -107,7 +110,7 @@ def on_surface(path):
     """True if ``path`` is on the protected surface (``design/*.yml`` is one directory deep)."""
     if path.startswith(("tests/", "src/crosscheck/", "src/external_bridge/", "src/virgil_bridge/")):
         return True
-    if path in ("trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "pyproject.toml"):
+    if path in ("trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "pyproject.toml") or path in ROOT_CONFIG:
         return True
     return fnmatch.fnmatchcase(path, "design/*.yml") and path.count("/") == 1
 
@@ -187,7 +190,7 @@ def _class_header(c):
 
 def _bound_names(tree):
     """Every name the old module binds anywhere (imports, assignments, definitions): a new definition may not reuse one."""
-    names = set()
+    names = set(dir(builtins)) | {"__getattr__", "__dir__"}
     for n in ast.walk(tree):
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             names |= {(a.asname or a.name).split(".")[0] for a in n.names}
@@ -217,10 +220,30 @@ def _plain_target(t):
     return isinstance(t, ast.Name) or (isinstance(t, (ast.Tuple, ast.List)) and all(_plain_target(e) for e in t.elts))
 
 
+DANGEROUS = {"setattr", "delattr", "exec", "eval", "compile", "__import__", "open", "globals", "locals", "vars", "monkeypatch"}
+
+
+def _import_time_exprs(n):
+    """Expressions a definition runs when it is imported: decorators, defaults, and (for a class) its body statements."""
+    out = list(n.decorator_list)
+    if isinstance(n, FUNC):
+        out += list(n.args.defaults) + [d for d in n.args.kw_defaults if d is not None]
+    else:
+        out += [m for m in n.body if not isinstance(m, DEF)]
+    return out
+
+
+def _dangerous(e):
+    return any(isinstance(x, ast.Call) and (getattr(x.func, "id", None) in DANGEROUS or getattr(x.func, "attr", None) in DANGEROUS)
+               for x in ast.walk(e))
+
+
 def _inert_new_def(n):
     """A new definition that does nothing at import beyond binding its (new) name: plain decorators only, not a
     pytest hook, and for a class a body of definitions, a docstring and assignments to plain names."""
-    if n.name.startswith("pytest_") or not all(_plain_decorator(d) for d in n.decorator_list):
+    if n.name.startswith(("pytest_", "setup", "teardown")) or not all(_plain_decorator(d) for d in n.decorator_list):
+        return False
+    if any(_dangerous(e) for e in _import_time_exprs(n)):
         return False
     if isinstance(n, ast.ClassDef):
         if n.bases or n.keywords:
@@ -263,7 +286,7 @@ def _defs_added_only(old, new, bound=None):
             if _same(o, n):
                 break
             if (isinstance(o, ast.ClassDef) and isinstance(n, ast.ClassDef) and o.name == n.name
-                    and _class_header(o) == _class_header(n) and _defs_added_only(o.body, n.body)):
+                    and _class_header(o) == _class_header(n) and _defs_added_only(o.body, n.body, bound | _bound_names(o))):
                 break
             if fresh(n):
                 j += 1
@@ -479,11 +502,11 @@ def classify_yaml(path, old_text, new_text):
 
 
 def classify_pyproject(old_text, new_text):
-    """None if the change leaves ``[tool.pytest.ini_options]`` and the ``pytest11`` entry points (the plugins that enforce
+    """None if the change leaves ``[tool.pytest]`` (``ini_options`` and pytest's native table) and the ``pytest11`` entry points (the plugins that enforce
     ``validates`` and record evidence) as they were: not on the surface."""
     def tables(text):
         d = tomllib.loads(text)
-        return d.get("tool", {}).get("pytest", {}).get("ini_options"), d.get("project", {}).get("entry-points", {}).get("pytest11")
+        return d.get("tool", {}).get("pytest"), d.get("project", {}).get("entry-points", {}).get("pytest11")
     try:
         same = tables(old_text) == tables(new_text)
     except tomllib.TOMLDecodeError:

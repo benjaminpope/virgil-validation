@@ -192,6 +192,11 @@ def _insert(rel, text):
     "\n\nclass X:\n    builtins.abs = None\n",
     "\n\n@some.decorator\ndef test_new():\n    pass\n",
     "\n\ndef test_one():\n    pass\n",  # redefines an existing name
+    "\n\ndef setup_module():\n    pass\n",
+    "\n\ndef abs(x):\n    return 0\n",
+    "\n\ndef __getattr__(name):\n    return 0\n",
+    "\n\nclass X:\n    _ = setattr(pytest, 'x', None)\n",
+    "\n\ndef test_n(x=setattr(pytest, 'x', 1)):\n    pass\n",
 ])
 def test_a_new_definition_that_can_act_on_existing_tests_is_not_free(tmp_path, text):
     rows = _run(tmp_path, _insert("tests/test_x.py", text))
@@ -330,3 +335,38 @@ def test_a_graph_file_renamed_off_the_surface_is_still_judged_as_the_graph(tmp_p
         _sub("tests/graph_copy.yml", "roots: 2", "roots: 1")(root)
     rows = _run(tmp_path, edit)
     assert "requirement_changed" in _classes(rows) and "file_renamed" in _classes(rows)
+
+
+def test_a_new_method_may_not_overwrite_a_class_attribute(tmp_path):
+    base = TEST_PY + "\n\nclass TestK:\n    TOL = 1e-8\n\n    def test_a(self):\n        pass\n"
+    rows = _with_base(tmp_path, {"tests/test_x.py": base}, _sub("tests/test_x.py", "    def test_a(self):", "    def TOL(self):\n        return 1\n\n    def test_a(self):"))
+    assert rows and not any(r.free for r in rows)
+
+
+def test_root_pytest_configuration_is_on_the_surface(tmp_path):
+    rows = _run(tmp_path, lambda r: (r / "pytest.ini").write_text("[pytest]\naddopts = -x\n"))
+    assert _classes(rows) == ["config_added"]
+
+
+def test_native_pytest_toml_table_is_on_the_surface(tmp_path):
+    rows = _with_base(tmp_path, {"pyproject.toml": '[tool.pytest]\naddopts = ["-x"]\n'}, _sub("pyproject.toml", '"-x"', '"-q"'))
+    assert _classes(rows) == ["pytest_option_changed"]
+
+
+def test_a_free_row_is_never_matched_and_a_list_row_for_it_is_stale(tmp_path):
+    rows = _run(tmp_path, _insert("tests/test_x.py", "\n\ndef test_three():\n    pass\n"))
+    assert _classes(rows) == ["test_added"]
+    listed = [_row(rows[0], **{"class": "code_changed"})]
+    unlisted, soft, hard, stale = fd.check(rows, listed, str(tmp_path))
+    assert rows[0].status == "free" and not unlisted and stale == [(rows[0].file, rows[0].hunk_header, "code_changed")]
+
+
+def test_the_real_list_covers_the_real_history_when_the_base_commit_is_present():
+    root = Path(__file__).resolve().parents[1]
+    base = "35179e7facb5cf572ab0ba08581a30687738457a"
+    if subprocess.run(["git", "cat-file", "-e", base + "^{commit}"], cwd=root, capture_output=True).returncode:
+        return  # a shallow checkout: the CI step (fetch-depth 0) runs this check
+    rows = fd.classify(base, "HEAD", str(root))
+    listed = fd.load_list(root / "trust" / "releases" / "VR-1" / "prefreeze_changes.yml")
+    unlisted, soft, hard, stale = fd.check(rows, listed, str(root), base, "HEAD")
+    assert not unlisted and not hard
