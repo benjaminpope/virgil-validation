@@ -65,7 +65,7 @@
   file: tests/test_sbc_v2_campaign.py
   hunk_header: (file added)
   class: skip_added
-  hunk_sha256: ''
+  hunk_sha256: b3a126dbf55b6478bf0ad6c790adc486ffd60e38f2bb2c487e57a89409d0d782
   reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
