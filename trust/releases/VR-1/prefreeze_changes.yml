@@ -185,9 +185,9 @@
   file: tests/_newton_cg_guard.py
   hunk_header: "(file added)"
   class: skip_added
-  hunk_sha256: "b83d90e6e7c633233dd6d55ac0d5c597fcf6ca1f11c1d9bb590230483e7d3cb0"
-  reason: "New helper tests/_newton_cg_guard.py: the pytest skipif marker needs_newton_cg (no virgil.newton_cg in v0.4.2). Adds no assertion and changes no existing test; classed skip_added because it creates a skipif. K2."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  hunk_sha256: "e2b999a9b12943563f0717857bea4bcd6c4c2d7d2317527a3c18b60bd60a9599"
+  reason: "New helper tests/_newton_cg_guard.py: the pytest skipif marker needs_newton_cg (no virgil.newton_cg in v0.4.2). Revised after a review comment on #360: the skip now fires only when the installed virgil is the tag (git commit 1ef68e7, or 0.4.2 from an index), so a missing or moved newton_cg at PIN or main fails instead of skipping. Needs a re-read by the second reader. Adds no assertion and changes no existing test; classed skip_added because it creates a skipif. K2."
+  second_reader: null
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_cg_device.py
