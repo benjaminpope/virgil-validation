@@ -163,9 +163,9 @@ def _worker_name(args):
 
 
 @contextlib.contextmanager
-def watch_workers(started):
+def watch_workers(started, launched=None):
     """Add the basename of every worker script started through ``subprocess.run`` or ``subprocess.Popen`` to the
-    set ``started`` while the block runs. A worker counts once it has started; a launch that raises (no such
+    set ``started`` (and any command, worker or not, to the list ``launched``) while the block runs. A worker counts once it has started; a launch that raises (no such
     interpreter, no such file) is not credited. Its exit status is not read: a worker that ran and failed ran."""
     real_run, real_init = subprocess.run, subprocess.Popen.__init__
 
@@ -174,6 +174,8 @@ def watch_workers(started):
 
     def init(self, args, *a, **kw):
         real_init(self, args, *a, **kw)
+        if launched is not None:
+            launched.append(args)  # any subprocess: its Python is invisible to this process's monitoring
         name = _worker_name(args)
         if name:
             started.add(name)
@@ -189,56 +191,113 @@ def watch_workers(started):
             subprocess.Popen.__init__ = real_init
 
 
-def modules_before():
-    """Snapshot of the module names loaded before a test starts."""
-    return frozenset(sys.modules)
+# --- what executed during a test (sys.monitoring, Python 3.12+) ---
+#
+# "Imported" is the wrong measure: a collection-time importorskip makes a package look loaded for every test, and
+# sys.modules is cumulative across a shard. Instead a PY_START / PY_RESUME callback records the file of each
+# Python function that starts, once per code object (the callback then returns DISABLE, so a function costs one
+# callback per test). ``restart_events`` at each test's start re-arms every code object.
+# Limits: only Python functions are seen (not C extensions' own code); a module-scoped fixture runs in the setup of
+# the first test that uses it, so later tests of the module do not show what it executed.
+
+_TOOL_NAME = "vv-evidence"
+_state = {"tool": None, "files": None}
 
 
-def _root_modules_in(names):
-    return {root for root, mods in ROOT_MODULES.items() if any(m in names for m in mods)}
+def monitoring_available():
+    return hasattr(sys, "monitoring") and os.environ.get("VV_NO_MONITORING") != "1"
 
 
-def _roots_bound_in(namespace):
-    """Roots whose package a module of ``namespace`` (a test module's globals) is bound to: ``pm = importorskip(...)``,
-    ``import dLux as dl``. This attributes a package imported at collection time to the tests of the file that
-    imports it."""
-    tops = {getattr(v, "__name__", "").split(".")[0] for v in list(namespace.values()) if isinstance(v, types.ModuleType)}
-    return {root for root, mods in ROOT_MODULES.items() if tops & set(mods)}
-
-
-def roots_seen(started, before, namespace=None):
-    """Registered root packages the test used: a module first loaded in ``sys.modules`` during this test, or bound
-    in the test module's namespace, plus the worker scripts started. A module an earlier test or conftest imported
-    and this module does not bind is only in ``roots_preloaded``. A module virgil itself imports during the test
-    (casatools as virgil's optional extra) still counts: the record cannot tell it from the test's own import.
-    Workers started in a module-scoped fixture are credited to the test that built it, not to the later ones."""
-    new = _root_modules_in(sys.modules) - _root_modules_in(before)
-    bound = _roots_bound_in(namespace or {}) & _root_modules_in(sys.modules)
-    return sorted(new | bound | set(started))
-
-
-def roots_preloaded(before):
-    """Root packages already loaded when the test began: the test may have used them, or not."""
-    return sorted(_root_modules_in(before))
-
-
-def virgil_files():
-    """Source files of the virgil package imported so far (paths relative to the package's parent)."""
-    pkg = virgil_package_dir()
-    if pkg is None:
-        return []
-    files = set()
-    for name, mod in list(sys.modules.items()):
-        if name != "virgil" and not name.startswith("virgil."):
-            continue
-        f = getattr(mod, "__file__", None)
-        if not f or not f.endswith(".py"):
-            continue
+def _claim_tool():
+    mon = sys.monitoring
+    for tool in (3, 4, 2):  # 0 debugger, 1 coverage, 5 optimizer are left to others
         try:
-            files.add(pathlib.Path(f).resolve().relative_to(pkg.parent).as_posix())
+            mon.use_tool_id(tool, _TOOL_NAME)
         except ValueError:
             continue
-    return sorted(files)
+        files = set()
+
+        def on_start(code, offset, _files=files):
+            _files.add(code.co_filename)
+            return mon.DISABLE
+
+        mon.register_callback(tool, mon.events.PY_START, on_start)
+        mon.register_callback(tool, mon.events.PY_RESUME, on_start)
+        _state.update(tool=tool, files=files)
+        return True
+    return False
+
+
+def start_monitoring():
+    """Begin recording the functions that execute. False (and nothing recorded, so the fields are null) when
+    ``sys.monitoring`` is unavailable or every tool id is taken."""
+    if not monitoring_available():
+        return False
+    if _state["tool"] is None and not _claim_tool():
+        return False
+    mon = sys.monitoring
+    _state["files"].clear()
+    mon.set_events(_state["tool"], mon.events.PY_START | mon.events.PY_RESUME)
+    mon.restart_events()
+    return True
+
+
+def stop_monitoring():
+    if _state["tool"] is not None:
+        sys.monitoring.set_events(_state["tool"], 0)
+
+
+def executed_files():
+    """Files of the Python functions executed since ``start_monitoring``, or None when not recording."""
+    return None if _state["tool"] is None or _state["files"] is None else frozenset(_state["files"])
+
+
+def _package_locations():
+    """{root: [paths]} for each registered root package in ``sys.modules``: its package directories or its file."""
+    where = {}
+    for root, mods in ROOT_MODULES.items():
+        for m in mods:
+            mod = sys.modules.get(m)
+            if mod is None:
+                continue
+            paths = list(getattr(mod, "__path__", ()) or ())
+            if not paths and getattr(mod, "__file__", None):
+                paths = [mod.__file__]
+            where.setdefault(root, []).extend(str(pathlib.Path(p).resolve()) for p in paths)
+    return where
+
+
+def roots_seen(started, files):
+    """Registered root packages with at least one executed function in ``files`` (None when nothing was recorded),
+    plus the worker scripts started. None when ``files`` is None: not a guess."""
+    if files is None:
+        return None
+    seen = set()
+    for root, paths in _package_locations().items():
+        for f in files:
+            try:
+                rf = str(pathlib.Path(f).resolve())
+            except OSError:
+                continue
+            if any(rf == p or rf.startswith(p + os.sep) for p in paths):
+                seen.add(root)
+                break
+    return sorted(seen | set(started))
+
+
+def virgil_files(files):
+    """virgil source files with at least one executed function in ``files``, relative to the package's parent;
+    None when ``files`` is None."""
+    pkg = virgil_package_dir()
+    if files is None or pkg is None:
+        return None if files is None else []
+    out = set()
+    for f in files:
+        try:
+            out.add(f"{pkg.name}/{pathlib.Path(f).resolve().relative_to(pkg).as_posix()}")
+        except (ValueError, OSError):
+            continue
+    return sorted(out)
 
 
 def root_is_seen(root, seen):
@@ -248,9 +307,8 @@ def root_is_seen(root, seen):
 
 
 def roots_unseen(record):
-    """Declared package roots of a record that its ``roots_seen`` does not show (``roots_preloaded`` says which of
-    them were loaded before the test and so cannot be told). None for a record without the field (older evidence),
+    """Declared package roots of a record that its ``roots_seen`` does not show None for a record without the field (older evidence),
     so that absence of the field is not read as absence of the root."""
-    if "roots_seen" not in record:
+    if record.get("roots_seen") is None:  # older evidence, or no monitoring
         return None
     return [r for r in record.get("roots", ()) if r in ROOT_MODULES and not root_is_seen(r, record["roots_seen"])]

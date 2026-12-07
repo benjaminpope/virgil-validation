@@ -113,10 +113,12 @@ def pytest_runtest_protocol(item, nextitem):
     """Watch the workers (a ``.py`` script run through ``subprocess.run`` or ``Popen``) a test starts, setup to teardown."""
     started = set()
     _CONFIG["workers"] = started
-    _CONFIG["modules_before"] = fields.modules_before()
-    _CONFIG["item_module"] = getattr(item, "module", None)
-    with fields.watch_workers(started):
+    launched = []
+    _CONFIG["launched"] = launched
+    fields.start_monitoring()
+    with fields.watch_workers(started, launched):
         yield
+    fields.stop_monitoring()
     _CONFIG["workers"] = None
 
 
@@ -3640,14 +3642,16 @@ def pytest_runtest_logreport(report):
         if report.failed:
             outcome = "error"
         records = _CONFIG["config"].stash[_RECORDS]
+        files = fields.executed_files()
         extra = {
             # why a test skipped, at setup or at call (N10); None for any other outcome
             "skip_reason": _skip_reason(decisive) if outcome == "skipped" else None,
             # what the test loaded and ran (N9): record only, no verdict reads it
-            "roots_seen": fields.roots_seen(_CONFIG.get("workers") or (), _CONFIG.get("modules_before") or frozenset(),
-                                         getattr(getattr(_CONFIG.get("item_module"), "__dict__", None), "copy", dict)()),
-            "roots_preloaded": fields.roots_preloaded(_CONFIG.get("modules_before") or frozenset()),
-            "virgil_files": fields.virgil_files(),
+            "roots_seen": fields.roots_seen(_CONFIG.get("workers") or (), files),
+            "workers": sorted(_CONFIG.get("workers") or ()),
+            "virgil_files": fields.virgil_files(files),
+            # a subprocess runs Python this process cannot see: its files are then incomplete (VR-2 refuses to carry over)
+            "virgil_files_complete": None if files is None else not _CONFIG.get("launched"),
             "seed_offset": fields.seed_offset(),
             "shard": fields.shard(),
         }
@@ -3839,8 +3843,9 @@ def pytest_collectreport(report):
                     "reason": reason,
                     "skip_reason": reason,
                     "roots_seen": [],
-                    "roots_preloaded": [],
+                    "workers": [],
                     "virgil_files": [],
+                    "virgil_files_complete": True,
                     "seed_offset": fields.seed_offset(),
                     "shard": fields.shard(),
                     "duration_s": 0.0,

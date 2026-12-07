@@ -24,6 +24,11 @@ def _records(path):
 INNER = '''
 import pathlib, subprocess, sys
 import pytest
+import frank  # at collection: loaded for every test, executed only by those that call it
+
+@pytest.fixture(scope="module")
+def shared():
+    frank.f()  # runs in the setup of the first test that asks for it
 
 @pytest.fixture
 def needs():
@@ -35,7 +40,27 @@ def test_never_loads_pmoired():
 
 @pytest.mark.validates("virgil.x", roots=["frank"])
 def test_loads_frank():
-    import frank
+    frank.f()
+
+@pytest.mark.validates("virgil.x", roots=["frank"])
+def test_calls_frank_again():
+    frank.f()
+
+@pytest.mark.validates("virgil.x", roots=["frank"])
+def test_fixture_first(shared):
+    pass
+
+@pytest.mark.validates("virgil.x", roots=["frank"])
+def test_fixture_second(shared):
+    pass
+
+@pytest.mark.validates("virgil.x", roots=["mathematics"])
+def test_runs_virgil():
+    import virgil.models  # first import in the process: its module code runs now
+
+@pytest.mark.validates("virgil.x", roots=["mathematics"])
+def test_runs_no_virgil():
+    sum([1, 2])
 
 @pytest.mark.validates("virgil.x", roots=["candid"])
 def test_run():
@@ -71,7 +96,7 @@ def inner(tmp_path_factory):
 
     d = tmp_path_factory.mktemp("inner")
     (d / "test_inner.py").write_text(INNER)
-    (d / "frank.py").write_text("")  # a stand-in: only the name in sys.modules matters
+    (d / "frank.py").write_text("def f():\n    return 1\n")  # a stand-in root package
     (d / "candid_worker.py").write_text("print('ok')\n")
     env = {**os.environ, "PYTHONPATH": str(pathlib.Path(fields.__file__).resolve().parents[1]), "PYTEST_ADDOPTS": ""}
     subprocess.run([sys.executable, "-m", "pytest", "-q", "-k", "not test_deselected", "--evidence", "ev.jsonl"],
@@ -92,9 +117,33 @@ def test_a_control_that_declares_pmoired_and_never_loads_it_shows_the_root_unsee
 
 
 @GUARD
-def test_a_root_whose_module_is_loaded_is_seen(inner):
-    rec = inner[1]["test_loads_frank"]
-    assert "frank" in rec["roots_seen"] and fields.roots_unseen(rec) == []
+def test_a_root_counts_as_seen_when_its_code_executes_not_when_it_is_imported(inner):
+    recs = inner[1]
+    assert "frank" in recs["test_loads_frank"]["roots_seen"] and fields.roots_unseen(recs["test_loads_frank"]) == []
+    # imported at collection and by test_loads_frank, but this test never runs it: not seen
+    assert recs["test_never_loads_pmoired"]["roots_seen"] == []
+    assert recs["test_nothing_started"]["roots_seen"] == [] and recs["test_runs_no_virgil"]["roots_seen"] == []
+    # an already-imported module that a later test executes is seen again
+    assert "frank" in recs["test_calls_frank_again"]["roots_seen"]
+
+
+@GUARD
+def test_a_module_scoped_fixture_is_credited_to_the_first_test_that_runs_it(inner):
+    recs = inner[1]
+    assert "frank" in recs["test_fixture_first"]["roots_seen"]
+    assert recs["test_fixture_second"]["roots_seen"] == []  # a known limit, stated in fields.py
+
+
+@GUARD
+def test_virgil_files_are_the_files_whose_functions_executed(inner):
+    recs = inner[1]
+    assert "virgil/models.py" in recs["test_runs_virgil"]["virgil_files"]
+    assert recs["test_runs_no_virgil"]["virgil_files"] == []
+    assert recs["test_loads_frank"]["virgil_files"] == []  # not the cumulative sys.modules
+    assert recs["test_runs_virgil"]["virgil_files_complete"] is True
+    # a test that starts a subprocess cannot say what the subprocess ran
+    assert recs["test_run"]["virgil_files_complete"] is False and recs["test_popen"]["virgil_files_complete"] is False
+    assert recs["test_run"]["workers"] == ["candid_worker.py"] and "candid_worker.py" in recs["test_run"]["roots_seen"]
 
 
 @GUARD
@@ -102,13 +151,16 @@ def test_a_worker_started_through_subprocess_is_recorded_by_basename(inner):
     recs = inner[1]
     assert "candid_worker.py" in recs["test_run"]["roots_seen"] and fields.roots_unseen(recs["test_run"]) == []
     assert "candid_worker.py" not in recs["test_popen"]["roots_seen"]  # a plain command is not a worker
-    assert fields.roots_unseen(recs["test_popen"]) == ["fouriever"]
-    # modules count only when first loaded by the test: `frank` was loaded by test_loads_frank, so a later
-    # test sees it as preloaded, not seen
-    assert recs["test_nothing_started"]["roots_seen"] == []
-    assert recs["test_nothing_started"]["roots_preloaded"] == ["frank"]
+    assert recs["test_popen"]["workers"] == [] and fields.roots_unseen(recs["test_popen"]) == ["fouriever"]
     assert fields.roots_unseen(recs["test_nothing_started"]) == ["candid"]
-    assert recs["test_loads_frank"]["roots_preloaded"] == []
+
+
+@GUARD
+def test_nothing_is_guessed_when_monitoring_is_unavailable(monkeypatch):
+    monkeypatch.setenv("VV_NO_MONITORING", "1")
+    assert fields.start_monitoring() is False
+    assert fields.roots_seen({"x_worker.py"}, None) is None and fields.virgil_files(None) is None
+    assert fields.roots_unseen({"roots": ["pmoired"], "roots_seen": None}) is None
 
 
 @GUARD
@@ -154,7 +206,7 @@ def test_header_carries_digests_and_the_deselected_count(inner):
     assert header["deselected"] == 1 == header["invocation"]["deselected"]
     assert header["lock_hash"] == fields.lock_hash()
     assert header["virgil_tree_digest"] == fields.tree_digest(fields.virgil_package_dir())
-    assert {"seed_offset", "shard", "virgil_files"} <= set(inner[1]["test_loads_frank"])
+    assert {"seed_offset", "shard", "virgil_files", "virgil_files_complete", "workers"} <= set(inner[1]["test_loads_frank"])
 
 
 @GUARD
@@ -250,23 +302,6 @@ def test_a_worker_is_credited_once_started_and_not_when_the_launch_raises(tmp_pa
 
 
 @GUARD
-def test_a_module_bound_in_the_test_modules_namespace_counts_as_seen():
-    import types
-
-    before = frozenset({"frank"})
-    frank = types.ModuleType("frank")
-    sys_modules_has = "frank" in sys.modules
-    sys.modules.setdefault("frank", frank)
-    try:
-        assert fields.roots_seen(set(), before, {"fr": frank}) == ["frank"]
-        assert fields.roots_seen(set(), before, {}) == []
-        assert fields.roots_preloaded(before) == ["frank"]
-    finally:
-        if not sys_modules_has:
-            del sys.modules["frank"]
-
-
-@GUARD
 def test_tree_digest_orders_paths_as_git_does(tmp_path):
     for rel in ("foo/bar.py", "foo-bar.py", "foo.py"):
         (tmp_path / rel).parent.mkdir(exist_ok=True)
@@ -293,11 +328,21 @@ def test_seed_offset_and_shard_come_from_the_environment(monkeypatch):
 
 
 @GUARD
-def test_virgil_files_lists_the_virgil_sources_imported():
-    pytest.importorskip("virgil.models")
-    files = fields.virgil_files()
-    assert "virgil/models.py" in files or any(f.startswith("virgil/models") for f in files)
-    assert all(f.startswith("virgil/") and f.endswith(".py") for f in files)
+def test_executed_files_cover_a_function_called_and_not_one_that_is_not(tmp_path):
+    if not fields.monitoring_available():
+        pytest.skip("sys.monitoring needs Python 3.12")
+    src = tmp_path / "mod_under_watch.py"
+    src.write_text("def called():\n    return 1\n\ndef not_called():\n    return 2\n")
+    outer = fields.executed_files()  # the plugin is recording this test; step out and in with our own window
+    fields.start_monitoring()
+    ns = {}
+    exec(compile(src.read_text(), str(src), "exec"), ns)
+    ns["called"]()
+    files = fields.executed_files()
+    assert str(src) in files
+    fields.start_monitoring()  # restart clears: nothing of the earlier window remains
+    assert str(src) not in fields.executed_files()
+    del outer
 
 
 # --- scripts/check_skips.py ---
