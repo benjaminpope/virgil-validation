@@ -357,7 +357,7 @@ def test_the_seed_base_is_recorded_and_comes_from_the_freeze_sha(tmp_path, monke
     assert sbc.campaign_seed_base("a" * 40) != sbc.campaign_seed_base("b" * 40)
     s = synthetic_summary(tmp_path, monkeypatch, capsys, n=20, seed_base=123456)
     assert s["seed_base"] == 123456
-    task = json.loads(next(tmp_path.glob("task_bright_*.json")).read_text())
+    task = json.loads((tmp_path / "task_bright_0000.json").read_text())
     assert task["seed_base"] == 123456 and task["replicates"][0]["seed"] == 123456 + sbc.SEED_OFFSET["bright"]
 
 
