@@ -63,9 +63,9 @@
   ledger: null
 - commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
   file: tests/test_orbitize.py
-  hunk_header: "@@ -714,0 +724,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  hunk_header: "@@ -714,0 +731,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
   class: code_changed
-  hunk_sha256: 55ac5cd713e5aa33b7a6f4c20f2e6459503100c8012eee79a63816651346d654
+  hunk_sha256: 808bfa776b1f7af8eea1c9c334a3ccff1aaee36420be279773a7ff0071cc9c3e
   reason: "VR-1 V08e (criteria-commit rule, N4): Reads the acceptance numbers from design/orbitize_posterior.yml (loads the criteria dict; adds names full_v and full_o for the full-run sampler settings). Values are those of the former literals: 4 chains, 2000 warmup, 5000 draws; ptemcee 20 temperatures, 1000 walkers, 2e6 orbits, burn 5000, thin 10. No value changes."
   second_reader: null
   ledger: null
@@ -99,5 +99,13 @@
   class: code_changed
   hunk_sha256: 3d75b672ea40b6d8094c1cfc6e94869b62a9fa9de825356ea3a6425a0eeed2c6
   reason: "VR-1 V08e (criteria-commit rule, N4): The acceptance bound 0.15 (in orbitize!'s posterior sd) comes from the criteria file instead of a literal. No value changes."
+  second_reader: null
+  ledger: null
+- commit: c92f94fe55d5fe436a9deae453502fb1559e49d2
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -735,0 +755,9 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 3a90a2d1c2bddec425cea17627c75e09a6ea744c95a0c6275f6def0f90a7299c
+  reason: "VR-1 V08e (review fix): before the comparison loop, asserts that the compared quantities are exactly the criteria file's `quantities` and that their count times the quantiles equals `n_checks` (18), and records virgil's effective sample size per quantity (`ess_virgil_<k>`, numpyro) for the readout. Adds checks and records; no acceptance value changes."
   second_reader: null
   ledger: null
