@@ -548,7 +548,14 @@ def test_the_freeze_check_is_its_own_job_so_it_cannot_skip_the_tests():
     jobs = wf["jobs"]
     assert any("freeze_diff.py" in str(s.get("run", "")) and "--strict" in str(s.get("run", "")) for s in jobs["freeze"]["steps"])
     assert not any("freeze_diff" in str(s.get("run", "")) for s in jobs["validate"]["steps"])
-    assert "freeze" not in jobs["validate"].get("needs", [])  # nothing makes the suite wait on it
+    for other in ("validate", "report"):
+        assert "freeze" not in jobs[other].get("needs", [])  # nothing makes the suite wait on it
+    fz = jobs["freeze"]
+    assert "if" not in fz and "continue-on-error" not in fz  # the job always runs and fails as a job
+    step = next(x for x in fz["steps"] if "freeze_diff.py" in str(x.get("run", "")))
+    assert "if" not in step
+    # non-fatal only for a manual run: pull requests, pushes and the schedule fail on it
+    assert step["continue-on-error"] == "${{ github.event_name == 'workflow_dispatch' }}"
 
 
 def test_a_file_moved_off_the_surface_is_judged_as_what_it_was_for_its_mode(tmp_path):
@@ -560,3 +567,34 @@ def test_a_file_moved_off_the_surface_is_judged_as_what_it_was_for_its_mode(tmp_
     (tmp_path / "scripts" / "x.py").chmod(0o755)
     _commit(tmp_path)
     assert "file_mode_changed" in _classes(fd.classify(base, "HEAD", str(tmp_path)))
+
+
+def test_a_type_change_to_a_symlink_and_an_added_symlink_are_listed_not_hidden(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "src" / "crosscheck" / "mod.py").unlink()
+    (tmp_path / "src" / "crosscheck" / "mod.py").symlink_to("/etc/hostname")
+    (tmp_path / "tests" / "test_link.py").symlink_to("/etc/hostname")
+    _commit(tmp_path)
+    rows = {r.file: r for r in fd.classify(base, "HEAD", str(tmp_path))}
+    assert rows["src/crosscheck/mod.py"].cls == "file_changed" and rows["tests/test_link.py"].cls == "file_changed"
+
+
+def test_rows_without_a_hunk_carry_a_digest_that_binds_the_change_and_the_skeleton_quotes_it(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_x.py").chmod(0o755)
+    _commit(tmp_path)
+    r1 = fd.classify(base, "HEAD", str(tmp_path))[0]
+    assert r1.cls == "file_mode_changed" and len(r1.digest) == 64
+    import yaml
+    assert yaml.safe_load(fd.emit_skeleton([r1]))[0]["hunk_sha256"] == r1.digest
+    # the digest is of the recorded modes, so it differs from that of any other change of the file
+    assert r1.digest != fd._ident_digest(str(tmp_path), base, "HEAD", "tests/test_x.py", "tests/test_x.py", "M")
+    (tmp_path / "tests" / "test_x.py").chmod(0o644)
+    _commit(tmp_path)
+    assert fd.classify(base, "HEAD", str(tmp_path)) == []
+
+
+def test_a_git_failure_in_mode_lookup_raises_instead_of_failing_open(tmp_path):
+    _repo(tmp_path)
+    with pytest.raises(fd.GitError):
+        fd.mode_of(str(tmp_path), "no-such-revision", "tests/test_x.py")

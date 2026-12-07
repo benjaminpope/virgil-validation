@@ -113,7 +113,7 @@
   file: tests/test_detection_v3.py
   hunk_header: (file added)
   class: skip_added
-  hunk_sha256: ''
+  hunk_sha256: 6a8b98af10b79e5d5bd632be535009d8028c9bb4892082d4e5c3a3f1dc100ee9
   reason: New test module whose only skip is skipif(not SUMMARY.exists()) on trust/campaigns/detection_mc_v3.json, i.e. the campaign has not run.
   second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
   ledger: null
@@ -121,7 +121,7 @@
   file: tests/test_evidence_fields.py
   hunk_header: (file added)
   class: skip_added
-  hunk_sha256: ''
+  hunk_sha256: a88581e9f4b4f95b03e8d08967b2b5fa5d69789299766825630935dd9b095825
   reason: New guard tests of the V04 fields; its only real skip is pytest.skip when sys.monitoring is unavailable (Python below 3.12); the other skip calls sit in inner pytester sources or are test data for check_skips.
   second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
   ledger: null
@@ -129,7 +129,7 @@
   file: tests/test_pull_precision.py
   hunk_header: (file added)
   class: skip_added
-  hunk_sha256: ''
+  hunk_sha256: a6866d766f10cbdc7eef413403d7edb07b211f085c927b8f3de6f6e023f7b129
   reason: New test module whose only skip is skipif(not SUMMARY.exists()) on trust/campaigns/pull_precision.json (pull campaign not run).
   second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
   ledger: null

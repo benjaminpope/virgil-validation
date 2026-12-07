@@ -43,10 +43,15 @@ jobs:
       - name: change freeze (rule N3 of VR-1)
         # scripts/freeze_diff.py: every hunk on the protected surface since the plan's base commit is free or listed in
         # trust/releases/VR-1/prefreeze_changes.yml (reason required, digest of the hunk checked). Git, stdlib and PyYAML
-        # only. --strict: every row needs its second reader and digest. A manual run reports the result (the step shows
-        # red, the run does not fail on it); pull requests, pushes and the weekly run fail.
+        # only. --strict: every row needs its second reader and digest. Pull requests, pushes and the weekly run fail
+        # on it. A manual run does not fail on it (the job is green) and says so in the run summary below.
+        id: freeze_check
         continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
         run: uv run --no-project --python 3.12 --with pyyaml python scripts/freeze_diff.py 35179e7facb5cf572ab0ba08581a30687738457a HEAD --list trust/releases/VR-1/prefreeze_changes.yml --strict
+      - name: freeze result (manual runs)
+        if: always() && github.event_name == 'workflow_dispatch' && steps.freeze_check.outcome == 'failure'
+        run: |
+          echo "## WARNING - the change freeze (rule N3) FAILED on this manual run. See the 'change freeze' step log. The tests were not affected." >> "$GITHUB_STEP_SUMMARY"
 
   validate:
     runs-on: ubuntu-latest
