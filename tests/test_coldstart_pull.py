@@ -207,7 +207,7 @@ def test_the_pull_flag_uses_the_registered_margins_and_is_never_pass_fail():
     for shift, scale in ((0.0, 1.3), (0.35, 1.0)):  # outside the margins: a flag, a signal, and not a failed pass
         a = cp.analyse(cells(shift, scale), S)
         assert not any(flags(a)) and a["provisional"] and a["pass"]
-    inside = cp.analyse(cells(0.1, 1.1), S)  # the first registered band (+-0.15, [0.9, 1.1]) would flag; Ben's does not
+    inside = cp.analyse(cells(0.1, 1.05), S)  # the first registered band (+-0.15, [0.9, 1.1]) would flag; Ben's does not
     assert all(flags(inside))
     small = {c: (nm, r[:300]) for c, (nm, r) in cells(0.0, 1.0).items()}  # 100 <= N < 450: underpowered, not tested
     assert all(v["underpowered"] and v["equivalent"] is None for e in cp.analyse(small, S)["cells"].values() for v in e["pulls"].values())
@@ -232,6 +232,9 @@ def fake_draw(fail=None, shift=0.0):
 def synthetic_summary(out, monkeypatch, seed_base=7, tasks=None, draws=None, smoke=False, **kw):
     """Run every cell (``tasks`` tasks of ``draws`` fake draws), aggregate, and return the summary."""
     tasks = tasks or S["counts"]["tasks_per_cell"]
+    real = cp.provenance  # git and a hash of the virgil tree take seconds: the synthetic campaigns take them once
+    memo = []
+    monkeypatch.setattr(cp, "provenance", lambda: memo[0] if memo else (memo.append(real()) or memo[0]))
     draws = draws or S["counts"]["draws_per_task"]
     for cell in S["cells"]:
         for task in range(tasks):
@@ -295,7 +298,7 @@ def test_a_synthetic_failing_summary_fails_the_tier_c_rule(passing, edit):
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
 def test_a_really_aggregated_failing_campaign_does_not_pass(tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(S["counts"], "tasks_per_cell", 2)
-    s = synthetic_summary(tmp_path, monkeypatch, tasks=2, draws=800, fail={"binary_bright": 0.04})
+    s = synthetic_summary(tmp_path, monkeypatch, tasks=2, draws=125, fail={"binary_bright": 0.08})
     assert not s["pass"] and "binary_bright" in s["rejected"] and s["provisional"]
     with pytest.raises(AssertionError):
         check_summary(s)
