@@ -127,13 +127,12 @@ threshold (11 CPU-minutes each).
 
 ## Scope of the registered checks
 
-What the aggregator applies, stated plainly (documentation only; no criterion is changed by this paragraph):
+The registered text applies the importance-sampling checks to every estimate, and the aggregator implements exactly that
+(corrected before any run; the first port applied two of them at 1e-3 only):
 
-* `is_precision` (relative standard error at most 0.05, effective number of exceedances at least 400) and the
-  importance-sampling draw count `min_is` (5000) are applied to the **1e-3** estimates of the two simulators, the
-  threshold of the primary test `e2e_tail_1e-3`. The estimates at 1e-4, 3 sigma and 5 sigma are *reported* with their
-  relative error and effective sample size, as the "reported" section of the criteria says; they are not pass/fail, and
-  a campaign whose far-tail estimates are imprecise or were not run is not failed by them.
-* `is_weights` (mean importance weight 1 within four standard errors) is applied to every simulator and threshold for
-  which importance draws exist; the primary test needs the 1e-3 draws, so those must exist.
-* The tier C test (`tests/test_detection_v3.py`) re-applies exactly this scope.
+* `is_weights` (mean importance weight 1 within four standard errors), `is_precision` (relative standard error at most
+  0.05, effective number of exceedances at least 400) and the draw count `min_is` (5000) are applied to every
+  simulator and every registered threshold (1e-2, 1e-3, 1e-4, 3 sigma, 5 sigma). An estimate that is absent fails.
+* The far-tail ratios at 1e-4, 3 sigma and 5 sigma are *reported*, not tested, as the "reported" section of the
+  criteria says; but the estimates behind them must meet the precision and weight checks above.
+* The tier C test (`tests/test_detection_v3.py`) re-applies the same scope to the summary's counts.

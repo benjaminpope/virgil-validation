@@ -76,7 +76,7 @@ def violations(summary, spec, crit_commit, seed_base):
     enough = (n["null"] >= c["min_null"] and n["inject"] >= c["min_injected"] and cpu >= c["min_virgil_cpu"]
               and other >= c["min_virgil_other"] and set(n["proxy"]) == {"proxy_ours", "proxy_virgil"}
               and all(v >= c["min_proxy"] for v in n["proxy"].values())
-              and all(n["is"].get(f"{sim}@1e-3", 0) >= c["min_is"] for sim in ("null_is", "virgil_is"))
+              and all(n["is"].get(f"{sim}@{t}", 0) >= c["min_is"] for sim in ("null_is", "virgil_is") for t in spec["thresholds"])
               and len(n["check"]) >= 2 and all(v >= c["min_check"] for v in n["check"].values()))
     if not enough:
         bad.append("counts")
@@ -95,7 +95,7 @@ def violations(summary, spec, crit_commit, seed_base):
         from crosscheck.tails import equivalence_pvalue
 
         # the TOST p-value is recomputed from the ratio and its error, not read from the summary
-        pv = {k: equivalence_pvalue(v["ratio"], v["log_se"], prim["margin"]) if v.get("ratio") and (v.get("log_se") or 0) > 0 else 1.0
+        pv = {k: equivalence_pvalue(v["ratio"], v["log_se"], prim["margin"]) if (v.get("ratio") or 0) > 0 and (v.get("log_se") or 0) > 0 else 1.0
               for k, v in summary["primary"].items()}
         rejected = holm_rejects(pv, prim["family_alpha"])
         if set(rejected) != set(prim["tests"]):
@@ -130,7 +130,7 @@ def synthetic(spec, crit_commit="c" * 40, seed_base=12345):
         "counts": {"null": c["min_null"], "inject": c["min_injected"],
                    "virgil": {"cpu": c["min_virgil_cpu"], "gpu": c["min_virgil_other"]},
                    "proxy": {"proxy_ours": c["min_proxy"], "proxy_virgil": c["min_proxy"]},
-                   "is": {"null_is@1e-3": c["min_is"], "virgil_is@1e-3": c["min_is"]},
+                   "is": {f"{sim}@{t}": c["min_is"] for sim in ("null_is", "virgil_is") for t in spec["thresholds"]},
                    "check": {"cpu": c["min_check"], "gpu": c["min_check"]}},
         "rejected_primary": [], "rejected": [], "enough": True, "pass": True,
     }

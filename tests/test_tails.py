@@ -74,7 +74,7 @@ def test_gpd_fit_recovers_a_chi_squared_tail():
     x = stats.chi2.rvs(1, size=500_000, random_state=np.random.default_rng(4))
     t = stats.chi2.isf(1e-4, 1)
     p, (lo, hi) = tails.gpd_tail(x, t, tail_fraction=0.02, n_boot=60)
-    assert lo < 1e-4 < hi or abs(np.log(p / 1e-4)) < 0.25
+    assert abs(np.log(p / 1e-4)) < 0.25 and lo < 1e-4 < hi and hi / lo < 2.5  # accurate and informative, not either
     record("gpd_over_exact", p / 1e-4)
 
 
@@ -84,6 +84,10 @@ def test_equivalence_test_and_ratio_interval():
     assert tails.equivalence_pvalue(1.0, 0.05, 1.3) < 1e-6
     assert tails.equivalence_pvalue(1.2, 0.065, 1.3) > 0.05
     assert tails.equivalence_pvalue(1.4, 0.01, 1.3) > 0.999
+    for bad in ((1.0, 0.0, 1.3), (1.0, -0.1, 1.3), (1.0, float("nan"), 1.3), (0.0, 0.05, 1.3), (-1.0, 0.05, 1.3),
+                (1.0, 0.05, 1.0), (1.0, 0.05, 0.9)):
+        with pytest.raises(ValueError):
+            tails.equivalence_pvalue(*bad)
     r, lo, hi = tails.rate_ratio_interval(2e-3, 1e-4, 1e-3, 5e-5)
     assert r == 2.0 and lo < 2.0 < hi and np.isclose(np.log(hi / r), np.log(r / lo))
 
@@ -150,8 +154,9 @@ def test_both_simulators_draw_the_templates_covariance(dc, template):
 
 
 @pytest.mark.validates("virgil.detection.detection_statistics", roots=["statistics"])
-def test_delta_chi2_is_the_linear_search_statistic(dc, template):
-    """virgil's delta_chi2 on draws of either simulator equals S = max_j max(0, s_j)^2 within 0.05."""
+def test_delta_chi2_is_the_linear_search_statistic(dc, template, tmp_path):
+    """virgil's delta_chi2 equals S = max_j max(0, s_j)^2 within 0.05, on draws of virgil's gaussian_null and on files
+    written by our simulator (read by OIData as in the campaign)."""
     import jax
 
     from virgil import detection, models
@@ -163,6 +168,11 @@ def test_delta_chi2_is_the_linear_search_statistic(dc, template):
     for k in range(12):
         draw = sim(jax.random.PRNGKey(300 + k))
         diffs.append(dc.stats_of(draw, dc.GRID)["delta_chi2"] - dc.reference()["search"].statistic(dc.residual(draw))[0])
+    for k in range(6):  # our simulator's files
+        path = tmp_path / f"ours{k}.fits"
+        dc.observe(path, 0.0, 0.0, 0.0, np.random.default_rng(300 + k))
+        mine = OIData(str(path))
+        diffs.append(dc.stats_of(mine, dc.GRID)["delta_chi2"] - dc.reference()["search"].statistic(dc.residual(mine))[0])
     record("max_abs_delta_chi2_minus_S", float(np.max(np.abs(diffs))))
     assert np.max(np.abs(diffs)) < 0.05
 
@@ -189,7 +199,7 @@ def test_simulators_agree_in_the_tail_at_one_percent_and_one_per_mille(dc):
 @pytest.mark.slow
 @pytest.mark.validates("virgil.detection.gaussian_null", roots=["statistics"], tier="B")
 def test_importance_sampling_of_both_simulators_agrees_to_five_sigma(dc, tmp_path):
-    """The two simulators' exceedance probabilities by importance sampling (2000 draws each, ours through
+    """The two simulators' exceedance probabilities by importance sampling (600 draws each, ours through
     a file and read by OIData as in the campaign, virgil's gaussian_null at the component's scene): equal within
     their errors at 1e-3, and at 5 sigma (2.9e-7), where plain Monte Carlo would need 10^9 draws."""
     import jax
@@ -205,15 +215,16 @@ def test_importance_sampling_of_both_simulators_agrees_to_five_sigma(dc, tmp_pat
         t = thresholds[name]
         mine = [dc.draw_is(40_000 + k, name, tmp_path) for k in range(600)]
         theirs = [dc.draw_virgil_is(50_000 + k, name, sim) for k in range(600)]
-        # keep the statistic the campaign uses for the importance estimate: the linear one is cheap
-        est_m = tails.estimate([r["proxy"] for r in mine], [r["logw"] for r in mine], t)
-        est_v = tails.estimate([r["proxy"] for r in theirs], [r["logw"] for r in theirs], t)
+        # the statistic the campaign uses for the importance estimate: virgil's delta_chi2 on the draw
+        est_m = tails.estimate([r["delta_chi2"] for r in mine], [r["logw"] for r in mine], t)
+        est_v = tails.estimate([r["delta_chi2"] for r in theirs], [r["logw"] for r in theirs], t)
         for est in (est_m, est_v):
             assert abs(est[3] - 1) < 4 * est[4]
         ratio, lo, hi = tails.rate_ratio_interval(est_m[0], est_m[1], est_v[0], est_v[1])
         record(f"is_ratio_{name}", ratio)
         assert lo < 1.0 < hi
         assert 0.5 < est_m[0] / dc.NOMINAL[name] < 2.0
+        assert 0.5 < est_v[0] / dc.NOMINAL[name] < 2.0  # virgil's estimate is tied to the nominal probability too
 
 
 @pytest.mark.slow

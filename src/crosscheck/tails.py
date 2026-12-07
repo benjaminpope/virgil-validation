@@ -191,6 +191,8 @@ def equivalence_pvalue(ratio, log_se, margin):
     """The larger p-value of the two one-sided tests that ln(ratio) lies
     within +-ln(margin) (TOST; Schuirmann 1987): small when the ratio is
     shown to be within the margin."""
+    if not (np.isfinite(margin) and margin > 1 and np.isfinite(ratio) and ratio > 0 and np.isfinite(log_se) and log_se > 0):
+        raise ValueError(f"equivalence_pvalue needs margin > 1, ratio > 0 and log_se > 0 (all finite); got {margin}, {ratio}, {log_se}")
     m = np.log(margin)
     x = np.log(ratio)
     return float(max(stats.norm.sf((x + m) / log_se), stats.norm.cdf((x - m) / log_se)))

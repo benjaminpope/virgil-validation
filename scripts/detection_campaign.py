@@ -720,13 +720,18 @@ def aggregate(args):
                                  for k in res["exceed_cpu"]))
         pairs[device] = res
     mh["device_agreement"] = {"devices": pairs, "pass": bool(pairs) and all(v["ok"] for v in pairs.values())}
-    isw = {f"{sim}@{name}": {**e, "ok": bool(abs(e["mean_weight"] - 1) <= 4 * e["mean_weight_se"])}
-           for (sim, name), e in est.items() if e}
-    mh["is_weights"] = {"cases": isw, "pass": bool(isw) and all(v["ok"] for v in isw.values())}
-    isp = {f"{sim}@{name}": {"rel_se": e["rel_se"], "ess": e["ess"], "n": e["n"],
-                             "ok": bool(e["n"] >= counts["min_is"] and e["rel_se"] is not None and e["rel_se"] <= 0.05 and e["ess"] >= 400)}
-           for (sim, name), e in est.items() if e and name in ("1e-3",)}
-    mh["is_precision"] = {"cases": isp, "pass": bool(isp) and len(isp) == 2 and all(v["ok"] for v in isp.values())}
+    # registered: every simulator and every threshold, all present (a missing estimate fails)
+    cases = [(sim, name) for sim in ("null_is", "virgil_is") for name in thr]
+    isw = {f"{sim}@{name}": ({**est[(sim, name)], "ok": bool(abs(est[(sim, name)]["mean_weight"] - 1) <= 4 * est[(sim, name)]["mean_weight_se"])}
+                             if est[(sim, name)] else {"ok": False, "missing": True}) for sim, name in cases}
+    mh["is_weights"] = {"cases": isw, "pass": all(v["ok"] for v in isw.values())}
+    isp = {}
+    for sim, name in cases:
+        e = est[(sim, name)]
+        isp[f"{sim}@{name}"] = ({"rel_se": e["rel_se"], "ess": e["ess"], "n": e["n"],
+                                 "ok": bool(e["n"] >= counts["min_is"] and e["rel_se"] is not None and e["rel_se"] <= 0.05 and e["ess"] >= 400)}
+                                if e else {"ok": False, "missing": True})
+    mh["is_precision"] = {"cases": isp, "pass": all(v["ok"] for v in isp.values())}
     target = prim["precision_target"]
     mh["primary_precision"] = {"log_se": {k: v.get("log_se") for k, v in tests.items()},
                                "pass": all(v.get("log_se") is not None and v["log_se"] <= target for v in tests.values())}
@@ -775,7 +780,7 @@ def aggregate(args):
     enough = (len(null) >= counts["min_null"] and len(inj) >= counts["min_injected"]
               and n_virgil.get("cpu", 0) >= counts["min_virgil_cpu"] and n_other >= counts["min_virgil_other"]
               and all(len(v) >= counts["min_proxy"] for v in values.values())
-              and all(len(rows[(sim, "1e-3", None)]) >= counts["min_is"] for sim in ("null_is", "virgil_is"))
+              and all(len(rows[(sim, name, None)]) >= counts["min_is"] for sim in ("null_is", "virgil_is") for name in thr)
               and bool(ident) and set(mcs) <= set(ident) and all(v["n"] >= counts["min_check"] for v in ident.values()))
     out["enough"] = bool(enough)
     out["pass"] = bool(enough and not out["rejected_primary"] and not out["rejected"]
