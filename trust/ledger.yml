@@ -883,7 +883,7 @@
     - tests/test_alma_cg_device.py::test_the_device_cg_follows_a_changed_weight
     - tests/test_alma_optim_certify.py::test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver
     - tests/test_dsharp_fit.py::test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next
-  decision: "ruled by the V01 worker; second reader: VR-1 coordinator; Ben accepts by merging (N15). The deflaked joint-slice budget test (PR #357) is not touched by this entry"
+  decision: "ruled by the V01 worker; second reader: VR-1 coordinator; Ben accepts by merging (N15). One further check has the same cause and is NOT guarded here, by the coordinator's instruction that PR #357 owns it: tests/test_alma_optim_certify.py::test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton] (ModuleNotFoundError: virgil.newton_cg at TAG, reproduced in the V01 TAG run; the adam and fista params pass). It stays red at TAG until a guard on that one param is added in a later change (a pytest.param(..., marks=needs_newton_cg) and one N3 row)"
   status: documented
 
 - id: K3
