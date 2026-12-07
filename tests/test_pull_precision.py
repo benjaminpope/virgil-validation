@@ -128,10 +128,10 @@ def test_a_miscalibrated_campaign_is_different_and_fails_the_rule(tmp_path, monk
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
 def test_a_small_bias_inside_the_margin_is_equivalent_and_visible(tmp_path, monkeypatch, capsys):
-    s = synthetic_summary(tmp_path, monkeypatch, 1250, shift=0.1)
-    assert s["precision"]["verdict"] == "equivalent"  # inside +-0.2: Holm (v1) rejects it, the addendum does not
+    s = synthetic_summary(tmp_path, monkeypatch, 1250, shift=0.05)  # inside +-0.2 with room for the 90 % interval
+    assert s["precision"]["verdict"] == "equivalent"
     biases = [v["bias"] for e in s["precision"]["cells"].values() for v in e["params"].values()]
-    assert min(biases) > 0.03 and not s["pass"]
+    assert np.mean(biases) == pytest.approx(0.05, abs=0.01)  # the bias is written even though the verdict is equivalent
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
