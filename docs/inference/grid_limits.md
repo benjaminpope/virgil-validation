@@ -78,6 +78,19 @@ and `injection_recovery` run on every pull request in
 `tests/test_detection_tier_a.py` (see
 [Detection statistics](detection.md#monte-carlo-detection-calibration)).
 
+### Version 3 (`design/detection_v3.yml`)
+
+The first campaign's tail test was too weak to settle a 20 % excess in the false-alarm rate at 1e-2 (ledger
+[C4](../method/findings.md)), so version 3 replaces it: the tail is its own Holm family of four equivalence tests (a
+ratio of exceedance rates within 1.3, standard error of ln ratio at most 0.09) at virgil's 1e-2 and 1e-3 thresholds,
+fixed from the Gaussian reference, using the linear statistic S and, for virgil's `delta_chi2` itself, importance
+sampling; simulator and device are separated, with the same keys run on CPU and GPU; the beyond-1e-3 tail (1e-4, 3σ,
+5σ) is estimated by importance sampling with its weight and precision checks and reported. The second route, S
+under the likelihood's own covariance, importance sampling and a generalised-Pareto cross-check, is
+`crosscheck.tails` ([`src/crosscheck/tails.py`](https://github.com/benjaminpope/virgil-validation/blob/main/src/crosscheck/tails.py)),
+tested in `tests/test_tails.py` and `tests/test_tails_strength.py`. The campaign's provenance (virgil tree digest,
+criteria commit, seed base) is recorded in every run; `tests/test_detection_v3.py` applies the registered pass rule to
+the committed summary. The version 1 text above is kept as history.
 
 ## Limit helpers
 
