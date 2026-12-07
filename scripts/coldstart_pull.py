@@ -158,9 +158,9 @@ def design_hash():
     starts, fits and scores, and our simulator's and scenes' sources."""
     h = hashlib.sha256()
     for fn in (draw_truth, observe, cold_start, scored_fit, draw, grid_axes, stage1_axes, _axis, flat_of, snr_of,
-               priors_key, param_names, scene_of, generic_template, priors_of):
+               priors_key, param_names, scene_of, generic_template, priors_of, classify):
         h.update(inspect.getsource(fn).encode())
-    for name in ("simulate.py", "sky.py", "array.py"):
+    for name in ("simulate.py", "sky.py", "array.py", "oifits_writer.py"):
         h.update((ROOT / "src" / "crosscheck" / name).read_bytes())
     h.update((ROOT / "src" / "virgil_bridge" / "__init__.py").read_bytes())
     return h.hexdigest()[:16]
@@ -578,7 +578,7 @@ def aggregate(args):
         runs.append(r)
         designs.add(r.get("design_hash"))
         commits.add(r["virgil_commit"])
-        partial += not r.get("complete", True)
+        partial += not (r.get("complete") is True and len(r.get("rows", [])) == r.get("draws"))
         names, rows = cells.setdefault(r["cell"], (r["params"], []))
         if names != r["params"]:
             raise SystemExit(f"{r['cell']}: tasks disagree on the parameters")
@@ -601,6 +601,9 @@ def aggregate(args):
         seed0 = sb + cell_names.index(r["cell"]) * 1_000_000 + r["task"] * r["draws"]
         if r.get("seed0") != seed0 or [x["seed"] for x in r["rows"]] != list(range(seed0, seed0 + len(r["rows"]))):
             raise SystemExit(f"{r['cell']} task {r['task']}: seeds are not those of seed_base {sb}")
+    ids = [(r["cell"], r["task"]) for r in runs]
+    if len(ids) != len(set(ids)):
+        raise SystemExit("two task files for one (cell, task)")
     for key in ("criteria_commit", "precision_criteria_commit"):  # no override: changed criteria mean a rerun
         seen = {r.get(key) for r in runs}
         # a run from a git-archive snapshot has no commit: its byte digest (checked below) is the record
