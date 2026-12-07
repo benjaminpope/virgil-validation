@@ -72,7 +72,9 @@ def file_sha256(path):
 def virgil_tree_sha256():
     """N1: SHA-256 over the ``.py`` files (relative path, then bytes, in sorted order) of the virgil package this
     process actually imported. It is informational: recorded and compared between tasks, but tied to no expected value
-    here (the readout compares it with ``git ls-tree`` of TAG, N1), so on its own it does not prove which virgil ran."""
+    here (the readout compares it with ``git ls-tree`` of TAG, N1), so on its own it does not prove which virgil ran. It is required in every task and the summary; ``virgil_commit`` is
+    recorded when known and is null otherwise (never a reason to crash). The readout (V11) compares every campaign's
+    digest with ``git ls-tree`` of TAG, by design: nothing here does."""
     import virgil
 
     base = pathlib.Path(virgil.__file__).resolve().parent

@@ -267,7 +267,8 @@ def test_a_relabelled_or_shopped_task_is_refused(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
-def test_run_and_aggregate_refuse_an_edited_addendum_and_a_snapshot_records_no_commit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("edited", ["pull_campaign_precision.yml", "pull_campaign.yml"])
+def test_run_and_aggregate_refuse_an_edited_addendum_and_a_snapshot_records_no_commit(tmp_path, monkeypatch, edited):
     import shutil
     import subprocess
 
@@ -284,7 +285,7 @@ def test_run_and_aggregate_refuse_an_edited_addendum_and_a_snapshot_records_no_c
     monkeypatch.setattr(pc, "ROOT", repo)
     monkeypatch.setattr(pc, "CRITERIA_FILE", repo / "design" / "pull_campaign.yml")
     monkeypatch.setattr(pc, "PRECISION_FILE", repo / "design" / "pull_campaign_precision.yml")
-    (repo / "design" / "pull_campaign_precision.yml").write_text("# edited\n" + pc.PRECISION_FILE.read_text())
+    (repo / "design" / edited).write_text("# edited\n" + (repo / "design" / edited).read_text())
     out = tmp_path / "out"
     with pytest.raises(CriteriaError):
         pc.run(argparse.Namespace(cell="binary_fit", task=0, draws=2, seed_base=1, out=str(out)), draw_fn=fake_draw())
@@ -302,3 +303,12 @@ def test_run_and_aggregate_refuse_an_edited_addendum_and_a_snapshot_records_no_c
     prov = pc.provenance()
     assert prov["criteria_commit"] is None and prov["precision_criteria_commit"] is None
     assert prov["criteria_sha256"] == pc.file_sha256(snap / "design" / "pull_campaign.yml")
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_an_unknown_virgil_commit_is_recorded_as_null_not_a_crash(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(pc, "virgil_commit", lambda: None)
+    s = synthetic_summary(tmp_path, monkeypatch, 20)
+    assert s["virgil_commit"] is None and len(s["virgil_tree_sha256"]) == 64
+    with pytest.raises(AssertionError):  # such a summary cannot pass the tier C rule
+        check_summary(s)
