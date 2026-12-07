@@ -31,5 +31,6 @@ def test_provenance_digests_follow_the_files(tmp_path):
     m = _provenance_module()
     p = m.provenance()
     assert p["criteria_sha256"] == m.file_sha256(CRITERIA)
-    assert len(p["virgil_tree_sha256"]) == 64
+    assert len(p["virgil_tree_sha256"]) == 64 and len(p["env_hash"]) == 64
+    assert "lock_hash" not in p and "lock_file_hash" in p
     assert p["criteria_file"] == "design/orbitize_posterior.yml"
