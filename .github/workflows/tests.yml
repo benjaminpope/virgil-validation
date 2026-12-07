@@ -108,22 +108,23 @@ jobs:
           VV_REQUIRE_VLTI: "1"
           PYTHONUNBUFFERED: "1"
           VV_REQUIRE_VIRGIL_IMPORTS: "1"
+          DISPATCH_VIRGIL_REF: ${{ inputs.virgil_ref }}
         run: |
           # memory logger (one line a minute: used/free/available MB, biggest python RSS MB)
           ( while true; do echo "$(date +%T) $(free -m | sed -n 2p) pyRSS_MB=$(ps -C python -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')"; sleep 60; done ) > mem.log 2>&1 &
           memlog=$!
           trap 'kill $memlog 2>/dev/null || true' EXIT
           # a manual run at an older virgil may not import some test modules: go on and list them
-          # (dispatch only; the weekly schedule keeps a collection error fatal).
+          # (only a dispatch that names a virgil_ref; the schedule and an unpinned dispatch keep a collection error fatal).
           # The junit file and the full durations table (pytest.log) are uploaded below.
           cont=""
-          if [ "${{ github.event_name }}" = workflow_dispatch ]; then cont=--continue-on-collection-errors; fi
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ -n "$DISPATCH_VIRGIL_REF" ]; then cont=--continue-on-collection-errors; fi
           rc=0
           set -o pipefail
           .venv/bin/python -m pytest -v --durations=0 $cont \
             --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log || rc=$?
           # modules that errored at collection leave no evidence record: list them for the summaries
-          grep -E '^ERROR .*(collecting|\.py)' pytest.log | sort -u > collection_errors.txt || true
+          sed -nE 's/^_+ ERROR collecting (.*) _+$/\1/p' pytest.log | sort -u > collection_errors.txt || true
           exit $rc
       - name: benchmark harness (thread pinning, paper rows, IM Lup)
         # the paper-performance harness has its own pytest.ini; thread pinning needs Linux (sched_setaffinity) to run fully.
