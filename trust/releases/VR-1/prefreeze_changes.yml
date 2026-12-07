@@ -61,3 +61,139 @@
   reason: "vv PR #340, newton_nuisance: the trial steps only the free coordinates, so pinned ones stay exactly on the bound and pass the box check."
   second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_detection_v3.py
+  hunk_header: '@@ -71,2 +71,3 @@ def violations(summary, spec, crit_commit, seed_base):'
+  class: code_changed
+  hunk_sha256: 28d9ad26e8ec20f67ad88dae4981aaeb1dfcb7f68ac886e5e7c2a21b7dd045a2
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_detection_v3.py
+  hunk_header: '@@ -124 +125 @@ def synthetic(spec, crit_commit="c" * 40, seed_base=12345):'
+  class: code_changed
+  hunk_sha256: 570461935f533b728b72594113245c39785e5d34fe584df6b39e452c1f95df22
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_detection_v3.py
+  hunk_header: '@@ -154 +155,2 @@ def test_the_registered_pass_rule_passes_a_synthetic_pass_and_fails_each_clause('
+  class: code_changed
+  hunk_sha256: e1307f0b0600baa4ce64629c2d0614fb97447c82db4b8cbbc5c2d6af1316c7a3
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_detection_v3.py
+  hunk_header: '@@ -214 +216 @@ def test_detection_v3_aggregate_refuses_empty_mixed_and_foreign_runs(tmp_path):'
+  class: code_changed
+  hunk_sha256: a3d3ccba0c5800e2825de7a57038c4e7483b06986ed2f572d6d49c3408c5149a
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_detection_v3.py
+  hunk_header: '@@ -262 +264 @@ def test_detection_v3_runs_record_their_provenance_and_the_aggregate_carries_it('
+  class: code_changed
+  hunk_sha256: e4b8debdc724f0c8bd1bc5d80dca75fb7685304f1d854c13299e991d7f629957
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_pull_precision.py
+  hunk_header: '@@ -42 +42 @@ def check_summary(s, freeze_sha=None):'
+  class: function_removed
+  hunk_sha256: 3aacece0c03a88947efb33a81d3d154139d6cbb7a3a31cf786218fcad327c8a1
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_pull_precision.py
+  hunk_header: '@@ -144 +144 @@ def test_a_calibrated_campaign_is_equivalent_and_passes_the_rule(tmp_path, monke'
+  class: function_removed
+  hunk_sha256: 6fc5833ff099e3193290864fd7f875fd9fa9002385ae4ebc7da39f812b5d25d4
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_pull_precision.py
+  hunk_header: '@@ -325,3 +325,3 @@ def test_an_unknown_virgil_commit_is_recorded_as_null_not_a_crash(tmp_path, monk'
+  class: function_removed
+  hunk_sha256: 2667f7ec0f758a9304660ec73c889da0d1a4044a4e5608e1550e5c6b811c7775
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_pull_precision.py
+  hunk_header: '@@ -339,2 +339,4 @@ def test_the_virgil_tree_digest_recipe_is_git_ls_tree_order_with_delimiters(tmp_'
+  class: function_removed
+  hunk_sha256: 335ac0a2e7cf0ced9b6a9a6141b675da9f57ac0252ff7a791ddb1dc280d02524
+  reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
+  second_reader: null
+  ledger: null
+- commit: ff4b9fece12e0da8e1a81ae3a8fb0c71b6a28769
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: (file added)
+  class: skip_added
+  hunk_sha256: ''
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: '@@ -47 +47 @@ def check_summary(s, freeze_sha=None):'
+  class: code_changed
+  hunk_sha256: 3aacece0c03a88947efb33a81d3d154139d6cbb7a3a31cf786218fcad327c8a1
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
+- commit: f570ebbfb23db9172fed8dfcdd44daacb433c4a9
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: '@@ -149 +149 @@ def test_the_addenda_register_the_regime_the_counts_and_the_margins():'
+  class: code_changed
+  hunk_sha256: 26cc52160203a0ea750009873edef36856b4a109d5dadb54fa3c1d427a935bb4
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
+- commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: '@@ -167 +167 @@ def test_a_calibrated_campaign_passes_the_rule(tmp_path, monkeypatch, capsys):'
+  class: code_changed
+  hunk_sha256: 1a9dff2fcf5c3d89364523b8d33d43f82ce860222cad4a6de63f48d92a861b03
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
+- commit: ff4b9fece12e0da8e1a81ae3a8fb0c71b6a28769
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: '@@ -231,0 +232,3 @@ def test_a_margin_the_data_cannot_show_is_inconclusive_not_a_pass():'
+  class: code_changed
+  hunk_sha256: 2cbd03076d8a0cba9e180d5b725d072c2ef85d4c97f75efe083a75c5baa35595
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
+- commit: ff4b9fece12e0da8e1a81ae3a8fb0c71b6a28769
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: '@@ -233,5 +236,5 @@ def test_a_margin_the_data_cannot_show_is_inconclusive_not_a_pass():'
+  class: code_changed
+  hunk_sha256: 6625be590324e62dd1fa52026ae824c515c3e7c5b72b78da035f3c0db9b88e2e
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
+- commit: ff4b9fece12e0da8e1a81ae3a8fb0c71b6a28769
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: '@@ -342 +345 @@ def test_a_changed_addendum_is_refused_before_any_draw(tmp_path, monkeypatch):'
+  class: code_changed
+  hunk_sha256: 0fa92f4b7a892b6ce9604f282f136e4c405815c39301bb697ae9d4e6a507dab6
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
+- commit: ff4b9fece12e0da8e1a81ae3a8fb0c71b6a28769
+  file: tests/test_sbc_v2_campaign.py
+  hunk_header: '@@ -344,3 +347,6 @@ def test_a_changed_addendum_is_refused_before_any_draw(tmp_path, monkeypatch):'
+  class: code_changed
+  hunk_sha256: 2695fc5dac50f2e3a21db24e6c0226cb58e277f1767cacf49ca2c829908ff8ec
+  reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
+  second_reader: null
+  ledger: null
