@@ -1,0 +1,20 @@
+tests/test_042_orbit_cells_arcs_aliases.py::test_f27_outlier_log_density_rescalable_matches_bounded_scale_quadrature	F27: Laplace approximation error in outlier_log_density(rescalable=True) against our own bounded ln(s) quadrature: large at the clip boundary (+3 to +6 nats), small in the interior (about -0.4 nats at n = 24)
+tests/test_042_orbit_cells_arcs_aliases.py::test_f28_period_window_and_cut_match_api_docstring_without_night_length_clamp	F28: period_window and period_cut API docstrings omit the night_length floor in orbit_methods.md
+tests/test_042_orbit_cells_arcs_aliases.py::test_f36_position_cells_zero_scatter_jitter_is_readable	F36: on the zero-scatter circular system the marginalized sigma_J of position_cells (virgil#733) cannot be read: the true N = 2 cell is flagged unreliable by the importance sampler at the default n_is = 4000 (also with jitter=0.0), so Cells
+tests/test_042_scenes_starlet_kkt.py::test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband	F31: kkt_report docstring states LinearImage('sqrt') uses the same want_grow rule as 'softmax' (reach = 1), whereas _want_grow multiplies the dark-pixel deadband by sqrt(f_peak / f_i) > 1000, suppressing >3e4x negative flux gradients to wan
+tests/test_alma_gp_fit.py::test_f34_log_evidence_takes_radio_visibilities	F34: imaging.log_evidence takes only OIData; ComplexVisData fails (AttributeError n_residuals at c2be827)
+tests/test_candid.py::test_p4_candid_public_limits_solve_its_criterion	P4: CANDID's Absil limits sit ~1 % below the exact solution of its own criterion (interpolation error)
+tests/test_ehtim_reconstruction.py::test_p6_closure_phases_with_equal_time_groups	P6: eht-imaging's tlist returns tuples under NumPy 2 for equal-sized time groups
+tests/test_fouriever.py::test_p5_residual_wraps_across_the_phase_cut	P5: fouriever's closure-phase residual is not wrapped
+tests/test_fouriever_limits.py::test_fouriever_public_detlim_against_its_exact_criteria	P8: fouriever's detlim fails under NumPy 2 / SciPy 1.18
+tests/test_gains_algebra.py::test_f26_closure_offsets_scale_penalty_projects_onto_span_of_T	F26: ClosureOffsets(scale_penalty=True) computes sigma_off from unprojected diag(M M^T), so a 4-telescope left-null mode (n^T T = 0) alters model_loglike when Delta != 0
+tests/test_m87_findings.py::test_f33_read_ms_accepts_a_stokes_i_measurement_set	F33: ComplexVisData.read_ms needs a parallel-hand pair; a Stokes-I-only MS is refused
+tests/test_orbitize.py::test_p7_companion_rvs_are_barycentric_as_documented	P7: orbitize! adds gamma to companion RVs when primary RVs are present
+tests/test_pmoired_problems.py::test_p1_default_setup_gives_finite_models	P1: auto wl kernel gives NaN models
+tests/test_pmoired_problems.py::test_p2_default_nr_is_100	P2: default ring sampling is not Nr = 100
+tests/test_pmoired_problems.py::test_p3_rings_exact_beyond_30_samples[1-35]	P3: rings stop at ~1e-4 beyond 30 samples per baseline
+tests/test_pmoired_problems.py::test_p3_rings_exact_beyond_30_samples[7-6]	P3: rings stop at ~1e-4 beyond 30 samples per baseline
+tests/test_polar_disk_vs_codes.py::test_oimodeler_exp_ring_matches_the_exact_transform	P9: oimodeler's image-based ExpRing is 8e-3 away from the exact transform of its own documented profile at every grid size; virgil agrees with the exact value to 1e-14
+tests/test_polar_disk_vs_codes.py::test_vis_r_single_gap_profile_matches_its_two_gap_form	P10: vis-r's r_prof_erf2_power_ggap indexes its parameters wrongly (depth read as the radius and the radius as the depth); r_prof_erf2_power_ggap2 is right
+tests/test_rotator_convention.py::test_p13_oimodeler_fast_rotator_pole_pa_inversion	P13: oimodeler oimFastRotator places the pole PA ~180 deg from the IAU convention we expected
+tests/test_rotator_convention.py::test_p14_oimodeler_fast_rotator_gravity_darkening_scaling	P14: oimodeler oimFastRotator equator-on V^2 anisotropy does not follow O(omega^2) at dim=64 (log-log slope ~0.45)
