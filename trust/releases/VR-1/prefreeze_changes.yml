@@ -181,3 +181,299 @@
   reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (failed on main run 47889072712 at 3.0039 s against a 3 ms real-clock slack: the meter ends a run a few clock reads past the budget). Every clock read of the run (the meter, and time.perf_counter, which the Newton-CG phase and virgil newton_cg read) is now one fake 1 ms clock, so the overshoot is a count of ticks (measured at a 3 s budget: 4, 6, 5 for lbfgsb_newton, adam, fista). The budget is raised from 3 s to 10 s so that those ticks stay inside the UNCHANGED 0.1% bound (budget*(1+1e-3), as certify_series allows); snap_every 0.3 to 1.0 with it. Added: import time, and a whole-ticks assertion on every snapshot t. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change. The fake clock is deterministic apart from other perf_counter readers during the run; the margin of about 4 ticks covers those."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/_newton_cg_guard.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "4085e6e046cbcf9b1226d6dea9d6e32605a545d12aeadac42a7d86ca57529c6d"
+  reason: "New helper tests/_newton_cg_guard.py: the pytest skipif marker needs_newton_cg (no virgil.newton_cg in v0.4.2). Adds no assertion and changes no existing test; classed skip_added because it creates a skipif. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -6,0 +7 @@ import pytest"
+  class: code_changed
+  hunk_sha256: "22e1b884c5e6f6cee97b74f77801ee8a339da555b394b68ff18b834b39864c11"
+  reason: "The import line of needs_newton_cg from tests/_newton_cg_guard.py. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -23,0 +25 @@ def problem():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -36,0 +39 @@ def test_the_device_cg_matches_the_numpy_cg(gain):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -43,0 +47 @@ def test_the_device_cg_reports_a_missed_tolerance():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -63,0 +68 @@ def _run(obj, steps, **opts):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -77,0 +83 @@ def test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_itera"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -82,0 +89 @@ def test_the_old_cg_device_option_is_still_accepted(problem):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -90,0 +98 @@ def test_a_fixed_tolerance_run_follows_the_host_polish_step_for_step(problem):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -105,0 +114 @@ def test_virgils_certificate_agrees_with_the_host_newton_decrement(problem):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -114,0 +124 @@ def test_the_virgil_speed_ups_reach_the_same_map_and_certify(problem, opts):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -122,0 +133 @@ def test_the_quadratic_line_search_spends_a_value_and_gradient_call_only_per_ref"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -132,0 +144 @@ def test_the_meter_counts_the_solvers_products_and_snapshots(problem, tmp_path):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -153,0 +166 @@ class _Negative(ao.CirculantObjective):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -179,0 +193 @@ def test_an_objective_without_hvp_jax_uses_the_host_path():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -202,0 +217 @@ def test_optimiser_options_are_laid_over_the_tuned_settings():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_chi2_toeplitz.py
+  hunk_header: "@@ -63 +63 @@ def test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gra"
+  class: code_changed
+  hunk_sha256: "c2e6018f00ee4b2bba33a3391038c06a21354deed783b33e656b1fb12452b5fe"
+  reason: "Expected engine label 'direct' changed to 'auto' for the default request, which virgil_bridge.alma has named 'auto' since vv d1d3b1b6 (docs and result.json updated then, these two tests not). Reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s before; the loss and gradient comparison (1e-10) is untouched. Criterion change after a failure under N3: the old assertion's failure stays in the record (TAG run 47889085500 and PIN run 47889107394). K1."
+  second_reader: null
+  ledger: K1
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_chi2_toeplitz.py
+  hunk_header: "@@ -115 +115 @@ def test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compar"
+  class: code_changed
+  hunk_sha256: "abed5334b24fb10bdcbf3a684c92ed641e3185fc4e1894e729f2f8ec2a48634d"
+  reason: "Expected engine label 'direct' changed to 'auto' for the default request, which virgil_bridge.alma has named 'auto' since vv d1d3b1b6 (docs and result.json updated then, these two tests not). Reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s before; the loss and gradient comparison (1e-10) is untouched. Criterion change after a failure under N3: the old assertion's failure stays in the record (TAG run 47889085500 and PIN run 47889107394). K1."
+  second_reader: null
+  ledger: K1
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -9,0 +12 @@ import pytest"
+  class: code_changed
+  hunk_sha256: "22e1b884c5e6f6cee97b74f77801ee8a339da555b394b68ff18b834b39864c11"
+  reason: "The import line of needs_newton_cg from tests/_newton_cg_guard.py. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -99 +102 @@ def test_the_optimum_certifies_and_a_perturbed_start_does_not(problem):"
+  class: code_changed
+  hunk_sha256: "7d396a9adb9ca6e6d3b56fd3a8bb6432aecf552b4f66fec3b481a050e263ca08"
+  reason: "FAST: the newton_cg and lbfgsb_newton params carry needs_newton_cg (not-in-TAG); skilling_bryan, which passes at TAG, stays unguarded. The parametrize call is unchanged and the ids are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -125,0 +129 @@ def test_every_other_method_descends_and_snapshots(problem, name, tmp_path):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -160,0 +165 @@ def test_reference_restarts_and_perturbation_use_the_c3_tolerances(problem):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -199,0 +205 @@ def test_g2_needs_a_reference_and_ignores_uncertified_duplicates():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -286,0 +293 @@ def test_the_virgil_data_term_is_exactly_quadratic(virgil_chain):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -302,0 +310 @@ def test_a_run_certifies_and_the_rebuilt_fit_result_gives_the_same_kkt_w(virgil_"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -426,0 +448 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -489,0 +512 @@ def test_prepared_data_follow_the_probe_exactly(virgil_chain, tmp_path):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -578,0 +602 @@ def _free_nuisance_problem():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -590,0 +615 @@ def test_the_free_nuisance_bounds_are_flat_per_value_and_every_joint_method_runs"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -610,0 +636 @@ def test_tier_b_reference_run_score_and_summary_run_end_to_end_with_gains_and_of"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -674,0 +701 @@ def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, t"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -703,0 +731 @@ def test_tier_a_reference_stores_the_evaluators_verdict_and_a_certified_family_i"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -780,0 +809 @@ def test_the_tier_b_polish_runs_until_the_evaluator_certifies_it(monkeypatch, ga"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -13,0 +14 @@ import pytest"
+  class: code_changed
+  hunk_sha256: "22e1b884c5e6f6cee97b74f77801ee8a339da555b394b68ff18b834b39864c11"
+  reason: "The import line of needs_newton_cg from tests/_newton_cg_guard.py. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -285,0 +287 @@ def test_the_engines_agree_on_a_tiny_problem_at_the_pinned_virgil():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -349,0 +352 @@ def test_the_shift_error_is_calibrated_and_conjugate_baselines_share_cells():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "A needs_newton_cg skip guard (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: null
+  ledger: K2
+- commit: 91ba81dff79c735f2b3bc5775535d13cc4f28582
+  file: trust/expected_skips.yml
+  hunk_header: "@@ -23,0 +24,124 @@"
+  class: skip_list_changed
+  hunk_sha256: "bfde16f96971704e50f19fb146cc694722355cda13c6e2c4d18edec96e1fe1b3"
+  reason: "31 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
+  second_reader: null
+  ledger: K2
