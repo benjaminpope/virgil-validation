@@ -15,6 +15,13 @@
   `OFFSET_GROUPS`, `KINDS`, `KKT_TOL`, `BAND_TOL`, `KKT_W_TOL`, `NUISANCE_TOL`, `EPS_PRIOR`, `DELTA`, `FLAG_RANGE`,
   `NIRISS_AMI_HOLES`, `VLTI_UTS`, `SCHEMA`, `CHECKS`), and exception classes perform no independent scientific calculation
   and are intentionally excluded from `trust/graph.yml`.
+- **Multimodal posteriors.** The simulation-based calibration of `numpyro_model`
+  (SBC v2) uses a 0.5 mas measurement of the companion's position in its low-signal
+  regime, which removes the multimodality of the position posterior (without it,
+  chains did not mix between the likelihood's lobes). SBC therefore says nothing
+  about posteriors with several modes, and its results do not transfer to them.
+  Whether the grid search and fit find the right mode is a separate check, the
+  cold-start campaign (`design/coldstart_pull.yml`).
 
 To ask for any of these, or anything else, [open an
 issue](https://github.com/benjaminpope/virgil-validation/issues) naming the
