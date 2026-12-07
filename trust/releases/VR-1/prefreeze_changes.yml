@@ -141,3 +141,11 @@
   reason: allow-list entry for a conditional skip in a new VR-1 test, second-read in freeze_second_reading.yml (the three entries are one contiguous hunk)
   second_reader: Claude Opus 5.5 (VR-1 coordinator), 2026-12-07
   ledger: null
+- commit: f52ffe770c72edff6b86ae598d7973d53a7ab9e9
+  file: tests/test_trust_rules.py
+  hunk_header: "@@ -236 +236,6 @@ def test_provenance_is_taken_before_the_evidence_file_exists(tmp_path, monkeypat"
+  class: code_changed
+  hunk_sha256: 8d3109a5e42c45d43da6bc408538807d59985d6b7c9434932f71267e1befae4b
+  reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
