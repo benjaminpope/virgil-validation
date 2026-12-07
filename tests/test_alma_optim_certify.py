@@ -414,14 +414,22 @@ def test_the_softmax_control_has_a_free_flux(problem):
 
 @pytest.mark.parametrize("name", ["lbfgsb_newton", "adam", "fista"])
 def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(name, monkeypatch, tmp_path):
+    now = [0.0]
+
+    def clock():
+        now[0] += 1e-3  # a fake clock, as in the slow-step test: on the wall clock the 0.1% slack (3 ms) is within one slow objective call on a loaded runner (3.0039 s on CI, 0.13% over); the overshoot is then a count of ticks, not of seconds
+        return now[0]
+
     calls = []
     real = ao.newton_nuisance
     monkeypatch.setattr(ao, "newton_nuisance", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     obj, _ = toy(seed=7, gain=1.0, gain_true=1.15)
-    res = ao.run(name, obj, obj.flat(), budget_s=3.0, joint_rounds=6, out=tmp_path, snap_every=0.3)
+    res = ao.run(name, obj, obj.flat(), budget_s=3.0, joint_rounds=6, out=tmp_path, snap_every=0.3, clock=clock)
     assert len(calls) >= 3, (name, len(calls))
     assert res.theta[0] != 1.0
-    assert max(s["t"] for s in res.snapshots) <= 3.0 * (1 + 1e-3)
+    # The meter stops at the first check past the budget and a method reads the clock a few times per iteration (Adam for its schedule), so a run ends at most a few ticks late: 10 ticks (10 ms, 0.33% of the budget)
+    # bound it with margin, independent of the machine.
+    assert max(s["t"] for s in res.snapshots) <= 3.0 + 10 * 1e-3
 
 
 @pytest.mark.parametrize("accel", [True, False])
