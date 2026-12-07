@@ -37,6 +37,7 @@ for the reader). Always an error: a row with no digest, a duplicate row, no reas
 committer or Co-Authored-By of any commit in BASE..HEAD that touched the file (or no way to tell who they are).
 ``--strict`` also fails on a null ``second_reader``. ``--emit-list`` prints a skeleton for the unlisted rows.
 
+A mode change is read from the git modes (blob diffs ignore them): listed, except 644 <-> 755 under ``scripts/``.
 A file added after BASE is free only in the commit that creates it (the first commit on HEAD's first-parent history
 that adds it); every later change to it is judged against that first version.
 
@@ -47,7 +48,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import builtins
 import copy
 import fnmatch
 import hashlib
@@ -207,7 +207,7 @@ def _class_header(c):
 
 def _bound_names(tree):
     """Every name the old module binds anywhere (imports, assignments, definitions): a new definition may not reuse one."""
-    names = set(dir(builtins)) | {"__getattr__", "__dir__"}
+    names = set(dir(sys.modules["builtins"])) | {"__getattr__", "__dir__"}
     for n in ast.walk(tree):
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             names |= {(a.asname or a.name).split(".")[0] for a in n.names}
@@ -604,6 +604,8 @@ def added_class(repo, head, path):
     module that skips or xfails (``skip_added``)."""
     if path.rsplit("/", 1)[-1] in CONFIG_FILES:
         return "config_added"
+    if mode_of(repo, head, path) == "120000":  # a symlink's target is not read here, and may lie off the surface
+        return "file_changed"
     if path.startswith("tests/") and path.endswith(".py"):
         try:
             if _scoped_calls(ast.parse(show(repo, head, path)), SKIP_NAMES):
@@ -629,8 +631,8 @@ def classify(base, head, repo="."):
             i += 2
     rows = []
 
-    def add(file, header, cls, h=None):
-        rows.append(Row(file, header, cls, _commit_of(repo, base, head, file, h), h.digest if h else ""))
+    def add(file, header, cls, h=None, digest=""):
+        rows.append(Row(file, header, cls, _commit_of(repo, base, head, file, h), h.digest if h else digest))
 
     for st, old_path, new_path in sorted(entries, key=lambda e: e[2]):
         if not (on_surface(old_path) or on_surface(new_path)):
@@ -639,18 +641,23 @@ def classify(base, head, repo="."):
             if not on_surface(new_path):
                 continue
             first = first_version(repo, base, head, new_path)
-            add(new_path, "(file added)", added_class(repo, first or head, new_path))
+            add(new_path, "(file added)", added_class(repo, first or head, new_path),
+                digest=_ident_digest(repo, first or head, first or head, new_path, new_path, "A"))
             if first and first != head:
                 # free only for the commit that creates the file: later changes are judged against that first version
                 _hunks(repo, first, head, new_path, new_path, "M", new_path, add)
             continue
         if st == "D":
-            add(old_path, "(file deleted)", "file_deleted")
+            add(old_path, "(file deleted)", "file_deleted", digest=_ident_digest(repo, base, base, old_path, old_path, "D"))
             continue
         if st == "R":
-            add(new_path, f"(renamed from {old_path})", "file_renamed")
+            add(new_path, f"(renamed from {old_path})", "file_renamed", digest=_ident_digest(repo, base, head, old_path, new_path, "R"))
+        elif st == "T":
+            # a type change (file <-> symlink): a row for the change itself, and the blobs are still diffed below, so the
+            # content it replaces (deleted tests, graph lines) is judged too
+            add(new_path, "(type change)", "file_changed", digest=_ident_digest(repo, base, head, old_path, new_path, st))
         elif st != "M":
-            add(new_path, f"(status {st})", "file_changed" if st != "T" else "file_mode_changed")
+            add(new_path, f"(status {st})", "file_changed", digest=_ident_digest(repo, base, head, old_path, new_path, st))
             continue
         # a file moved off the surface, or a special file moved elsewhere, is still judged as what it was
         cpath = old_path if old_path in SPECIAL_FILES or not on_surface(new_path) else new_path
@@ -664,15 +671,39 @@ def first_version(repo, base, head, path):
     return out[0] if out else None
 
 
+def mode_of(repo, rev, path):
+    """The git file mode of ``path`` at ``rev`` (``100644``, ``100755``, ``120000``...), or None if the path is absent.
+    A real git failure raises (a missing path is exit 0 with no output), so it cannot make both sides None and fail open."""
+    out = git(repo, "ls-tree", rev, "--", path).split()
+    return out[0] if out else None
+
+
+def _ident_digest(repo, rev_old, rev_new, old_path, new_path, st):
+    """A digest for a row with no hunk: the status and the modes and blob ids it was made from, so an approved row
+    does not match a different change of the same file."""
+    def ent(rev, path):
+        out = git(repo, "ls-tree", rev, "--", path).split()
+        return f"{out[0]} {out[2]}" if len(out) >= 3 else "absent"
+    body = f"{st}\n{ent(rev_old, old_path)}\n{ent(rev_new, new_path)}\n"
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def mode_change_free(path, old_mode, new_mode):
+    """A pure 644 <-> 755 change under ``scripts/`` is free; any other mode change is listed."""
+    return path.startswith("scripts/") and {old_mode, new_mode} <= {"100644", "100755"}
+
+
 def _hunks(repo, base, head, old_path, new_path, st, cpath, add):
+    # blob diffs ignore modes, so compare them directly (also when the content changed too)
+    om, nm = mode_of(repo, base, old_path), mode_of(repo, head, new_path)
+    if om != nm and not mode_change_free(cpath, om, nm):  # cpath: a file that left the surface is judged as what it was
+        add(new_path, f"(mode change {om} -> {nm})", "file_mode_changed", digest=hashlib.sha256(f"mode {om} -> {nm}\n".encode()).hexdigest())
     patch = git(repo, "diff", "--no-ext-diff", "--no-color", "--diff-algorithm=myers", "-U0", f"{base}:{old_path}", f"{head}:{new_path}")
     if "\nBinary files " in "\n" + patch or "GIT binary patch" in patch:
         add(new_path, "(binary)", "binary_changed")
         return
     hunks = parse_hunks(patch)
-    if not hunks:
-        if st == "M":
-            add(new_path, "(mode change)", "file_mode_changed")
+    if not hunks:  # no content change: a mode change, if any, was reported above
         return
     old_text, new_text = show(repo, base, old_path), show(repo, head, new_path)
     classes = [classify_hunk(cpath, old_text, h) for h in hunks]
@@ -772,7 +803,7 @@ def emit_skeleton(rows):
     out = []
     for r in rows:
         out += [f"- commit: {r.commit}", f"  file: {r.file}", f"  hunk_header: {json.dumps(r.hunk_header)}",
-                f"  class: {r.cls}", f"  hunk_sha256: {r.digest}", "  reason: null", "  second_reader: null", "  ledger: null"]
+                f"  class: {r.cls}", f"  hunk_sha256: {json.dumps(r.digest)}", "  reason: null", "  second_reader: null", "  ledger: null"]
     return "\n".join(out)
 
 
