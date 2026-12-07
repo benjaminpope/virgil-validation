@@ -370,11 +370,12 @@ SEED_OFFSET = {"null": 0, "inject": 10_000_000, "virgil": 20_000_000, "proxy_our
 
 
 def run(args):
+    prereg.criteria_commit(CRITERIA_FILE) if in_git_checkout() else None  # refuses edited criteria before any draw
     import jax
 
     jax.config.update("jax_enable_x64", True)
     cpu = jax.devices("cpu")[0]
-    device = cpu if args.device == "cpu" else jax.devices()[0]
+    device = cpu if getattr(args, "device", "cpu") == "cpu" else jax.devices()[0]
     with jax.default_device(device):
         _run(args, device.platform)
 
@@ -538,6 +539,7 @@ def is_ratio(a, b, margin):
 def aggregate(args):
     from collections import defaultdict
 
+    crit_commit = prereg.criteria_commit(CRITERIA_FILE)  # this checkout's, from git: refuses uncommitted criteria first
     from scipy import stats
 
     from crosscheck import tails
@@ -566,10 +568,10 @@ def aggregate(args):
                 mcs[device][key] = DetectionMC.load(f.parent / c)
         elif part in values:
             values[part] += r["values"]
-            seeds[(part, None)] += list(range(r["seed0"], r["seed0"] + len(r["values"])))
+            seeds[(part, None, None)] += list(range(r["seed0"], r["seed0"] + len(r["values"])))
         else:
             rows[(part, r.get("threshold"), device if part == "check" else None)] += r["rows"]
-            seeds[(part, r.get("threshold"))] += [x["seed"] for x in r["rows"]]
+            seeds[(part, r.get("threshold"), device if part == "check" else None)] += [x["seed"] for x in r["rows"]]
     if designs != {design_hash()}:
         raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
     if len(commits) != 1:
@@ -578,13 +580,14 @@ def aggregate(args):
         if len(set(s_)) != len(s_):
             raise SystemExit(f"{key[0]}: repeated seeds")
     # provenance (N1), after the structural checks
-    crit_commit = prereg.criteria_commit(CRITERIA_FILE)  # this checkout's, from git: refuses uncommitted criteria
     if {r.get("criteria_sha256") for r in records} != {criteria_sha256()}:
         raise SystemExit("criteria changed since the runs (the SHA-256 of the criteria bytes differs): rerun")
-    seen = {r.get("criteria_commit") for r in records} - {None}  # None: a run made from a git-archive snapshot
-    if seen - {crit_commit}:
-        raise SystemExit(f"criteria changed since the runs: they used criteria commit {sorted(seen)}, "
-                         f"this checkout has {crit_commit}: rerun")
+    # a run made from a git-archive snapshot has no commit (None): its criteria bytes were checked above; runs that
+    # name a commit must all name this checkout's
+    named = [r for r in records if r.get("criteria_commit")]
+    if named and prereg.require_same_commit(named) != crit_commit:
+        raise SystemExit(f"criteria changed since the runs: they used criteria commit "
+                         f"{prereg.require_same_commit(named)}, this checkout has {crit_commit}: rerun")
     for field in ("virgil_tree_sha256", "seed_base", "lock_hash"):
         if len({json.dumps(r.get(field)) for r in records}) != 1:
             raise SystemExit(f"the runs disagree on {field}: {sorted({json.dumps(r.get(field)) for r in records})}")
@@ -786,7 +789,7 @@ def main():
     r.add_argument("--device", choices=["cpu", "default"], default="cpu", help="cpu, or the default device (a GPU)")
     r.add_argument("--task", type=int, required=True)
     r.add_argument("--draws", type=int, default=100)
-    r.add_argument("--seed-base", type=int, default=20261006)
+    r.add_argument("--seed-base", type=int, required=True, help="recorded in every run; the submit script supplies it")
     r.add_argument("--out", required=True)
     g = sub.add_parser("aggregate")
     g.add_argument("dirs", nargs="+")

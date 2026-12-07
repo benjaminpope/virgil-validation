@@ -83,13 +83,27 @@ def violations(summary, spec, crit_commit, seed_base):
     if set(summary["primary"]) != set(prim["tests"]):
         bad.append("primary tests")
     else:
+        import math
+
+        for v in summary["primary"].values():  # the margin and the precision target, applied to the numbers themselves
+            if (v.get("ratio") is None or not 1 / prim["margin"] < v["ratio"] < prim["margin"] or v.get("log_se") is None
+                    or v["log_se"] > prim["precision_target"] or not math.isfinite(v["log_se"])):
+                bad.append("primary margin or precision")
+                break
         # equivalence is shown when Holm rejects "not equivalent": a failure is a test that is NOT rejected
         rejected = holm_rejects({k: v["p"] for k, v in summary["primary"].items()}, prim["family_alpha"])
         if set(rejected) != set(prim["tests"]):
             bad.append("primary equivalence")
+    registered = {"chernoff_zero_fraction", "chernoff_positive", "chernoff_mean", "boundary_pit", "boundary_mean",
+                  "simulators_ad_delta_chi2", "simulators_ad_log_bayes_factor", "simulators_ad_max_snr"}
+    if set(summary["pvalues"]) != registered:
+        bad.append("secondary names")
     if holm_rejects(summary["pvalues"], spec["secondary"]["family_alpha"]):
         bad.append("secondary")
     required = set(spec["must_hold"])
+    if summary.get("criteria_file") != "design/detection_v3.yml":
+        bad.append("criteria_file")
+    required = required | {"primary_precision"}
     if not required <= set(summary["must_hold"]) or not all(v["pass"] for v in summary["must_hold"].values()):
         bad.append("must_hold")
     return bad
@@ -104,8 +118,9 @@ def synthetic(spec, crit_commit="c" * 40, seed_base=12345):
         "seed_base": seed_base, "lock_hash": None, "design_hash": "0" * 16,
         "primary": {name: {"ratio": 1.0, "log_se": 0.05, "p": 1e-6} for name in spec["primary"]["tests"]},
         "pvalues": {"chernoff_zero_fraction": 0.5, "chernoff_positive": 0.4, "chernoff_mean": 0.3,
-                    "simulators_ad_delta_chi2": 0.2, "boundary_pit": 0.6, "boundary_mean": 0.7},
-        "must_hold": {name: {"pass": True} for name in spec["must_hold"]},
+                    "simulators_ad_delta_chi2": 0.2, "simulators_ad_log_bayes_factor": 0.3, "simulators_ad_max_snr": 0.4,
+                    "boundary_pit": 0.6, "boundary_mean": 0.7},
+        "must_hold": {name: {"pass": True} for name in [*spec["must_hold"], "primary_precision"]},
         "counts": {"null": c["min_null"], "inject": c["min_injected"],
                    "virgil": {"cpu": c["min_virgil_cpu"], "gpu": c["min_virgil_other"]},
                    "proxy": {"proxy_ours": c["min_proxy"], "proxy_virgil": c["min_proxy"]},
@@ -138,13 +153,18 @@ def test_the_registered_pass_rule_passes_a_synthetic_pass_and_fails_each_clause(
     assert broken(lambda s: s["pvalues"].update(boundary_pit=1e-5)) == ["secondary"]
     assert broken(lambda s: s["must_hold"]["is_weights"].update({"pass": False})) == ["must_hold"]
     assert broken(lambda s: s["must_hold"].pop("bookkeeping")) == ["must_hold"]
+    assert broken(lambda s: s["must_hold"].pop("primary_precision")) == ["must_hold"]
+    assert broken(lambda s: s["primary"]["noise_tail_1e-2"].update(ratio=1.5)) == ["primary margin or precision"]
+    assert broken(lambda s: s["primary"]["noise_tail_1e-2"].update(log_se=0.1)) == ["primary margin or precision"]
+    assert broken(lambda s: s["pvalues"].pop("boundary_mean")) == ["secondary names"]
+    assert broken(lambda s: s.update(criteria_file="design/detection_v2.yml")) == ["criteria_file"]
     # a summary that says it passed is not believed
     assert broken(lambda s: (s.update(**{"pass": True}), s["primary"]["noise_tail_1e-3"].update(p=0.5))) == ["primary equivalence"]
 
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard", tier="C")
 def test_the_registered_seed_base_is_the_submit_scripts_rule():
-    assert registered_seed_base("0" * 40) == int(hashlib.sha256(("0" * 40 + ":campaign:detection_v3").encode()).hexdigest()[:8], 16)
+    assert registered_seed_base("0" * 40) == int("34e03bec", 16)  # a fixed vector, from the rule written out by hand
     assert registered_seed_base("0" * 40) != registered_seed_base("1" * 40)
 
 
@@ -189,6 +209,12 @@ def test_detection_v3_aggregate_refuses_empty_mixed_and_foreign_runs(tmp_path):
     make(tmp_path, "check_cpu_0000.json", task=0, seed0=1, virgil_commit="a" * 40)
     make(tmp_path, "check_cpu_0001.json", task=1, seed0=2, virgil_commit="b" * 40, rows=[{"seed": 2, "real": 0.0, "proxy": 0.0}])
     assert "different virgil commits" in aggregate(tmp_path).stderr
+    # the registered two-device check repeats its keys on purpose: cpu and gpu files of one task are not "repeated seeds"
+    pair = tmp_path / "pair"
+    pair.mkdir()
+    make(pair, "check_cpu_0000.json", task=0, seed0=1, virgil_commit="a" * 40)
+    make(pair, "check_gpu_0000.json", task=0, seed0=1, virgil_commit="a" * 40, device="gpu")
+    assert "repeated seeds" not in aggregate(pair).stderr
     same = tmp_path / "same"
     same.mkdir()
     make(same, "check_cpu_0000.json", task=0, seed0=1, virgil_commit="a" * 40)

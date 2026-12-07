@@ -1,6 +1,6 @@
 """The tail of the detection statistic: our linear reference statistic,
 importance sampling and the generalised-Pareto fit (crosscheck.tails), and
-what they show about the two noise simulators (ledger C3).
+what they show about the two noise simulators (ledger C4).
 
 The linear statistic S = max_j max(0, s_j)^2 is virgil's delta_chi2 for the
 campaign template (to 0.015). With it, the version 2 campaign's excess of
@@ -219,7 +219,7 @@ def test_importance_sampling_of_both_simulators_agrees_to_five_sigma(dc, tmp_pat
 @pytest.mark.slow
 @pytest.mark.validates("virgil.detection.gaussian_null", roots=["statistics"], tier="B")
 def test_the_version_2_excess_is_a_fluctuation_of_its_sample(dc):
-    """C3. The version 2 null seeds, through S, give the recorded 288 exceedances of 13.93 and 25 of 19.03
+    """C4. The version 2 null seeds, through S, give the recorded 288 exceedances of 13.93 and 25 of 19.03
     (240 and 24 expected); the same number of draws from other seeds give the expectation."""
     v2 = np.array(dc.draw_proxy("ours", 20261006, 24000))
     k, k3 = int(np.sum(v2 >= 13.93)), int(np.sum(v2 >= 19.03))
