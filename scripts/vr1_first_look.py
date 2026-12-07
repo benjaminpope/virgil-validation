@@ -2,8 +2,8 @@
 
 usage: vr1_first_look.py JUNIT PYTEST_LOG OUTDIR
 Writes failed.txt, errored.txt, skipped.tsv, xfailed.tsv, durations.csv,
-needs_newton_cg.tsv (failures/errors whose message names a symbol absent from
-the ref: ModuleNotFoundError / ImportError / "virgil.newton_cg").
+needs_newton_cg.tsv (failures/errors whose message or traceback names newton_cg;
+other missing symbols are deliberately not matched).
 """
 import csv, re, sys, xml.etree.ElementTree as ET
 from pathlib import Path
@@ -17,7 +17,7 @@ for tc in ET.parse(junit).getroot().iter("testcase"):
         msg = " ".join((ch.get("message") or "").split())[:240]
         if ch.tag in ("failure", "error"):
             (fails if ch.tag == "failure" else errs).append(tid)
-            if re.search(r"newton_cg|ModuleNotFound|ImportError|cannot import", msg + (ch.text or "")[:3000]):
+            if "newton_cg" in msg + (ch.text or "")[:3000]:
                 missing.append((tid, ch.tag, msg))
         elif ch.tag == "skipped":
             (xfails if ch.get("type") == "pytest.xfail" else skips).append((tid, msg))

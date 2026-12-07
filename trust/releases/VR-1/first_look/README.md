@@ -19,6 +19,7 @@ Per folder: `failed.txt`, `errored.txt` (empty at both refs; junit `errors="0"`,
 - 40 of TAG's 43 failures need it (`ModuleNotFoundError: No module named 'virgil.newton_cg'`, or for `test_trust_graph.py` the graph source path `src/virgil/newton_cg.py` not existing in virgil):
   18 `test_alma_cg_device.py`, 18 `test_alma_optim_certify.py`, 3 `test_dsharp_fit.py`, 1 `test_trust_graph.py`. All 40 pass at PIN, so the `test_alma_cg_device.py` failures are that reason.
 - The other 3 TAG failures (`test_alma_chi2_toeplitz.py`, an `engine` auto/direct assertion) also fail at PIN: not a TAG-only problem.
+- `durations.csv` is not every test x phase: `--durations=0` without `-vv` omits rows under 0.005 s (1895 rows at TAG, 1976 at PIN). A test missing from it was not necessarily not run.
 - Durations were taken from the `--durations=0` block of `pytest.log` (setup/call/teardown rows).
 
 ## How made
@@ -26,5 +27,5 @@ Per folder: `failed.txt`, `errored.txt` (empty at both refs; junit `errors="0"`,
 gh run download 47889085500 -R benjaminpope/virgil-validation -D <scratch>/tag
 gh run download 47889107394 -R benjaminpope/virgil-validation -D <scratch>/pin
 # per run (D = <scratch>/{tag,pin}/ref-evidence-workflow_dispatch-<id>):
-~/.claude/bin/pyquick python3 scripts/vr1_first_look.py $D/junit.xml $D/pytest.log trust/releases/VR-1/first_look/{tag,pin}
+python3 scripts/vr1_first_look.py $D/junit.xml $D/pytest.log trust/releases/VR-1/first_look/{tag,pin}
 ```
