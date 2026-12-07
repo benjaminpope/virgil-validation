@@ -114,4 +114,9 @@ def test_normal_intervals_off_centre_and_non_gaussian():
     ks = np.arange(301)
     ok = np.array([P.cp_interval(int(i), 300, 0.05)[0] >= 0.4 and P.cp_interval(int(i), 300, 0.05)[1] <= 0.6 for i in ks])
     assert ok[k].mean() == pytest.approx(pw, abs=0.01)
-    assert P.n_for_power(lambda n: P.power_mean_equivalence(n, 0.2, 0.0, 0.05), 0.8, 10, 1000, 1) == 29
+    def power(n):  # independent of the helper: P(|mean| + z s / sqrt(n) <= 0.2) for N(0, 1) data
+        se = 1 / np.sqrt(n)
+        return stats.norm.cdf((0.2 - 1.644854 * se) / se) - stats.norm.cdf((-0.2 + 1.644854 * se) / se)
+
+    n = P.n_for_power(lambda m: P.power_mean_equivalence(m, 0.2, 0.0, 0.05), 0.8, 10, 1000, 1)
+    assert power(n) >= 0.8 > power(n - 1)

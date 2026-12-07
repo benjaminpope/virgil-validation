@@ -82,14 +82,16 @@ def fake_draw(scale=1.0, shift=0.0):
     return f
 
 
-def synthetic_summary(out, monkeypatch, draws, seed_base=7, **kw):
-    """Run every cell as one task of fake draws, aggregate, and return the summary."""
+def synthetic_summary(out, monkeypatch, draws, seed_base=7, tasks=1, **kw):
+    """Run every cell as ``tasks`` tasks of fake draws (``draws`` in all), aggregate, and return the summary."""
     monkeypatch.setitem(S["counts"], "min_draws_per_cell", draws)
     monkeypatch.setitem(PRE["counts"], "min_draws_per_cell", draws)
     monkeypatch.setattr(pc, "spec", lambda: S)
     monkeypatch.setattr(pc, "precision_spec", lambda: PRE)
     for cell in S["cells"]:
-        pc.run(argparse.Namespace(cell=cell, task=0, draws=draws, seed_base=seed_base, out=str(out)), draw_fn=fake_draw(**kw))
+        for task in range(tasks):
+            pc.run(argparse.Namespace(cell=cell, task=task, draws=draws // tasks, seed_base=seed_base, out=str(out)),
+                   draw_fn=fake_draw(**kw))
     pc.aggregate(argparse.Namespace(dirs=[str(out)], summary=str(out / "s.json")))
     return json.loads((out / "s.json").read_text())
 
@@ -119,7 +121,7 @@ def test_interval_verdicts():
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
 def test_a_calibrated_campaign_is_equivalent_and_passes_the_rule(tmp_path, monkeypatch, capsys):
-    s = synthetic_summary(tmp_path, monkeypatch, 1250)
+    s = synthetic_summary(tmp_path, monkeypatch, 1250, tasks=PRE["counts"]["tasks_per_cell"])
     check_summary(s)
     pr = s["precision"]
     assert pr["verdict"] == "equivalent" and pr["counts"] == {"equivalent": 40, "different": 0, "inconclusive": 0}
