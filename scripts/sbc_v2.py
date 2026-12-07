@@ -11,7 +11,14 @@ pipeline a user runs:
 * the NUTS mass matrix is dense on (pa_vec, sep, flux) and the AngleVector
   ring is narrower (ring_width does not change the prior on the angle);
 * two regimes: ``bright`` (flux log-uniform 0.02 to 0.1, as v1) and ``low``
-  (1e-3 to 2e-2, so posteriors reach the flux lower bound);
+  (1e-3 to 2e-2, so posteriors reach the flux lower bound). The campaign
+  (VR-1) replaces ``low`` by ``low_astrometric`` (design/sbc_v2_addendum.yml:
+  the same flux range with a 0.5 mas measurement of the companion's position,
+  which removes the multimodality) and adds equivalence targets and counts
+  (design/sbc_v2_precision.yml); ``spec()`` is the registered file alone and
+  ``campaign_spec()`` is the file with both addenda, which ``run`` and
+  ``aggregate`` use. ``--regime low`` runs the registered regime for smoke
+  tests only: ``aggregate`` refuses its output;
 * the test quantities are the five parameters and the joint log-likelihood
   of the data: the rank of log p(y | truth) among log p(y | draw) is uniform
   when the posterior is right.
@@ -19,13 +26,20 @@ pipeline a user runs:
 The generative model is ours, as in v1: truths from NumPy under the stated
 priors, data from crosscheck.simulate.observe.
 
-    python scripts/sbc_v2.py run --regime R --task T --out DIR [--replicates N]
+    python scripts/sbc_v2.py run --regime R --task T --seed-base S --out DIR [--replicates N]
     python scripts/sbc_v2.py aggregate DIR [DIR ...] --summary FILE
 
 ``run`` writes DIR/task_<regime>_<T>.json after every replicate (a task
 stopped by its time limit resumes). ``aggregate`` applies the committed
-criteria: Holm at 1% over every rank test of every regime and quantity, and a
-sampler-health criterion per regime.
+criteria: Holm at 1% over every rank test of every regime and quantity, a
+sampler-health criterion per regime, and the equivalence targets of the
+precision addendum.
+
+Provenance (N1): every task and the summary carry the git commit and the byte
+SHA-256 of each of the three criteria files, the SHA-256 of the ``.py`` files
+of the virgil package that was imported, the lock-file hash, the seed base and
+``virgil_dirty``. ``PIN_COMMIT`` and ``CRITERIA_COMMIT`` set no commit. A summary
+whose runs lack any of it cannot pass (``provenance_ok``).
 """
 
 import argparse
@@ -34,6 +48,7 @@ import importlib.util
 import inspect
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import time
@@ -46,7 +61,10 @@ sys.path.insert(0, str(ROOT / "src"))
 import crosscheck.preregistration as prereg  # noqa: E402
 
 CRITERIA_FILE = ROOT / "design" / "sbc_v2.yml"
-SEED_OFFSET = {"bright": 0, "low": 10_000_000}
+ADDENDUM_FILE = ROOT / "design" / "sbc_v2_addendum.yml"  # replaces the low regime (see the file)
+PRECISION_FILE = ROOT / "design" / "sbc_v2_precision.yml"  # equivalence targets and the counts that give them power
+LOCK_FILES = ("uv.lock", "requirements-vr1.txt")  # the lock of the release workflow (V12); hashed if present
+SEED_OFFSET = {"bright": 0, "low": 10_000_000, "low_astrometric": 10_000_000}
 
 
 def _v1():
@@ -60,9 +78,119 @@ v1 = _v1()
 
 
 def spec():
+    """design/sbc_v2.yml as registered (regimes bright and low)."""
     import yaml
 
     return yaml.safe_load(CRITERIA_FILE.read_text())
+
+
+def campaign_spec():
+    """The VR-1 campaign: design/sbc_v2.yml with the addendum's regime in place of the one it removes, and the precision
+    addendum's counts, targets and quantities."""
+    import yaml
+
+    s = spec()
+    a = yaml.safe_load(ADDENDUM_FILE.read_text())
+    for name in a["removed_regimes"]:
+        s["regimes"].pop(name)
+    s["regimes"].update(a["regimes"])
+    s["astrometry"] = a["astrometry"]
+    q = yaml.safe_load(PRECISION_FILE.read_text())
+    for name, counts in q["counts"]["regimes"].items():
+        s["regimes"][name].update(counts)
+    s["counts"] = {**s["counts"], "min_replicates_per_regime": q["counts"]["min_replicates_per_regime"]}
+    s["precision"] = q["precision"]
+    return s
+
+
+def _design():
+    """What the draw, start and sampling code reads: the campaign, plus the registered regimes the addendum removes,
+    kept so that a smoke run of ``low`` still works (``aggregate`` refuses it)."""
+    c = campaign_spec()
+    return {**c, "regimes": {**spec()["regimes"], **c["regimes"]}}
+
+
+def file_sha256(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def virgil_tree_sha256():
+    """N1: SHA-256 over the ``.py`` files (relative path, then bytes, in sorted order) of the virgil package this
+    process actually imported. It is recorded and compared between tasks but tied to no expected value here: the
+    readout (V11) compares it with ``git ls-tree`` of TAG. ``virgil_commit`` is recorded when known and null otherwise."""
+    import virgil
+
+    base = pathlib.Path(virgil.__file__).resolve().parent
+    h = hashlib.sha256()
+    for f in sorted(base.rglob("*.py"), key=lambda f: f.relative_to(base).as_posix()):  # git ls-tree order
+        h.update(f.relative_to(base).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def lock_hash():
+    """(file name, SHA-256) of the first lock file present in the repository, or (None, None) before V12 adds one."""
+    for name in LOCK_FILES:
+        if (ROOT / name).exists():
+            return name, file_sha256(ROOT / name)
+    return None, None
+
+
+def git_criteria_commit(path):
+    """The last commit of ``path``, from git only: ``CRITERIA_COMMIT`` is never trusted. Outside a git checkout (a
+    ``git archive`` snapshot) it is None and the byte digests are the record."""
+    top = subprocess.run(["git", "-C", str(pathlib.Path(path).resolve().parent), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if top.returncode:
+        return None
+    return prereg.criteria_commit(path, root=pathlib.Path(top.stdout.strip()))  # the repository the file is in
+
+
+def provenance():
+    """What a task or a summary records about the code and criteria it ran. Refuses uncommitted criteria (the
+    registered file first)."""
+    lock_name, lock_sha = lock_hash()
+    git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)  # noqa: E731
+    head, status = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
+    in_git = head.returncode == 0 and status.returncode == 0
+    # fail closed: a checkout is clean only if git says so; a git-archive snapshot is unknown (None)
+    return {"vv_commit": head.stdout.strip() if head.returncode == 0 else None,
+            "vv_dirty": (bool(status.stdout.strip()) if in_git else None),
+            "criteria_commit": git_criteria_commit(CRITERIA_FILE),
+            "addendum_criteria_commit": git_criteria_commit(ADDENDUM_FILE),
+            "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
+            "criteria_sha256": file_sha256(CRITERIA_FILE), "addendum_criteria_sha256": file_sha256(ADDENDUM_FILE),
+            "precision_criteria_sha256": file_sha256(PRECISION_FILE),
+            "virgil_tree_sha256": virgil_tree_sha256(), "lock_file": lock_name, "lock_sha256": lock_sha}
+
+
+def campaign_seed_base(freeze_sha, name="sbc_v2"):
+    """N6: the seed base of a campaign, from the freeze sha (the rehearsal passes the literal string ``rehearsal``)."""
+    return int(hashlib.sha256(f"{freeze_sha}:campaign:{name}".encode()).hexdigest()[:8], 16)
+
+
+def virgil_dirty():
+    """Whether the virgil tree this process runs was edited, or is not the one the installer's record describes.
+    ``PIN_COMMIT`` is not trusted; the tree digest of ``provenance`` is the evidence."""
+    from evidence.meta import virgil_source
+
+    import virgil
+
+    src = virgil_source()
+    if not src.get("commit"):
+        return True  # unknown provenance is not clean
+    tree = pathlib.Path(virgil.__file__).resolve().parent
+    url = src.get("url") or ""
+    if url.startswith("file://"):
+        root = pathlib.Path(url[len("file://"):]).resolve()
+        if root not in (tree, *tree.parents):
+            return True  # the imported tree is not the checkout the record describes (PYTHONPATH shadowing)
+    else:
+        from importlib import metadata
+
+        site = pathlib.Path(str(metadata.distribution("virgil-astro").locate_file(""))).resolve()
+        if site not in tree.parents:
+            return True
+    return not (src.get("dirty") is False and bool(src.get("commit")) and bool(url))  # None (git failed) is dirty
 
 
 def design_hash():
@@ -72,7 +200,7 @@ def design_hash():
     config = {"UTS3": v1.UTS3.tolist(), "WAVELENGTHS": v1.WAVELENGTHS.tolist(),
               "HOUR_ANGLES": v1.HOUR_ANGLES.tolist(), "PARAMS": list(v1.PARAMS)}
     h = hashlib.sha256(json.dumps(config, sort_keys=True).encode())
-    for fn in (v1.observe, draw_truth, start_from_fit, jittered_inits, replicate, v1.circular_rank):
+    for fn in (v1.observe, draw_truth, start_from_fit, jittered_inits, replicate, v1.circular_rank, astrometry_term):
         h.update(inspect.getsource(fn).encode())
     for name in ("simulate.py", "sky.py", "array.py"):
         h.update((ROOT / "src" / "crosscheck" / name).read_bytes())
@@ -80,11 +208,15 @@ def design_hash():
 
 
 def virgil_commit():
-    return v1.virgil_commit()
+    """The installed virgil's recorded commit (the installer's record, PEP 610), or None. ``PIN_COMMIT`` is not read:
+    the digest of the imported tree (``provenance``) is the evidence."""
+    from evidence.meta import virgil_source
+
+    return virgil_source().get("commit")
 
 
 def draw_truth(rng, regime):
-    s = spec()
+    s = _design()
     g, r = s["generative"], s["regimes"][regime]
     bounds = {"diam": (g["diam"]["lo"], g["diam"]["hi"]), "flux": (r["flux_lo"], r["flux_hi"]),
               "sep": (g["sep"]["lo"], g["sep"]["hi"]), "vis_scale": (g["vis_scale"]["lo"], g["vis_scale"]["hi"])}
@@ -103,9 +235,25 @@ def _axis(a):
     return f(a["lo"], a["hi"], a["n"])
 
 
-def start_from_fit(data, regime):
+def astrometry_term(meas, sigma):
+    """virgil's ``likelihoods=`` hook: the Gaussian measurement of the companion's
+    offset (mas), as whitened residuals of the sampled (sep, pa)."""
+    import jax.numpy as jnp
+
+    meas = jnp.asarray(meas)
+
+    def term(values):
+        p = jnp.deg2rad(values["pa"])
+        return (jnp.stack([values["sep"] * jnp.sin(p), values["sep"] * jnp.cos(p)]) - meas) / sigma
+
+    return term
+
+
+def start_from_fit(data, regime, meas=None):
     """virgil's own start: the best point of a likelihood grid over (diam,
     dra, ddec, flux), refined by the MAP fit with the sampler's priors.
+    With ``meas`` (the addendum's regime) the grid is over the diameter and
+    flux at the measured offset and the fit includes the measurement term.
     Returns the fitted values (constrained, plus pa in degrees) and whether
     the fit reported convergence."""
     import numpyro.distributions as dist
@@ -114,13 +262,18 @@ def start_from_fit(data, regime):
     from virgil.fitting import fit
     from virgil.grid_fit import best_grid_point, likelihood_grid
 
-    s = spec()
+    s = _design()
     g, rr = s["sampler"]["grid"], s["regimes"][regime]
-    off = np.linspace(-g["offset_mas"]["half_width"], g["offset_mas"]["half_width"], g["offset_mas"]["n"])
-    samples = {"star.diam": _axis(g["diam"]), "comp.dra": off, "comp.ddec": off,
-               "comp.flux": np.geomspace(rr["flux_lo"], rr["flux_hi"], g["flux"]["n"])}
     template = vm.System(star=vm.UniformDisk(1.0), comp=vm.PointSource(0.01, 0.0, 0.0))
-    best = best_grid_point(likelihood_grid(data, template, samples), samples)
+    flux_axis = np.geomspace(rr["flux_lo"], rr["flux_hi"], g["flux"]["n"])
+    if meas is None:  # nothing known of the position: the grid searches it
+        off = np.linspace(-g["offset_mas"]["half_width"], g["offset_mas"]["half_width"], g["offset_mas"]["n"])
+        samples = {"star.diam": _axis(g["diam"]), "comp.dra": off, "comp.ddec": off, "comp.flux": flux_axis}
+    else:  # a position measurement: the grid is over the diameter and flux at that offset
+        samples = {"star.diam": _axis(s["astrometry"]["grid_diam"]), "comp.dra": np.array([meas[0]]),
+                   "comp.ddec": np.array([meas[1]]), "comp.flux": flux_axis}
+    # keywords: virgil 0.4 made data and grid keyword-only (the positional call invalidated the only earlier run)
+    best = best_grid_point(likelihood_grid(model=template, data=data, grid=samples), samples)
     sep = float(np.hypot(best["comp.dra"], best["comp.ddec"]))
     pa = float(np.rad2deg(np.arctan2(best["comp.dra"], best["comp.ddec"])) % 360.0)
     gen = s["generative"]
@@ -136,7 +289,8 @@ def start_from_fit(data, regime):
     raw = {"diam": best["star.diam"], "flux": best["comp.flux"], "sep": sep}
     init = {k: float(np.clip(x, bounds[k][0] * 1.001, bounds[k][1] / 1.001)) for k, x in raw.items()}
     init |= {"pa": pa, "noise.vis_scale": 1.0}
-    result = fit(scene, priors, data, noise=noise, init=init)
+    extra = {} if meas is None else {"likelihoods": [astrometry_term(meas, rr["astrometry_sigma_mas"])]}
+    result = fit(scene, priors, data, noise=noise, init=init, **extra)
     v = result.values
     values = {"diam": float(v["diam"]), "flux": float(v["flux"]), "sep": float(v["sep"]), "pa": float(v["pa"]),
               "vis_scale": float(v["noise.vis_scale"])}
@@ -152,18 +306,25 @@ def scene(diam, flux, sep, pa):
 
 def jittered_inits(start, regime, rng, chains):
     """One constrained starting point per chain, the fit's jittered, kept
-    inside the prior's support."""
-    s = spec()
+    inside the prior's support. With a position measurement (the addendum's
+    regime) the position is jittered by an absolute offset in (dra, ddec)."""
+    s = _design()
     j, g, rr = s["sampler"]["jitter"], s["generative"], s["regimes"][regime]
     bounds = {"diam": (g["diam"]["lo"], g["diam"]["hi"]), "flux": (rr["flux_lo"], rr["flux_hi"]),
               "sep": (g["sep"]["lo"], g["sep"]["hi"]), "vis_scale": (g["vis_scale"]["lo"], g["vis_scale"]["hi"])}
+    absolute = "astrometry_sigma_mas" in rr
     out = []
     for _ in range(chains):
         c = {}
         for k, (lo, hi) in bounds.items():
             x = start[k] * np.exp(j[k] * rng.standard_normal())
             c[k] = float(np.clip(x, lo * 1.001, hi / 1.001))
-        pa = np.deg2rad(start["pa"] + j["pa_deg"] * rng.standard_normal())
+        pa = np.deg2rad(start["pa"] + (0.0 if absolute else j["pa_deg"] * rng.standard_normal()))
+        if absolute:  # isotropic jitter of the offset, in mas
+            p0 = np.deg2rad(start["pa"])
+            x = start["sep"] * np.array([np.sin(p0), np.cos(p0)]) + s["astrometry"]["position_jitter_mas"] * rng.standard_normal(2)
+            c["sep"] = float(np.clip(np.hypot(*x), bounds["sep"][0] * 1.001, bounds["sep"][1] / 1.001))
+            pa = np.arctan2(x[0], x[1])
         c["pa_vec"] = np.array([np.cos(pa), np.sin(pa)])
         out.append(c)
     return out
@@ -183,7 +344,7 @@ def replicate(seed, regime, override=None):
     from virgil.likelihood import numpyro_model
     from virgil.oidata import OIData
 
-    s = spec()
+    s = _design()
     smp, g, rr = dict(s["sampler"]), s["generative"], s["regimes"][regime]
     if override:  # a smoke run only: its outputs are refused by aggregate
         smp.update(zip(("warmup", "samples", "chains"), override))
@@ -198,9 +359,15 @@ def replicate(seed, regime, override=None):
               "sep": dist.LogUniform(g["sep"]["lo"], g["sep"]["hi"]),
               "pa": AngleVector(ring_width=smp["ring_width"])}
     noise = {"vis_scale": dist.LogUniform(g["vis_scale"]["lo"], g["vis_scale"]["hi"])}
-    model = numpyro_model(scene, priors, data, noise=noise)
+    meas, extra = None, {}
+    if "astrometry_sigma_mas" in rr:  # a position measurement, drawn after the data from the same stream
+        sigma = rr["astrometry_sigma_mas"]
+        pr = np.deg2rad(truth["pa"])
+        meas = np.array([truth["sep"] * np.sin(pr), truth["sep"] * np.cos(pr)]) + sigma * rng.standard_normal(2)
+        extra = {"likelihoods": [astrometry_term(meas, sigma)]}
+    model = numpyro_model(scene, priors, data, noise=noise, **extra)
 
-    start, converged, start_info = start_from_fit(data, regime)
+    start, converged, start_info = start_from_fit(data, regime, meas)
     inits = jittered_inits(start, regime, rng, smp["chains"])
     names = {"diam": "diam", "flux": "flux", "sep": "sep", "pa_vec": "pa_vec", "vis_scale": "noise.vis_scale"}
     site_values = [{names[k]: v for k, v in c.items()} for c in inits]
@@ -230,7 +397,7 @@ def replicate(seed, regime, override=None):
     sites = {"diam": "diam", "flux": "flux", "sep": "sep", "pa": "pa", "vis_scale": "noise.vis_scale"}
     out = {"seed": int(seed), "regime": regime, "truth": truth, "ranks": {}, "ess": {}, "rhat": {},
            "divergences": divergences, "fit_converged": converged, "start": {**start, **start_info},
-           "loglike_truth": ll_truth}
+           "loglike_truth": ll_truth, "measured_offset": None if meas is None else meas.tolist()}
     for name, site in sites.items():
         chain_draws = np.asarray(grouped[site])
         draws = chain_draws.reshape(-1)[idx]
@@ -249,24 +416,27 @@ def replicate(seed, regime, override=None):
 
 
 def run(args, replicate_fn=None):
-    crit_commit = prereg.criteria_commit(CRITERIA_FILE)  # refuses uncommitted criteria before any draw is made
+    import os
+
     import jax
 
-    jax.config.update("jax_enable_x64", True)
+    jax.config.update("jax_enable_x64", True)  # before anything imports virgil (provenance hashes its tree)
+    prov = provenance()  # refuses uncommitted criteria (the registered file first) before any draw is made
     import virgil
 
-    s = spec()
+    s = _design()
     if args.regime not in s["regimes"]:
         raise SystemExit(f"unknown regime {args.regime}: {sorted(s['regimes'])}")
     reps_per_task = args.replicates or s["regimes"][args.regime]["replicates_per_task"]
     out_dir = pathlib.Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    commit = virgil_commit()
-    if not commit:
-        raise SystemExit("cannot tell which virgil commit is running: set PIN_COMMIT")
+    commit = virgil_commit()  # None when virgil has no VCS record: then virgil_dirty is true and the summary cannot pass
     path = out_dir / f"task_{args.regime}_{args.task:04d}.json"
-    head = {"regime": args.regime, "task": args.task, "virgil_commit": commit, "criteria_commit": crit_commit,
-            "design_hash": design_hash(), "replicates_planned": reps_per_task,
+    head = {"regime": args.regime, "task": args.task, "virgil_commit": commit, "virgil_dirty": virgil_dirty(),
+            "seed_base": args.seed_base, **prov, "design_hash": design_hash(), "replicates_planned": reps_per_task,
+            # the job script's PIN_COMMIT, recorded as an unverified label and used for nothing but refusing to resume a
+            # task under another label; it sets no commit and enters no verdict
+            "job_label_unverified": os.environ.get("PIN_COMMIT"),
             "override": [args.warmup, args.samples, args.chains] if args.warmup else None}
     results, start = [], time.time()
     if path.exists():  # resume a task stopped by its time limit
@@ -304,9 +474,40 @@ def unhealthy(r, health):
             or min(r["ess"].values()) < health["min_bulk_ess"])
 
 
+def precision_tests(by_regime, s):
+    """The equivalence tests of design/sbc_v2_precision.yml: for each regime and quantity the exact
+    interval of the coverage of the central 68% and 95% intervals, and the interval of the mean
+    rank, each at alpha per side, inside the registered margin around the nominal value."""
+    from crosscheck import precision as P
+
+    cfg = s["precision"]
+    L, a, margins = s["draws_per_replicate"], cfg["alpha"], cfg["margins"]
+    sd_rank = float(np.sqrt(((L + 1) ** 2 - 1) / 12.0)) / L
+    out = {}
+    for regime, reps in by_regime.items():
+        for q in s["quantities"]:
+            ranks = np.array([r["ranks"][q] for r in reps], dtype=int)
+            n = ranks.size
+            if n == 0:
+                continue
+            for level in (68, 95):
+                accepted = np.abs(np.arange(L + 1) - L / 2) < level / 100 * (L + 1) / 2
+                nominal, k = float(accepted.mean()), int(accepted[ranks].sum())
+                ci = P.cp_interval(k, n, a)
+                m = margins[f"coverage_{level}"]
+                out[f"{regime}:{q}:coverage_{level}"] = {"estimate": k / n, "nominal": nominal, "ci": list(ci), "margin": m,
+                                                          "met": P.inside(ci, nominal - m, nominal + m)}
+            ci = P.mean_ci(float(ranks.mean()) / L, sd_rank, n, a)
+            m = margins["mean_rank"]
+            out[f"{regime}:{q}:mean_rank"] = {"estimate": float(ranks.mean()) / L, "nominal": 0.5, "ci": list(ci), "margin": m,
+                                              "met": P.inside(ci, 0.5 - m, 0.5 + m)}
+    return out
+
+
 def analyse(by_regime, s):
     """The registered analysis of {regime: replicates}: Holm over every rank
-    test, the sampler-health criterion per regime, descriptive extras."""
+    test, the sampler-health criterion per regime, the equivalence (precision)
+    tests when ``s`` carries them (the campaign's spec does), descriptive extras."""
     L, bins, tests = s["draws_per_replicate"], s["rank_bins"], s["rank_tests"]
     health = s["sampler_health"]
     out = {"regimes": {}, "pvalues": {}}
@@ -338,15 +539,37 @@ def analyse(by_regime, s):
     rejected = v1.holm(pv, s["family_alpha"]) if pv else {}
     out["rejected"] = sorted(k for k, v in rejected.items() if v)
     out["tests"] = len(pv)
-    out["pass"] = bool(pv and not out["rejected"]
-                       and all(e["enough"] and e["health"]["pass"] for e in out["regimes"].values())
-                       and set(out["regimes"]) == set(s["regimes"]))
+    healthy = all(e["health"]["pass"] for e in out["regimes"].values())
+    complete = set(out["regimes"]) == set(s["regimes"]) and all(e["enough"] for e in out["regimes"].values())
+    if "precision" in s:
+        prec = precision_tests(by_regime, s)
+        out["precision"] = {"tests": prec, "expected": s["precision"]["tests"],
+                            "not_met": sorted(k for k, v in prec.items() if not v["met"])}
+        out["precision"]["all_met"] = bool(prec and not out["precision"]["not_met"] and len(prec) == out["precision"]["expected"])
+    precise = out["precision"]["all_met"] if "precision" in s else True  # the registered file alone has no targets
+    out["pass"] = bool(pv and not out["rejected"] and complete and healthy and precise)
+    # fail: a rejection or an unhealthy regime; inconclusive: nothing rejected but the margins are not shown
+    out["outcome"] = "pass" if out["pass"] else "fail" if (out["rejected"] or not healthy) else "inconclusive"
+    out["signals"] = out["rejected"] + [f"unhealthy:{r}" for r, e in out["regimes"].items() if not e["health"]["pass"]] \
+        + ([f"margin:{k}" for k in out["precision"]["not_met"]] if "precision" in s else [])
     return out
 
 
+PROVENANCE_KEYS = ("criteria_commit", "addendum_criteria_commit", "precision_criteria_commit", "criteria_sha256",
+                   "addendum_criteria_sha256", "precision_criteria_sha256")
+
+
+def _hex64(x):
+    return isinstance(x, str) and len(x) == 64 and set(x) <= set("0123456789abcdef")
+
+
 def aggregate(args):
-    crit_commit = prereg.criteria_commit(CRITERIA_FILE)
-    s = spec()
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
+    prov = provenance()  # refuses uncommitted criteria (the registered file first)
+    crit_commit = prov["criteria_commit"]
+    s = campaign_spec()
     files = [f for d in args.dirs for f in sorted(pathlib.Path(d).glob("task_*_*.json"))]
     if not files:
         raise SystemExit(f"no results found (no task_<regime>_<task>.json) in {', '.join(map(str, args.dirs))}")
@@ -368,20 +591,70 @@ def aggregate(args):
         raise SystemExit(f"the runs used criteria commit {prereg.require_same_commit(runs)}, this checkout has {crit_commit}: rerun")
     if designs != {design_hash()}:
         raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
-    if len(commits) != 1 or None in commits:
+    if len(commits) != 1:
         raise SystemExit(f"the tasks ran on different or unknown virgil commits: {commits}")
     if len(set(seeds)) != len(seeds):
         raise SystemExit(f"{len(seeds) - len(set(seeds))} replicates repeat a seed: each must be counted once")
+    for key in PROVENANCE_KEYS[1:]:  # a recorded value must be this checkout's: changed criteria mean a rerun
+        seen = {r.get(key) for r in runs}
+        if seen - {None} and seen != {prov[key]}:
+            raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
+    for key in ("virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256", "vv_commit", "vv_dirty"):
+        seen = {r.get(key) for r in runs}
+        if len(seen) != 1 or (key in ("lock_file", "lock_sha256") and seen != {prov[key]}):
+            raise SystemExit(f"{key} differs between the tasks or from this checkout: {sorted(map(str, seen))}; rerun")
+    # what the summary needs in order to be able to pass (N1, N6): fail closed, never an exception, so that a run
+    # that lacks any of it is still aggregated and reported, as a summary that cannot pass
+    problems = []
+    for r in runs:
+        name = f"{r['regime']} task {r.get('task')}"
+        sb = r.get("seed_base")
+        if not isinstance(sb, int) or isinstance(sb, bool):
+            problems.append(f"{name}: no integer seed_base")
+        elif [x["seed"] for x in r["replicates"]] != [sb + SEED_OFFSET[r["regime"]] + r["task"] * r["replicates_planned"] + k
+                                                      for k in range(len(r["replicates"]))]:
+            problems.append(f"{name}: seeds are not those of seed_base {sb}")
+        if not _hex64(r.get("virgil_tree_sha256")):
+            problems.append(f"{name}: no virgil tree digest")
+        if r.get("virgil_dirty") is not False:
+            problems.append(f"{name}: virgil_dirty is {r.get('virgil_dirty')!r}, not false")
+        if any(r.get(k) is None for k in PROVENANCE_KEYS):
+            problems.append(f"{name}: criteria commits or digests missing")
+        if r["regime"] not in s["regimes"]:
+            problems.append(f"{name}: regime {r['regime']} is not a campaign regime (the registered low regime is smoke only)")
+    task_ids = {g: sorted(r["task"] for r in runs if r["regime"] == g) for g in by_regime}
     print(f"{len(files)} task files ({partial} incomplete), {len(seeds)} replicates", file=sys.stderr)
-    out = analyse(by_regime, s)
+    out = analyse({g: v for g, v in by_regime.items() if g in s["regimes"]}, s)
+    if problems:
+        out["pass"] = False
+        out["outcome"] = "invalid"
+        out["signals"] = out["signals"] + [f"provenance:{x}" for x in problems]
     summary = {"version": 2, "tasks": len(files), "incomplete_tasks": partial, "virgil": sorted(map(str, versions)),
-               "virgil_commit": commits.pop(), "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(), "criteria_commit": crit_commit,
+               "virgil_dirty": any(r.get("virgil_dirty") is not False for r in runs), "virgil_commit": commits.pop(),
+               "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
+               "addendum_file": ADDENDUM_FILE.relative_to(ROOT).as_posix(),
+               "precision_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
+               **prov, "virgil_tree_sha256": runs[0].get("virgil_tree_sha256"), "seed_base": runs[0].get("seed_base"),
+               # what produced the draws (None for a git-archive snapshot: unknown, checked by the readout); the
+               # aggregating checkout is recorded apart, and fails closed
+               "vv_commit": runs[0].get("vv_commit"), "vv_dirty": any(r.get("vv_dirty") is not False for r in runs),
+               "aggregate_vv_commit": prov["vv_commit"], "aggregate_vv_dirty": prov["vv_dirty"] is not False,
+               "provenance_ok": not problems, "provenance_problems": problems, "task_ids": task_ids,
                "design_hash": design_hash(), "criteria": s, **out}
-    text = json.dumps(summary, indent=1)
+    text = json.dumps(_finite(summary), indent=1, allow_nan=False)
     if args.summary:
         pathlib.Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(args.summary).write_text(text + "\n")
     print(text)
+
+
+def _finite(x):
+    """JSON without NaN or Infinity tokens: a non-finite number is written as null."""
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    return x if not isinstance(x, float) or np.isfinite(x) else None
 
 
 def main():
@@ -391,7 +664,9 @@ def main():
     r.add_argument("--regime", required=True)
     r.add_argument("--task", type=int, required=True)
     r.add_argument("--replicates", type=int, default=0, help="per task (default: the registered number)")
-    r.add_argument("--seed-base", type=int, default=20261007)
+    r.add_argument("--seed-base", type=int, default=20261007,
+                   help="recorded. The campaign passes int(sha256(freeze_sha + ':campaign:sbc_v2')[:8], 16) "
+                        "(campaign_seed_base); the default is the registered v2 base, for smoke runs")
     r.add_argument("--warmup", type=int, default=0, help="smoke runs only (with --samples, --chains)")
     r.add_argument("--samples", type=int, default=0)
     r.add_argument("--chains", type=int, default=0)
