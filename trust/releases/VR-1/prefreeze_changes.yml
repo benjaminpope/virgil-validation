@@ -35,7 +35,7 @@
   class: code_changed
   hunk_sha256: 16e1ba9edeb4da83c194235182c9c62d0fd89887bd0149d5197998d434b22fe3
   reason: "vv PR #340 (commit 1a6155e): new helper alma_optim.active_set, the boolean mask of coordinates pinned at a bound of [lo, hi] with the gradient pushing out (the KKT active set), used by newton_nuisance and nuisance_decrement."
-  second_reader: null
+  second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_optim.py
