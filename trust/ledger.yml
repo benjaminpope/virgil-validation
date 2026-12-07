@@ -859,3 +859,39 @@
     - tests/test_tails.py::test_importance_sampling_of_both_simulators_agrees_to_five_sigma
     - tests/test_tails.py::test_the_version_2_excess_is_a_fluctuation_of_its_sample
   status: open
+
+# VR-1 package V01 (known reds of the first look, vv main 0c4ce1d6 / 0179079). K-ids are new; no entry here is a virgil ruling, so no issue goes to the 0.4.3 coordinator.
+- id: K1
+  title: "The Toeplitz-against-direct guard tests asserted the engine label 'direct' for a request that vv's own bridge has named 'auto' since d1d3b1b6 (reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s; the loss and gradient comparison itself passes)"
+  objects: [virgil_bridge.alma]
+  ruling: crosscheck
+  kind: "stale expected value in our own tests (vv d1d3b1b6, 2026-11-25, changed build_problem's chi2_info for the default request from engine='direct' to engine='auto', because virgil's use.term(chi2='auto') may run the dirty-beam form at fit, and updated the docs, scripts/dsharp_fit.py and result.json but not these two tests). The compared quantity is unchanged: term.chi2_and_log_norm and residuals_and_log_norm are the direct engine whatever the request, so the loss and gradient to 1e-10 against the Toeplitz term still tests what its docstring says. The fix changes two expected strings, 'direct' to 'auto', in tests/test_alma_chi2_toeplitz.py; no tolerance moves"
+  referee: "the code (virgil_bridge.alma.build_problem, line of the else branch of the chi2 choice) and the commit message of d1d3b1b6; virgil's RadioData.term docstring (chi2 'auto' is resolved at fit, not at construction)"
+  evidence:
+    - tests/test_alma_chi2_toeplitz.py::test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gradient
+    - tests/test_alma_chi2_toeplitz.py::test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compare_notes_show_them
+  decision: "ruled by the V01 worker with a reproduction at PIN; second reader: VR-1 coordinator (N3 rows in trust/releases/VR-1/prefreeze_changes.yml); Ben accepts by merging (N15)"
+  status: fixed
+
+- id: K2
+  title: "31 checks of alma_optim, the device CG and the DSHARP driver need virgil.newton_cg, which is not in virgil v0.4.2 (TAG 1ef68e71): ModuleNotFoundError at TAG, pass at PIN"
+  objects: [virgil_bridge.alma_optim, virgil.newton_cg]
+  ruling: crosscheck
+  kind: "our tests assume a virgil newer than the release tag (virgil.newton_cg, virgil#812 and #813, is main-only and is in PIN c24a2026). Not a disagreement with virgil: a check that cannot run on TAG. Each is guarded by tests/_newton_cg_guard.needs_newton_cg and listed in trust/expected_skips.yml under not-in-TAG with the message 'virgil.newton_cg' (N10: a skip is not a pass; the record shows them as not in 0.4.2, and the PIN run supplies their rows, Q1). The test bodies and their tolerances are unchanged"
+  referee: "the import error of the TAG run 47889085500 (No module named 'virgil.newton_cg', src/virgil_bridge/alma_optim.py:312/474, tests/test_alma_cg_device.py:94) and the same tests passing in the PIN run 47889107394"
+  evidence:
+    - tests/test_alma_cg_device.py::test_the_device_cg_follows_a_changed_weight
+    - tests/test_alma_optim_certify.py::test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver
+    - tests/test_dsharp_fit.py::test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next
+  decision: "ruled by the V01 worker; second reader: VR-1 coordinator; Ben accepts by merging (N15). The deflaked joint-slice budget test (PR #357) is not touched by this entry"
+  status: documented
+
+- id: K3
+  title: "tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil is red at TAG: the node virgil.newton_cg names src/virgil/newton_cg.py, which v0.4.2 does not have (TAG run 47889085500; green at PIN)"
+  objects: [virgil.newton_cg]
+  ruling: crosscheck
+  kind: "the graph is ours and N12 allows a node that exists at PIN only; the test does not know that. Left red, not edited: whether to exempt a PIN-only node (a criterion change) or to state per node where it exists is the graph work of V10, which owns the edge from virgil_bridge.alma_optim to virgil.newton_cg. Until then the TAG run shows this one red and the PIN run shows green"
+  referee: "the test's own failure message (missing: [('virgil.newton_cg', 'src/virgil/newton_cg.py')]) and the v0.4.2 file list"
+  evidence: [tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil]
+  decision: "stays red by the V01 worker's choice, for V10 to resolve; Ben may rule otherwise"
+  status: open

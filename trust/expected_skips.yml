@@ -65,3 +65,127 @@
   category: package-unavailable-on-runner
   reason: needs Python ≥ 3.12 (sys.monitoring); release runners are 3.12
   message: sys.monitoring needs Python 3.12
+- test: tests/test_alma_cg_device.py::test_the_device_cg_matches_the_numpy_cg[*]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_device_cg_reports_a_missed_tolerance
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_forcing_term_is_loose_early_and_floored_late
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_iterations
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_old_cg_device_option_is_still_accepted
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_a_fixed_tolerance_run_follows_the_host_polish_step_for_step
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_virgils_certificate_agrees_with_the_host_newton_decrement
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_virgil_speed_ups_reach_the_same_map_and_certify[*]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_quadratic_line_search_spends_a_value_and_gradient_call_only_per_refresh[*]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_meter_counts_the_solvers_products_and_snapshots
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_float32_cg_needs_a_low_precision_product
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_non_positive_curvature_fails_the_solve_on_both_paths
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_the_device_cg_follows_a_changed_weight
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_cg_device.py::test_joint_slices_share_one_compile_and_one_forcing_history
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_the_second_order_methods_certify_on_the_toy[newton_cg]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_the_second_order_methods_certify_on_the_toy[lbfgsb_newton]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_a_step_cap_is_a_failed_run
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_a_two_phase_method_alternates_with_the_nuisance_step_in_a_joint_run
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_the_joint_objective_fits_its_gain_and_certifies_the_nuisance_block
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_a_run_certifies_and_the_rebuilt_fit_result_gives_the_same_kkt_w
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_the_production_hook_runs_c1_to_c6_with_the_signature_dsharp_fit_calls
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_a_slow_nuisance_step_still_ends_the_joint_run_inside_the_budget[*]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver[*]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_the_free_nuisance_bounds_are_flat_per_value_and_every_joint_method_runs
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_tier_b_reference_run_score_and_summary_run_end_to_end_with_gains_and_offsets_free
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_tier_b_reference_splits_per_family_resumes_and_combines
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_tier_a_reference_stores_the_evaluators_verdict_and_a_certified_family_is_not_polished_again
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_a_killed_tier_b_polish_keeps_its_finished_stages
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_alma_optim_certify.py::test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_faster_than_the_plain_step
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_dsharp_fit.py::test_a_rung_runs_through_the_driver_with_g2s_optimisers_and_certifies_on_a_tiny_problem[*]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg
+- test: tests/test_dsharp_fit.py::test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN
+  message: virgil.newton_cg

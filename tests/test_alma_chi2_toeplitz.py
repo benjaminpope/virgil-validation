@@ -60,7 +60,7 @@ def test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gra
     lam = va.lam_r(len(data.u))
     direct = va.build_problem(data, "R", lam=lam, npix=NPIX, use=use, mask=mask)
     toep = va.build_problem(data, "R", lam=lam, npix=NPIX, use=use, mask=mask, chi2="toeplitz")
-    assert direct.chi2_info == dict(engine="direct")
+    assert direct.chi2_info["engine"] == "auto"  # the default request is named "auto" since vv d1d3b1b6; the term's own chi2_and_log_norm is the direct engine either way
     ci = toep.chi2_info
     assert ci["engine"] == "toeplitz" and ci["precompute_s"] > 0 and ci["arrays_gb"] > 0 and ci["offsets"] == "spread" and ci["max_offset_mas"] == va.TOEPLITZ_OFFSET_BOUND_MAS
     assert toep.offset_bound_mas == va.TOEPLITZ_OFFSET_BOUND_MAS  # the prior box is the precompute's
@@ -112,7 +112,7 @@ def test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compar
     d = tmp_path / "d"
     _call("fit", "--config", "R", "--data", syn7, "--out", d, "--npix", NPIX, "--max-steps", 5, "--no-dirty")
     rd = json.loads((d / "result.json").read_text())
-    assert rd["chi2_engine"] == "direct" and rd["toeplitz_precompute_s"] is None and rd["args"]["chi2"] == "direct"
+    assert rd["chi2_engine"] == "auto" and rd["toeplitz_precompute_s"] is None and rd["args"]["chi2"] == "direct"
     assert r["args"]["offset_bound_mas"] == va.TOEPLITZ_OFFSET_BOUND_MAS and r["offset_bound"]["bound_mas"] == va.TOEPLITZ_OFFSET_BOUND_MAS
     _call("report", "--data", syn7, "--out", out, "--no-dirty")  # recomputes the report with the direct scorer, keeps the engine and the fitted box
     rr = json.loads((out / "result.json").read_text())
