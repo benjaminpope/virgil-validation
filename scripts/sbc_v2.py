@@ -548,13 +548,16 @@ def analyse(by_regime, s):
                             "not_met": sorted(k for k, v in prec.items() if not v["met"])}
         out["precision"]["all_met"] = bool(prec and not out["precision"]["not_met"] and len(prec) == out["precision"]["expected"])
     precise = out["precision"]["all_met"] if "precision" in s else True  # the registered file alone has no targets
-    out["pass"] = bool(pv and not out["rejected"] and complete and healthy and precise)
+    # a rank test that returns no finite p-value is not a pass (Holm would leave a NaN unrejected), and not a rerun-able gap
+    expected_tests = len(s["regimes"]) * len(s["quantities"]) * len(s["rank_tests"])
+    pvalues_ok = bool(pv) and all(np.isfinite(v) for v in pv.values()) and (not complete or len(pv) == expected_tests)
+    out["pass"] = bool(pvalues_ok and not out["rejected"] and complete and healthy and precise)
     # fail: a rejection or an unhealthy regime; inconclusive: nothing rejected but the margins are not shown
     # "incomplete" is not a registered verdict: a run cut short (a regime under its count, or missing) is not a result,
     # so it must not be read as the final "inconclusive" (published, no rerun)
-    out["outcome"] = ("pass" if out["pass"] else "fail" if (out["rejected"] or not healthy)
+    out["outcome"] = ("pass" if out["pass"] else "fail" if (out["rejected"] or not healthy or not pvalues_ok)
                       else "incomplete" if not complete else "inconclusive")
-    out["signals"] = out["rejected"] + [f"unhealthy:{r}" for r, e in out["regimes"].items() if not e["health"]["pass"]] \
+    out["signals"] = out["rejected"] + ([] if pvalues_ok else ["pvalues:non-finite-or-missing"]) + [f"unhealthy:{r}" for r, e in out["regimes"].items() if not e["health"]["pass"]] \
         + [f"incomplete:{r}" for r in s["regimes"] if r not in out["regimes"] or not out["regimes"][r]["enough"]] \
         + ([f"margin:{k}" for k in out["precision"]["not_met"]] if "precision" in s else [])
     return out
