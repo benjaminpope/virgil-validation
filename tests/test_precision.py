@@ -105,6 +105,8 @@ def test_normal_intervals_off_centre_and_non_gaussian():
     assert all(np.isnan(P.sd_ci(2.0, 0.5, 100, 0.05))) and all(np.isnan(P.sd_ci(2.0, float("nan"), 100, 0.05)))
     assert P.sd_ci(5.0, 1.0 - 2e-16, 100, 0.05) == (5.0, 5.0)  # two-point sample: roundoff below 1 is clamped
     assert P.inside((0.1, 0.4), 0.0, 0.5) and not P.inside((0.1, 0.6), 0.0, 0.5)
+    # the size of the test: with the true mean on the margin the power cannot exceed alpha
+    assert P.power_mean_equivalence(400, 0.2, 0.2, 0.05) <= 0.05
     # the one-sided exact limit at margin 1 admits every k, including k = n
     assert P.max_failures_below(50, 1.0, 0.05) == 50 and P.power_upper_below(50, 1.0, 0.3, 0.05) == pytest.approx(1.0)
     # the power of an interval-inside test, off centre, is the binomial probability of the accepting counts

@@ -79,9 +79,8 @@ def virgil_tree_sha256():
 
     base = pathlib.Path(virgil.__file__).resolve().parent
     h = hashlib.sha256()
-    for f in sorted(base.rglob("*.py")):
-        h.update(f.relative_to(base).as_posix().encode() + b"\0")
-        h.update(f.read_bytes())
+    for f in sorted(base.rglob("*.py"), key=lambda f: f.relative_to(base).as_posix()):  # git ls-tree order, as V08a
+        h.update(f.relative_to(base).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
     return h.hexdigest()
 
 
@@ -99,9 +98,11 @@ def git_criteria_commit(path):
     are the record, and ``aggregate`` (in a checkout) verifies them against the committed files."""
     import subprocess
 
-    if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--git-dir"], capture_output=True).returncode:
+    top = subprocess.run(["git", "-C", str(pathlib.Path(path).resolve().parent), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if top.returncode:
         return None
-    return prereg.criteria_commit(path, root=ROOT)
+    return prereg.criteria_commit(path, root=pathlib.Path(top.stdout.strip()))  # the repository the file is in
 
 
 def provenance():
@@ -110,8 +111,13 @@ def provenance():
     import subprocess
 
     lock_name, lock_sha = lock_hash()
-    git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout.strip()
-    return {"vv_commit": git("rev-parse", "HEAD"), "vv_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+    git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
+    head, status = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
+    in_git = head.returncode == 0 and status.returncode == 0
+    # fail closed: a checkout is clean only if git says so (untracked files under the code directories count);
+    # a git-archive snapshot is unknown (None), and the readout checks it against the freeze manifest
+    return {"vv_commit": head.stdout.strip() if head.returncode == 0 else None,
+            "vv_dirty": (bool(status.stdout.strip()) if in_git else None),
             "criteria_commit": git_criteria_commit(CRITERIA_FILE),
             "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
             "criteria_sha256": file_sha256(CRITERIA_FILE), "precision_criteria_sha256": file_sha256(PRECISION_FILE),
@@ -175,9 +181,7 @@ def virgil_dirty():
         site = pathlib.Path(str(metadata.distribution("virgil-astro").locate_file(""))).resolve()
         if site not in tree.parents:
             return True
-    if "dirty" in src:
-        return src["dirty"] is not False  # None (git failed) is dirty
-    return not url  # an installer-recorded VCS install is clean; anything else is unknown
+    return not (src.get("dirty") is False and bool(src.get("commit")) and bool(url))  # None (git failed) is dirty
 
 
 def virgil_commit():
@@ -455,11 +459,14 @@ def aggregate(args):
     if len(set(seeds)) != len(seeds):
         raise SystemExit(f"{len(seeds) - len(set(seeds))} draws repeat a seed: each must be counted once")
     print(f"{len(files)} task files ({partial} incomplete), {len(seeds)} draws", file=sys.stderr)
-    summary = {"version": 2, "virgil_dirty": any(r.get("virgil_dirty", True) for r in runs), "virgil_commit": commits.pop(),
+    summary = {"version": 2, "virgil_dirty": any(r.get("virgil_dirty") is not False for r in runs), "virgil_commit": commits.pop(),
                "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
                "precision_criteria_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
                **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "seed_base": runs[0]["seed_base"],
-               "vv_commit": runs[0]["vv_commit"], "vv_dirty": runs[0]["vv_dirty"],
+               # what produced the draws (None for a git-archive snapshot: unknown, checked against the freeze manifest by
+               # the readout); the aggregating checkout is recorded apart, and fails closed
+               "vv_commit": runs[0]["vv_commit"], "vv_dirty": any(r["vv_dirty"] is True for r in runs),
+               "aggregate_vv_commit": prov["vv_commit"], "aggregate_vv_dirty": prov["vv_dirty"] is not False,
                "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s,
                "precision_criteria": p, **analyse(cells, s, p)}
     summary["task_ids"] = {c: sorted(r["task"] for r in runs if r["cell"] == c) for c in cells}

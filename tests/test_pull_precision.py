@@ -13,6 +13,7 @@ import pathlib
 import numpy as np
 import pytest
 
+from crosscheck import precision as P
 from crosscheck.preregistration import criteria_commit
 from evidence.plugin import stamp_campaign
 
@@ -38,7 +39,8 @@ def check_summary(s, freeze_sha=None):
     assert isinstance(s["seed_base"], int) and 0 <= s["seed_base"] < 16**8
     if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
         assert s["seed_base"] == pc.campaign_seed_base(freeze_sha)
-    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s and len(s["vv_commit"]) == 40
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s 
+    assert s["vv_dirty"] is False and s["aggregate_vv_dirty"] is False  # run code and aggregating checkout were clean
     assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
     n_tasks = PRE["counts"]["tasks_per_cell"]
     assert s["tasks"] == n_tasks * len(S["cells"]) and all(t == list(range(n_tasks)) for t in s["task_ids"].values()), \
@@ -49,12 +51,17 @@ def check_summary(s, freeze_sha=None):
     # recompute from the per-parameter intervals; do not trust the stored verdict
     assert set(p["cells"]) == set(S["cells"])
     m, (slo, shi) = p["mean_margin"], p["sd_interval"]
+    alpha = p["alpha"]
     for cell, e in p["cells"].items():
-        assert e["gates_ok"] and e["finite"] >= PRE["counts"]["min_draws_per_cell"], cell
+        n = e["finite"]
+        assert n >= PRE["counts"]["min_draws_per_cell"], cell
+        assert s["cells"][cell]["nonfinite_fraction"] <= PRE["fit_failures"]["max_nonfinite_fraction"], cell  # not the stored flag
         assert set(e["params"]) == set(pc.param_names(cell)), cell
-        for name, v in e["params"].items():
-            assert pc.interval_verdict(v["bias_ci"], -m, m) == "equivalent", (cell, name, "bias")
-            assert pc.interval_verdict(v["width_ci"], slo, shi) == "equivalent", (cell, name, "width")
+        for name, v in e["params"].items():  # recomputed from the stored moments, not from the stored intervals
+            mci, sci = P.mean_ci(v["bias"], v["width"], n, alpha), P.sd_ci(v["width"], v["kurtosis"], n, alpha)
+            assert v["bias_ci"] == pytest.approx(list(mci)) and v["width_ci"] == pytest.approx(list(sci)), (cell, name)
+            assert pc.interval_verdict(mci, -m, m) == "equivalent", (cell, name, "bias")
+            assert pc.interval_verdict(sci, slo, shi) == "equivalent", (cell, name, "width")
     assert p["verdict"] == "equivalent", p["counts"]
 
 
@@ -312,3 +319,32 @@ def test_an_unknown_virgil_commit_is_recorded_as_null_not_a_crash(tmp_path, monk
     assert s["virgil_commit"] is None and len(s["virgil_tree_sha256"]) == 64
     with pytest.raises(AssertionError):  # such a summary cannot pass the tier C rule
         check_summary(s)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_virgil_tree_digest_recipe_is_git_ls_tree_order_with_delimiters(tmp_path, monkeypatch):
+    """Same recipe as the other VR-1 campaign scripts: relative POSIX paths sorted as git ls-tree sorts them, each as
+    path NUL bytes NUL (so foo.py precedes foo/__init__.py, which Path ordering would reverse)."""
+    import sys
+    import types
+
+    pkg = tmp_path / "fakevirgil"
+    (pkg / "foo").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("a")
+    (pkg / "foo.py").write_text("b")
+    (pkg / "foo" / "__init__.py").write_text("c")
+    mod = types.ModuleType("virgil")
+    mod.__file__ = str(pkg / "__init__.py")
+    monkeypatch.setitem(sys.modules, "virgil", mod)
+    expected = hashlib.sha256(b"__init__.py\0a\0foo.py\0b\0foo/__init__.py\0c\0").hexdigest()
+    assert pc.virgil_tree_sha256() == expected
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_an_unknown_or_dirty_virgil_record_is_dirty(monkeypatch):
+    import evidence.meta as meta
+
+    for src in ({"commit": "a" * 40, "url": "https://x", "dirty": None}, {"commit": None, "url": None, "dirty": False},
+                {"commit": "a" * 40, "url": None, "dirty": False}):
+        monkeypatch.setattr(meta, "virgil_source", lambda src=src: src)
+        assert pc.virgil_dirty() is True
