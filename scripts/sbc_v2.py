@@ -616,6 +616,8 @@ def aggregate(args):
             problems.append(f"{name}: seeds are not those of seed_base {sb}")
         if not _hex64(r.get("virgil_tree_sha256")):
             problems.append(f"{name}: no virgil tree digest")
+        if not _hex64(r.get("env_hash")):
+            problems.append(f"{name}: no environment hash (env_hash)")
         if r.get("virgil_dirty") is not False:
             problems.append(f"{name}: virgil_dirty is {r.get('virgil_dirty')!r}, not false")
         if any(r.get(k) is None for k in PROVENANCE_KEYS):
@@ -634,7 +636,8 @@ def aggregate(args):
                "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
                "addendum_file": ADDENDUM_FILE.relative_to(ROOT).as_posix(),
                "precision_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
-               **prov, "virgil_tree_sha256": runs[0].get("virgil_tree_sha256"), "seed_base": runs[0].get("seed_base"),
+               **prov, "virgil_tree_sha256": runs[0].get("virgil_tree_sha256"),
+               "env_hash": runs[0].get("env_hash"), "seed_base": runs[0].get("seed_base"),
                # what produced the draws (None for a git-archive snapshot: unknown, checked by the readout); the
                # aggregating checkout is recorded apart, and fails closed
                "vv_commit": runs[0].get("vv_commit"), "vv_dirty": any(r.get("vv_dirty") is not False for r in runs),

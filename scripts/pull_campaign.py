@@ -462,7 +462,8 @@ def aggregate(args):
     summary = {"version": 2, "virgil_dirty": any(r.get("virgil_dirty") is not False for r in runs), "virgil_commit": commits.pop(),
                "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
                "precision_criteria_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
-               **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "seed_base": runs[0]["seed_base"],
+               **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"],
+               "env_hash": runs[0].get("env_hash"), "seed_base": runs[0]["seed_base"],
                # what produced the draws (None for a git-archive snapshot: unknown, checked against the freeze manifest by
                # the readout); the aggregating checkout is recorded apart, and fails closed
                "vv_commit": runs[0]["vv_commit"], "vv_dirty": any(r["vv_dirty"] is True for r in runs),

@@ -44,7 +44,7 @@ def check_summary(s, freeze_sha=None):
     assert isinstance(s["seed_base"], int) and not isinstance(s["seed_base"], bool) and 0 <= s["seed_base"] < 16**8
     if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
         assert s["seed_base"] == sbc.campaign_seed_base(freeze_sha)
-    assert len(s["virgil_tree_sha256"]) == 64 and "env_hash" in s and "lock_file_hash" in s
+    assert len(s["virgil_tree_sha256"]) == 64 and len(s["env_hash"]) == 64 and "lock_file_hash" in s
     assert s["vv_dirty"] is False and s["aggregate_vv_dirty"] is False  # the run code and the aggregating checkout were clean
     assert s["provenance_ok"] is True and not s["provenance_problems"]
     assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
@@ -250,7 +250,7 @@ def test_runs_without_provenance_aggregate_but_cannot_pass(tmp_path, monkeypatch
     """Fail closed: a task that records no seed base, tree digest or addendum commit is still counted and reported,
     as a summary with ``provenance_ok`` false and the outcome ``invalid``."""
     s = synthetic_summary(tmp_path, monkeypatch, capsys,
-                          strip=("seed_base", "virgil_tree_sha256", "addendum_criteria_commit", "precision_criteria_commit",
+                          strip=("seed_base", "env_hash", "virgil_tree_sha256", "addendum_criteria_commit", "precision_criteria_commit",
                                  "addendum_criteria_sha256", "precision_criteria_sha256"))
     assert not s["provenance_ok"] and s["outcome"] == "invalid" and not s["pass"] and s["provenance_problems"]
     with pytest.raises(AssertionError):
