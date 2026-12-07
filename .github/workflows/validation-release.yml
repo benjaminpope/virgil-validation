@@ -75,7 +75,7 @@ jobs:
           .venv/bin/python -m pytest --continue-on-collection-errors --collect-only -q --shard-manifest manifest.json > collect.log 2>&1 || true
           sed -nE 's/^_+ ERROR collecting (.*) _+$/\1/p' collect.log | sort -u > collection_errors.txt
           tail -n 3 collect.log
-          [ -s manifest.json ]
+          .venv/bin/python -c "import json; ids = json.load(open('manifest.json'))['ids']; assert ids, 'manifest has no ids'; print(len(ids), 'ids')"
       - uses: actions/upload-artifact@v4
         with:
           name: manifest-${{ matrix.ref }}
@@ -198,6 +198,10 @@ jobs:
           virgil_ref: ${{ needs.plan.outputs.tag }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
       - name: tests
+        env:
+          VV_REQUIRE_VLTI: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+          PYTHONUNBUFFERED: "1"
         run: |
           rc=0
           set -o pipefail

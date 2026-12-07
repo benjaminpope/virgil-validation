@@ -203,11 +203,12 @@ jobs:
           read -r -a test_files <<< "$TESTS"
           rc=0
           .venv/bin/python -m pytest "${test_files[@]}" "${args[@]}" --collect-only -q --shard-manifest manifest.json > collect.log 2>&1 || rc=$?
-          # with --continue-on-collection-errors pytest exits 2 after writing the manifest: the modules that failed are listed
+          # with --continue-on-collection-errors pytest exits 1 or 2 after writing the manifest: the modules that failed are listed
           # by `collect` from the shards; any other failure, or no manifest, is fatal
-          if [ "$rc" -ne 0 ] && { [ -z "$CONT" ] || [ "$rc" -ne 2 ] || [ ! -s manifest.json ]; }; then tail -n 40 collect.log; exit 1; fi
+          if [ "$rc" -ne 0 ] && { [ -z "$CONT" ] || [ ! -s manifest.json ]; }; then tail -n 40 collect.log; exit 1; fi
           tail -n 3 collect.log
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: shard-manifest-${{ github.event_name }}-${{ github.run_id }}
           path: |

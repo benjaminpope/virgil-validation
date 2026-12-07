@@ -253,3 +253,24 @@ def test_vv_shard_is_restored_after_a_sharded_run(runs):
             " '--collect-only']); print('VV_SHARD=' + repr(os.environ.get('VV_SHARD')))")
     out = subprocess.run([sys.executable, "-c", code], cwd=d, env=env, capture_output=True, text=True).stdout
     assert "VV_SHARD=''" in out
+
+
+def test_a_shard_that_wrote_nothing_is_not_merged_silently(runs, tmp_path, capsys):
+    empty = tmp_path / "empty.jsonl"  # a header and no record: a shard that crashed, or owned nothing
+    empty.write_text(json.dumps(_records(runs / "s2.jsonl")[0]) + "\n")
+    assert _merge(runs, tmp_path, runs / "s1.jsonl", empty) == 1
+    err = capsys.readouterr().err
+    assert "shards without records" in err
+
+
+@pytest.mark.parametrize("path", ["tests/test_data.json", "tests/fixtures/test_x.py", "tests/test_a b.py", "tests/test_x.txt"])
+def test_the_fast_lane_takes_only_plain_new_test_modules(path):
+    assert ci_lane.lane([("A", path)]) == ("full", [])
+
+
+@pytest.mark.parametrize("text", ["files: [1, 2]\n", "files:\n  a.py: -1\n", "files:\n  a.py: .nan\n", "files:\n  a.py: x\n"])
+def test_a_malformed_durations_table_is_a_usage_error(tmp_path, text):
+    table = tmp_path / "t.yml"
+    table.write_text(text)
+    with pytest.raises(ValueError):
+        shardmod.load_durations(table)

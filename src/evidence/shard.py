@@ -21,6 +21,7 @@ the header.
 """
 
 import json
+import math
 import os
 import pathlib
 
@@ -48,7 +49,18 @@ def load_durations(path=TABLE):
     """``{test file: seconds}`` from ``trust/shards.yml`` (``files:`` maps a path relative to the repository root to
     seconds)."""
     data = yaml.safe_load(pathlib.Path(path).read_text()) or {}
-    return {str(name): float(seconds) for name, seconds in (data.get("files") or {}).items()}
+    files = data.get("files") if isinstance(data, dict) else None
+    if files is None:
+        files = {}
+    if not isinstance(files, dict):
+        raise ValueError(f"{path}: `files:` must map test files to seconds")
+    out = {}
+    for name, seconds in files.items():
+        value = float(seconds)  # ValueError / TypeError on a non-number
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"{path}: {name}: duration {seconds!r} is not a finite non-negative number")
+        out[str(name)] = value
+    return out
 
 
 def pack(durations, n):
@@ -98,7 +110,7 @@ def pytest_configure(config):
         k, n = parse_shard(spec)
         table = config.getoption("--shard-table") or TABLE
         plan = pack(load_durations(table), n)
-    except (ValueError, OSError, yaml.YAMLError) as e:
+    except (ValueError, TypeError, OSError, yaml.YAMLError) as e:
         raise pytest.UsageError(str(e)) from None
     config.stash[_PLAN] = {"k": k, "n": n, "plan": plan}
     config.stash[_PREVIOUS] = os.environ.get("VV_SHARD")
@@ -106,6 +118,7 @@ def pytest_configure(config):
 
 
 def pytest_unconfigure(config):
+    _config_ref.clear()
     if _PREVIOUS in config.stash:  # leave the environment as found (in-process runs, child processes)
         previous = config.stash[_PREVIOUS]
         if previous is None:

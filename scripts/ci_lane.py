@@ -5,13 +5,14 @@
 
 The fast lane is for a pull request whose changed files are all new ``tests/test_*.py`` files (free under N3). Existing
 tests read files all over the repository (``docs/``, ``oidb/``, ``scripts/``), most off the protected surface, so any
-other change takes the full lane. The fast lane runs those new test files and the trust tests (``tests/test_trust_*.py``),
-not the suite. Anything else (a modified or deleted file, a new ``conftest.py``, a new doc or data file) takes the full lane. A pull request that changes no file takes the full lane.
+other change takes the full lane. The fast lane runs those new test files and the trust tests (``tests/test_trust_*.py``)
+and three repository-wide static guards (independence, private ids, roots registry), not the suite. Anything else (a modified or deleted file, a new ``conftest.py``, a new doc or data file) takes the full lane. A pull request that changes no file takes the full lane.
 
 Git and the standard library only, plus freeze_diff's own imports (PyYAML).
 """
 
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -19,6 +20,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import freeze_diff  # noqa: E402
 
 TRUST_TESTS = "tests/test_trust_*.py"
+# repository-wide static guards that read files a fast-lane PR does not touch
+GUARD_TESTS = ("tests/test_independence.py", "tests/test_no_private_ids.py", "tests/test_roots_registry.py")
 
 
 def changed(base, head):
@@ -36,7 +39,7 @@ def lane(files):
     for status, path in files:
         if status != "A" or path.rsplit("/", 1)[-1] in freeze_diff.CONFIG_FILES or path in freeze_diff.ROOT_CONFIG:
             return "full", []
-        if not (freeze_diff.is_test_file(path) and path.endswith(".py")):
+        if not re.fullmatch(r"tests/test_[A-Za-z0-9_]+\.py", path):
             # existing tests read docs/, oidb/, scripts/ and more, none on the surface: only new tests are safe to run alone
             return "full", []
         new_tests.append(path)
@@ -44,7 +47,8 @@ def lane(files):
 
 
 def trust_tests(root="."):
-    return sorted(p.as_posix() for p in pathlib.Path(root).glob(TRUST_TESTS))
+    found = [p.as_posix() for p in pathlib.Path(root).glob(TRUST_TESTS)]
+    return sorted(found + [g for g in GUARD_TESTS if (pathlib.Path(root) / g).is_file()])
 
 
 def main(argv):

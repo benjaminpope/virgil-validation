@@ -88,6 +88,24 @@ def check(parts, manifest_ids):
             if label is not None and label in labels:
                 problems.append(f"shard {label} appears in both {labels[label]} and {name}")
             labels.setdefault(label, name)
+    # 2b. every shard of the run is present: labels K/N for one N cover 1..N, and an input with no label is a shard that
+    # wrote no record (it crashed, or owned nothing), which a merge cannot tell from a lost one
+    parsed = set()
+    for label in labels:
+        try:
+            k, n = (int(x) for x in str(label).split("/"))
+            parsed.add((k, n))
+        except ValueError:
+            pass
+    ns = {n for _, n in parsed}
+    if len(parts) > 1 or parsed:
+        if len(ns) != 1:
+            problems.append(f"shard labels do not name one run of N shards: {sorted(map(str, labels))}")
+        else:
+            (n,) = ns
+            absent = sorted(set(range(1, n + 1)) - {k for k, _ in parsed})
+            if absent or len(parts) != n:
+                problems.append(f"{len(parts)} inputs for a run of {n} shards; shards without records: {absent}")
     # 3. a test id in two inputs
     owner = {}
     for name, _, records, _ in parts:
