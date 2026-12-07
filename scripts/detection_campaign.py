@@ -59,6 +59,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import crosscheck.preregistration as prereg  # noqa: E402
+from evidence import fields  # noqa: E402
 
 UTS4 = np.array([[-9.925, -20.335], [14.887, 30.502], [44.915, 66.183], [103.306, 43.999]])
 OBS = dict(hour_angles_h=np.linspace(-3, 3, 5), wavelengths=np.linspace(1.5e-6, 2.4e-6, 4), dec_deg=-50.0,
@@ -88,24 +89,25 @@ def criteria_sha256(path=CRITERIA_FILE):
 LOCK_FILES = ("uv.lock", "requirements-vr1.txt")  # the lock of package V12; none is committed yet
 
 
-def lock_hash():
-    """SHA-256 of the dependency lock file (None while the repository has none)."""
+def virgil_tree_sha256():
+    """N1: SHA-256 over the ``.py`` files of the virgil package this process imported, by the one recipe of
+    ``evidence.fields.tree_digest`` (path, length, bytes per file) that V04 also records, so every campaign and the
+    pytest header agree. Recorded and compared between tasks, tied to no expected value here: the readout (V11)
+    compares it with TAG. ``virgil_commit`` is recorded when known and null otherwise."""
+    return fields.tree_digest(fields.virgil_package_dir())
+
+
+def env_hash():
+    """The installed-environment hash of ``evidence.fields.lock_hash`` (the V04 meaning of "lock hash")."""
+    return fields.lock_hash()
+
+
+def lock_file_hash():
+    """SHA-256 of the committed lock file, or None while the repository has none (V12 adds one)."""
     for name in LOCK_FILES:
         if (ROOT / name).is_file():
-            return hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+            return criteria_sha256(ROOT / name)
     return None
-
-
-def virgil_tree_sha256():
-    """SHA-256 over the ``.py`` files of the virgil package actually imported: each file's path relative to the
-    package and its bytes, in sorted order."""
-    import virgil
-
-    base = pathlib.Path(virgil.__file__).resolve().parent
-    h = hashlib.sha256()
-    for f in sorted(base.rglob("*.py"), key=lambda f: f.relative_to(base).as_posix()):  # git ls-tree order
-        h.update(f.relative_to(base).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-    return h.hexdigest()
 
 
 def in_git_checkout():
@@ -126,7 +128,7 @@ def provenance(seed_base):
     ``virgil_dirty`` is true unless the installer's record says the checkout is clean."""
     return {"criteria_commit": run_criteria_commit(), "criteria_sha256": criteria_sha256(),
             "virgil_tree_sha256": virgil_tree_sha256(), "virgil_dirty": virgil_dirty(), "seed_base": int(seed_base),
-            "lock_hash": lock_hash()}
+            "env_hash": env_hash(), "lock_file_hash": lock_file_hash()}
 
 
 def design_hash():
@@ -593,7 +595,7 @@ def aggregate(args):
     if named and prereg.require_same_commit(named) != crit_commit:
         raise SystemExit(f"criteria changed since the runs: they used criteria commit "
                          f"{prereg.require_same_commit(named)}, this checkout has {crit_commit}: rerun")
-    for field in ("virgil_tree_sha256", "seed_base", "lock_hash", "criteria_commit"):
+    for field in ("virgil_tree_sha256", "seed_base", "env_hash", "lock_file_hash", "criteria_commit"):
         if len({json.dumps(r.get(field)) for r in records}) != 1:
             raise SystemExit(f"the runs disagree on {field}: {sorted({json.dumps(r.get(field)) for r in records})}")
     if records[0].get("virgil_tree_sha256") is None:
@@ -604,7 +606,8 @@ def aggregate(args):
     out = {"version": 3, "virgil_dirty": any(r.get("virgil_dirty") is not False for r in records),
            "virgil_commit": commits.pop(), "virgil_tree_sha256": records[0]["virgil_tree_sha256"],
            "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(), "criteria_commit": crit_commit,
-           "criteria_sha256": criteria_sha256(), "seed_base": records[0]["seed_base"], "lock_hash": records[0]["lock_hash"],
+           "criteria_sha256": criteria_sha256(), "seed_base": records[0]["seed_base"], "env_hash": records[0]["env_hash"],
+           "lock_file_hash": records[0]["lock_file_hash"],
            "design_hash": design_hash(), "primary": {}, "pvalues": {}, "must_hold": {}, "reported": {}}
     null, inj = rows[("null", None, None)], rows[("inject", None, None)]
     mc = None
