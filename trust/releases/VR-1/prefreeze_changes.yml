@@ -351,9 +351,9 @@
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: trust/expected_skips.yml
-  hunk_header: "@@ -23,0 +24,128 @@"
+  hunk_header: "@@ -23,0 +24,132 @@"
   class: skip_list_changed
   hunk_sha256: "e08bc9ade8dc76bdcf00321d00295460de733999d5e22224ef051d57effcb7fe"
-  reason: "32 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
+  reason: "33 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
