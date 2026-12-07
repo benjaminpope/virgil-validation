@@ -69,7 +69,11 @@ def check_summary(s, freeze_sha=None):
 
 
 @pytest.mark.skipif(not SUMMARY.exists(), reason="the VR-1 cold-start campaign has not run (no committed trust/campaigns/coldstart_pull.json)")
-@pytest.mark.validates("virgil.grid_fit.likelihood_grid", roots=["statistics"], tier="C")
+# What this shows: the grid start (`likelihood_grid` -> `best_grid_point`) and `fit` find the mode of virgil's OWN likelihood
+# (chi2 of the cold fit against chi2 of a fit started at the truth, both virgil's). It is self-consistency, not a comparison
+# with an independent reference, so the root is `self-consistency` and the node is `best_grid_point`; the pull flag, the only
+# comparison with the simulated truth, is a registered flag and never decides this test.
+@pytest.mark.validates("virgil.grid_fit.best_grid_point", roots=["self-consistency"], tier="C")
 def test_coldstart_campaign_failure_rates_within_bounds():
     import os
 
@@ -476,14 +480,14 @@ def test_an_unknown_or_dirty_virgil_record_is_dirty(monkeypatch):
         assert cp.virgil_dirty() is True
 
 
-@pytest.mark.validates("virgil.grid_fit.likelihood_grid", roots=["statistics"])
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
 def test_smoke_real_draw(tmp_path):
-    """One real draw of the binary cell: the cold fit finds the reference fit's mode."""
+    """One real draw of the binary cell runs end to end (a guard: one draw makes no claim about virgil)."""
     jax = pytest.importorskip("jax")
     jax.config.update("jax_enable_x64", True)
     r = cp.draw("binary_bright", 12345, tmp_path)
     assert not r["cold_failed"] and not r["ref_failed"]
-    assert cp.classify(r, S) in ("same_mode", "better", "alias", "failure")
+    assert cp.classify(r, S) in ("same_mode", "better", "alias", "failure")  # a draw that ran; its outcome is not pinned
     assert np.isfinite(r["snr"]) and len(r["pulls"]) == 3
 
 

@@ -93,4 +93,4 @@ Before any draw, design/coldstart_pull_precision.yml adds what the campaign must
 4% or 7.5% for the cells whose bounds are 1%, 2% and 5%) with the power for the counts, which rise to 1625 draws per cell
 (13 tasks of 125, 78 tasks). Calculation and rationale: design/precision_targets.md. This campaign runs BEFORE SBC v2
 (design/sbc_v2_precision.yml), whose chains start from a fit and whose low regime carries a position measurement because
-finding the mode is this campaign's question. Any signal is rerun on fresh seeds (base 30261012) before it is ruled on.
+finding the mode is this campaign's question. The registered rerun of any signal on fresh seeds (base 30261012) is withdrawn in the VR-1 port: signals are published and the summary is marked provisional (see the change log of the addendum, which also records the pull-flag margins moved to +-0.2 / [0.8, 1.2], Ben's Q2).
