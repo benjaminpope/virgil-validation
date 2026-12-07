@@ -21,6 +21,10 @@
 # was written before skip reasons were recorded, so check_skips.py reports every one of its skips as unlisted;
 # evidence written by this plugin carries the reasons.
 
+- test: tests/test_alma_optim_certify.py::test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton]
+  category: not-in-TAG
+  reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN (the adam and fista params need none)
+  message: virgil.newton_cg
 - test: tests/test_alma_cg_device.py::test_the_device_cg_matches_the_numpy_cg[*]
   category: not-in-TAG
   reason: needs virgil.newton_cg, main-only (virgil#812, #813), not in v0.4.2; runs at PIN

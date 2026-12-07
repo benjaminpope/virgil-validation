@@ -866,6 +866,7 @@
   objects: [virgil_bridge.alma]
   ruling: crosscheck
   kind: "stale expected value in our own tests (vv d1d3b1b6, 2026-11-25, changed build_problem's chi2_info for the default request from engine='direct' to engine='auto', because virgil's use.term(chi2='auto') may run the dirty-beam form at fit, and updated the docs, scripts/dsharp_fit.py and result.json but not these two tests). The compared quantity is unchanged: term.chi2_and_log_norm and residuals_and_log_norm are the direct engine whatever the request, so the loss and gradient to 1e-10 against the Toeplitz term still tests what its docstring says. The fix changes two expected strings, 'direct' to 'auto', in tests/test_alma_chi2_toeplitz.py; no tolerance moves"
+  note_cli_name: "args.chi2 == 'direct' (the CLI default, scripts/alma_imlup_maxent.py --chi2, choices va.CHI2_ENGINES) goes through _prob_for to build_problem(chi2='direct'), whose else-branch is use.term(scene, nuis, mask=..., chunk_size=...) with virgil's chi2 left at its default 'auto' (src/virgil_bridge/alma.py, the line recording dict(engine='auto', note=...)); result.json's chi2_engine is the last stage's chi2_info['engine'] (chi2_record). So the CLI/bridge name 'direct' means 'the default request, virgil resolves it at fit', and it never forced the direct engine, before or after d1d3b1b6; the old label 'direct' was the misleading one and the record now says what was requested of virgil. The record does not tell which form ran. Left as is (a bridge change is outside V01; Ben may rule that --chi2 direct should pass chi2='direct' to use.term, which would change the engine of existing fits). The production driver scripts/dsharp_fit.py is different: it passes chi2='direct' explicitly"
   referee: "the code (virgil_bridge.alma.build_problem, line of the else branch of the chi2 choice) and the commit message of d1d3b1b6; virgil's RadioData.term docstring (chi2 'auto' is resolved at fit, not at construction)"
   evidence:
     - tests/test_alma_chi2_toeplitz.py::test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gradient
@@ -874,7 +875,7 @@
   status: fixed
 
 - id: K2
-  title: "31 checks of alma_optim, the device CG and the DSHARP driver need virgil.newton_cg, which is not in virgil v0.4.2 (TAG 1ef68e71): ModuleNotFoundError at TAG, pass at PIN"
+  title: "32 guarded tests or params (the 39 failed ids at TAG, with their parameters) of alma_optim, the device CG and the DSHARP driver need virgil.newton_cg, which is not in virgil v0.4.2 (TAG 1ef68e71): ModuleNotFoundError at TAG, pass at PIN"
   objects: [virgil_bridge.alma_optim, virgil.newton_cg]
   ruling: crosscheck
   kind: "our tests assume a virgil newer than the release tag (virgil.newton_cg, virgil#812 and #813, is main-only and is in PIN c24a2026). Not a disagreement with virgil: a check that cannot run on TAG. Each is guarded by tests/_newton_cg_guard.needs_newton_cg and listed in trust/expected_skips.yml under not-in-TAG with the message 'virgil.newton_cg' (N10: a skip is not a pass; the record shows them as not in 0.4.2, and the PIN run supplies their rows, Q1). The test bodies and their tolerances are unchanged"
@@ -883,7 +884,7 @@
     - tests/test_alma_cg_device.py::test_the_device_cg_follows_a_changed_weight
     - tests/test_alma_optim_certify.py::test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver
     - tests/test_dsharp_fit.py::test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next
-  decision: "ruled by the V01 worker; second reader: VR-1 coordinator; Ben accepts by merging (N15). One further check has the same cause and is NOT guarded here, by the coordinator's instruction that PR #357 owns it: tests/test_alma_optim_certify.py::test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton] (ModuleNotFoundError: virgil.newton_cg at TAG, reproduced in the V01 TAG run; the adam and fista params pass). It stays red at TAG until a guard on that one param is added in a later change (a pytest.param(..., marks=needs_newton_cg) and one N3 row)"
+  decision: "ruled by the V01 worker; second reader: VR-1 coordinator; Ben accepts by merging (N15). The joint-slice budget test (deflaked in PR #357, merged) is guarded at its one param that needs the module: tests/test_alma_optim_certify.py::test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton] (ModuleNotFoundError at TAG in the V01 TAG run; the adam and fista params pass and run). The guard is the decorator needs_newton_cg_for(name='lbfgsb_newton') of tests/_newton_cg_guard.py, not a pytest.param mark, so that the test's parametrize call is untouched and the hunks of #357 keep their class under the freeze (VR-1 coordinator's decision, 2026-12-08, on the guard itself). The table of all 39 TAG ids and their guards is in the V01 notes (v01_guard_table.md)"
   status: documented
 
 - id: K3

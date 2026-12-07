@@ -15,4 +15,21 @@ def _has_newton_cg():
         return False
 
 
+def needs_newton_cg_for(**params):
+    """The same guard for one parameter of a parametrized test: ``@needs_newton_cg_for(name="lbfgsb_newton")`` skips the call whose keyword arguments include those values.
+    It leaves the test's own ``parametrize`` call untouched (a changed call re-classes every hunk of the file under the change freeze)."""
+    import functools
+
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            if not _has_newton_cg() and all(kwargs.get(k) == v for k, v in params.items()):
+                pytest.skip("needs virgil.newton_cg (not in virgil v0.4.2; virgil#812, virgil#813)")
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return deco
+
+
 needs_newton_cg = pytest.mark.skipif(not _has_newton_cg(), reason="needs virgil.newton_cg (not in virgil v0.4.2; virgil#812, virgil#813)")
