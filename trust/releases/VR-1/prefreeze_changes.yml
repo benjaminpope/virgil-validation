@@ -187,7 +187,7 @@
   class: skip_added
   hunk_sha256: "b83d90e6e7c633233dd6d55ac0d5c597fcf6ca1f11c1d9bb590230483e7d3cb0"
   reason: "New helper tests/_newton_cg_guard.py: the pytest skipif marker needs_newton_cg (no virgil.newton_cg in v0.4.2). Adds no assertion and changes no existing test; classed skip_added because it creates a skipif. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_cg_device.py
@@ -195,7 +195,7 @@
   class: code_changed
   hunk_sha256: "22e1b884c5e6f6cee97b74f77801ee8a339da555b394b68ff18b834b39864c11"
   reason: "The import line of needs_newton_cg (and needs_newton_cg_for in test_alma_optim_certify.py) from tests/_newton_cg_guard.py. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_cg_device.py
@@ -203,7 +203,7 @@
   class: code_changed
   hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
   reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_chi2_toeplitz.py
@@ -211,7 +211,7 @@
   class: code_changed
   hunk_sha256: "30fb204c7bba42c0038d4d27c058dcbdc3b895f70304d9133ccb2fbacc2d9cb7"
   reason: "Expected engine label 'direct' changed to 'auto' for the default request (first hunk: the full chi2_info dict is still compared, with its note; second hunk: result.json chi2_engine; args.chi2 stays 'direct', the CLI name for the default request, see ledger K1 note_cli_name), which virgil_bridge.alma has named 'auto' since vv d1d3b1b6 (docs and result.json updated then, these two tests not). Reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s before; the loss and gradient comparison (1e-10) is untouched. Criterion change after a failure under N3: the old assertion's failure stays in the record (TAG run 47889085500 and PIN run 47889107394). K1."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K1
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_chi2_toeplitz.py
@@ -219,7 +219,7 @@
   class: code_changed
   hunk_sha256: "abed5334b24fb10bdcbf3a684c92ed641e3185fc4e1894e729f2f8ec2a48634d"
   reason: "Expected engine label 'direct' changed to 'auto' for the default request (first hunk: the full chi2_info dict is still compared, with its note; second hunk: result.json chi2_engine; args.chi2 stays 'direct', the CLI name for the default request, see ledger K1 note_cli_name), which virgil_bridge.alma has named 'auto' since vv d1d3b1b6 (docs and result.json updated then, these two tests not). Reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s before; the loss and gradient comparison (1e-10) is untouched. Criterion change after a failure under N3: the old assertion's failure stays in the record (TAG run 47889085500 and PIN run 47889107394). K1."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K1
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_optim_certify.py
@@ -227,7 +227,7 @@
   class: code_changed
   hunk_sha256: "dc5e0f5579fe28a769782b133abbfac1cd3e98b44c65c1e771617a41ebe5e416"
   reason: "The import line of needs_newton_cg (and needs_newton_cg_for in test_alma_optim_certify.py) from tests/_newton_cg_guard.py. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_optim_certify.py
@@ -235,7 +235,7 @@
   class: code_changed
   hunk_sha256: "7d396a9adb9ca6e6d3b56fd3a8bb6432aecf552b4f66fec3b481a050e263ca08"
   reason: "FAST: the newton_cg and lbfgsb_newton params carry needs_newton_cg (not-in-TAG); skilling_bryan, which passes at TAG, stays unguarded. The parametrize call is unchanged and the ids are unchanged. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_optim_certify.py
@@ -243,7 +243,7 @@
   class: code_changed
   hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
   reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_optim_certify.py
@@ -251,7 +251,7 @@
   class: code_changed
   hunk_sha256: "fef47f315626c98d2367160bee7de963b6706980bd7ef91de2ae00f505c9063a"
   reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_dsharp_fit.py
@@ -259,7 +259,7 @@
   class: code_changed
   hunk_sha256: "22e1b884c5e6f6cee97b74f77801ee8a339da555b394b68ff18b834b39864c11"
   reason: "The import line of needs_newton_cg (and needs_newton_cg_for in test_alma_optim_certify.py) from tests/_newton_cg_guard.py. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_dsharp_fit.py
@@ -267,7 +267,7 @@
   class: code_changed
   hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
   reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: trust/expected_skips.yml
@@ -275,5 +275,5 @@
   class: skip_list_changed
   hunk_sha256: "e08bc9ade8dc76bdcf00321d00295460de733999d5e22224ef051d57effcb7fe"
   reason: "31 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
