@@ -653,8 +653,11 @@ def classify(base, head, repo="."):
             continue
         if st == "R":
             add(new_path, f"(renamed from {old_path})", "file_renamed", digest=_ident_digest(repo, base, head, old_path, new_path, "R"))
+        elif st == "T":
+            # a type change (file <-> symlink): a row for the change itself, and the blobs are still diffed below, so the
+            # content it replaces (deleted tests, graph lines) is judged too
+            add(new_path, "(type change)", "file_changed", digest=_ident_digest(repo, base, head, old_path, new_path, st))
         elif st != "M":
-            # a type change (file <-> symlink) replaces the content: judged as a change of the file, bound to both blobs
             add(new_path, f"(status {st})", "file_changed", digest=_ident_digest(repo, base, head, old_path, new_path, st))
             continue
         # a file moved off the surface, or a special file moved elsewhere, is still judged as what it was

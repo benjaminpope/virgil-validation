@@ -556,6 +556,8 @@ def test_the_freeze_check_is_its_own_job_so_it_cannot_skip_the_tests():
     assert "if" not in step
     # non-fatal only for a manual run: pull requests, pushes and the schedule fail on it
     assert step["continue-on-error"] == "${{ github.event_name == 'workflow_dispatch' }}"
+    assert "35179e7facb5cf572ab0ba08581a30687738457a HEAD" in step["run"]
+    assert "--list trust/releases/VR-1/prefreeze_changes.yml" in step["run"] and "--strict" in step["run"]
 
 
 def test_a_file_moved_off_the_surface_is_judged_as_what_it_was_for_its_mode(tmp_path):
@@ -575,8 +577,43 @@ def test_a_type_change_to_a_symlink_and_an_added_symlink_are_listed_not_hidden(t
     (tmp_path / "src" / "crosscheck" / "mod.py").symlink_to("/etc/hostname")
     (tmp_path / "tests" / "test_link.py").symlink_to("/etc/hostname")
     _commit(tmp_path)
-    rows = {r.file: r for r in fd.classify(base, "HEAD", str(tmp_path))}
-    assert rows["src/crosscheck/mod.py"].cls == "file_changed" and rows["tests/test_link.py"].cls == "file_changed"
+    rows = fd.classify(base, "HEAD", str(tmp_path))
+    by = {}
+    for r in rows:
+        by.setdefault(r.file, []).append(r.cls)
+    assert by["tests/test_link.py"] == ["file_changed"]
+    # the replaced file is both a listed type change and judged on the content it lost
+    assert "file_changed" in by["src/crosscheck/mod.py"] and "file_mode_changed" in by["src/crosscheck/mod.py"]
+    assert {"function_removed", "code_changed"} & set(by["src/crosscheck/mod.py"])
+
+
+def test_replacing_a_test_module_by_a_symlink_reports_the_removed_functions(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_x.py").unlink()
+    (tmp_path / "tests" / "test_x.py").symlink_to("/etc/hostname")
+    _commit(tmp_path)
+    classes = _classes(fd.classify(base, "HEAD", str(tmp_path)))
+    assert "file_mode_changed" in classes and "file_changed" in classes and not set(classes) <= fd.FREE
+
+
+def test_a_signed_off_mode_row_round_trips_through_the_skeleton_and_does_not_cover_another_mode_change(tmp_path):
+    import yaml
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_x.py").chmod(0o755)
+    _commit(tmp_path)
+    rows = fd.classify(base, "HEAD", str(tmp_path))
+    listed = yaml.safe_load(fd.emit_skeleton(rows))
+    for r in listed:
+        r["reason"], r["second_reader"] = "a reason", "Someone Else"
+    unlisted, soft, hard, stale = fd.check(rows, listed, str(tmp_path), base, "HEAD")
+    assert not unlisted and not hard and not soft
+    # the same file turned into a symlink instead is a different change: the approved 644 -> 755 row does not match it
+    (tmp_path / "tests" / "test_x.py").unlink()
+    (tmp_path / "tests" / "test_x.py").symlink_to("/etc/hostname")
+    _commit(tmp_path)
+    rows2 = fd.classify(base, "HEAD", str(tmp_path))
+    unlisted2, *_ = fd.check(rows2, listed, str(tmp_path), base, "HEAD")
+    assert any(r.cls == "file_mode_changed" for r in unlisted2)
 
 
 def test_rows_without_a_hunk_carry_a_digest_that_binds_the_change_and_the_skeleton_quotes_it(tmp_path):
