@@ -99,10 +99,10 @@ def test_the_optimum_certifies_and_a_perturbed_start_does_not(problem):
     assert not ev.evaluate(near)["certified"]
 
 
-FAST = ("newton_cg", "lbfgsb_newton", "skilling_bryan")
+FAST = (pytest.param("newton_cg", marks=needs_newton_cg), pytest.param("lbfgsb_newton", marks=needs_newton_cg), "skilling_bryan")  # the first two run on virgil.newton_cg
 
 
-@pytest.mark.parametrize("name", [pytest.param(m, marks=needs_newton_cg) if m in ("newton_cg", "lbfgsb_newton") else m for m in FAST])  # both run on virgil.newton_cg
+@pytest.mark.parametrize("name", FAST)
 def test_the_second_order_methods_certify_on_the_toy(problem, name, tmp_path):
     obj, _, f_ref, ev = problem
     res = ao.run(name, obj, obj.flat(), budget_s=8.0, out=tmp_path, snap_every=0.4)
