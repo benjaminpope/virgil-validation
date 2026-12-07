@@ -417,7 +417,9 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
     now = [0.0]
 
     def clock():
-        now[0] += 1e-3  # a fake clock, as in the slow-step test: on the wall clock the 0.1% slack (3 ms) is within one slow objective call on a loaded runner (3.0039 s on CI, 0.13% over); the overshoot is then a count of ticks, not of seconds
+        # a fake clock, as in the slow-step test: on the wall clock the 0.1% slack (3 ms) is within one slow objective call on a loaded runner
+        # (3.0039 s on CI, 0.13% over); the overshoot is then a count of ticks, not of seconds
+        now[0] += 1e-3
         return now[0]
 
     calls = []
