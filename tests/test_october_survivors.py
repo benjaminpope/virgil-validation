@@ -1,0 +1,285 @@
+"""Tests for the survivors of the October 2026 hand-written mutation run (VR-1, V07).
+
+Each test pins a behaviour that a mutant of virgil changed without any test
+noticing (the mutant ids are in the comments; see
+``trust/releases/VR-1/october_survivors.md``). Every expected value comes from
+a file written here and read back independently with astropy, from a
+definition, or from an identity; none is virgil's own output.
+
+The behaviours are those virgil documents: ``docs/oifits_files.md`` (the
+OIFITS reader), ``docs/conventions.md`` (``vis_mode``, phases in radians) and
+the docstrings of ``vlti_oidata`` and ``Image``; the file format is OIFITS2
+(Duvert et al. 2017, A&A 597, A8).
+"""
+
+import warnings
+
+import numpy as np
+import pytest
+from astropy.io import fits
+
+from crosscheck import oifits_writer, sky
+
+import virgil.coverage as vcov  # noqa: E402
+import virgil.models as vm  # noqa: E402
+from virgil.likelihood import model_loglike  # noqa: E402
+from virgil.oidata import OIData  # noqa: E402
+from virgil.oifits import read_oifits  # noqa: E402
+
+pytestmark = pytest.mark.x64
+
+STATIONS = np.array([[0, 0, 0], [10, 0, 0], [3, 8, 0]], float)
+WAVELENGTH = 2.2e-6
+PAIRS = ((0, 1), (1, 2), (0, 2))
+
+
+def _uv(a, b):
+    return STATIONS[b][:2] - STATIONS[a][:2]
+
+
+def _write(path, *, with_t3=True, phi_deg=5.0, n_extra_rows=0):
+    pairs = list(PAIRS)
+    u = np.array([_uv(*p)[0] for p in pairs])
+    v = np.array([_uv(*p)[1] for p in pairs])
+    n = len(pairs)
+    vis2 = dict(vis2=np.full((n, 1), 0.9), err=np.full((n, 1), 0.01), u=u, v=v, sta=np.array(pairs))
+    t3 = None
+    if with_t3:
+        u1, v1 = _uv(0, 1)
+        u2, v2 = _uv(1, 2)
+        t3 = dict(phi=np.array([[phi_deg]]), err=np.array([[1.0]]), u1=[u1], v1=[v1], u2=[u2], v2=[v2],
+                  sta=np.array([[0, 1, 2]]))
+    oifits_writer.write(path, wavelengths=[WAVELENGTH], stations_xyz=STATIONS, vis2=vis2, t3=t3)
+
+
+def _edit(path, extname, fn):
+    with fits.open(path, mode="update") as hdus:
+        fn(hdus[extname])
+        hdus.flush()
+
+
+def _quiet(fn, *args, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fn(*args, **kwargs)
+
+
+# ---------------------------------------------------------------- read_oifits
+
+
+@pytest.mark.validates("virgil.oifits.read_oifits", roots=["standards"], kind="check")  # M09
+def test_a_phase_column_without_a_unit_is_read_as_degrees(tmp_path):
+    """Duvert et al. (2017) fix T3PHI in degrees; virgil documents "degrees if it is missing"."""
+    path = tmp_path / "nounit.fits"
+    _write(path, phi_deg=5.0)
+
+    def strip_unit(hdu):
+        col = hdu.columns.names.index("T3PHI") + 1
+        del hdu.header[f"TUNIT{col}"]
+
+    _edit(path, "OI_T3", strip_unit)
+    with fits.open(path) as raw:  # the unit is really gone, read by astropy on its own
+        assert raw["OI_T3"].columns["T3PHI"].unit is None
+        stored = float(raw["OI_T3"].data["T3PHI"].ravel()[0])
+    assert stored == 5.0
+    phi = np.asarray(_quiet(read_oifits, str(path))["phi"])
+    np.testing.assert_allclose(phi, np.deg2rad(stored), rtol=1e-12)
+
+
+@pytest.mark.validates("virgil.oifits.read_oifits", roots=["standards"], kind="control")  # M09 control
+def test_a_phase_column_in_radians_is_left_alone(tmp_path):
+    path = tmp_path / "rad.fits"
+    _write(path, phi_deg=0.3)
+
+    def to_radians(hdu):
+        col = hdu.columns.names.index("T3PHI") + 1
+        hdu.header[f"TUNIT{col}"] = "rad"
+
+    _edit(path, "OI_T3", to_radians)
+    phi = np.asarray(_quiet(read_oifits, str(path))["phi"])
+    np.testing.assert_allclose(phi, 0.3, rtol=1e-12)
+
+
+@pytest.mark.validates("virgil.oifits.read_oifits", roots=["standards"], kind="check")  # M83
+def test_non_finite_values_and_errors_are_flagged_without_a_flag_bit(tmp_path):
+    """"Samples are flagged when their FLAG is set or their value or uncertainty is not finite"."""
+    path = tmp_path / "nan.fits"
+    _write(path, with_t3=False)
+
+    def poison(hdu):
+        hdu.data["VIS2DATA"][1] = np.nan  # a NaN value, FLAG still False
+        hdu.data["VIS2ERR"][2] = np.inf  # an infinite error, FLAG still False
+
+    _edit(path, "OI_VIS2", poison)
+    with fits.open(path) as raw:
+        assert not raw["OI_VIS2"].data["FLAG"].any()
+        assert np.isnan(raw["OI_VIS2"].data["VIS2DATA"][1])
+    rec = _quiet(read_oifits, str(path))
+    assert np.asarray(rec["vis_flag"]).tolist() == [False, True, True]
+    data = _quiet(OIData, str(path))
+    assert np.asarray(data.vis).size == 1  # flagged samples are left out of the data vector
+    assert np.all(np.isfinite(np.asarray(data.vis))) and np.all(np.isfinite(np.asarray(data.d_vis)))
+
+
+@pytest.mark.validates("virgil.oifits.read_oifits", roots=["standards"], kind="check")  # M91
+def test_row_times_in_seconds_are_compared_in_seconds_when_grouping_frames(tmp_path):
+    """Rows of one INSNAME and MJD whose TIME differs by a second are one exposure;
+    rows two minutes apart are two. TIME is in seconds (OIFITS2), so a wrong
+    seconds-to-days factor splits the first pair."""
+    close, far = tmp_path / "close.fits", tmp_path / "far.fits"
+    for path, times in ((close, [0.0, 1.0, 0.5]), (far, [0.0, 120.0, 240.0])):
+        _write(path, with_t3=False)
+        _edit(path, "OI_VIS2", lambda hdu, t=times: hdu.data.__setitem__("TIME", np.array(t)))
+        with fits.open(path) as raw:
+            assert raw["OI_VIS2"].columns["TIME"].unit == "s"
+            assert np.allclose(raw["OI_VIS2"].data["TIME"], times)
+    assert len(set(np.asarray(_quiet(read_oifits, str(close))["frame"]).tolist())) == 1
+    assert len(set(np.asarray(_quiet(read_oifits, str(far))["frame"]).tolist())) == 3
+
+
+# --------------------------------------------------------------------- OIData
+
+V2 = np.array([0.81, 0.49])
+DV2 = np.array([0.04, 0.05])
+
+
+def _v2_record(**extra):
+    return {
+        "u": np.array([20.0, 35.0]), "v": np.array([10.0, -15.0]), "wavel": np.full(2, 2.2e-6),
+        "vis": V2.copy(), "d_vis": DV2.copy(), "v2_flag": True,
+        "phi": np.zeros(0), "d_phi": np.zeros(0),
+        "i_cps1": np.zeros(0, dtype=int), "i_cps2": np.zeros(0, dtype=int), "i_cps3": np.zeros(0, dtype=int),
+        "cp_flag": False, **extra,
+    }
+
+
+@pytest.mark.validates("virgil.oidata.OIData", roots=["mathematics"], kind="check")  # M71
+def test_v2_data_in_amplitude_mode_are_the_square_root():
+    """docs/conventions.md: ``vis_mode="amp"`` compares |V|; data given as V^2 are converted."""
+    data = OIData(_v2_record(vis_mode="amp"))
+    np.testing.assert_allclose(np.asarray(data.vis), np.sqrt(V2), rtol=1e-14)
+
+
+@pytest.mark.validates("virgil.oidata.OIData", roots=["mathematics"], kind="check")  # M72
+def test_v2_errors_in_amplitude_mode_propagate_linearly():
+    """sigma_|V| = |d sqrt(f)/df| sigma_V2 = sigma_V2 / (2 |V|) (conventions.md: first-order propagation)."""
+    data = OIData(_v2_record(vis_mode="amp"))
+    np.testing.assert_allclose(np.asarray(data.d_vis), DV2 / (2.0 * np.sqrt(V2)), rtol=1e-14)
+
+
+@pytest.mark.validates("virgil.oidata.OIData", roots=["mathematics"], kind="check")  # M73
+def test_amplitude_errors_in_v2_mode_carry_the_factor_two():
+    """Gaussian |V| = A +- s gives V^2 = A^2 with variance 4 A^2 s^2 + 2 s^4 (exact, 0.4.2),
+    which tends to the first-order (2 A s)^2: a missing factor 2 fails both."""
+    amp, sig = np.array([0.9, 0.5]), np.array([1e-3, 2e-3])
+    data = OIData(_v2_record(vis=amp, d_vis=sig, v2_flag=False, vis_mode="v2"))
+    np.testing.assert_allclose(np.asarray(data.vis), amp**2, rtol=1e-14)
+    np.testing.assert_allclose(np.asarray(data.d_vis), 2.0 * amp * sig, rtol=1e-5)  # first order, s << A
+
+
+@pytest.mark.validates("virgil.oidata.OIData", roots=["mathematics"], kind="check")  # M61
+def test_absolute_phases_are_arg_v_not_its_conjugate():
+    """conventions.md: absolute phases (``cp_flag=False``) are arg V of each sample, V from the
+    model's own sky position (crosscheck.sky: V = sum f exp(-2 pi i (u dra + v ddec)))."""
+    rec = _v2_record()
+    rec["phi"], rec["d_phi"] = np.zeros(2), np.full(2, 0.01)
+    data = OIData(rec)
+    scene = vm.BinaryModelCartesian(dra=12.0, ddec=-8.0, flux=0.3)
+    cvis = sky.visibility(sky.mix([sky.point(0.0, 0.0), sky.point(12.0, -8.0)], [1.0, 0.3]),
+                          rec["u"], rec["v"], rec["wavel"])
+    assert np.max(np.abs(np.angle(cvis))) > 0.2  # an asymmetric binary: arg V and arg V* differ
+    model = np.asarray(data.model(scene))
+    np.testing.assert_allclose(model[:2], np.abs(cvis) ** 2, rtol=1e-12)
+    np.testing.assert_allclose(model[2:], np.angle(cvis), atol=1e-12)
+
+
+def _zero_residual_loglike(sigma_v2, sigma_cp_deg):
+    model = vm.System(star=vm.UniformDisk(1.4), comp=vm.PointSource(0.05, 6.0, -4.0))
+    data = vcov.vlti_oidata(sigma_v2=sigma_v2, sigma_cp_deg=sigma_cp_deg).with_model(model)
+    n_cp = np.asarray(data.phi).size * 3 // 4  # four UTs: 4 triangles, 3 independent, per frame and channel
+    assert n_cp == data.n_independent - np.asarray(data.vis).size
+    return float(model_loglike(model, data)), np.asarray(data.vis).size, n_cp
+
+
+@pytest.mark.validates("virgil.oidata.OIData.cp_noise", roots=["mathematics"], kind="check")  # M69
+def test_the_closure_phase_normalisation_scales_with_one_power_of_sigma_per_independent_phase():
+    """With zero residuals the log-likelihood of independent Gaussians is -sum log(sigma_eff) + const,
+    so doubling every error lowers it by n log 2 for n independent observables (four telescopes: the
+    closure phases are correlated, three independent per frame). Doubling sigma_cp must cost
+    n_cp log 2 exactly; the normalisation built from sigma instead of sigma^2 costs half."""
+    base, n_vis, n_cp = _zero_residual_loglike(0.01, 1.0)
+    wider_cp, _, _ = _zero_residual_loglike(0.01, 2.0)
+    wider_v2, _, _ = _zero_residual_loglike(0.02, 1.0)
+    assert n_cp > 0 and n_vis > 0
+    np.testing.assert_allclose(base - wider_cp, n_cp * np.log(2.0), rtol=1e-6)
+    np.testing.assert_allclose(base - wider_v2, n_vis * np.log(2.0), rtol=1e-6)
+
+
+# --------------------------------------------------------------- vlti_oidata
+
+
+@pytest.mark.validates("virgil.coverage.vlti_oidata", roots=["mathematics"], kind="check")  # M10
+def test_vlti_closure_phase_errors_given_in_degrees_are_stored_in_radians():
+    """vlti_oidata documents ``sigma_cp_deg`` in degrees; phases are radians inside virgil."""
+    data = vcov.vlti_oidata(sigma_cp_deg=3.0, sigma_v2=0.02)
+    np.testing.assert_allclose(np.asarray(data.d_phi), np.deg2rad(3.0), rtol=1e-14)
+    np.testing.assert_allclose(np.asarray(data.d_vis), 0.02, rtol=1e-14)
+
+
+# ---------------------------------------------------------------------- Image
+
+
+@pytest.mark.validates("virgil.models.Image", roots=["mathematics"], kind="check")  # M27
+def test_a_northern_pixel_is_resampled_to_the_northern_rows():
+    """Image: row 0 is North, column 0 East, centre at (dra, ddec). One pixel 3 mas North and 2 mas East
+    of the centre, rendered on a finer grid (so the pixels are resampled), lands 3 mas North of the
+    centre of the render, where row 0 is the most positive ddec and column 0 the most positive dra."""
+    image = np.full((9, 9), -30.0)
+    image[1, 6] = 0.0  # row 1 is 3 pixels North of the centre row 4; column 6 is 2 pixels West of column 4
+    scale = 1.0
+    model = vm.Image(image, scale)
+    npix, fov = 90, 45.0
+    out = np.asarray(model.render(npix, fov))
+    pixel = fov / npix
+    rows, cols = np.indices(out.shape)
+    row_c = float((rows * out).sum() / out.sum())
+    col_c = float((cols * out).sum() / out.sum())
+    ddec = ((npix - 1) / 2 - row_c) * pixel  # North positive
+    dra = ((npix - 1) / 2 - col_c) * pixel  # column 0 most positive dra
+    assert ddec == pytest.approx(3.0, abs=0.1)
+    assert dra == pytest.approx(-2.0, abs=0.1)
+
+
+# ----------------------------------------------------------------- KeplerOrbit
+
+ORBIT = (400.0, 120.0, 0.3, 60.0, 40.0, 110.0, 25.0)  # period, dt_peri, ecc, inc, omega, Omega (deg), a_mas
+
+
+@pytest.mark.parametrize("omega", [40.0, 200.0], ids=["omega40", "omega200"])
+@pytest.mark.validates("virgil.orbits.KeplerOrbit", roots=["mathematics", "literature"], kind="check")  # M95
+def test_the_jaxoplanet_bridge_carries_the_primarys_omega_and_its_own_positions(omega):
+    """``to_jaxoplanet`` documents that jaxoplanet's omega is the primary's, i.e. the secondary's plus
+    180 deg; jaxoplanet's own ``relative_position`` (an external package) times the documented factor and
+    axes (dra, ddec, dz) = (Y, X, -Z) * scale must be the textbook position of the secondary
+    (crosscheck.orbits, two-body formulae), and ``from_jaxoplanet`` must undo the shift."""
+    from crosscheck import orbits as ref
+    from virgil.orbits import KeplerOrbit
+
+    period, dt_peri, ecc, inc, _, node, a_mas = ORBIT
+    orbit = KeplerOrbit(period, dt_peri, ecc, inc, omega, node, a_mas, t_ref=60000.0)
+    body, scale = orbit.to_jaxoplanet()
+    shifted = (np.rad2deg(float(body.omega_peri)) - (omega + 180.0) + 180.0) % 360.0 - 180.0
+    assert abs(shifted) < 2e-3
+
+    t = np.array([0.0, 50.0, 130.0, 300.0])
+    x, y, z = (np.asarray(c) * float(scale) for c in body.relative_position(t))
+    want_ra, want_dec = ref.position(t, period, dt_peri, ecc, inc, omega, node, a_mas)
+    np.testing.assert_allclose(y, want_ra, atol=2e-4)
+    np.testing.assert_allclose(x, want_dec, atol=2e-4)
+    f = ref.true_anomaly(np.mod(2 * np.pi * (t - dt_peri) / period + np.pi, 2 * np.pi) - np.pi, ecc)
+    np.testing.assert_allclose(-z, ref.depth(f, ecc, inc, omega, a_mas), atol=2e-4)
+
+    back = KeplerOrbit.from_jaxoplanet(body, a_mas)
+    assert (float(back.omega) - omega + 180.0) % 360.0 - 180.0 == pytest.approx(0.0, abs=2e-3)
+    assert float(back.Omega) == pytest.approx(node, abs=2e-3)
+    assert float(back.inc) == pytest.approx(inc, abs=2e-3)
