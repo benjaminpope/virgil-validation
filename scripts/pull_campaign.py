@@ -445,6 +445,8 @@ def aggregate(args):
     for key in ("criteria_commit", "precision_criteria_commit"):  # no override: changed criteria mean a rerun
         seen = {r.get(key) for r in runs}
         # a run from a git-archive snapshot has no commit: its byte digest (checked below) is the record
+        if key == "criteria_commit" and seen != {None} and prereg.require_same_commit(runs) != prov[key]:
+            raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
         if seen != {None} and seen != {prov[key]}:
             raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
     for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256",
