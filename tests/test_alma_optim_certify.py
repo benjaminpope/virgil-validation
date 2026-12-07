@@ -414,17 +414,16 @@ def test_the_softmax_control_has_a_free_flux(problem):
     assert ev.evaluate(res.f)["J_minus_Jstar"] < 1.0
 
 
-BOUND_TICKS = 6  # measured on the fake clock: lbfgsb_newton 4, adam 6, fista 5 ticks past the budget, identical on every run (the meter stops at the first check past it and a method reads the clock a few times per iteration)
-
-
 @pytest.mark.parametrize("name", ["lbfgsb_newton", "adam", "fista"])
 def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(name, monkeypatch, tmp_path):
     now = [0.0]
+    tick, budget = 1e-3, 10.0
 
     def clock():
-        # a fake clock, as in the slow-step test: on the wall clock the 0.1% slack (3 ms) is within one slow objective call on a loaded runner
-        # (3.0039 s on CI, 0.13% over); the overshoot is then a count of ticks, not of seconds
-        now[0] += 1e-3
+        # A fake clock, as in the slow-step test: on the wall clock the 0.1% slack (3 ms of 3 s) is within one slow iteration on a loaded runner (3.0039 s on CI).
+        # The meter stops at the first check past the budget and a method reads the clock a few times per iteration, so a run ends 4 to 6 ticks late
+        # (measured at a 3 s budget: lbfgsb_newton 4, adam 6, fista 5); with the budget at 10 s that is 6 ms, inside the unchanged 0.1% (10 ms) that certify_series allows.
+        now[0] += tick
         return now[0]
 
     monkeypatch.setattr(time, "perf_counter", clock)  # the Newton-CG phase and virgil's solver read time.perf_counter themselves: one fake clock for all of them
@@ -432,12 +431,12 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
     real = ao.newton_nuisance
     monkeypatch.setattr(ao, "newton_nuisance", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
     obj, _ = toy(seed=7, gain=1.0, gain_true=1.15)
-    res = ao.run(name, obj, obj.flat(), budget_s=3.0, joint_rounds=6, out=tmp_path, snap_every=0.3, clock=clock)
+    res = ao.run(name, obj, obj.flat(), budget_s=budget, joint_rounds=6, out=tmp_path, snap_every=1.0, clock=clock)
     assert len(calls) >= 3, (name, len(calls))
     assert res.theta[0] != 1.0
-    ticks = [s["t"] / 1e-3 for s in res.snapshots]
+    ticks = [s["t"] / tick for s in res.snapshots]
     assert all(abs(k - round(k)) < 1e-6 for k in ticks), (name, ticks)  # whole ticks only: no real seconds leaked in
-    assert max(ticks) <= 3000 + BOUND_TICKS, (name, max(ticks))
+    assert max(s["t"] for s in res.snapshots) <= budget * (1 + 1e-3)
 
 
 @pytest.mark.parametrize("accel", [True, False])

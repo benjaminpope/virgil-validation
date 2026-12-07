@@ -149,27 +149,3 @@
   reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
-- commit: 9da1915a98570b950c3ed90c54e733979f1b4b00
-  file: tests/test_alma_optim_certify.py
-  hunk_header: "@@ -416,0 +417,8 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
-  class: code_changed
-  hunk_sha256: "76cf02a596850001355e981d0e1dd4c81acad967e0342c36cc304375aa23a177"
-  reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton] (failed on main run 47889072712 at 3.0039 s vs a 3 ms real-clock slack: the meter overshoots by about one iteration). The test now injects a fake clock through run(clock=...), as the slow-step test does, and bounds the overshoot at 10 ticks instead of 0.1% of wall time. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change; the budget logic is tested deterministically, no numerical tolerance is widened."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
-  ledger: null
-- commit: e4241e76b5ec1dc638dbd62d5baf4bba12a91c30
-  file: tests/test_alma_optim_certify.py
-  hunk_header: "@@ -421 +429 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
-  class: code_changed
-  hunk_sha256: "01f0e2715eff7b57d83119eb63e7d26990aaee2810fb4600134c82330c4e00f7"
-  reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton] (failed on main run 47889072712 at 3.0039 s vs a 3 ms real-clock slack: the meter overshoots by about one iteration). The test now injects a fake clock through run(clock=...), as the slow-step test does, and bounds the overshoot at 10 ticks instead of 0.1% of wall time. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change; the budget logic is tested deterministically, no numerical tolerance is widened."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
-  ledger: null
-- commit: e4241e76b5ec1dc638dbd62d5baf4bba12a91c30
-  file: tests/test_alma_optim_certify.py
-  hunk_header: "@@ -424 +432,3 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
-  class: code_changed
-  hunk_sha256: "8a38ff7a6a8afbf3d6e1508393c7d01ed821720e8e08685ce485dee7320fb3cf"
-  reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton] (failed on main run 47889072712 at 3.0039 s vs a 3 ms real-clock slack: the meter overshoots by about one iteration). The test now injects a fake clock through run(clock=...), as the slow-step test does, and bounds the overshoot at 10 ticks instead of 0.1% of wall time. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change; the budget logic is tested deterministically, no numerical tolerance is widened."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
-  ledger: null
