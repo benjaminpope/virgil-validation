@@ -21,7 +21,6 @@ import glob
 import time
 
 import numpy as np
-from scipy import linalg
 
 from . import alma_optim as ao
 
@@ -47,16 +46,27 @@ def newton_decrement(obj, f, g, *, rtol=CG_RTOL, maxit=CG_MAXIT):
     return 0.5 * float(b @ delta), dict(iterations=iters, converged=bool(ok), rel_residual=rel)
 
 
+NUISANCE_FLOOR = 1e-10  # eigenvalues of the nuisance Hessian below this fraction of its largest are unidentified directions
+
+
 def nuisance_decrement(obj, f):
-    """``(D_theta, n)``: ``1/2 g' H^-1 g`` of the nuisance block (dense), or ``(0.0, 0)`` for an objective without one."""
+    """``(D_theta, n)``: ``1/2 g' H^-1 g`` of the nuisance block (dense), or ``(0.0, 0)`` for an objective without one.
+
+    ``H`` is eigendecomposed and its eigenvalues floored at ``NUISANCE_FLOOR * max(eig)``, so a direction the data cannot see (the offsets of a flat image, as at the strongest rung, where
+    the visibility vanishes beyond the first null) contributes ``(v.g)^2 / floor``: nothing when its gradient is zero, a failure when it is not. An eigenvalue below ``-floor`` is a saddle
+    or a maximum and gives ``inf``. A Cholesky of the exactly singular ``H`` failed there, so the nuisance test never passed and the ladder never left its first rung."""
     if not hasattr(obj, "nuisance_gh") or np.asarray(obj.theta).size == 0:
         return 0.0, 0
     g, H = obj.nuisance_gh(f)
-    try:
-        cf = linalg.cho_factor(0.5 * (H + H.T), lower=True)
-    except (np.linalg.LinAlgError, linalg.LinAlgError, ValueError):
-        return float("inf"), int(g.size)  # not positive definite: a saddle or a maximum, never stationary-and-minimal, so the nuisance test fails
-    return 0.5 * float(g @ linalg.cho_solve(cf, g)), int(g.size)
+    g, H = np.asarray(g, float), np.asarray(H, float)
+    n = int(g.size)
+    if not (np.all(np.isfinite(g)) and np.all(np.isfinite(H))):
+        return float("inf"), n
+    lam, V = np.linalg.eigh(0.5 * (H + H.T))
+    floor = NUISANCE_FLOOR * max(float(lam.max()), 1e-300)
+    if lam.min() < -floor:
+        return float("inf"), n  # not positive semi-definite: a saddle or a maximum, never stationary-and-minimal, so the nuisance test fails
+    return 0.5 * float(np.sum((V.T @ g) ** 2 / np.maximum(lam, floor))), n
 
 
 NUISANCE_CHUNK_BYTES = 20e9  # peak device memory of one block of the nuisance Hessian's rows (an A100-80GB also holds the data and the image-side buffers)

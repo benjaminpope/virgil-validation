@@ -857,3 +857,28 @@ def _values(obj, f, theta):
         v[k] = theta[a0:b0].reshape(obj._shapes[k])
     v["pixels"] = jnp.sqrt(jnp.maximum(f, 1e-300)).reshape((obj.prob.npix, obj.prob.npix))
     return v
+
+
+class _Unidentified:
+    """The objective of the ``problem`` fixture with two nuisances, a gain the data constrain and an offset it cannot see (a flat image at the strongest rung): the offset has zero Hessian and gradient ``g``."""
+
+    def __init__(self, obj, g):
+        self._obj, self._g = obj, g
+        self.theta = np.array([1.0, 0.0])
+
+    def __getattr__(self, name):
+        return getattr(self._obj, name)
+
+    def nuisance_gh(self, f):
+        return np.array([0.0, self._g]), np.diag([1.0, 0.0])
+
+
+def test_a_converged_iterate_with_an_unidentified_nuisance_certifies(problem):
+    """The tiny DSHARP preflight (jobs 22372762-3) sat at w = 1e6 for 30 min: the image was converged (kkt_w 6e-17, decrement 2e-27) but the zero nuisance Hessian failed its Cholesky, the nuisance
+    decrement was inf and ``certified`` stayed False. A direction with no curvature and no gradient is not a failure; one with a gradient still is."""
+    obj, _, f_ref, _ = problem
+    ok = ac.Evaluator(_Unidentified(obj, 1e-18)).evaluate(f_ref)
+    assert ok["tests"]["kkt_w"] and ok["tests"]["classes"] and ok["tests"]["decrement"]
+    assert ok["nuisance_decrement"] < ok["decrement_threshold"] and ok["tests"]["nuisance"] and ok["certified"]
+    bad = ac.Evaluator(_Unidentified(obj, 1e-3)).evaluate(f_ref)  # a real gradient along a flat direction: the optimum is not reached
+    assert not bad["tests"]["nuisance"] and not bad["certified"]
