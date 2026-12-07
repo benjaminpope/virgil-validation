@@ -1,0 +1,192 @@
+"""Pull campaign, equivalence form (design/pull_campaign_precision.yml, the addendum to design/pull_campaign.yml;
+scripts/pull_campaign.py). The tier C test reads the committed campaign summary and applies the registered pass rule
+(every one of the 40 mean and sd tests is equivalent within the margins). The others check the addendum, the verdicts
+and the recorded provenance on synthetic draws, including a synthetic passing summary that passes the rule and
+synthetic failing ones that fail it. The v1 criteria file and its tests are not touched."""
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import pathlib
+
+import numpy as np
+import pytest
+
+from crosscheck.preregistration import criteria_commit
+from evidence.plugin import stamp_campaign
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("pull_campaign", ROOT / "scripts" / "pull_campaign.py")
+pc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pc)
+
+S, PRE = pc.spec(), pc.precision_spec()
+# the VR-1 summary is a new file: v1's trust/campaigns/pull_campaign.json and its test stay as they are
+SUMMARY = ROOT / "trust" / "campaigns" / "pull_precision.json"
+
+
+def check_summary(s, freeze_sha=None):
+    """The tier C rule: the summary was made at the committed criteria (both files), carries its provenance and the
+    seed base, and every test of the addendum is equivalent. Raises AssertionError otherwise."""
+    assert s["criteria_commit"] == criteria_commit(pc.CRITERIA_FILE)
+    assert s["precision_criteria_commit"] == criteria_commit(pc.PRECISION_FILE)
+    assert s["criteria_sha256"] == pc.file_sha256(pc.CRITERIA_FILE)
+    assert s["precision_criteria_sha256"] == pc.file_sha256(pc.PRECISION_FILE)
+    assert s["design_hash"] == pc.design_hash()
+    assert s["virgil_dirty"] is False
+    assert isinstance(s["seed_base"], int) and 0 <= s["seed_base"] < 16**8
+    if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
+        assert s["seed_base"] == pc.campaign_seed_base(freeze_sha)
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s
+    p = s["precision"]
+    assert p["mean_margin"] == PRE["equivalence"]["mean_margin"] and p["sd_interval"] == PRE["equivalence"]["sd_interval"]
+    assert p["tests"] == p["tests_registered"] == PRE["equivalence"]["tests"], "the claim is all 40 tests"
+    assert p["verdict"] == "equivalent", p["counts"]
+
+
+@pytest.mark.skipif(not SUMMARY.exists(), reason="the VR-1 pull campaign has not run (no committed trust/campaigns/pull_precision.json)")
+@pytest.mark.validates("virgil.inference.laplace_cov", roots=["statistics"], tier="C")
+def test_pull_campaign_is_equivalent_within_the_margins():
+    import os
+
+    s = json.loads(SUMMARY.read_text())
+    stamp_campaign(s)
+    check_summary(s, os.environ.get("VR1_FREEZE_SHA"))
+
+
+def fake_draw(scale=1.0, shift=0.0):
+    def f(cell, seed, tmp):
+        rng = np.random.default_rng(seed)
+        return list(shift + scale * rng.standard_normal(len(pc.param_names(cell))))
+
+    return f
+
+
+def synthetic_summary(out, monkeypatch, draws, seed_base=7, **kw):
+    """Run every cell as one task of fake draws, aggregate, and return the summary."""
+    monkeypatch.setitem(S["counts"], "min_draws_per_cell", draws)
+    monkeypatch.setitem(PRE["counts"], "min_draws_per_cell", draws)
+    monkeypatch.setattr(pc, "spec", lambda: S)
+    monkeypatch.setattr(pc, "precision_spec", lambda: PRE)
+    for cell in S["cells"]:
+        pc.run(argparse.Namespace(cell=cell, task=0, draws=draws, seed_base=seed_base, out=str(out)), draw_fn=fake_draw(**kw))
+    pc.aggregate(argparse.Namespace(dirs=[str(out)], summary=str(out / "s.json")))
+    return json.loads((out / "s.json").read_text())
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_addendum_registers_bens_margins_and_the_v1_count():
+    e = PRE["equivalence"]
+    assert (e["mean_margin"], e["sd_interval"], e["alpha"], e["tests"]) == (0.2, [0.8, 1.2], 0.05, 40)
+    assert (PRE["counts"]["draws_per_task"], PRE["counts"]["tasks_per_cell"]) == (125, 10)  # 1250 draws per cell, not 1875
+    assert PRE["counts"]["min_draws_per_cell"] == S["counts"]["min_draws_per_cell"]
+    assert sum(len(pc.param_names(c)) for c in S["cells"]) * 2 == e["tests"]
+    head = (ROOT / "design" / "pull_campaign_precision.yml").read_text().split("\n\n")[0]
+    assert "changed after seeing a result" in head and "| yes |" in head
+    assert "ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG" in head
+    assert "2026-12-07" in head and "rim.inc" in head and "AFTER pull v1" in head
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_interval_verdicts():
+    assert pc.interval_verdict([-0.1, 0.1], -0.2, 0.2) == "equivalent"
+    assert pc.interval_verdict([0.1, 0.3], -0.2, 0.2) == "inconclusive"
+    assert pc.interval_verdict([0.21, 0.3], -0.2, 0.2) == "different"
+    assert pc.interval_verdict([-0.4, -0.25], -0.2, 0.2) == "different"
+    assert pc.interval_verdict([0.7, 0.9], 0.8, 1.2) == "inconclusive"
+    assert pc.interval_verdict([1.25, 1.3], 0.8, 1.2) == "different"
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_calibrated_campaign_is_equivalent_and_passes_the_rule(tmp_path, monkeypatch, capsys):
+    s = synthetic_summary(tmp_path, monkeypatch, 1250)
+    check_summary(s)
+    pr = s["precision"]
+    assert pr["verdict"] == "equivalent" and pr["counts"] == {"equivalent": 40, "different": 0, "inconclusive": 0}
+    # every parameter's bias and width are written with intervals
+    n_params = 0
+    for e in pr["cells"].values():
+        for v in e["params"].values():
+            n_params += 1
+            assert v["bias_ci"][0] < v["bias"] < v["bias_ci"][1] and v["width_ci"][0] < v["width"] < v["width_ci"][1]
+    assert n_params == 20
+    assert s["seed_base"] == 7 and s["virgil_dirty"] is False and len(s["virgil_tree_sha256"]) == 64
+    assert s["criteria_sha256"] == hashlib.sha256(pc.CRITERIA_FILE.read_bytes()).hexdigest()
+    assert s["lock_file"] in (None, *pc.LOCK_FILES)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+@pytest.mark.parametrize("kw", [{"scale": 1.3}, {"shift": 0.4}, {"scale": 0.7}])
+def test_a_miscalibrated_campaign_is_different_and_fails_the_rule(tmp_path, monkeypatch, capsys, kw):
+    s = synthetic_summary(tmp_path, monkeypatch, 1250, **kw)
+    assert s["precision"]["verdict"] == "different" and s["precision"]["counts"]["different"] > 0
+    with pytest.raises(AssertionError):
+        check_summary(s)
+    assert all("bias" in v and "width" in v for e in s["precision"]["cells"].values() for v in e["params"].values())
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_small_bias_inside_the_margin_is_equivalent_and_visible(tmp_path, monkeypatch, capsys):
+    s = synthetic_summary(tmp_path, monkeypatch, 1250, shift=0.1)
+    assert s["precision"]["verdict"] == "equivalent"  # inside +-0.2: Holm (v1) rejects it, the addendum does not
+    biases = [v["bias"] for e in s["precision"]["cells"].values() for v in e["params"].values()]
+    assert min(biases) > 0.03 and not s["pass"]
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_too_few_draws_is_inconclusive_not_equivalent(tmp_path, monkeypatch, capsys):
+    s = synthetic_summary(tmp_path, monkeypatch, 60)  # a 90 % interval of a mean at N = 60 is wider than the margin
+    assert s["precision"]["verdict"] == "inconclusive" and s["precision"]["counts"]["equivalent"] < 40
+    with pytest.raises(AssertionError):
+        check_summary(s)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_cell_below_the_minimum_draws_blocks_equivalence():
+    rng = np.random.default_rng(3)
+    cells = {c: (pc.param_names(c), [{"pulls": list(rng.standard_normal(len(pc.param_names(c))))} for _ in range(1500)])
+             for c in S["cells"]}
+    assert pc.equivalence(cells, S, PRE)["verdict"] == "equivalent"
+    short = dict(cells, binary_fit=(cells["binary_fit"][0], cells["binary_fit"][1][:900]))  # still tight, but under 1000
+    assert pc.equivalence(short, S, PRE)["verdict"] == "inconclusive"
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_environment_does_not_set_a_commit(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PIN_COMMIT", "a" * 40)
+    monkeypatch.setenv("CRITERIA_COMMIT", "b" * 40)
+    s = synthetic_summary(tmp_path, monkeypatch, 20)
+    assert s["virgil_commit"] != "a" * 40
+    assert s["criteria_commit"] == criteria_commit(pc.CRITERIA_FILE) != "b" * 40
+    assert s["precision_criteria_commit"] == criteria_commit(pc.PRECISION_FILE)
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_runs_with_different_seed_bases_or_criteria_digests_are_refused(tmp_path, monkeypatch, capsys):
+    synthetic_summary(tmp_path, monkeypatch, 20)
+    f = next(tmp_path.glob("pull_*.json"))
+    for key, bad in (("seed_base", 99), ("precision_criteria_sha256", "0" * 64), ("precision_criteria_commit", "0" * 40)):
+        r = json.loads(f.read_text())
+        good = r[key]
+        r[key] = bad
+        f.write_text(json.dumps(r))
+        with pytest.raises(SystemExit):
+            pc.aggregate(argparse.Namespace(dirs=[str(tmp_path)], summary=None))
+        r[key] = good
+        f.write_text(json.dumps(r))
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_seed_base_comes_from_the_freeze_sha():
+    assert pc.campaign_seed_base("rehearsal") == int(hashlib.sha256(b"rehearsal:campaign:pull").hexdigest()[:8], 16)
+    assert pc.campaign_seed_base("a" * 40) != pc.campaign_seed_base("b" * 40)
+    with pytest.raises(SystemExit):  # --seed-base has no default
+        import sys
+
+        monkey = sys.argv
+        sys.argv = ["pull_campaign.py", "run", "--cell", "binary_fit", "--task", "0", "--out", "x"]
+        try:
+            pc.main()
+        finally:
+            sys.argv = monkey

@@ -1,15 +1,23 @@
 """Pull campaign: are virgil's fits unbiased and its Laplace uncertainties
-right? (Criteria and design committed in design/pull_campaign.yml, whose
-last git commit is recorded in every task output and in the summary.)
+right? (Criteria and design committed in design/pull_campaign.yml and its
+addendum design/pull_campaign_precision.yml, whose last git commits are
+recorded in every task output and in the summary, with the SHA-256 of both
+files' bytes and of the imported virgil tree: no environment variable is
+trusted for a commit.)
 
 For each cell (a scene and a fitter), N >= 1000 noisy realisations from our
 simulator (crosscheck.simulate.observe) are fitted by virgil, and each
 parameter's pull (fit - truth) / sigma is recorded. The mean and the sd of the
-pulls are tested against 0 and 1, under one Holm family at 1%. The pull tests
+pulls are tested against 0 and 1, under one Holm family at 1% (v1, reported as
+``pass``), and shown equivalent to N(0, 1) within the addendum's margins (pull
+mean within +-0.2 sigma, pull sd within [0.8, 1.2]; two one-sided tests at 5 %
+per side, 40 of them: ``precision.verdict`` is equivalent, different or
+inconclusive, and every parameter's bias and width are written with their
+intervals whatever the verdict). The pull tests
 of a few hundred draws in tests/ are regression smoke tests; this is the
 calibration claim.
 
-    python scripts/pull_campaign.py run --cell C --task T [--draws N] --out DIR
+    python scripts/pull_campaign.py run --cell C --task T --seed-base S [--draws N] --out DIR
     python scripts/pull_campaign.py aggregate DIR [DIR ...] --summary FILE
 
 ``run`` writes DIR/pull_<cell>_<T>.json after every draw (a task stopped by
@@ -31,8 +39,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import crosscheck.preregistration as prereg  # noqa: E402
+from crosscheck import precision as P  # noqa: E402
 
 CRITERIA_FILE = ROOT / "design" / "pull_campaign.yml"
+PRECISION_FILE = ROOT / "design" / "pull_campaign_precision.yml"  # the addendum: equivalence margins (V08b)
+LOCK_FILES = ("uv.lock", "requirements-vr1.txt")  # the lock of the release workflow (V12); hashed if present
 UTS4 = np.array([[-9.925, -20.335], [14.887, 30.502], [44.915, 66.183], [103.306, 43.999]])
 UTS3 = np.array([[-9.925, -20.335], [14.887, 30.502], [103.306, 43.999]])
 HA4, HA3 = np.linspace(-3, 3, 5), np.linspace(-3, 3, 7)
@@ -46,6 +57,57 @@ def spec():
     import yaml
 
     return yaml.safe_load(CRITERIA_FILE.read_text())
+
+
+def precision_spec():
+    import yaml
+
+    return yaml.safe_load(PRECISION_FILE.read_text())
+
+
+def file_sha256(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def virgil_tree_sha256():
+    """N1: SHA-256 over the ``.py`` files (relative path, then bytes, in sorted order) of the virgil package this
+    process actually imported."""
+    import virgil
+
+    base = pathlib.Path(virgil.__file__).resolve().parent
+    h = hashlib.sha256()
+    for f in sorted(base.rglob("*.py")):
+        h.update(f.relative_to(base).as_posix().encode() + b"\0")
+        h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def lock_hash():
+    """(file name, SHA-256) of the first lock file present in the repository, or (None, None) before V12 adds one."""
+    for name in LOCK_FILES:
+        if (ROOT / name).exists():
+            return name, file_sha256(ROOT / name)
+    return None, None
+
+
+def git_criteria_commit(path):
+    """The last commit of ``path``, from git only: ``CRITERIA_COMMIT`` is never trusted (the criteria file bytes are
+    recorded as a digest as well). A run needs a git checkout, not a ``git archive`` snapshot."""
+    import subprocess
+
+    if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--git-dir"], capture_output=True).returncode:
+        raise SystemExit(f"{path}: not a git checkout; run the campaign from a clone (CRITERIA_COMMIT is not trusted)")
+    return prereg.criteria_commit(path)
+
+
+def provenance():
+    """What a task or a summary records about the code and criteria it ran: both criteria commits and file digests,
+    the virgil tree digest, the lock hash. Refuses uncommitted criteria."""
+    lock_name, lock_sha = lock_hash()
+    return {"criteria_commit": git_criteria_commit(CRITERIA_FILE),
+            "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
+            "criteria_sha256": file_sha256(CRITERIA_FILE), "precision_criteria_sha256": file_sha256(PRECISION_FILE),
+            "virgil_tree_sha256": virgil_tree_sha256(), "lock_file": lock_name, "lock_sha256": lock_sha}
 
 
 def sky_source_without_arcs():
@@ -78,24 +140,20 @@ def design_hash():
     return h.hexdigest()[:16]
 
 
-def virgil_dirty():
-    """Whether the virgil tree the campaign runs was edited (recorded with the summary; ``stamp_campaign`` refuses a
-    dirty or unrecorded one). An OzSTAR job pinned by PIN_COMMIT runs a snapshot at that sha, so it is clean by
-    construction; otherwise the installed package says."""
-    import os
+def campaign_seed_base(freeze_sha, name="pull"):
+    """N6: the seed base of a campaign, from the freeze sha (the rehearsal passes the literal string ``rehearsal``)."""
+    return int(hashlib.sha256(f"{freeze_sha}:campaign:{name}".encode()).hexdigest()[:8], 16)
 
-    if os.environ.get("PIN_COMMIT"):
-        return False
+
+def virgil_dirty():
+    """Whether the virgil tree the campaign runs was edited, as the installer's record says (``stamp_campaign`` refuses
+    a dirty one). PIN_COMMIT is not trusted; the tree digest of ``provenance`` is the evidence."""
     from evidence.meta import virgil_source
 
-    return bool(virgil_source().get("dirty", True))
+    return bool(virgil_source().get("dirty", False))
 
 
 def virgil_commit():
-    import os
-
-    if os.environ.get("PIN_COMMIT"):
-        return os.environ["PIN_COMMIT"]
     from evidence.meta import virgil_source
 
     return virgil_source()["commit"]
@@ -169,7 +227,7 @@ def draw(cell, seed, tmp):
 
 
 def run(args, draw_fn=None):
-    crit_commit = prereg.criteria_commit(CRITERIA_FILE)  # refuses uncommitted criteria before any draw is made
+    prov = provenance()  # refuses uncommitted criteria before any draw is made
     import jax
 
     jax.config.update("jax_enable_x64", True)
@@ -181,12 +239,12 @@ def run(args, draw_fn=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     commit = virgil_commit()
     if not commit:
-        raise SystemExit("cannot tell which virgil commit is running: set PIN_COMMIT")
+        raise SystemExit("cannot tell which virgil commit is running: virgil is not installed from git or a checkout")
     cell_index = list(s["cells"]).index(args.cell)
     seed0 = args.seed_base + cell_index * 1_000_000 + args.task * draws
     head = {"cell": args.cell, "task": args.task, "draws": draws, "seed0": seed0, "virgil_commit": commit,
-            "virgil_dirty": virgil_dirty(),
-            "criteria_commit": crit_commit, "design_hash": design_hash(), "params": param_names(args.cell)}
+            "virgil_dirty": virgil_dirty(), "seed_base": args.seed_base,
+            **prov, "design_hash": design_hash(), "params": param_names(args.cell)}
     path = out_dir / f"pull_{args.cell}_{args.task:04d}.json"
     rows, start = [], time.time()
     if path.exists():  # resume after a time limit
@@ -224,8 +282,53 @@ def holm(pvalues, alpha):
     return rejected
 
 
-def analyse(cells, s):
-    """The registered analysis of {cell: (param names, rows of pulls)}."""
+def interval_verdict(ci, lo, hi):
+    """equivalent: the interval lies inside [lo, hi]; different: wholly outside it; otherwise inconclusive."""
+    if P.inside(ci, lo, hi):
+        return "equivalent"
+    return "different" if ci[0] > hi or ci[1] < lo else "inconclusive"
+
+
+def equivalence(cells, s, p):
+    """The addendum's analysis (two one-sided tests per statistic: the 1 - 2 alpha interval against the margin) of
+    {cell: (param names, rows of pulls)}. Every parameter's bias and width are written with their intervals whatever
+    the verdict. ``s`` supplies the v1 gates on draws and failed fits, which the addendum keeps."""
+    from scipy import stats
+
+    q, alpha = p["equivalence"], p["equivalence"]["alpha"]
+    m, (slo, shi) = q["mean_margin"], q["sd_interval"]
+    out = {"alpha": alpha, "mean_margin": m, "sd_interval": [slo, shi], "tests_registered": q["tests"], "cells": {}}
+    verdicts, gates = [], True
+    for cell, (names, rows) in cells.items():
+        pulls = np.array([[np.nan if v is None else v for v in r["pulls"]] for r in rows], float).reshape(len(rows), len(names))
+        good = pulls[np.all(np.isfinite(pulls), axis=1)]
+        n = good.shape[0]
+        nonfinite = 1 - n / max(len(rows), 1)
+        ok = bool(n >= p["counts"]["min_draws_per_cell"] and nonfinite <= p["fit_failures"]["max_nonfinite_fraction"])
+        gates = gates and ok
+        entry = {"finite": int(n), "gates_ok": ok, "params": {}}
+        for j, name in enumerate(names):
+            if n < 3:
+                continue
+            x = good[:, j]
+            mean, sd, kurt = float(x.mean()), float(x.std(ddof=1)), float(stats.kurtosis(x, fisher=False))
+            mci, sci = P.mean_ci(mean, sd, n, alpha), P.sd_ci(sd, kurt, n, alpha)
+            mv, sv = interval_verdict(mci, -m, m), interval_verdict(sci, slo, shi)
+            verdicts += [mv, sv]
+            entry["params"][name] = {"bias": mean, "bias_ci": list(mci), "bias_verdict": mv,
+                                     "width": sd, "width_ci": list(sci), "width_verdict": sv, "kurtosis": kurt}
+        out["cells"][cell] = entry
+    out["tests"] = len(verdicts)
+    out["counts"] = {v: verdicts.count(v) for v in ("equivalent", "different", "inconclusive")}
+    complete = len(verdicts) == q["tests"] and set(cells) == set(s["cells"])
+    out["verdict"] = ("different" if "different" in verdicts else
+                      "equivalent" if complete and gates and all(v == "equivalent" for v in verdicts) else "inconclusive")
+    return out
+
+
+def analyse(cells, s, p=None):
+    """The registered analysis of {cell: (param names, rows of pulls)}; with the addendum ``p``, also its
+    equivalence tests under ``precision``."""
     from scipy import stats
 
     out = {"cells": {}, "pvalues": {}}
@@ -265,12 +368,14 @@ def analyse(cells, s):
             "sd_miss_fraction": float((z + stats.norm.ppf(0.9)) / np.sqrt(2 * max(n_min, 1)))}
     out["pass"] = bool(pv and not out["rejected"] and set(out["cells"]) == set(s["cells"])
                        and all(e["enough"] and e["failures_ok"] for e in out["cells"].values()))
+    if p is not None:
+        out["precision"] = equivalence(cells, s, p)
     return out
 
 
 def aggregate(args):
-    crit_commit = prereg.criteria_commit(CRITERIA_FILE)
-    s = spec()
+    prov = provenance()
+    s, p = spec(), precision_spec()
     files = [f for d in args.dirs for f in sorted(pathlib.Path(d).glob("pull_*_*.json"))]
     if len({f.resolve() for f in files}) != len(files):
         raise SystemExit("a results directory is given twice")
@@ -289,8 +394,13 @@ def aggregate(args):
             raise SystemExit(f"{r['cell']}: tasks disagree on the parameters")
         rows += r["rows"]
         seeds += [x["seed"] for x in r["rows"]]
-    if prereg.require_same_commit(runs) != crit_commit:  # no override: changed criteria mean a rerun
-        raise SystemExit(f"the runs used criteria commit {prereg.require_same_commit(runs)}, this checkout has {crit_commit}: rerun")
+    for key in ("criteria_commit", "precision_criteria_commit"):  # no override: changed criteria mean a rerun
+        if prereg.require_same_commit([{"criteria_commit": r.get(key)} for r in runs]) != prov[key]:
+            raise SystemExit(f"the runs used {key} {runs[0].get(key)}, this checkout has {prov[key]}: rerun")
+    for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256"):
+        seen = {r.get(key) for r in runs}
+        if len(seen) != 1 or (key in prov and seen != {prov[key]} and key != "virgil_tree_sha256"):
+            raise SystemExit(f"{key} differs between the tasks or from this checkout: {sorted(map(str, seen))}; rerun")
     if designs != {design_hash()}:
         raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
     if len(commits) != 1:
@@ -298,9 +408,12 @@ def aggregate(args):
     if len(set(seeds)) != len(seeds):
         raise SystemExit(f"{len(seeds) - len(set(seeds))} draws repeat a seed: each must be counted once")
     print(f"{len(files)} task files ({partial} incomplete), {len(seeds)} draws", file=sys.stderr)
-    summary = {"version": 1, "virgil_dirty": any(r.get("virgil_dirty", True) for r in runs), "virgil_commit": commits.pop(), "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
-               "criteria_commit": crit_commit, "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s,
-               **analyse(cells, s)}
+    summary = {"version": 2, "virgil_dirty": any(r.get("virgil_dirty", True) for r in runs), "virgil_commit": commits.pop(),
+               "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
+               "precision_criteria_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
+               **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "seed_base": runs[0]["seed_base"],
+               "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s,
+               "precision_criteria": p, **analyse(cells, s, p)}
     text = json.dumps(summary, indent=1)
     if args.summary:
         pathlib.Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
@@ -315,7 +428,8 @@ def main():
     r.add_argument("--cell", required=True)
     r.add_argument("--task", type=int, required=True)
     r.add_argument("--draws", type=int, default=0, help="per task (default: the registered number)")
-    r.add_argument("--seed-base", type=int, default=20261008)
+    r.add_argument("--seed-base", type=int, required=True,
+                   help="from the freeze: int(sha256(freeze_sha + ':campaign:pull')[:8], 16); recorded")
     r.add_argument("--out", required=True)
     g = sub.add_parser("aggregate")
     g.add_argument("dirs", nargs="+")
