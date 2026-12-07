@@ -38,10 +38,20 @@ def check_summary(s, freeze_sha=None):
     assert isinstance(s["seed_base"], int) and 0 <= s["seed_base"] < 16**8
     if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
         assert s["seed_base"] == pc.campaign_seed_base(freeze_sha)
-    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s and len(s["vv_commit"]) == 40
+    assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
     p = s["precision"]
     assert p["mean_margin"] == PRE["equivalence"]["mean_margin"] and p["sd_interval"] == PRE["equivalence"]["sd_interval"]
     assert p["tests"] == p["tests_registered"] == PRE["equivalence"]["tests"], "the claim is all 40 tests"
+    # recompute from the per-parameter intervals; do not trust the stored verdict
+    assert set(p["cells"]) == set(S["cells"])
+    m, (slo, shi) = p["mean_margin"], p["sd_interval"]
+    for cell, e in p["cells"].items():
+        assert e["gates_ok"] and e["finite"] >= PRE["counts"]["min_draws_per_cell"], cell
+        assert set(e["params"]) == set(pc.param_names(cell)), cell
+        for name, v in e["params"].items():
+            assert pc.interval_verdict(v["bias_ci"], -m, m) == "equivalent", (cell, name, "bias")
+            assert pc.interval_verdict(v["width_ci"], slo, shi) == "equivalent", (cell, name, "width")
     assert p["verdict"] == "equivalent", p["counts"]
 
 
@@ -51,8 +61,8 @@ def test_pull_campaign_is_equivalent_within_the_margins():
     import os
 
     s = json.loads(SUMMARY.read_text())
+    check_summary(s, os.environ.get("VR1_FREEZE_SHA"))  # first: a dirty or incomplete summary fails here, not skips
     stamp_campaign(s)
-    check_summary(s, os.environ.get("VR1_FREEZE_SHA"))
 
 
 def fake_draw(scale=1.0, shift=0.0):
@@ -178,15 +188,11 @@ def test_runs_with_different_seed_bases_or_criteria_digests_are_refused(tmp_path
 
 
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
-def test_the_seed_base_comes_from_the_freeze_sha():
+def test_the_seed_base_comes_from_the_freeze_sha(monkeypatch):
     assert pc.campaign_seed_base("rehearsal") == int(hashlib.sha256(b"rehearsal:campaign:pull").hexdigest()[:8], 16)
     assert pc.campaign_seed_base("a" * 40) != pc.campaign_seed_base("b" * 40)
-    with pytest.raises(SystemExit):  # --seed-base has no default
-        import sys
+    import sys
 
-        monkey = sys.argv
-        sys.argv = ["pull_campaign.py", "run", "--cell", "binary_fit", "--task", "0", "--out", "x"]
-        try:
-            pc.main()
-        finally:
-            sys.argv = monkey
+    with pytest.raises(SystemExit):  # --seed-base has no default
+        monkeypatch.setattr(sys, "argv", ["pull_campaign.py", "run", "--cell", "binary_fit", "--task", "0", "--out", "x"])
+        pc.main()

@@ -103,8 +103,12 @@ def git_criteria_commit(path):
 def provenance():
     """What a task or a summary records about the code and criteria it ran: both criteria commits and file digests,
     the virgil tree digest, the lock hash. Refuses uncommitted criteria."""
+    import subprocess
+
     lock_name, lock_sha = lock_hash()
-    return {"criteria_commit": git_criteria_commit(CRITERIA_FILE),
+    git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout.strip()
+    return {"vv_commit": git("rev-parse", "HEAD"), "vv_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+            "criteria_commit": git_criteria_commit(CRITERIA_FILE),
             "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
             "criteria_sha256": file_sha256(CRITERIA_FILE), "precision_criteria_sha256": file_sha256(PRECISION_FILE),
             "virgil_tree_sha256": virgil_tree_sha256(), "lock_file": lock_name, "lock_sha256": lock_sha}
@@ -150,7 +154,10 @@ def virgil_dirty():
     a dirty one). PIN_COMMIT is not trusted; the tree digest of ``provenance`` is the evidence."""
     from evidence.meta import virgil_source
 
-    return bool(virgil_source().get("dirty", False))
+    src = virgil_source()
+    if "dirty" in src:
+        return bool(src["dirty"])
+    return not (src.get("commit") and src.get("url"))  # an installer-recorded VCS install is clean; anything unknown is dirty
 
 
 def virgil_commit():
@@ -397,9 +404,10 @@ def aggregate(args):
     for key in ("criteria_commit", "precision_criteria_commit"):  # no override: changed criteria mean a rerun
         if prereg.require_same_commit([{"criteria_commit": r.get(key)} for r in runs]) != prov[key]:
             raise SystemExit(f"the runs used {key} {runs[0].get(key)}, this checkout has {prov[key]}: rerun")
-    for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256"):
+    for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256",
+                "vv_commit", "vv_dirty"):
         seen = {r.get(key) for r in runs}
-        if len(seen) != 1 or (key in prov and seen != {prov[key]} and key != "virgil_tree_sha256"):
+        if len(seen) != 1 or (key in prov and seen != {prov[key]} and key not in ("virgil_tree_sha256", "vv_commit", "vv_dirty")):
             raise SystemExit(f"{key} differs between the tasks or from this checkout: {sorted(map(str, seen))}; rerun")
     if designs != {design_hash()}:
         raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
@@ -412,6 +420,7 @@ def aggregate(args):
                "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
                "precision_criteria_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
                **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "seed_base": runs[0]["seed_base"],
+               "vv_commit": runs[0]["vv_commit"], "vv_dirty": runs[0]["vv_dirty"],
                "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s,
                "precision_criteria": p, **analyse(cells, s, p)}
     text = json.dumps(summary, indent=1)
