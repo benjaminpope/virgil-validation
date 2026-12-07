@@ -301,10 +301,10 @@ def test_the_list_checks_reason_digest_authors_and_duplicates(tmp_path):
         return fd.check(rows, [_row(r, **kw)], str(tmp_path))[2]
     assert hard() == []
     assert hard(reason=None) and hard(reason="TBD") and hard(reason=True)
-    assert hard(hunk_sha256="0" * 64)
+    assert fd.check(rows, [_row(r, hunk_sha256="0" * 64)], str(tmp_path))[0]  # an edited hunk needs a new row: unlisted
+    assert hard(hunk_sha256=None)  # a row binds the hunk's content
     assert hard(second_reader="T <t@example.org>") and hard(second_reader="reviewed by t, 2026-12-07")
     assert fd.check(rows, [_row(r), _row(r)], str(tmp_path))[2]
-    assert fd.check(rows, [_row(r, hunk_sha256=None)], str(tmp_path))[1]  # soft: a missing digest
 
 
 def test_main_exit_codes(tmp_path, capsys):
@@ -358,15 +358,98 @@ def test_a_free_row_is_never_matched_and_a_list_row_for_it_is_stale(tmp_path):
     assert _classes(rows) == ["test_added"]
     listed = [_row(rows[0], **{"class": "code_changed"})]
     unlisted, soft, hard, stale = fd.check(rows, listed, str(tmp_path))
-    assert rows[0].status == "free" and not unlisted and stale == [(rows[0].file, rows[0].hunk_header, "code_changed")]
+    assert rows[0].status == "free" and not unlisted and stale == [(rows[0].file, "code_changed", rows[0].digest)]
 
 
-def test_the_real_list_covers_the_real_history_when_the_base_commit_is_present():
+def test_the_real_list_covers_the_real_history_of_main_when_it_is_present():
+    """BASE..origin/main (not HEAD: a branch's own commits are not main's history); the CI step checks BASE..HEAD."""
     root = Path(__file__).resolve().parents[1]
     base = "35179e7facb5cf572ab0ba08581a30687738457a"
-    if subprocess.run(["git", "cat-file", "-e", base + "^{commit}"], cwd=root, capture_output=True).returncode:
-        return  # a shallow checkout: the CI step (fetch-depth 0) runs this check
-    rows = fd.classify(base, "HEAD", str(root))
+    for rev in (base, "origin/main"):
+        if subprocess.run(["git", "cat-file", "-e", rev + "^{commit}"], cwd=root, capture_output=True).returncode:
+            return  # a shallow or detached checkout: the CI step (fetch-depth 0) runs this check
+    rows = fd.classify(base, "origin/main", str(root))
     listed = fd.load_list(root / "trust" / "releases" / "VR-1" / "prefreeze_changes.yml")
-    unlisted, soft, hard, stale = fd.check(rows, listed, str(root), base, "HEAD")
+    unlisted, soft, hard, stale = fd.check(rows, listed, str(root), base, "origin/main")
     assert not unlisted and not hard
+
+
+def _commit(root, msg="c"):
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", msg)
+
+
+def _repo(tmp_path):
+    for rel, text in BASE_FILES.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _commit(tmp_path, "base")
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
+
+
+def test_a_file_added_on_main_is_free_only_in_the_commit_that_creates_it(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_new.py").write_text("def test_n():\n    assert 1\n")
+    _commit(tmp_path)
+    assert _classes(fd.classify(base, "HEAD", str(tmp_path))) == ["file_added"]
+    (tmp_path / "tests" / "test_new.py").write_text("def test_n():\n    assert 2\n")
+    _commit(tmp_path)
+    assert _classes(fd.classify(base, "HEAD", str(tmp_path))) == ["file_added", "code_changed"]
+
+
+def test_a_golden_file_created_after_base_is_judged_against_its_first_version(tmp_path):
+    base = _repo(tmp_path)  # trust/golden.yml is not in BASE_FILES; trust/expected_skips.yml follows the same path
+    (tmp_path / "trust" / "golden.yml").write_text("v: 1\n")
+    _commit(tmp_path)
+    (tmp_path / "trust" / "golden.yml").write_text("v: 2\n")
+    _commit(tmp_path)
+    assert _classes(fd.classify(base, "HEAD", str(tmp_path))) == ["file_added", "golden_changed"]
+
+
+def test_a_file_created_and_edited_inside_a_merged_branch_is_free(tmp_path):
+    base = _repo(tmp_path)
+    _git(tmp_path, "checkout", "-q", "-b", "feature")
+    (tmp_path / "tests" / "test_new.py").write_text("def test_n():\n    assert 1\n")
+    _commit(tmp_path, "add")
+    (tmp_path / "tests" / "test_new.py").write_text("def test_n():\n    assert 2\n")
+    _commit(tmp_path, "edit")
+    _git(tmp_path, "checkout", "-q", "main")
+    (tmp_path / "other.txt").write_text("x\n")
+    _commit(tmp_path, "main moves")
+    _git(tmp_path, "merge", "--no-ff", "-q", "-m", "merge", "feature")
+    assert _classes(fd.classify(base, "HEAD", str(tmp_path))) == ["file_added"]
+
+
+@pytest.mark.parametrize("path", ["design/trackb_criteria.md", "design/new_thing_criteria.md", "design/orbit_gate_042.md", "src/evidence/plugin.py"])
+def test_markdown_criteria_and_the_evidence_package_are_on_the_surface(tmp_path, path):
+    saved = dict(BASE_FILES)
+    BASE_FILES[path] = "| tol | 0.1 |\n\nline\n" if path.endswith(".md") else "def f():\n    return 1\n"
+    try:
+        rows = _run(tmp_path, _sub(path, "0.1" if path.endswith(".md") else "return 1", "0.2" if path.endswith(".md") else "return 2"))
+    finally:
+        BASE_FILES.clear()
+        BASE_FILES.update(saved)
+    assert _classes(rows) == (["criteria_changed"] if path.endswith(".md") else ["code_changed"])
+
+
+def test_a_row_survives_a_move_of_its_hunk_but_not_an_edit_of_it(tmp_path):
+    base = "\n".join(f"line{i}" for i in range(30)) + "\n"
+    rows = _with_base(tmp_path / "a", {"design/crit.yml": "a: 1\nb: 2\n"}, lambda r: (r / "design" / "crit.yml").write_text("a: 1\nb: 3\n"))
+    r = rows[0]
+    row = _row(r)
+    moved = [_row(r, hunk_header="@@ -99 +99 @@")]
+    assert fd.check(rows, moved, str(tmp_path / "a"))[0] == []  # header is for the reader
+    rows2 = _with_base(tmp_path / "b", {"design/crit.yml": "a: 1\nb: 2\n"}, lambda r_: (r_ / "design" / "crit.yml").write_text("a: 1\nb: 4\n"))
+    assert fd.check(rows2, [row], str(tmp_path / "b"))[0]  # a different edit of the same line: unlisted
+
+
+def test_a_reader_named_by_handle_or_with_no_commit_to_check_against_is_an_error(tmp_path):
+    rows = _run(tmp_path, _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
+    # the commit's author name is "t": a handle with punctuation still matches once normalised (len >= 4 tokens)
+    _git(tmp_path, "commit", "--amend", "-q", "--author=Jane Doe <jd@example.org>", "-m", "change")
+    rows = fd.classify(subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=tmp_path, capture_output=True, text=True).stdout.strip(), "HEAD", str(tmp_path))
+    assert fd.check(rows, [_row(rows[0], second_reader="reviewed by @jane-doe")], str(tmp_path), None, None)[2]
+    rows[0].commit = ""
+    assert fd.check(rows, [_row(rows[0])], str(tmp_path), None, None)[2]  # nobody to compare with: undeterminable

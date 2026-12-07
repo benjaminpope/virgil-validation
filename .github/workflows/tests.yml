@@ -31,8 +31,8 @@ jobs:
       - name: change freeze (rule N3 of VR-1)
         # scripts/freeze_diff.py: every hunk on the protected surface since the plan's base commit is free or listed in
         # trust/releases/VR-1/prefreeze_changes.yml (reason required, digest of the hunk checked). Git, stdlib and PyYAML
-        # only, so it runs before the environment is built. The freeze PR adds --strict (second readers, digests).
-        run: uv run --no-project --python 3.12 --with pyyaml python scripts/freeze_diff.py 35179e7facb5cf572ab0ba08581a30687738457a HEAD --list trust/releases/VR-1/prefreeze_changes.yml
+        # only, so it runs before the environment is built. --strict: every row needs its second reader and digest.
+        run: uv run --no-project --python 3.12 --with pyyaml python scripts/freeze_diff.py 35179e7facb5cf572ab0ba08581a30687738457a HEAD --list trust/releases/VR-1/prefreeze_changes.yml --strict
       - name: environment
         run: |
           if [ "$(uname)" = Linux ]; then

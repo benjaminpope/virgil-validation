@@ -1,10 +1,10 @@
 # Pre-freeze changes to the protected surface (rule N3, VR-1): hunks between BASE 35179e7f and the
 # vr1-freeze tag in a listed class, each with a reason and a second reader (not the author).
 # Checked by scripts/freeze_diff.py BASE HEAD --list this-file; `--strict` also fails on a null
-# second_reader or a missing hunk_sha256, as the freeze PR must. The free classes (files and tests added, docstring and comment
+# second_reader, as the freeze PR must. The free classes (files and tests added, docstring and comment
 # hunks, graph nodes and depends entries added) need no row.
-# Each row's hunk_sha256 is the digest of the hunk's - and + lines: an edit inside a signed-off hunk no longer matches.
-# A reason is required; second_reader is null where none exists yet (an error under --strict, as the freeze PR runs it).
+# A row matches a hunk by (file, class, hunk_sha256): the sha256 of the hunk's normalised - and + lines. An edited hunk needs
+# a new row; hunk_header and commit are for the reader. Reason and second_reader are required (CI runs with --strict).
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_certify.py
   hunk_header: "@@ -55,0 +60,7 @@ def nuisance_decrement(obj, f):"

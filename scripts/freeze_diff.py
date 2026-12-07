@@ -7,11 +7,12 @@ Prints one row per hunk on the protected surface between two commits and exits n
 *listed* class is not in the list (``trust/releases/VR-1/prefreeze_changes.yml``).
 
 Protected surface: ``tests/**``, ``src/crosscheck/**``, ``src/external_bridge/**``, ``src/virgil_bridge/**``,
-``trust/golden.yml``, ``trust/graph.yml``, ``trust/expected_skips.yml``, ``design/*.yml``, and the
-``[tool.pytest.ini_options]`` table of ``pyproject.toml``.
+``src/evidence/**``, ``trust/golden.yml``, ``trust/graph.yml``, ``trust/expected_skips.yml``, ``design/*.yml``, the
+Markdown gate criteria (``design/*criteria*.md`` and the files ``tests/test_gate_criteria.py`` names), root pytest
+configuration, and the pytest tables and ``pytest11`` entry points of ``pyproject.toml``.
 
 Free classes (the script decides; no list row needed):
-    file_added        a file new on the surface (not conftest.py, pytest.ini, tox.ini, setup.cfg or __init__.py)
+    file_added        a file new on the surface (not a pytest config file, nor a new test module that skips or xfails)
     test_added        inert function or class definitions added under names the module does not bind: plain
                       decorators only (pytest.mark.*), no pytest_* hook, no fixture, no class-body code; no
                       existing definition's AST changes
@@ -29,10 +30,15 @@ A hunk is classified on its own: it is applied alone to the BASE text and the re
 BASE text. So a docstring hunk and a code hunk of one function are classified separately, and the row
 key is (file, hunk_header, class). A free class cannot be listed away: only listed classes are matched.
 
-A list row is ``{commit, file, hunk_header, class, reason, second_reader, ledger}`` plus ``hunk_sha256`` (the digest
-of the hunk's - and + lines, so a later edit inside a signed-off hunk no longer matches); the file is a YAML list of
-such rows. A missing reason, a duplicate row, a stale digest, or a second reader naming the commit's author (or a
-Co-Authored-By trailer) always fails; ``--strict`` also fails on a null ``second_reader`` or a missing digest. ``--emit-list`` prints a skeleton for the unlisted rows.
+A list row is ``{commit, file, hunk_header, class, hunk_sha256, reason, second_reader, ledger}``; the file is a YAML
+list of such rows. A row matches a hunk by (file, class, hunk_sha256): the digest is over the hunk's normalised - and +
+lines, so an edited hunk needs a new row and a hunk that only moved keeps its row (``hunk_header`` and ``commit`` are
+for the reader). Always an error: a row with no digest, a duplicate row, no reason, a second reader naming an author,
+committer or Co-Authored-By of any commit in BASE..HEAD that touched the file (or no way to tell who they are).
+``--strict`` also fails on a null ``second_reader``. ``--emit-list`` prints a skeleton for the unlisted rows.
+
+A file added after BASE is free only in the commit that creates it (the first commit on HEAD's first-parent history
+that adds it); every later change to it is judged against that first version.
 
 Needs only git, PyYAML and the standard library (``tomllib``, Python 3.11 or later).
 """
@@ -88,7 +94,8 @@ class Row:
         return self.cls in FREE
 
     def key(self):
-        return (self.file, self.hunk_header, self.cls)
+        """What a list row must match: the file, the class and the digest of the hunk's lines (not its position)."""
+        return (self.file, self.cls, self.digest)
 
 
 class GitError(RuntimeError):
@@ -106,9 +113,19 @@ def show(repo, rev, path):
     return git(repo, "show", f"{rev}:{path}")
 
 
+CRITERIA_MD = {"design/trackb_criteria.md", "design/orbit_gate_042.md", "design/contest_informed_criteria.md",
+               "design/oidb_binaries_criteria.md"}  # the Markdown criteria files tests/test_gate_criteria.py names
+
+
+def is_criteria_md(path):
+    return path in CRITERIA_MD or (fnmatch.fnmatchcase(path, "design/*criteria*.md") and path.count("/") == 1)
+
+
 def on_surface(path):
-    """True if ``path`` is on the protected surface (``design/*.yml`` is one directory deep)."""
-    if path.startswith(("tests/", "src/crosscheck/", "src/external_bridge/", "src/virgil_bridge/")):
+    """True if ``path`` is on the protected surface (``design/*.yml`` and the criteria Markdown are one directory deep)."""
+    if path.startswith(("tests/", "src/crosscheck/", "src/external_bridge/", "src/virgil_bridge/", "src/evidence/")):
+        return True
+    if is_criteria_md(path):
         return True
     if path in ("trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "pyproject.toml") or path in ROOT_CONFIG:
         return True
@@ -131,7 +148,7 @@ class Hunk:
 
     @property
     def digest(self):
-        body = "".join("-" + x for x in self.removed) + "".join("+" + x for x in self.added)
+        body = "".join("-" + x.rstrip() + "\n" for x in self.removed) + "".join("+" + x.rstrip() + "\n" for x in self.added)
         return hashlib.sha256(body.encode()).hexdigest()
 
 
@@ -519,6 +536,8 @@ def is_test_file(path):
 
 
 def classify_texts(path, old_text, new_text):
+    if is_criteria_md(path):
+        return "criteria_changed" if old_text != new_text else "comment_only"
     if path == "pyproject.toml":
         return classify_pyproject(old_text, new_text)
     if path.endswith(".py"):
@@ -617,8 +636,13 @@ def classify(base, head, repo="."):
         if not (on_surface(old_path) or on_surface(new_path)):
             continue
         if st == "A" or (st == "R" and not on_surface(old_path)):
-            if on_surface(new_path):
-                add(new_path, "(file added)", added_class(repo, head, new_path))
+            if not on_surface(new_path):
+                continue
+            first = first_version(repo, base, head, new_path)
+            add(new_path, "(file added)", added_class(repo, first or head, new_path))
+            if first and first != head:
+                # free only for the commit that creates the file: later changes are judged against that first version
+                _hunks(repo, first, head, new_path, new_path, "M", new_path, add)
             continue
         if st == "D":
             add(old_path, "(file deleted)", "file_deleted")
@@ -628,23 +652,33 @@ def classify(base, head, repo="."):
         elif st != "M":
             add(new_path, f"(status {st})", "file_changed" if st != "T" else "file_mode_changed")
             continue
-        patch = git(repo, "diff", "--no-ext-diff", "--no-color", "--diff-algorithm=myers", "-U0", f"{base}:{old_path}", f"{head}:{new_path}")
-        if "\nBinary files " in "\n" + patch or "GIT binary patch" in patch:
-            add(new_path, "(binary)", "binary_changed")
-            continue
-        hunks = parse_hunks(patch)
-        if not hunks:
-            if st == "M":
-                add(new_path, "(mode change)", "file_mode_changed")
-            continue
-        old_text, new_text = show(repo, base, old_path), show(repo, head, new_path)
         # a file moved off the surface, or a special file moved elsewhere, is still judged as what it was
         cpath = old_path if old_path in SPECIAL_FILES or not on_surface(new_path) else new_path
-        classes = [classify_hunk(cpath, old_text, h) for h in hunks]
-        for h, cls in zip(hunks, upgrade(cpath, old_text, new_text, classes)):
-            if cls is not None:
-                add(new_path, h.header, cls, h)
+        _hunks(repo, base, head, old_path, new_path, st, cpath, add)
     return rows
+
+
+def first_version(repo, base, head, path):
+    """The first commit on HEAD's first-parent history (main, or the PR's merge into it) that creates ``path`` after BASE."""
+    out = git(repo, "log", "--first-parent", "-m", "--diff-filter=A", "--format=%H", "--reverse", f"{base}..{head}", "--", path, check=False).split()
+    return out[0] if out else None
+
+
+def _hunks(repo, base, head, old_path, new_path, st, cpath, add):
+    patch = git(repo, "diff", "--no-ext-diff", "--no-color", "--diff-algorithm=myers", "-U0", f"{base}:{old_path}", f"{head}:{new_path}")
+    if "\nBinary files " in "\n" + patch or "GIT binary patch" in patch:
+        add(new_path, "(binary)", "binary_changed")
+        return
+    hunks = parse_hunks(patch)
+    if not hunks:
+        if st == "M":
+            add(new_path, "(mode change)", "file_mode_changed")
+        return
+    old_text, new_text = show(repo, base, old_path), show(repo, head, new_path)
+    classes = [classify_hunk(cpath, old_text, h) for h in hunks]
+    for h, cls in zip(hunks, upgrade(cpath, old_text, new_text, classes)):
+        if cls is not None:
+            add(new_path, h.header, cls, h)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -698,9 +732,11 @@ def check(rows, listed, repo=".", base=None, head=None):
     no second reader, no ``hunk_sha256``."""
     index, hard = {}, []
     for r in listed:
-        k = (r.get("file"), r.get("hunk_header"), r.get("class"))
+        k = (r.get("file"), r.get("class"), str(r.get("hunk_sha256")))
+        if r.get("hunk_sha256") is None:
+            hard.append(f"{r.get('file')} {r.get('hunk_header')} [{r.get('class')}]: no hunk_sha256 (a row binds the hunk's content)")
         if k in index:
-            hard.append(f"{k[0]} {k[1]} [{k[2]}]: duplicate list row")
+            hard.append(f"{k[0]} {r.get('hunk_header')} [{k[1]}]: duplicate list row (same file, class and hunk digest)")
         index.setdefault(k, r)
     unlisted, soft, used = [], [], set()
     for row in rows:
@@ -721,14 +757,13 @@ def check(rows, listed, repo=".", base=None, head=None):
         if sr.lower() in PLACEHOLDERS:
             soft.append(f"{where}: no second_reader")
         else:
-            low = sr.lower()
-            if any(a and a in low for a in authors_of(repo, contributors(repo, base, head, row.file, row.commit))):
+            commits = contributors(repo, base, head, row.file, row.commit)
+            toks = authors_of(repo, commits)
+            low, norm = sr.lower(), re.sub(r"[^a-z0-9]", "", sr.lower())
+            if not commits or not toks:
+                hard.append(f"{where}: the author cannot be determined, so the second reader cannot be shown to be someone else")
+            elif any(a in low or (len(re.sub(r"[^a-z0-9]", "", a)) >= 4 and re.sub(r"[^a-z0-9]", "", a) in norm) for a in toks if a):
                 hard.append(f"{where}: second_reader {sr!r} names an author of a commit that touched the file")
-        digest = r.get("hunk_sha256")
-        if digest is None:
-            soft.append(f"{where}: no hunk_sha256")
-        elif str(digest) != row.digest:
-            hard.append(f"{where}: hunk_sha256 does not match the hunk (its lines changed since the row was signed off)")
     stale = [k for k in index if k not in used]
     return unlisted, soft, hard, stale
 
