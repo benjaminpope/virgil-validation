@@ -34,8 +34,8 @@ def cp_upper(k, n, alpha):
 def max_failures_below(n, margin, alpha):
     """Largest k whose one-sided upper limit is at most ``margin`` (-1 if none)."""
     ks = np.arange(n + 1)
-    ok = ks[stats.beta.ppf(1 - alpha, ks + 1, np.maximum(n - ks, 1)) <= margin]
-    ok = ok[ok < n]
+    ucl = np.where(ks == n, 1.0, stats.beta.ppf(1 - alpha, ks + 1, np.maximum(n - ks, 1)))
+    ok = ks[ucl <= margin]
     return int(ok.max()) if ok.size else -1
 
 
@@ -82,7 +82,13 @@ def mean_ci(mean, sd, n, alpha):
 
 
 def sd_ci(sd, kurtosis, n, alpha):
-    h = stats.norm.isf(alpha) * sd * np.sqrt((kurtosis - 1) / (4 * n))
+    """Wald interval of a standard deviation. A collapsed sample (sd = 0) has the degenerate interval (0, 0); a
+    non-finite kurtosis or one below its lower bound 1 (beyond roundoff) gives (nan, nan), never a wrong interval."""
+    if sd == 0.0:
+        return 0.0, 0.0
+    if not np.isfinite(sd) or not np.isfinite(kurtosis) or kurtosis < 1 - 1e-9:
+        return float("nan"), float("nan")
+    h = stats.norm.isf(alpha) * sd * np.sqrt(max(kurtosis - 1.0, 0.0) / (4 * n))
     return float(sd - h), float(sd + h)
 
 

@@ -93,11 +93,12 @@ def lock_hash():
 
 def git_criteria_commit(path):
     """The last commit of ``path``, from git only: ``CRITERIA_COMMIT`` is never trusted (the criteria file bytes are
-    recorded as a digest as well). A run needs a git checkout, not a ``git archive`` snapshot."""
+    recorded as a digest as well). Outside a git checkout (a ``git archive`` snapshot, V09) it is None: the byte digests
+    are the record, and ``aggregate`` (in a checkout) verifies them against the committed files."""
     import subprocess
 
     if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--git-dir"], capture_output=True).returncode:
-        raise SystemExit(f"{path}: not a git checkout; run the campaign from a clone (CRITERIA_COMMIT is not trusted)")
+        return None
     return prereg.criteria_commit(path, root=ROOT)
 
 
@@ -155,10 +156,26 @@ def virgil_dirty():
     a dirty one). PIN_COMMIT is not trusted; the tree digest of ``provenance`` is the evidence."""
     from evidence.meta import virgil_source
 
+    import virgil
+
     src = virgil_source()
+    if not src.get("commit"):
+        return True  # unknown provenance is not clean
+    tree = pathlib.Path(virgil.__file__).resolve().parent
+    url = src.get("url") or ""
+    if url.startswith("file://"):
+        root = pathlib.Path(url[len("file://"):]).resolve()
+        if root not in (tree, *tree.parents):
+            return True  # the imported tree is not the checkout the record describes (PYTHONPATH shadowing)
+    else:
+        from importlib import metadata
+
+        site = pathlib.Path(str(metadata.distribution("virgil-astro").locate_file(""))).resolve()
+        if site not in tree.parents:
+            return True
     if "dirty" in src:
-        return bool(src["dirty"])
-    return not (src.get("commit") and src.get("url"))  # an installer-recorded VCS install is clean; anything unknown is dirty
+        return src["dirty"] is not False  # None (git failed) is dirty
+    return not url  # an installer-recorded VCS install is clean; anything else is unknown
 
 
 def virgil_commit():
@@ -245,9 +262,7 @@ def run(args, draw_fn=None):
     draws = args.draws or s["counts"]["draws_per_task"]
     out_dir = pathlib.Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    commit = virgil_commit()
-    if not commit:
-        raise SystemExit("cannot tell which virgil commit is running: virgil is not installed from git or a checkout")
+    commit = virgil_commit()  # None when virgil has no VCS record: then virgil_dirty is true and the summary cannot pass
     cell_index = list(s["cells"]).index(args.cell)
     seed0 = args.seed_base + cell_index * 1_000_000 + args.task * draws
     head = {"cell": args.cell, "task": args.task, "draws": draws, "seed0": seed0, "virgil_commit": commit,
@@ -291,7 +306,10 @@ def holm(pvalues, alpha):
 
 
 def interval_verdict(ci, lo, hi):
-    """equivalent: the interval lies inside [lo, hi]; different: wholly outside it; otherwise inconclusive."""
+    """equivalent: the interval lies inside [lo, hi]; different: wholly outside it; otherwise inconclusive. A missing or
+    non-finite bound (a broken estimator) is "different", never silently inconclusive."""
+    if ci is None or any(v is None or not np.isfinite(v) for v in ci):
+        return "different"
     if P.inside(ci, lo, hi):
         return "equivalent"
     return "different" if ci[0] > hi or ci[1] < lo else "inconclusive"
@@ -322,9 +340,10 @@ def equivalence(cells, s, p):
             mean, sd, kurt = float(x.mean()), float(x.std(ddof=1)), float(stats.kurtosis(x, fisher=False))
             mci, sci = P.mean_ci(mean, sd, n, alpha), P.sd_ci(sd, kurt, n, alpha)
             mv, sv = interval_verdict(mci, -m, m), interval_verdict(sci, slo, shi)
+            mci, sci = [v if np.isfinite(v) else None for v in mci], [v if np.isfinite(v) else None for v in sci]
             verdicts += [mv, sv]
-            entry["params"][name] = {"bias": mean, "bias_ci": list(mci), "bias_verdict": mv,
-                                     "width": sd, "width_ci": list(sci), "width_verdict": sv, "kurtosis": kurt}
+            entry["params"][name] = {"bias": mean, "bias_ci": mci, "bias_verdict": mv,
+                                     "width": sd, "width_ci": sci, "width_verdict": sv, "kurtosis": kurt}
         out["cells"][cell] = entry
     out["tests"] = len(verdicts)
     out["counts"] = {v: verdicts.count(v) for v in ("equivalent", "different", "inconclusive")}
@@ -405,9 +424,23 @@ def aggregate(args):
             raise SystemExit(f"{r['cell']}: tasks disagree on the parameters")
         rows += r["rows"]
         seeds += [x["seed"] for x in r["rows"]]
+    cell_names = list(s["cells"])
+    for r in runs:  # N6: the seeds are the registered function of the seed base, task and cell; no task is relabelled
+        sb, tree = r.get("seed_base"), r.get("virgil_tree_sha256")
+        if not isinstance(sb, int) or isinstance(sb, bool):
+            raise SystemExit(f"{r.get('cell')} task {r.get('task')}: no integer seed_base")
+        if not (isinstance(tree, str) and len(tree) == 64 and set(tree) <= set("0123456789abcdef")):
+            raise SystemExit(f"{r.get('cell')} task {r.get('task')}: no virgil tree digest")
+        if r["cell"] not in cell_names or not 0 <= r["task"] < p["counts"]["tasks_per_cell"]:
+            raise SystemExit(f"task {r['task']} of {r['cell']} is not one of the registered tasks")
+        seed0 = sb + cell_names.index(r["cell"]) * 1_000_000 + r["task"] * r["draws"]
+        if r.get("seed0") != seed0 or [x["seed"] for x in r["rows"]] != list(range(seed0, seed0 + len(r["rows"]))):
+            raise SystemExit(f"{r['cell']} task {r['task']}: seeds are not those of seed_base {sb}")
     for key in ("criteria_commit", "precision_criteria_commit"):  # no override: changed criteria mean a rerun
-        if prereg.require_same_commit([{"criteria_commit": r.get(key)} for r in runs]) != prov[key]:
-            raise SystemExit(f"the runs used {key} {runs[0].get(key)}, this checkout has {prov[key]}: rerun")
+        seen = {r.get(key) for r in runs}
+        # a run from a git-archive snapshot has no commit: its byte digest (checked below) is the record
+        if seen != {None} and seen != {prov[key]}:
+            raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
     for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256",
                 "vv_commit", "vv_dirty"):
         seen = {r.get(key) for r in runs}
@@ -427,11 +460,21 @@ def aggregate(args):
                "vv_commit": runs[0]["vv_commit"], "vv_dirty": runs[0]["vv_dirty"],
                "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s,
                "precision_criteria": p, **analyse(cells, s, p)}
-    text = json.dumps(summary, indent=1)
+    summary["task_ids"] = {c: sorted(r["task"] for r in runs if r["cell"] == c) for c in cells}
+    text = json.dumps(_finite(summary), indent=1, allow_nan=False)
     if args.summary:
         pathlib.Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
         pathlib.Path(args.summary).write_text(text + "\n")
     print(text)
+
+
+def _finite(x):
+    """JSON without NaN or Infinity tokens: a non-finite number is written as null."""
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    return x if not isinstance(x, float) or np.isfinite(x) else None
 
 
 def main():

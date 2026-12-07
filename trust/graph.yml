@@ -256,6 +256,7 @@ nodes:
   crosscheck.smc_tempering_ref: {layer: references, doc: inference/sampling.md}  # conjugate/bimodal SMC, two-sided Mahalanobis, finite-chain tempering, Jeffreys outlier mixture, ridge CV
   crosscheck.radio_innovations: {layer: references, doc: alma_conventions.md}  # B2, B5: numpy softmax image, Gauss-Newton diagonal, entropy metric, direct DDID chi2
   crosscheck.radio_innovations.DeltaProblem: {layer: references, doc: alma_conventions.md}  # B6, float32 linear-delta-V loss: the method alone, virgil has no code for it yet
+  crosscheck.precision: {layer: references, doc: method/index.md}  # exact binomial and normal-approximation equivalence-test intervals and power (VR-1 V08b)
   crosscheck.preregistration: {layer: references, doc: alma_conventions.md}  # pre-registered gate criteria commit pinning and dirty/untracked refusal
 
   # ----------------------------------------------------------- likelihood

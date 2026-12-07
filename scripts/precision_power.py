@@ -133,8 +133,8 @@ def main():
         print("cold-start pull flag (mean margin 0.15, 40 tests):")
         for n in (450, 940, 1300):
             print(f"  N={n}: {pull_power(n, mean_margin=0.15)}")
-        print("N for per-test power 0.8, pull mean 0.1:", P.n_for_power(lambda n: pull_power(n)["mean"], 0.8, 100, 5000, 10),
-              "; sd:", P.n_for_power(lambda n: pull_power(n)["sd"], 0.8, 100, 5000, 10),
+        print("N for per-test power 0.8, pull mean 0.1:", P.n_for_power(lambda n: pull_power(n, **PULL_MARGINS_ORIGINAL)["mean"], 0.8, 100, 5000, 10),
+              "; sd:", P.n_for_power(lambda n: pull_power(n, **PULL_MARGINS_ORIGINAL)["sd"], 0.8, 100, 5000, 10),
               "; cold-start flag mean 0.15:", P.n_for_power(lambda n: pull_power(n, 0.15)["mean"], 0.8, 100, 5000, 10))
         print(f"SBC v2 (alpha {SBC_ALPHA} per side; 36 tests = 2 regimes x 6 quantities x 3): coverage_68 +-0.06, coverage_95 +-0.03, mean rank +-0.04")
         for n in (1000, 1024, 1250, 1270, 1280):

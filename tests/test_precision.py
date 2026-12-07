@@ -23,7 +23,7 @@ _spec.loader.exec_module(pp)
 PULL = yaml.safe_load((ROOT / "design" / "pull_campaign_precision.yml").read_text())
 
 
-@pytest.mark.validates("evidence", roots=["mathematics"], kind="reference")
+@pytest.mark.validates("crosscheck.precision", roots=["mathematics", "statistics"], kind="reference")
 def test_exact_interval_helpers():
     # k = 0: the one-sided upper limit is 1 - alpha^(1/n) (rule of three at alpha 0.05)
     assert P.cp_upper(0, 100, 0.05) == pytest.approx(1 - 0.05 ** (1 / 100), rel=1e-12)
@@ -88,3 +88,30 @@ def test_pull_v1_achieved_precision():
     assert worst["smallest_sd_margin_certified"] == pytest.approx(0.0896, abs=5e-4)
     rows2, _ = pp.pull_achieved(**pp.PULL_MARGINS)
     assert all(r["mean_inside_margin"] and r["sd_inside_margin"] for r in rows2)
+
+
+@pytest.mark.validates("crosscheck.precision", roots=["mathematics", "statistics"], kind="reference")
+def test_normal_intervals_off_centre_and_non_gaussian():
+    # mean interval: mean -+ z s / sqrt(n), z the one-sided 5 % quantile 1.6449
+    lo, hi = P.mean_ci(0.3, 2.0, 400, 0.05)
+    assert (lo, hi) == pytest.approx((0.3 - 1.644854 * 2.0 / 20, 0.3 + 1.644854 * 2.0 / 20), abs=1e-6)
+    # sd interval: sd -+ z sd sqrt((kappa - 1) / (4 n)); kappa = 3 is sd / sqrt(2 n), kappa = 5 doubles the variance of the sd
+    g = P.sd_ci(1.5, 3.0, 800, 0.05)
+    assert g == pytest.approx((1.5 - 1.644854 * 1.5 / np.sqrt(1600), 1.5 + 1.644854 * 1.5 / np.sqrt(1600)), abs=1e-6)
+    h = P.sd_ci(1.5, 5.0, 800, 0.05)
+    assert (h[1] - h[0]) == pytest.approx(np.sqrt(2) * (g[1] - g[0]), rel=1e-9)
+    # a collapsed sample has the interval (0, 0); a kurtosis below its bound or non-finite gives nan, never a number
+    assert P.sd_ci(0.0, float("nan"), 100, 0.05) == (0.0, 0.0)
+    assert all(np.isnan(P.sd_ci(2.0, 0.5, 100, 0.05))) and all(np.isnan(P.sd_ci(2.0, float("nan"), 100, 0.05)))
+    assert P.sd_ci(5.0, 1.0 - 2e-16, 100, 0.05) == (5.0, 5.0)  # two-point sample: roundoff below 1 is clamped
+    assert P.inside((0.1, 0.4), 0.0, 0.5) and not P.inside((0.1, 0.6), 0.0, 0.5)
+    # the one-sided exact limit at margin 1 admits every k, including k = n
+    assert P.max_failures_below(50, 1.0, 0.05) == 50 and P.power_upper_below(50, 1.0, 0.3, 0.05) == pytest.approx(1.0)
+    # the power of an interval-inside test, off centre, is the binomial probability of the accepting counts
+    pw = P.power_ci_inside(300, 0.5, 0.1, 0.5, 0.05)
+    rng = np.random.default_rng(1)
+    k = rng.binomial(300, 0.5, 20000)
+    ks = np.arange(301)
+    ok = np.array([P.cp_interval(int(i), 300, 0.05)[0] >= 0.4 and P.cp_interval(int(i), 300, 0.05)[1] <= 0.6 for i in ks])
+    assert ok[k].mean() == pytest.approx(pw, abs=0.01)
+    assert P.n_for_power(lambda n: P.power_mean_equivalence(n, 0.2, 0.0, 0.05), 0.8, 10, 1000, 1) == 29

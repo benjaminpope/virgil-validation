@@ -40,6 +40,9 @@ def check_summary(s, freeze_sha=None):
         assert s["seed_base"] == pc.campaign_seed_base(freeze_sha)
     assert len(s["virgil_tree_sha256"]) == 64 and "lock_sha256" in s and len(s["vv_commit"]) == 40
     assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
+    n_tasks = PRE["counts"]["tasks_per_cell"]
+    assert s["tasks"] == n_tasks * len(S["cells"]) and all(t == list(range(n_tasks)) for t in s["task_ids"].values()), \
+        "every planned task of every cell is in the summary"
     p = s["precision"]
     assert p["mean_margin"] == PRE["equivalence"]["mean_margin"] and p["sd_interval"] == PRE["equivalence"]["sd_interval"]
     assert p["tests"] == p["tests_registered"] == PRE["equivalence"]["tests"], "the claim is all 40 tests"
@@ -62,6 +65,11 @@ def test_pull_campaign_is_equivalent_within_the_margins():
 
     s = json.loads(SUMMARY.read_text())
     check_summary(s, os.environ.get("VR1_FREEZE_SHA"))  # first: a dirty or incomplete summary fails here, not skips
+    from evidence.plugin import record
+
+    params = [v for e in s["precision"]["cells"].values() for v in e["params"].values()]
+    record("worst_bias_interval_bound", max(max(abs(v["bias_ci"][0]), abs(v["bias_ci"][1])) for v in params))
+    record("widest_width_interval", [min(v["width_ci"][0] for v in params), max(v["width_ci"][1] for v in params)])
     # the gate of this test is the addendum: stamp its commit as the criteria commit of the evidence record
     stamp_campaign(dict(s, criteria_commit=s["precision_criteria_commit"]))
 
@@ -223,3 +231,72 @@ def test_the_addendum_is_tracked_has_a_change_log_and_an_edited_copy_is_refused(
     (repo / "design" / "pull_campaign_precision.yml").write_text("# edited\n" + pc.PRECISION_FILE.read_text())
     with pytest.raises(CriteriaError):  # run and aggregate both call provenance()
         pc.provenance()
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_collapsed_pulls_are_different_and_the_summary_is_valid_json(tmp_path, monkeypatch, capsys):
+    s = synthetic_summary(tmp_path, monkeypatch, 60, scale=0.0)  # every pull is 0: a stuck estimator
+    assert s["precision"]["verdict"] == "different"
+    assert all(v["width_verdict"] == "different" for e in s["precision"]["cells"].values() for v in e["params"].values())
+    assert "NaN" not in (tmp_path / "s.json").read_text() and "Infinity" not in (tmp_path / "s.json").read_text()
+    assert pc.interval_verdict([None, None], 0.8, 1.2) == "different" and pc.interval_verdict([float("nan"), 1.0], 0.8, 1.2) == "different"
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_relabelled_or_shopped_task_is_refused(tmp_path, monkeypatch, capsys):
+    synthetic_summary(tmp_path, monkeypatch, 20)
+    files = sorted(tmp_path.glob("pull_*.json"))
+    f = files[0]
+    r0 = json.loads(f.read_text())
+
+    def aggregate_with(edit):
+        r = json.loads(json.dumps(r0))
+        edit(r)
+        f.write_text(json.dumps(r))
+        with pytest.raises(SystemExit):
+            pc.aggregate(argparse.Namespace(dirs=[str(tmp_path)], summary=None))
+        f.write_text(json.dumps(r0))
+
+    aggregate_with(lambda r: r.update(seed_base=99, seed0=99))  # relabelled consistently in the header: rows disagree
+    aggregate_with(lambda r: r.update(task=11))  # a task outside the registered ten
+    aggregate_with(lambda r: r.update(seed_base=None))
+    aggregate_with(lambda r: r.update(virgil_tree_sha256="x"))
+    aggregate_with(lambda r: r["rows"][0].update(seed=5))
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_run_and_aggregate_refuse_an_edited_addendum_and_a_snapshot_records_no_commit(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    from crosscheck.preregistration import CriteriaError
+
+    repo = tmp_path / "repo"
+    (repo / "design").mkdir(parents=True)
+    for f in (pc.CRITERIA_FILE, pc.PRECISION_FILE):
+        shutil.copy(f, repo / "design" / f.name)
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "x")
+    monkeypatch.setattr(pc, "ROOT", repo)
+    monkeypatch.setattr(pc, "CRITERIA_FILE", repo / "design" / "pull_campaign.yml")
+    monkeypatch.setattr(pc, "PRECISION_FILE", repo / "design" / "pull_campaign_precision.yml")
+    (repo / "design" / "pull_campaign_precision.yml").write_text("# edited\n" + pc.PRECISION_FILE.read_text())
+    out = tmp_path / "out"
+    with pytest.raises(CriteriaError):
+        pc.run(argparse.Namespace(cell="binary_fit", task=0, draws=2, seed_base=1, out=str(out)), draw_fn=fake_draw())
+    assert not out.exists() or not list(out.glob("*.json"))  # refused before any draw
+    with pytest.raises(CriteriaError):
+        pc.aggregate(argparse.Namespace(dirs=[str(out)], summary=None))
+    snap = tmp_path / "snapshot"  # a git-archive snapshot: no repository
+    (snap / "design").mkdir(parents=True)
+    for f in (pc.CRITERIA_FILE, pc.PRECISION_FILE):
+        shutil.copy(f, snap / "design" / f.name)
+    monkeypatch.setattr(pc, "ROOT", snap)
+    monkeypatch.setattr(pc, "CRITERIA_FILE", snap / "design" / "pull_campaign.yml")
+    monkeypatch.setattr(pc, "PRECISION_FILE", snap / "design" / "pull_campaign_precision.yml")
+    monkeypatch.setenv("CRITERIA_COMMIT", "c" * 40)  # never read
+    prov = pc.provenance()
+    assert prov["criteria_commit"] is None and prov["precision_criteria_commit"] is None
+    assert prov["criteria_sha256"] == pc.file_sha256(snap / "design" / "pull_campaign.yml")
