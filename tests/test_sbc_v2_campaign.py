@@ -408,7 +408,7 @@ def test_a_git_archive_snapshot_records_digests_without_commits_and_aggregates(t
     assert all(len(p[k]) == 64 for k in ("criteria_sha256", "addendum_criteria_sha256", "precision_criteria_sha256"))
     monkeypatch.undo()
     s = synthetic_summary(tmp_path / "agg", monkeypatch, capsys, n=80, archive=True)
-    assert s["provenance_ok"] and s["vv_commit"] is None and s["vv_dirty"] is False
+    assert s["provenance_ok"] and s["vv_commit"] is None and s["vv_dirty"] is None  # unknown, never clean
     s2 = synthetic_summary(tmp_path / "agg2", monkeypatch, capsys, n=80, strip=("addendum_criteria_commit",))
     assert not s2["provenance_ok"] and s2["outcome"] == "invalid"
 

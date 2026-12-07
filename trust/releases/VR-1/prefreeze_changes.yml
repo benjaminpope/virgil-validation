@@ -141,19 +141,91 @@
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
-- commit: afe7d5d6
+- commit: a02c33a2eacc7d63fe6d4410d78edd5c310f2406
+  file: src/evidence/plugin.py
+  hunk_header: '@@ -16 +16 @@ import pytest'
+  class: code_changed
+  hunk_sha256: 5f591752d9bba5cdffeb75979790cd5f4d91e21879a2b9cc8f967c0583278b24
+  reason: Imports the new `fields` module alongside KINDS and ROOTS.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: 8d6d24123cc9ea6d4ea8c26f5be9938642aca36f
+  file: src/evidence/plugin.py
+  hunk_header: '@@ -110,0 +111,14 @@ def pytest_runtest_call(item):'
+  class: code_changed
+  hunk_sha256: 3d70659016f0fde2e452b5f9d1728c2f19ca78dd8b918c9854ddf650e7d5c353
+  reason: Adds a hookwrapper pytest_runtest_protocol that starts sys.monitoring and watches subprocess launches for the duration of each test, then stops them.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: 8d6d24123cc9ea6d4ea8c26f5be9938642aca36f
+  file: src/evidence/plugin.py
+  hunk_header: '@@ -3630,0 +3645,13 @@ def pytest_runtest_logreport(report):'
+  class: code_changed
+  hunk_sha256: 4511abf5f3df220c61571b1c0e9c73894f3011e8339b97d80b052e6f24547b59
+  reason: Builds an `extra` dict (skip_reason, roots_seen, workers, virgil_files, virgil_files_complete, seed_offset, shard) to merge into each test record.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: a02c33a2eacc7d63fe6d4410d78edd5c310f2406
+  file: src/evidence/plugin.py
+  hunk_header: '@@ -3637,0 +3665 @@ def pytest_runtest_logreport(report):'
+  class: code_changed
+  hunk_sha256: a1263d57ee820e0d2b6e220871444ca2c31e3283709a34ff050e6e05f7b8f9e1
+  reason: Spreads `**extra` into the test record after `outcome`.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: a02c33a2eacc7d63fe6d4410d78edd5c310f2406
+  file: src/evidence/plugin.py
+  hunk_header: '@@ -3660,4 +3688,4 @@ def pytest_sessionfinish(session):'
+  class: code_changed
+  hunk_sha256: 727c3ef423ea6baf2fc0426b426f5f0f3ced2b83a41e0989d397d0f7fc046eb2
+  reason: Moves the deselected count into a local and merges fields.header_fields(deselected) into the header.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: 8d6d24123cc9ea6d4ea8c26f5be9938642aca36f
+  file: src/evidence/plugin.py
+  hunk_header: '@@ -3815,0 +3844,7 @@ def pytest_collectreport(report):'
+  class: code_changed
+  hunk_sha256: cd2a17f20e0f410d9be68ca9e28983d4febd1e0219b573d255b74a5c0d6470b5
+  reason: Adds skip_reason, roots_seen, workers, virgil_files, virgil_files_complete, seed_offset and shard to collection-skip records.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: c230428d9cd8c17efbc3de11db4e762060a2644a
   file: tests/test_detection_v3.py
   hunk_header: (file added)
   class: skip_added
-  hunk_sha256: ''
-  reason: "V08c, coordinator request: unify N1 provenance across the campaigns; my edits to this test file (added by #344, whose skipif fires only when the campaign summary is absent) make the classifier report its skip again as skip_added."
-  second_reader: null
+  hunk_sha256: 6a8b98af10b79e5d5bd632be535009d8028c9bb4892082d4e5c3a3f1dc100ee9
+  reason: New test module whose only skip is skipif(not SUMMARY.exists()) on trust/campaigns/detection_mc_v3.json, i.e. the campaign has not run.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
   ledger: null
-- commit: afe7d5d6
+- commit: 8d6d24123cc9ea6d4ea8c26f5be9938642aca36f
+  file: tests/test_evidence_fields.py
+  hunk_header: (file added)
+  class: skip_added
+  hunk_sha256: a88581e9f4b4f95b03e8d08967b2b5fa5d69789299766825630935dd9b095825
+  reason: New guard tests of the V04 fields; its only real skip is pytest.skip when sys.monitoring is unavailable (Python below 3.12); the other skip calls sit in inner pytester sources or are test data for check_skips.
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: 35ffd8578c7277a25286af458c540d93d4a55813
   file: tests/test_pull_precision.py
   hunk_header: (file added)
   class: skip_added
-  hunk_sha256: ''
-  reason: "V08c, coordinator request: unify N1 provenance across the campaigns; my edits to this test file (added by #345, whose skipif fires only when the campaign summary is absent) make the classifier report its skip again as skip_added."
-  second_reader: null
+  hunk_sha256: a6866d766f10cbdc7eef413403d7edb07b211f085c927b8f3de6f6e023f7b129
+  reason: New test module whose only skip is skipif(not SUMMARY.exists()) on trust/campaigns/pull_precision.json (pull campaign not run).
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07
+  ledger: null
+- commit: 91fc3db81e26313f91afe6a8ccf1faa4fdfa8f85
+  file: trust/expected_skips.yml
+  hunk_header: '@@ -55,0 +56,12 @@'
+  class: skip_list_changed
+  hunk_sha256: 02eb4e91c34d1e7c1ea4277e37f148a7d16c4032873f1d1ce7c21a7981fb7891
+  reason: allow-list entry for a conditional skip in a new VR-1 test, second-read in freeze_second_reading.yml (the three entries are one contiguous hunk)
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), 2026-12-07
+  ledger: null
+- commit: f52ffe770c72edff6b86ae598d7973d53a7ab9e9
+  file: tests/test_trust_rules.py
+  hunk_header: "@@ -236 +236,6 @@ def test_provenance_is_taken_before_the_evidence_file_exists(tmp_path, monkeypat"
+  class: code_changed
+  hunk_sha256: 8d3109a5e42c45d43da6bc408538807d59985d6b7c9434932f71267e1befae4b
+  reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null

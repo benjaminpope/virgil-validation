@@ -53,3 +53,15 @@
   category: campaign-summary-absent
   reason: no committed pull-campaign summary carries a criteria_commit
   message: criteria_commit
+- test: tests/test_detection_v3.py::test_detection_v3_campaign_meets_its_registered_pass_rule
+  category: campaign-summary-absent
+  reason: tier C reader; skips until the campaign summary is committed at vr1-results
+  message: version 3 detection campaign has not run
+- test: tests/test_pull_precision.py::test_pull_campaign_is_equivalent_within_the_margins
+  category: campaign-summary-absent
+  reason: tier C reader; skips until the campaign summary is committed at vr1-results
+  message: VR-1 pull campaign has not run
+- test: tests/test_evidence_fields.py::test_executed_files_cover_a_function_called_and_not_one_that_is_not
+  category: package-unavailable-on-runner
+  reason: needs Python ≥ 3.12 (sys.monitoring); release runners are 3.12
+  message: sys.monitoring needs Python 3.12

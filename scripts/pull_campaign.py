@@ -111,11 +111,11 @@ def provenance():
 
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
     head, status = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
-    in_git = head.returncode == 0 and status.returncode == 0
+    in_git = head.returncode == 0 and status.returncode == 0  # HEAD resolves but status fails: dirty (True), not unknown
     # fail closed: a checkout is clean only if git says so (untracked files under the code directories count);
     # a git-archive snapshot is unknown (None), and the readout checks it against the freeze manifest
     return {"vv_commit": head.stdout.strip() if head.returncode == 0 else None,
-            "vv_dirty": (bool(status.stdout.strip()) if in_git else None),
+            "vv_dirty": (bool(status.stdout.strip()) if in_git else True if head.returncode == 0 else None),
             "criteria_commit": git_criteria_commit(CRITERIA_FILE),
             "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
             "criteria_sha256": file_sha256(CRITERIA_FILE), "precision_criteria_sha256": file_sha256(PRECISION_FILE),
@@ -466,7 +466,7 @@ def aggregate(args):
                "env_hash": runs[0].get("env_hash"), "seed_base": runs[0]["seed_base"],
                # what produced the draws (None for a git-archive snapshot: unknown, checked against the freeze manifest by
                # the readout); the aggregating checkout is recorded apart, and fails closed
-               "vv_commit": runs[0]["vv_commit"], "vv_dirty": any(r["vv_dirty"] is True for r in runs),
+               "vv_commit": runs[0]["vv_commit"], "vv_dirty": (None if all(r["vv_dirty"] is None for r in runs) else any(r["vv_dirty"] is not False for r in runs)),
                "aggregate_vv_commit": prov["vv_commit"], "aggregate_vv_dirty": prov["vv_dirty"] is not False,
                "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s,
                "precision_criteria": p, **analyse(cells, s, p)}
