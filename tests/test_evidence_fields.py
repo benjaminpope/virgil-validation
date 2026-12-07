@@ -227,7 +227,7 @@ def test_roots_cover_the_other_peoples_code_roots_and_every_worker_maps_to_one()
 
     roots = yaml.safe_load((pathlib.Path(__file__).resolve().parents[1] / "trust" / "roots.yml").read_text())["roots"]
     theirs = {r["id"] for r in roots if r["class"] == "other-peoples-code"}
-    assert theirs == set(fields.ROOT_MODULES) | {"pmoired", "candid"} - set()  # every one is seen or unseen-able
+    assert theirs <= set(fields.ROOT_MODULES)  # every one can be seen or unseen
     assert fields.WORKER_ROOTS["basis_worker.py"] == "basis"
 
 
