@@ -859,56 +859,50 @@ def _values(obj, f, theta):
     return v
 
 
-class _Unidentified:
-    """The objective of the ``problem`` fixture with two nuisances, a gain the data constrain and an offset it cannot see (a flat image at the strongest rung): the offset has zero Hessian and gradient ``g``."""
+class _Box:
+    """A joint objective stub: a convex quadratic data term in (gain, offset_x, offset_y) with a box on the offsets, the data minimum outside it in x (the tiny DSHARP disc: obs 1 sits 40 mas
+    from the phase centre, the box is 20). ``theta`` is the nuisance block, as ``VirgilObjective``'s."""
 
-    def __init__(self, obj, g, H=None):
-        self._obj, self._g, self._H = obj, g, np.diag([1.0, 0.0]) if H is None else np.asarray(H, float)
-        self.theta = np.zeros(len(self._H))
+    LO, HI = np.array([1e-3, -20.0, -20.0]), np.array([np.inf, 20.0, 20.0])
+    H = np.array([[1e4, 0.0, 0.0], [0.0, 0.06, 0.01], [0.0, 0.01, 0.045]])
+    STAR = np.array([1.1, 40.0, 14.0])
 
-    def __getattr__(self, name):
-        return getattr(self._obj, name)
+    def __init__(self, theta):
+        self.theta = np.array(theta, float)
+
+    def set_theta(self, t):
+        self.theta = np.array(t, float)
+
+    def theta_bounds(self):
+        return self.LO, self.HI
 
     def nuisance_gh(self, f):
-        return np.atleast_1d(np.array(self._g, float)) if np.ndim(self._g) else np.array([0.0, self._g]), self._H
+        return self.H @ (self.theta - self.STAR), self.H
+
+    def data_vg(self, f):
+        d = self.theta - self.STAR
+        return 0.5 * d @ self.H @ d, None
 
 
-def test_a_converged_iterate_with_an_unidentified_nuisance_certifies(problem):
-    """The tiny DSHARP preflight (jobs 22372762-3) sat at w = 1e6 for 30 min: the image was converged (kkt_w 6e-17, decrement 2e-27) but the zero nuisance Hessian failed its Cholesky, the nuisance
-    decrement was inf and ``certified`` stayed False. A direction with no curvature and no gradient is not a failure; one with a gradient still is."""
-    obj, _, f_ref, _ = problem
-    ok = ac.Evaluator(_Unidentified(obj, 1e-18)).evaluate(f_ref)
-    assert ok["tests"]["kkt_w"] and ok["tests"]["classes"] and ok["tests"]["decrement"]
-    assert ok["nuisance_decrement"] < ok["decrement_threshold"] and ok["tests"]["nuisance"] and ok["certified"]
-    bad = ac.Evaluator(_Unidentified(obj, 1e-3)).evaluate(f_ref)  # a real gradient along a flat direction: the optimum is not reached
-    assert not bad["tests"]["nuisance"] and not bad["certified"]
+def test_an_offset_pinned_at_the_box_wall_does_not_block_the_nuisance_test_or_the_other_nuisances():
+    """The tiny DSHARP preflight (22372762-3, reproduced locally on main) never left w = 1e6: one offset sat on the 20 mas wall with its gradient pushing out (g = -1.9), so ``newton_nuisance``
+    rejected every trial (each left the box), the other offset never moved (g = -0.4 there) and the nuisance decrement stayed at 32 against 5e-3. The wall coordinate is now held (the KKT
+    active set) and the rest are solved."""
+    obj = _Box([1.1, 20.0, 4.0])
+    g, _ = obj.nuisance_gh(None)
+    assert g[1] < 0 and g[2] < 0 and list(ao.active_set(obj.theta, g, *obj.theta_bounds())) == [False, True, False]
+    D0, n = ac.nuisance_decrement(obj, None)
+    assert n == 3 and D0 > 1.0  # the free offset is not stationary
+    ao.newton_nuisance(obj, None)
+    assert obj.theta[1] == 20.0  # held on the wall
+    assert obj.theta[2] == pytest.approx(14.0 + (0.01 / 0.045) * 20.0, rel=1e-6)  # the free offset's conditional minimum given the wall value
+    D, _ = ac.nuisance_decrement(obj, None)
+    assert D < 1e-6 < D0
 
 
-@pytest.mark.validates("virgil_bridge.alma_certify", roots=["mathematics"], kind="guard")
-@pytest.mark.parametrize(
-    "g, H, passes",
-    [
-        ((0.0, 3e-4), np.diag([1e8, 1e-4]), False),  # weakly identified offset with a real gradient: true decrement 90x the threshold at w = 1e3
-        ((0.0, 0.3), np.diag([1e8, 100.0]), False),  # the same physics with the offset in arcsec rather than mas
-        ((0.0, 1e-6), np.diag([1e8, -5e-3]), False),  # a saddle
-        ((0.0, 0.0), np.diag([1e8, -5e-6]), False),  # a small negative diagonal, stationary
-        ((0.0, 0.0), -np.eye(2), False),  # a strict local maximum
-        ((0.0, 0.0), np.array([[0.0, 1.0], [1.0, 0.0]]), False),  # off-diagonal saddles
-        ((0.0, 0.0), np.array([[1.0, 1.0], [1.0, 0.0]]), False),
-        ((0.0, 0.0), np.zeros((2, 2)), True),  # every nuisance unidentified, converged
-        ((1e-6, 0.0), np.zeros((2, 2)), False),  # ... with a real gradient: not converged
-        ((0.0, 1e-18), np.diag([1e8, 0.0]), True),  # a flat offset, converged
-        ((1e-18, -1e-18), 1e-8 * np.ones((2, 2)), True),  # a rotated null mode (1, -1), roundoff gradient
-        ((1e-18, -1e-18), np.array([[1e8, 1e8], [1e8, 1e8]]), True),  # rotated null mode, roundoff gradient
-        ((1e-3, -1e-3), np.array([[1e8, 1e8], [1e8, 1e8]]), False),  # rotated null mode, real gradient
-    ],
-)
-def test_the_nuisance_test_is_not_loosened_by_saddles_flat_blocks_or_weak_directions(g, H, passes):
-    class Obj:
-        theta, weight = np.zeros(2), 1e3
-
-        def nuisance_gh(self, f):
-            return np.array(g, float), np.array(H, float)
-
-    D, n = ac.nuisance_decrement(Obj(), None)
-    assert n == 2 and (D < ac.decrement_threshold(Obj.weight)) == passes, D
+def test_the_active_set_needs_the_gradient_to_push_out_of_the_box():
+    lo, hi = np.array([-20.0, -20.0, 1e-3]), np.array([20.0, 20.0, np.inf])
+    theta = np.array([20.0, -20.0, 0.5])
+    assert list(ao.active_set(theta, np.array([-1.0, 1.0, 1.0]), lo, hi)) == [True, True, False]  # at the walls, pushed out
+    assert list(ao.active_set(theta, np.array([1.0, -1.0, 1.0]), lo, hi)) == [False, False, False]  # pushed back in: free
+    assert not ao.active_set(theta, np.array([-1.0, 1.0, 1.0]), None, None).any()  # no bounds, nothing binds

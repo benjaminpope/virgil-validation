@@ -791,9 +791,23 @@ METHODS.update(lbfgsb=lbfgsb, lbfgs=lbfgs, lbfgsb_newton=lbfgsb_newton, newton_c
 # ---------------------------------------------------------------- nuisances (tier B) and the common entry point
 
 
+def active_set(theta, g, lo, hi, rtol=1e-9):
+    """Boolean mask of the coordinates pinned at a bound of ``[lo, hi]`` (either may be ``None``; infinite entries never bind) with the gradient ``g`` pushing out of the box: the active
+    set of the bound-constrained optimum (``theta`` within ``rtol (1 + |bound|)`` of the bound)."""
+    theta, g = np.asarray(theta, float), np.asarray(g, float)
+    act = np.zeros(theta.shape, bool)
+    if lo is not None:
+        act |= np.isfinite(lo) & (theta <= lo + rtol * (1.0 + np.abs(np.where(np.isfinite(lo), lo, 0.0)))) & (g > 0)
+    if hi is not None:
+        act |= np.isfinite(hi) & (theta >= hi - rtol * (1.0 + np.abs(np.where(np.isfinite(hi), hi, 0.0)))) & (g < 0)
+    return act
+
+
 def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):
     """A damped dense Newton step (up to ``max_steps``) on the nuisance block at the image ``f``. The damped Hessian ``H + lm I`` must be positive definite (Cholesky; ``lm`` grows tenfold
-    until it is), the trial point must lie inside the objective's ``theta_bounds()`` (if it has them) before the data term is evaluated, and the data value must not rise."""
+    until it is), the trial point must lie inside the objective's ``theta_bounds()`` (if it has them) before the data term is evaluated, and the data value must not rise.
+    Coordinates pinned at a bound with the gradient pushing out (``active_set``) are held there and the step is taken on the rest: with them in the system every trial left the box,
+    no step was ever accepted, and the free nuisances (the other offsets) never moved either."""
     for _ in range(max_steps):
         g, H = obj.nuisance_gh(f)
         if not g.size:
@@ -801,14 +815,19 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):
         v0 = obj.data_vg(f)[0]
         theta = obj.theta.copy()
         lo, hi = obj.theta_bounds() if hasattr(obj, "theta_bounds") else (None, None)
-        lm = lm0 * max(np.abs(np.diag(H)).max(), 1e-300)
+        free = ~active_set(theta, g, lo, hi)
+        if not free.any():
+            return
+        gf, Hf = g[free], H[np.ix_(free, free)]
+        lm = lm0 * max(np.abs(np.diag(Hf)).max(), 1e-300)
         for _ in range(40):
             try:
-                cf = linalg.cho_factor(H + lm * np.eye(len(g)), lower=True)
+                cf = linalg.cho_factor(Hf + lm * np.eye(len(gf)), lower=True)
             except (np.linalg.LinAlgError, linalg.LinAlgError, ValueError):
                 lm = max(lm * 10, 1e-12)
                 continue
-            trial = theta - linalg.cho_solve(cf, g)
+            trial = theta.copy()
+            trial[free] = theta[free] - linalg.cho_solve(cf, gf)
             inside = np.all(np.isfinite(trial)) and (lo is None or np.all(trial >= lo)) and (hi is None or np.all(trial <= hi))
             if inside:
                 obj.set_theta(trial)

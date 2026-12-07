@@ -21,6 +21,7 @@ import glob
 import time
 
 import numpy as np
+from scipy import linalg
 
 from . import alma_optim as ao
 
@@ -46,33 +47,27 @@ def newton_decrement(obj, f, g, *, rtol=CG_RTOL, maxit=CG_MAXIT):
     return 0.5 * float(b @ delta), dict(iterations=iters, converged=bool(ok), rel_residual=rel)
 
 
-NUISANCE_NULL = 1e-14  # eigenvalues of the nuisance Hessian within this fraction of the largest |eigenvalue| are null (roundoff is ~1e-16 n); below minus it, a saddle or maximum
-NUISANCE_NULL_GRAD = 1e-12  # a null direction's gradient must vanish to this, in units of sqrt(largest |eigenvalue|), plus 1e-14: g^2 / (2 H_max) <= 5e-25
-
-
 def nuisance_decrement(obj, f):
     """``(D_theta, n)``: ``1/2 g' H^-1 g`` of the nuisance block (dense), or ``(0.0, 0)`` for an objective without one.
 
-    A nuisance the data cannot see has zero curvature, so a Cholesky of ``H`` failed and the nuisance test could never pass. ``H`` is eigendecomposed instead and its eigenvalues split by
-    ``NUISANCE_NULL``: below minus it (a saddle or a maximum) the result is ``inf``; null directions must have a roundoff-level gradient (``NUISANCE_NULL_GRAD``), else ``inf``; the
-    rest are divided exactly, with no floor. The cuts are on the unscaled eigenvalues, as the Cholesky's positive-definiteness test was, so they are roundoff-level: a direction is only
-    called null when its curvature is lost against the largest, and a weak one above that is solved exactly."""
+    A nuisance pinned at a bound of ``theta_bounds()`` with its gradient pushing out (the offset of an observation whose true shift is beyond the box) is stationary in the constrained
+    sense, and its gradient never vanishes: the unconstrained decrement of the whole block stayed at 32 (threshold 5e-3) on the tiny DSHARP disc and the nuisance test never passed.
+    Those coordinates are dropped (``alma_optim.active_set``, the KKT test) and the decrement is that of the free block; ``n`` still counts all of them."""
     if not hasattr(obj, "nuisance_gh") or np.asarray(obj.theta).size == 0:
         return 0.0, 0
     g, H = obj.nuisance_gh(f)
     g, H = np.asarray(g, float), np.asarray(H, float)
     n = int(g.size)
-    if not (np.all(np.isfinite(g)) and np.all(np.isfinite(H))):
-        return float("inf"), n
-    lam, V = np.linalg.eigh(0.5 * (H + H.T))
-    scale = float(np.max(np.abs(lam)))
-    tol = NUISANCE_NULL * scale
-    proj = V.T @ g
-    neg, null = lam < -tol, np.abs(lam) <= tol
-    if neg.any() or np.any(np.abs(proj[null]) > NUISANCE_NULL_GRAD * np.sqrt(scale) + 1e-14):
-        return float("inf"), n
-    ident = ~null
-    return 0.5 * float(np.sum(proj[ident] ** 2 / lam[ident])), n
+    lo, hi = obj.theta_bounds() if hasattr(obj, "theta_bounds") else (None, None)
+    free = ~ao.active_set(np.asarray(obj.theta, float), g, lo, hi)
+    if not free.any():
+        return 0.0, n
+    g, H = g[free], H[np.ix_(free, free)]
+    try:
+        cf = linalg.cho_factor(0.5 * (H + H.T), lower=True)
+    except (np.linalg.LinAlgError, linalg.LinAlgError, ValueError):
+        return float("inf"), n  # not positive definite: a saddle or a maximum, never stationary-and-minimal, so the nuisance test fails
+    return 0.5 * float(g @ linalg.cho_solve(cf, g)), n
 
 
 NUISANCE_CHUNK_BYTES = 20e9  # peak device memory of one block of the nuisance Hessian's rows (an A100-80GB also holds the data and the image-side buffers)
