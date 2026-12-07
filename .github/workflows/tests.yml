@@ -6,6 +6,17 @@ on:
   schedule:
     - cron: "0 3 * * 1"  # weekly, against virgil's main branch
   workflow_dispatch:
+    inputs:
+      virgil_ref:
+        description: "virgil ref (tag, branch or commit sha) to install; empty means main"
+        type: string
+        required: false
+        default: ""
+
+# Superseded pull-request runs are cancelled; pushes, schedules and dispatches never are.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   XLA_PYTHON_CLIENT_PREALLOCATE: "false"  # prevent JAX from preallocating 75% of 7 GB GitHub-hosted runner RAM
@@ -29,6 +40,8 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
       - name: environment
+        env:
+          DISPATCH_VIRGIL_REF: ${{ inputs.virgil_ref }}
         run: |
           if [ "$(uname)" = Linux ]; then
             sudo apt-get update -qq
@@ -38,6 +51,8 @@ jobs:
           ref="$VIRGIL_REF"
           vlti_ref="$VLTI_REF"
           if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then ref=main; vlti_ref=main; fi
+          # a manual run may name the virgil ref to test (the release tag, a pin); empty keeps main
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ -n "$DISPATCH_VIRGIL_REF" ]; then ref="$DISPATCH_VIRGIL_REF"; fi
           echo "Testing virgil at $ref, virgil-vlti at $vlti_ref"
           uv pip install --python .venv/bin/python -e ".[external,polar-disk]" \
             "virgil-astro[orbits,radio,pipeline] @ git+https://github.com/benjaminpope/virgil@$ref" \
@@ -98,7 +113,11 @@ jobs:
           ( while true; do echo "$(date +%T) $(free -m | sed -n 2p) pyRSS_MB=$(ps -C python -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')"; sleep 60; done ) > mem.log 2>&1 &
           memlog=$!
           trap 'kill $memlog 2>/dev/null || true' EXIT
-          .venv/bin/python -m pytest -v --durations=60 --evidence evidence.jsonl
+          # a manual run at an older virgil may not import some test modules: go on and list them.
+          # The junit file and the full durations table (pytest.log) are uploaded below.
+          set -o pipefail
+          .venv/bin/python -m pytest -v --durations=0 --continue-on-collection-errors \
+            --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log
       - name: benchmark harness (thread pinning, paper rows, IM Lup)
         # the paper-performance harness has its own pytest.ini; thread pinning needs Linux (sched_setaffinity) to run fully.
         # imaging/ is left to the bench venv: its runners pin a virgil the repo .venv does not have
@@ -139,7 +158,9 @@ jobs:
           extra=$( [ -f virgil-evidence.jsonl ] && echo "--evidence virgil-evidence.jsonl" )
           .venv/bin/python scripts/trust.py --evidence evidence.jsonl $extra \
             --virgil virgil-src --out trust.md --json trust.json
-          cat trust.md >> "$GITHUB_STEP_SUMMARY"
+          # GitHub rejects a step summary over 1 MiB: keep each appended file under 900 kB
+          head -c 900000 trust.md >> "$GITHUB_STEP_SUMMARY"
+          [ "$(wc -c < trust.md)" -le 900000 ] || printf "\n**trust.md truncated for the 1 MiB step-summary limit; the full file is in the artifact.**\n" >> "$GITHUB_STEP_SUMMARY"
       - name: verdict diff against main (informational, never fails the job)
         # The Trust page's verdicts on this PR's evidence against those on the
         # newest push run on main, and the validates-marker changes in the
@@ -180,7 +201,8 @@ jobs:
           if [ -f evidence.jsonl ]; then
             .venv/bin/python scripts/evidence_table.py evidence.jsonl evidence.md \
               $( [ -f virgil-evidence.jsonl ] && echo virgil-evidence.jsonl )
-            cat evidence.md >> "$GITHUB_STEP_SUMMARY"
+            head -c 900000 evidence.md >> "$GITHUB_STEP_SUMMARY"
+            [ "$(wc -c < evidence.md)" -le 900000 ] || printf "\n**evidence.md truncated for the 1 MiB step-summary limit; the full file is in the artifact.**\n" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: upload evidence
         if: always()
@@ -192,6 +214,8 @@ jobs:
             virgil-evidence.jsonl
             evidence.md
             mem.log
+            junit.xml
+            pytest.log
             trust.md
             trust.json
           if-no-files-found: ignore
