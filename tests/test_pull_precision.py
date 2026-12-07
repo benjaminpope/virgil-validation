@@ -62,7 +62,8 @@ def test_pull_campaign_is_equivalent_within_the_margins():
 
     s = json.loads(SUMMARY.read_text())
     check_summary(s, os.environ.get("VR1_FREEZE_SHA"))  # first: a dirty or incomplete summary fails here, not skips
-    stamp_campaign(s)
+    # the gate of this test is the addendum: stamp its commit as the criteria commit of the evidence record
+    stamp_campaign(dict(s, criteria_commit=s["precision_criteria_commit"]))
 
 
 def fake_draw(scale=1.0, shift=0.0):
@@ -196,3 +197,29 @@ def test_the_seed_base_comes_from_the_freeze_sha(monkeypatch):
     with pytest.raises(SystemExit):  # --seed-base has no default
         monkeypatch.setattr(sys, "argv", ["pull_campaign.py", "run", "--cell", "binary_fit", "--task", "0", "--out", "x"])
         pc.main()
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_the_addendum_is_tracked_has_a_change_log_and_an_edited_copy_is_refused(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    from crosscheck.preregistration import CriteriaError
+
+    assert criteria_commit(pc.PRECISION_FILE)  # tracked and committed
+    assert pc.PRECISION_FILE.read_text().startswith("# CHANGE LOG") and "| changed after seeing a result" in pc.PRECISION_FILE.read_text()
+    repo = tmp_path / "repo"
+    (repo / "design").mkdir(parents=True)
+    for f in (pc.CRITERIA_FILE, pc.PRECISION_FILE):
+        shutil.copy(f, repo / "design" / f.name)
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "x")
+    monkeypatch.setattr(pc, "ROOT", repo)
+    monkeypatch.setattr(pc, "CRITERIA_FILE", repo / "design" / "pull_campaign.yml")
+    monkeypatch.setattr(pc, "PRECISION_FILE", repo / "design" / "pull_campaign_precision.yml")
+    assert pc.provenance()["precision_criteria_commit"]
+    (repo / "design" / "pull_campaign_precision.yml").write_text("# edited\n" + pc.PRECISION_FILE.read_text())
+    with pytest.raises(CriteriaError):  # run and aggregate both call provenance()
+        pc.provenance()

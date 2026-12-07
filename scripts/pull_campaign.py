@@ -71,7 +71,8 @@ def file_sha256(path):
 
 def virgil_tree_sha256():
     """N1: SHA-256 over the ``.py`` files (relative path, then bytes, in sorted order) of the virgil package this
-    process actually imported."""
+    process actually imported. It is informational: recorded and compared between tasks, but tied to no expected value
+    here (the readout compares it with ``git ls-tree`` of TAG, N1), so on its own it does not prove which virgil ran."""
     import virgil
 
     base = pathlib.Path(virgil.__file__).resolve().parent
@@ -234,10 +235,10 @@ def draw(cell, seed, tmp):
 
 
 def run(args, draw_fn=None):
-    prov = provenance()  # refuses uncommitted criteria before any draw is made
     import jax
 
-    jax.config.update("jax_enable_x64", True)
+    jax.config.update("jax_enable_x64", True)  # before anything imports virgil (provenance hashes its tree)
+    prov = provenance()  # refuses uncommitted criteria before any draw is made
     s = spec()
     if args.cell not in s["cells"]:
         raise SystemExit(f"unknown cell {args.cell}: {sorted(s['cells'])}")
@@ -381,6 +382,9 @@ def analyse(cells, s, p=None):
 
 
 def aggregate(args):
+    import jax
+
+    jax.config.update("jax_enable_x64", True)
     prov = provenance()
     s, p = spec(), precision_spec()
     files = [f for d in args.dirs for f in sorted(pathlib.Path(d).glob("pull_*_*.json"))]
