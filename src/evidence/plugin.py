@@ -113,6 +113,7 @@ def pytest_runtest_protocol(item, nextitem):
     """Watch the workers (a ``.py`` script run through ``subprocess.run`` or ``Popen``) a test starts, setup to teardown."""
     started = set()
     _CONFIG["workers"] = started
+    _CONFIG["modules_before"] = fields.modules_before()
     with fields.watch_workers(started):
         yield
     _CONFIG["workers"] = None
@@ -3642,7 +3643,8 @@ def pytest_runtest_logreport(report):
             # why a test skipped, at setup or at call (N10); None for any other outcome
             "skip_reason": _skip_reason(decisive) if outcome == "skipped" else None,
             # what the test loaded and ran (N9): record only, no verdict reads it
-            "roots_seen": fields.roots_seen(_CONFIG.get("workers") or ()),
+            "roots_seen": fields.roots_seen(_CONFIG.get("workers") or (), _CONFIG.get("modules_before") or frozenset()),
+            "roots_preloaded": fields.roots_preloaded(_CONFIG.get("modules_before") or frozenset()),
             "virgil_files": fields.virgil_files(),
             "seed_offset": fields.seed_offset(),
             "shard": fields.shard(),
@@ -3835,6 +3837,7 @@ def pytest_collectreport(report):
                     "reason": reason,
                     "skip_reason": reason,
                     "roots_seen": [],
+                    "roots_preloaded": [],
                     "virgil_files": [],
                     "seed_offset": fields.seed_offset(),
                     "shard": fields.shard(),

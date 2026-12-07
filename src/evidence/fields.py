@@ -35,6 +35,22 @@ ROOT_MODULES = {
     "mpol": ("mpol",),
 }
 
+# Worker scripts (src/external_bridge) and the root each one exercises. Matching by name prefix is unreliable
+# (m87_casa_worker.py is casa); tests/test_evidence_fields.py checks that every *_worker.py there has an entry.
+# basis_worker.py and m87_worker.py run Lai et al.'s BASIS/RingFit on eht-imaging, so they count as ehtim.
+WORKER_ROOTS = {
+    "alma_worker.py": "casa",
+    "casa_clean_worker.py": "casa",
+    "m87_casa_worker.py": "casa",
+    "candid_worker.py": "candid",
+    "ehtim_worker.py": "ehtim",
+    "basis_worker.py": "ehtim",
+    "m87_worker.py": "ehtim",
+    "fouriever_worker.py": "fouriever",
+    "mpol_worker.py": "mpol",
+    "orbitize_worker.py": "orbitize",
+}
+
 
 def virgil_package_dir():
     """Directory of the ``virgil`` package this process imported (or would import), or None."""
@@ -153,10 +169,27 @@ def watch_workers(started):
             subprocess.Popen.__init__ = real_init
 
 
-def roots_seen(started):
-    """Registered root packages present in ``sys.modules`` now, plus the worker scripts started."""
-    seen = {root for root, mods in ROOT_MODULES.items() if any(m in sys.modules for m in mods)}
-    return sorted(seen | set(started))
+def modules_before():
+    """Snapshot of the module names loaded before a test starts."""
+    return frozenset(sys.modules)
+
+
+def _root_modules_in(names):
+    return {root for root, mods in ROOT_MODULES.items() if any(m in names for m in mods)}
+
+
+def roots_seen(started, before):
+    """Registered root packages whose module first appeared in ``sys.modules`` during this test, plus the worker
+    scripts started. A module an earlier test (or conftest) imported is not seen here: it is in ``roots_preloaded``.
+    A module virgil itself imports during the test still counts (casatools as virgil's optional extra); the
+    record cannot tell that from the test's own import."""
+    new = _root_modules_in(sys.modules) - _root_modules_in(before)
+    return sorted(new | set(started))
+
+
+def roots_preloaded(before):
+    """Root packages already loaded when the test began: the test may have used them, or not."""
+    return sorted(_root_modules_in(before))
 
 
 def virgil_files():
@@ -179,14 +212,15 @@ def virgil_files():
 
 
 def root_is_seen(root, seen):
-    """Whether declared root ``root`` shows in a record's ``roots_seen``: its package was loaded, or a worker whose
-    name starts with the root's name was started."""
-    return root in seen or any(s.endswith(".py") and s.startswith(root) for s in seen)
+    """Whether declared root ``root`` shows in a record's ``roots_seen``: its module first loaded in the test, or a
+    worker of that root (``WORKER_ROOTS``) was started."""
+    return root in seen or any(WORKER_ROOTS.get(s) == root for s in seen)
 
 
 def roots_unseen(record):
-    """Declared package roots of a record that its ``roots_seen`` does not show. None for a record without the field
-    (older evidence), so that absence of the field is not read as absence of the root."""
+    """Declared package roots of a record that its ``roots_seen`` does not show (``roots_preloaded`` says which of
+    them were loaded before the test and so cannot be told). None for a record without the field (older evidence),
+    so that absence of the field is not read as absence of the root."""
     if "roots_seen" not in record:
         return None
     return [r for r in record.get("roots", ()) if r in ROOT_MODULES and not root_is_seen(r, record["roots_seen"])]

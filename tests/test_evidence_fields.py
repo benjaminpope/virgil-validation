@@ -103,10 +103,21 @@ def test_a_worker_started_through_subprocess_is_recorded_by_basename(inner):
     assert "candid_worker.py" in recs["test_run"]["roots_seen"] and fields.roots_unseen(recs["test_run"]) == []
     assert "candid_worker.py" not in recs["test_popen"]["roots_seen"]  # a plain command is not a worker
     assert fields.roots_unseen(recs["test_popen"]) == ["fouriever"]
-    # workers are per test; modules are not: `frank` stays in sys.modules after test_loads_frank (the spec's
-    # "present in sys.modules after the call"), so a later test shows it as seen
-    assert recs["test_nothing_started"]["roots_seen"] == ["frank"]
+    # modules count only when first loaded by the test: `frank` was loaded by test_loads_frank, so a later
+    # test sees it as preloaded, not seen
+    assert recs["test_nothing_started"]["roots_seen"] == []
+    assert recs["test_nothing_started"]["roots_preloaded"] == ["frank"]
     assert fields.roots_unseen(recs["test_nothing_started"]) == ["candid"]
+    assert recs["test_loads_frank"]["roots_preloaded"] == []
+
+
+@GUARD
+def test_every_external_bridge_worker_has_a_root():
+    root = pathlib.Path(__file__).resolve().parents[1] / "src" / "external_bridge"
+    workers = {p.name for p in root.glob("*_worker.py")}
+    assert workers == set(fields.WORKER_ROOTS)
+    assert set(fields.WORKER_ROOTS.values()) <= set(fields.ROOT_MODULES)
+    assert fields.root_is_seen("casa", ["m87_casa_worker.py"]) and not fields.root_is_seen("casa", ["candid_worker.py"])
 
 
 @GUARD
