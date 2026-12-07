@@ -108,6 +108,7 @@
   hunk_sha256: 3a90a2d1c2bddec425cea17627c75e09a6ea744c95a0c6275f6def0f90a7299c
   reason: "VR-1 V08e (review fix): before the comparison loop, asserts that the compared quantities are exactly the criteria file's `quantities` and that their count times the quantiles equals `n_checks` (18), and records virgil's effective sample size per quantity (`ess_virgil_<k>`, numpyro) for the readout. Adds checks and records; no acceptance value changes."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
 - commit: a02c33a2eacc7d63fe6d4410d78edd5c310f2406
   file: src/evidence/plugin.py
   hunk_header: '@@ -16 +16 @@ import pytest'
