@@ -159,7 +159,7 @@ def test_the_registered_pass_rule_passes_a_synthetic_pass_and_fails_each_clause(
     assert broken(lambda s: s["must_hold"]["is_weights"].update({"pass": False})) == ["must_hold"]
     assert broken(lambda s: s["must_hold"].pop("bookkeeping")) == ["must_hold"]
     assert broken(lambda s: s["must_hold"].pop("primary_precision")) == ["must_hold"]
-    assert broken(lambda s: s["primary"]["noise_tail_1e-2"].update(ratio=1.5)) == ["primary margin or precision"]
+    assert broken(lambda s: s["primary"]["noise_tail_1e-2"].update(ratio=1.5)) == ["primary margin or precision", "primary equivalence"]
     assert broken(lambda s: s["primary"]["noise_tail_1e-2"].update(log_se=0.1)) == ["primary margin or precision"]
     assert broken(lambda s: s["pvalues"].pop("boundary_mean")) == ["secondary names"]
     assert broken(lambda s: s.update(criteria_file="design/detection_v2.yml")) == ["criteria_file"]
