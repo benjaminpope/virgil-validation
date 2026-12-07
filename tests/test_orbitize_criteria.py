@@ -26,7 +26,9 @@ def test_criteria_file_is_consistent():
     c = yaml.safe_load(CRITERIA.read_text())
     assert c["n_checks"] == len(c["quantities"]) * len(c["quantiles"])
     assert 0 < c["bound"] < 1 and all(0 < q < 100 for q in c["quantiles"])
-    assert set(c["full_run"]) == {"virgil", "orbitize"}
+    assert set(c["full_run"]) == {"virgil", "orbitize"} and set(c["min_ess"]) == {"virgil", "orbitize"}
+    assert set(c["full_run"]["virgil"]) == {"chains", "warmup", "draws"}
+    assert set(c["full_run"]["orbitize"]) == {"num_temps", "num_walkers", "n", "burn", "thin"}
 
 
 @pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
@@ -62,5 +64,5 @@ def test_criteria_file_is_wired_like_the_other_gates():
     text = CRITERIA.read_text()
     assert re.search(r"change log", text, re.I) and re.search(r"changed after seeing a result", text, re.I)
     src = (ROOT / "tests" / "test_orbitize.py").read_text()
-    assert "prereg.criteria_commit(path)" in src and "posterior_criteria(committed=not smoke)" in src
+    assert "prereg.criteria_commit(path)" in src and "posterior_criteria()" in src and "show-toplevel" in src
     assert "--allow" not in src

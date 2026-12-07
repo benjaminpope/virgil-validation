@@ -684,18 +684,23 @@ def beta_pic_model(pos):
     return model
 
 
-def posterior_criteria(committed=True):
-    """design/orbitize_posterior.yml: the acceptance numbers of the posterior test (criteria-commit rule). With
-    ``committed`` (every run but the smoke one) a file that is dirty or untracked is refused here, before any draw
-    (crosscheck.preregistration.criteria_commit); the numbers are parsed from the bytes read once."""
+def posterior_criteria():
+    """design/orbitize_posterior.yml: the acceptance numbers of the posterior test (criteria-commit rule). In a git
+    checkout of this repository a file that is dirty or untracked is refused here, before any draw
+    (crosscheck.preregistration.criteria_commit, smoke runs included); in a ``git archive`` snapshot, which is committed
+    content by construction, nothing is asked of git and CRITERIA_COMMIT is never read (scripts/orbitize_provenance.py
+    records the file's sha256). The numbers are parsed from the bytes read once."""
     import pathlib
+    import subprocess
 
     import yaml
 
     from crosscheck import preregistration as prereg
 
-    path = pathlib.Path(__file__).resolve().parents[1] / "design" / "orbitize_posterior.yml"
-    if committed:
+    root = pathlib.Path(__file__).resolve().parents[1]
+    path = root / "design" / "orbitize_posterior.yml"
+    top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode == 0 and pathlib.Path(top.stdout.strip()).resolve() == root.resolve():
         prereg.criteria_commit(path)
     return yaml.safe_load(path.read_bytes().decode())
 
@@ -728,7 +733,7 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):
     # VALIDATION_CAMPAIGNS=smoke: the same pipeline at toy settings, to check
     # an OzSTAR job end to end in minutes; it records but does not assert
     smoke = os.environ.get("VALIDATION_CAMPAIGNS") == "smoke"
-    crit = posterior_criteria(committed=not smoke)
+    crit = posterior_criteria()
     full_v, full_o = crit["full_run"]["virgil"], crit["full_run"]["orbitize"]
     path, pos = _beta_pic_positions(tmp_path)
     r = ob.run({
