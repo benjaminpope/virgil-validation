@@ -113,10 +113,12 @@ def provenance():
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
     head, status = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
     in_git = head.returncode == 0 and status.returncode == 0
-    # fail closed: a checkout is clean only if git says so (untracked files under the code directories count);
-    # a git-archive snapshot is unknown (None), and the readout checks it against the freeze manifest
+    # FAIL CLOSED (coordinator ruling, 2026-12-08: unknown is never clean). vv_dirty is False only if git says the code
+    # directories are clean (untracked files count). True when HEAD resolves but `git status` fails. None only when there is no
+    # git at all (a git-archive snapshot); aggregate() keeps None only if every run is None, otherwise anything not False is
+    # dirty, and check_summary requires False, so a snapshot summary fails tier C until the readout supplies a verified value.
     return {"vv_commit": head.stdout.strip() if head.returncode == 0 else None,
-            "vv_dirty": (bool(status.stdout.strip()) if in_git else None),
+            "vv_dirty": (bool(status.stdout.strip()) if in_git else (True if head.returncode == 0 else None)),
             "criteria_commit": git_criteria_commit(CRITERIA_FILE),
             "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
             "criteria_sha256": file_sha256(CRITERIA_FILE), "precision_criteria_sha256": file_sha256(PRECISION_FILE),
@@ -306,7 +308,8 @@ def scored_fit(template, priors, data, paths):
         sig = np.where(diag > 0.0, np.sqrt(np.maximum(diag, 0.0)), np.nan)
     except Exception:  # noqa: BLE001 - a failed covariance is a counted NaN
         sig = np.full(len(paths), np.nan)
-    return {"chi2": chi2, "values": values, "sigma": sig, "converged": bool(result.info.get("converged")),
+    return {"chi2": chi2, "values": values, "sigma": sig, "cov_ok": bool(np.all(np.isfinite(sig))),
+            "converged": bool(result.info.get("converged")),
             "loss": float(result.info["loss"])}
 
 
@@ -378,6 +381,7 @@ def draw(cell, seed, tmp):
         pull_ref = (cold["values"] - ref["values"]) / ref["sigma"]
     row |= {"start": {k: float(v) for k, v in start.items()},
             "ref_chi2": ref["chi2"], "cold_chi2": cold["chi2"], "ref_converged": ref["converged"],
+            "ref_cov_ok": ref["cov_ok"], "cold_cov_ok": cold["cov_ok"],
             "cold_converged": cold["converged"], "cold_values": cold["values"].tolist(), "ref_values": ref["values"].tolist(),
             "pulls": [None if not np.isfinite(p) else float(p) for p in pull_truth],
             "ref_distance_sigma": [None if not np.isfinite(p) else float(p) for p in pull_ref]}
@@ -522,7 +526,15 @@ def analyse(cells, s):
                 upper = P.cp_upper(k, n, prec["alpha"])
                 e["rule_out"], e["upper_limit"], e["rule_out_met"] = rule_out, upper, bool(upper <= rule_out)
         e["stratified"] = stratify(valid, s)
-        good = np.array([r["pulls"] for r, x in zip(valid, vk) if x == "same_mode" and r.get("pulls") and None not in r["pulls"]], float)
+        # reported counts (coordinator ruling, 2026-12-08; not acceptance values): covariance and convergence failures, and the
+        # draws whose reference sigma is unknown (they keep their registered classification but stay out of the pull set)
+        e["ref_cov_failed"] = int(sum(r.get("ref_cov_ok") is False for r in valid))
+        e["cold_cov_failed"] = int(sum(r.get("cold_cov_ok") is False for r in valid))
+        e["ref_not_converged"] = int(sum(r.get("ref_converged") is False for r in valid))
+        e["cold_not_converged"] = int(sum(r.get("cold_converged") is False for r in valid))
+        e["ref_sigma_unknown"] = int(sum(None in (r.get("ref_distance_sigma") or []) for r in valid))
+        good = np.array([r["pulls"] for r, x in zip(valid, vk) if x == "same_mode" and r.get("pulls") and None not in r["pulls"]
+                         and None not in (r.get("ref_distance_sigma") or [])], float)
         e["pull_draws"] = int(len(good))
         e["pulls"] = {}
         if len(good) >= s["secondary"]["min_draws"]:
@@ -633,7 +645,7 @@ def aggregate(args):
                **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "env_hash": runs[0]["env_hash"], "seed_base": runs[0]["seed_base"],
                # what produced the draws (None for a git-archive snapshot: unknown, checked against the freeze manifest by
                # the readout); the aggregating checkout is recorded apart, and fails closed
-               "vv_commit": runs[0]["vv_commit"], "vv_dirty": any(r["vv_dirty"] is True for r in runs),
+               "vv_commit": runs[0]["vv_commit"], "vv_dirty": (None if all(r["vv_dirty"] is None for r in runs) else any(r["vv_dirty"] is not False for r in runs)),
                "aggregate_vv_commit": prov["vv_commit"], "aggregate_vv_dirty": prov["vv_dirty"] is not False,
                "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s, **out}
     summary["task_ids"] = {c: sorted(r["task"] for r in runs if r["cell"] == c) for c in cells}

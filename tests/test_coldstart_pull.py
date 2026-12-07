@@ -32,6 +32,43 @@ CELL_BOUNDS = {"binary_bright": 0.01, "binary_faint": 0.05, "binary_wide": 0.05,
                "resolved_companion": 0.02, "envelope": 0.02}
 
 
+def holm_ref(pvalues, alpha):
+    """Holm step-down written independently of cp.holm; a non-finite or out-of-range p-value is rejected."""
+    p = {k: (float(v) if v is not None and np.isfinite(v) and 0 <= v <= 1 else 0.0) for k, v in pvalues.items()}
+    order = sorted(p, key=lambda k: (p[k], k))
+    out, m = {}, len(order)
+    for i, k in enumerate(order):
+        if p[k] > alpha / (m - i):
+            out.update({kk: False for kk in order[i:]})
+            break
+        out[k] = True
+    return out
+
+
+def check_signals_and_pulls(s):
+    """must_hold signals_are_published, and the pull flags recomputed from the stored moments."""
+    q, sec = S["pull_equivalence"], S["secondary"]
+    pull_p, open_flags = {}, []
+    for cell, e in s["cells"].items():
+        for name, v in e["pulls"].items():
+            n = e["pull_draws"]
+            assert n >= sec["min_draws"], (cell, name)
+            mi, si = P.mean_ci(v["mean"], v["sd"], n, q["alpha"]), P.sd_ci(v["sd"], v["kurtosis"], n, q["alpha"])
+            assert list(mi) == pytest.approx(v["mean_ci"]) and list(si) == pytest.approx(v["sd_ci"]), (cell, name)
+            under = n < q["min_draws"]
+            eq = None if under else bool(P.inside(mi, -q["mean_margin"], q["mean_margin"]) and P.inside(si, *q["sd_interval"]))
+            assert v["underpowered"] is under and v["equivalent"] is eq, (cell, name, "stored flag differs from the recomputed one")
+            if eq is False:
+                open_flags.append(f"pull_not_equivalent:{cell}:{name}")
+            pull_p[f"{cell}:{name}:mean"] = float(2 * stats.norm.sf(abs(v["mean"] * np.sqrt(n))))
+            pull_p[f"{cell}:{name}:sd"] = float(2 * stats.norm.sf(abs((v["sd"] - 1) * np.sqrt(2 * n))))
+    pull_rej = sorted(k for k, r in holm_ref(pull_p, sec["family_alpha"]).items() if r)
+    assert sorted(s["pull_rejected"]) == pull_rej
+    expected = sorted(open_flags + pull_rej + [f"rule_out:{c}" for c, e in s["cells"].items() if e["upper_limit"] > e["rule_out"]])
+    assert sorted(s["signals"]) == expected, "the summary does not publish every open signal"
+    assert s["provisional"] is bool(expected)
+
+
 def check_summary(s, freeze_sha=None):
     """The tier C rule. The summary is a real (not smoke) one, made at the committed criteria (both files), carries its
     provenance and the seed base, has every planned task, and every cell passes the registered test recomputed from its
@@ -67,8 +104,9 @@ def check_summary(s, freeze_sha=None):
         pvalues[cell] = stats.binomtest(k, n, S["cells"][cell]["failure_bound"], alternative="greater").pvalue
         rule_out = S["precision"]["cells"][cell]["rule_out"]
         assert P.cp_upper(k, n, S["precision"]["alpha"]) <= rule_out, (cell, k, n, "the rule-out rate is not ruled out")
-    rejected = cp.holm(pvalues, S["family_alpha"])
+    rejected = holm_ref(pvalues, S["family_alpha"])  # an independent, NaN-safe Holm, not cp.holm
     assert not any(rejected.values()), [c for c, v in rejected.items() if v]
+    check_signals_and_pulls(s)
     assert s["pass"] is True  # the stored verdict agrees with the recomputed one (it is never the only evidence)
 
 
@@ -297,6 +335,10 @@ def test_a_synthetic_passing_campaign_passes_the_tier_c_rule(passing, capsys):
     lambda s: s.update(tasks=77),
     lambda s: s.update(virgil_commit=None),
     lambda s: s.update(**{"pass": False}),  # the stored verdict must agree with the recomputed one
+    lambda s: s.update(vv_dirty=None),  # unknown is never clean
+    lambda s: s.update(signals=s["signals"] + ["pull_not_equivalent:x:y"]),
+    lambda s: s.update(provisional=not s["provisional"]),
+    lambda s: next(iter(next(iter(s["cells"].values()))["pulls"].values())).update(equivalent=False),  # a stored flag that is not the recomputed one
 ], ids=lambda f: "")
 def test_a_synthetic_failing_summary_fails_the_tier_c_rule(passing, edit):
     s = json.loads(json.dumps(passing[0]))
@@ -488,7 +530,8 @@ def test_an_unknown_or_dirty_virgil_record_is_dirty(monkeypatch):
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
 def test_smoke_real_draw(tmp_path):
     """One real draw of the binary cell runs end to end (a guard: one draw makes no claim about virgil)."""
-    jax = pytest.importorskip("jax")
+    import jax  # a hard dependency: a skip here would hide a broken environment
+
     jax.config.update("jax_enable_x64", True)
     r = cp.draw("binary_bright", 12345, tmp_path)
     assert not r["cold_failed"] and not r["ref_failed"]
