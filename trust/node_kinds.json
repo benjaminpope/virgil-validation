@@ -2016,7 +2016,7 @@
     2343
    ],
    "resolved": true,
-   "rule": "transform:method-of-subclass:_BrightnessImage",
+   "rule": "transform:method-of-subclass:Image",
    "rules_fired": [
     "transform"
    ],

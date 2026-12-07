@@ -170,7 +170,7 @@ def test_an_inherited_method_is_not_shadowed_by_a_top_level_def_of_the_same_name
         FILES = {"src/virgil/m.py": "class Base:\n    def grid(self, u):\n        return u\nclass Child(Base):\n    pass\ndef grid(u):\n    return 0\n"}
 
     path, span, parents = nk.resolve(Src(), "virgil.m.Child.grid", ["src/virgil/m.py"])
-    assert [p.name for p in parents] == ["Base"]
+    assert [p.name for p in parents] == ["Child", "Base"]
 
 
 def test_precedence_is_the_plans_transform_then_formula_then_structure():
@@ -186,7 +186,18 @@ def test_committed_output_matches_the_rules_file_and_is_self_consistent():
     assert out["rules_sha256"] == hashlib.sha256((ROOT / "design" / "node_kinds.yml").read_bytes()).hexdigest()
     assert out["formula_table"]["stand_in"] is True
     assert out["evidence_matches_tag"] is True
+    graph = yaml.safe_load(open(ROOT / "trust" / "graph.yml"))
+    assert set(out["nodes"]) | set(out["other_virgil_nodes"]) <= set(graph["nodes"])
+    assert out["unresolved"] == []
     assert out["count"] == len(out["nodes"]) == sum(out["counts"].values())
     assert out["borderline"] == sorted(i for i, n in out["nodes"].items() if n["borderline"])
     assert out["unresolved"] == sorted(i for i, n in out["nodes"].items() if not n["resolved"])
     assert all(n["rule"].startswith(n["kind"]) or n["rule"] == "unresolved" for n in out["nodes"].values())
+
+
+def test_an_inherited_method_keeps_the_named_class_in_its_lineage():
+    class Src(_FakeSource):
+        FILES = {"src/virgil/m.py": "class Component: ...\nclass Mixin:\n    def f(self):\n        return 1\nclass Child(Mixin, Component): ...\n"}
+
+    _, span, parents = nk.resolve(Src(), "virgil.m.Child.f", ["src/virgil/m.py"])
+    assert [p.name for p in parents] == ["Child", "Mixin"]

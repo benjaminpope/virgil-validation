@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import copy
 import hashlib
 import json
 import pathlib
@@ -181,8 +182,8 @@ def resolve(src, node_id, source_files):
     if alias:
         return alias
     for path in source_files:
-        if path[len("src/"):-3].replace("/", ".") == node_id:
-            tree = src.tree(path)
+        if path[len("src/"):-3].replace("/", ".").removesuffix(".__init__") == node_id:
+            tree = copy.copy(src.tree(path))
             if tree is not None:
                 tree.name = parts[-1]
                 tree.lineno, tree.end_lineno = 1, len(src.git("show", f"{src.tag}:{path}").splitlines())
@@ -193,6 +194,7 @@ def resolve(src, node_id, source_files):
 def _inherited(src, parts):
     """A method of the named class, defined on one of its bases (names are looked up across the package)."""
     seen, todo = set(), [parts[-2]]
+    child = [c for _, c in class_index(src).get(parts[-2], ())][:1]
     while todo:
         cname = todo.pop(0)
         if cname in seen:
@@ -201,7 +203,7 @@ def _inherited(src, parts):
         for path, cls in class_index(src).get(cname, ()):
             hit = find_span(cls, [parts[-1]])
             if hit:
-                return path, hit[0], [cls]
+                return path, hit[0], child + ([cls] if cls not in child else [])
             todo.extend(b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", "") for b in cls.bases)
     return None
 
