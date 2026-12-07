@@ -134,13 +134,14 @@ def test_row_times_in_seconds_are_compared_in_seconds_when_grouping_frames(tmp_p
 
 # ------------------------------------------------- closure-phase leg matching (M108, M109)
 
+WL32 = float(np.float32(WAVELENGTH))  # the file stores EFF_WAVE as float32 (OIFITS2 format E)
 BINARY = (30.0, -20.0, 0.4)  # dra, ddec (mas), flux ratio: asymmetric, so every leg's sign matters
 
 
 def _vis_binary(a, b):
     u, v = _uv(a, b)
     dra, ddec, flux = BINARY
-    return (sky.vis_point(u, v, WAVELENGTH) + flux * sky.vis_point(u, v, WAVELENGTH, dra, ddec)) / (1 + flux)
+    return (sky.vis_point(u, v, WL32) + flux * sky.vis_point(u, v, WL32, dra, ddec)) / (1 + flux)
 
 
 def _expected_binary():
@@ -167,7 +168,7 @@ def test_legs_under_another_insname_with_equal_wavelengths_reuse_the_visibility_
     data = OIData(str(path))
     expected = sorted((round(float(_uv(a, b)[0]), 6), round(float(_uv(a, b)[1]), 6)) for a, b in PAIRS)
     assert _sorted_baselines(data) == expected
-    np.testing.assert_allclose(np.asarray(data.model(vm.BinaryModelCartesian(*BINARY))), _expected_binary(), atol=1e-4)
+    np.testing.assert_allclose(np.asarray(data.model(vm.BinaryModelCartesian(*BINARY))), _expected_binary(), atol=1e-10)
 
 
 @pytest.mark.validates("virgil.oifits.read_oifits", "virgil.oidata.OIData", roots=["standards"], kind="check")  # M109
@@ -188,7 +189,7 @@ def test_a_reversed_visibility_baseline_matches_its_triangle_leg(tmp_path):
         warnings.simplefilter("error")  # a reversed leg counted as unmatched would warn
         data = OIData(str(path))
     np.testing.assert_allclose(np.asarray(data.model(vm.BinaryModelCartesian(*BINARY)))[3],
-                               _expected_binary()[3], atol=1e-4)
+                               _expected_binary()[3], atol=1e-10)
 
 
 # --------------------------------------------------------------------- OIData
