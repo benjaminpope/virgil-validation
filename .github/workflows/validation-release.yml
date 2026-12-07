@@ -1,0 +1,287 @@
+name: validation-release
+# The GitHub leg of the VR-1 batch (PLAN.md section 5): one dispatch at `vr1-freeze`, everything uploaded as artifacts and
+# nothing large printed. Dispatch it yourself; nothing else starts it:
+#   gh workflow run validation-release.yml --ref vr1-freeze -f stage=batch
+# `rehearsal` runs the same jobs on any ref and measures the costs; `tierc` is the small second dispatch at `vr1-results`.
+#
+# Extending it (V05 sweep, V06 coverage): add a job that `needs: plan`, starts with actions/checkout and
+# ./.github/actions/setup-vv (virgil_ref: needs.plan.outputs.tag), runs its pytest with `--shard K/N` from a matrix like
+# `suite`'s, and uploads its files; then list it in `merge.needs`. `needs.plan.outputs.seed_source` is the seed source
+# (VV_SEED_SOURCE) for runs that sweep seeds.
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "batch: the frozen batch (seed source is the dispatched sha); rehearsal: the same jobs on any ref (seed source 'rehearsal'); tierc: the tier C summary readers at vr1-results"
+        type: choice
+        options: [batch, rehearsal, tierc]
+        default: rehearsal
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  XLA_PYTHON_CLIENT_PREALLOCATE: "false"
+  # the two commits under test (PLAN.md section 0): TAG is v0.4.2, what PyPI ships; PIN is vv's CI pin
+  TAG: 1ef68e715b90675cc8018523470a8a81d8d89115
+  PIN: c24a2026f599aca860de0c486256e3bf1a4774f7
+  # the virgil-vlti commit of tests.yml
+  VLTI_REF: caf2d4805433230baaf40ed5bcc18db17053d00a
+  SHARDS: 8
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      stage: ${{ inputs.stage }}
+      tag: ${{ steps.p.outputs.tag }}
+      pin: ${{ steps.p.outputs.pin }}
+      vlti_ref: ${{ steps.p.outputs.vlti_ref }}
+      seed_source: ${{ steps.p.outputs.seed_source }}
+      suite: ${{ steps.p.outputs.suite }}
+    steps:
+      - id: p
+        run: |
+          # the seed source: the sha of the dispatched ref for the batch, the string `rehearsal` otherwise
+          seed=rehearsal; [ "${{ inputs.stage }}" = batch ] && seed="${{ github.sha }}"
+          suite=true; [ "${{ inputs.stage }}" = tierc ] && suite=false
+          { echo "tag=$TAG"; echo "pin=$PIN"; echo "vlti_ref=$VLTI_REF"; echo "seed_source=$seed"; echo "suite=$suite"; } >> "$GITHUB_OUTPUT"
+          { echo "stage ${{ inputs.stage }}, vv ${{ github.sha }}, seed source $seed"; echo "TAG $TAG, PIN $PIN, virgil-vlti $VLTI_REF"; } >> "$GITHUB_STEP_SUMMARY"
+
+  manifest:
+    # What a serial run collects, per virgil commit, in this workflow (the ids `merge` checks each merged suite against).
+    needs: plan
+    if: needs.plan.outputs.suite == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [tag, pin]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ matrix.ref == 'tag' && needs.plan.outputs.tag || needs.plan.outputs.pin }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - name: "collect only (every test, slow and external included)"
+        env:
+          VV_REQUIRE_VLTI: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+        run: |
+          # a module that cannot be imported at this virgil is a collection error: it leaves no id, and `merge` lists it
+          .venv/bin/python -m pytest --continue-on-collection-errors --collect-only -q --shard-manifest manifest.json > collect.log 2>&1 || true
+          sed -nE 's/^_+ ERROR collecting (.*) _+$/\1/p' collect.log | sort -u > collection_errors.txt
+          tail -n 3 collect.log
+          [ -s manifest.json ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manifest-${{ matrix.ref }}
+          path: |
+            manifest.json
+            collection_errors.txt
+            collect.log
+
+  suite:
+    # `suite-tag` and `suite-pin` of PLAN.md section 5: every test of tiers A and B, slow and external included, in 8 shards
+    # by trust/shards.yml (src/evidence/shard.py). The Fourier-identity harness is part of the suite.
+    needs: plan
+    if: needs.plan.outputs.suite == 'true'
+    name: suite-${{ matrix.ref }}-${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [tag, pin]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ matrix.ref == 'tag' && needs.plan.outputs.tag || needs.plan.outputs.pin }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - name: tests
+        env:
+          VV_REQUIRE_VLTI: "1"
+          PYTHONUNBUFFERED: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+        run: |
+          rc=0
+          set -o pipefail
+          .venv/bin/python -m pytest --continue-on-collection-errors --shard ${{ matrix.shard }}/$SHARDS -v --durations=0 \
+            --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log || rc=$?
+          sed -nE 's/^_+ ERROR collecting (.*) _+$/\1/p' pytest.log | sort -u > collection_errors.txt || true
+          echo "seconds in this shard: $(sed -nE 's/.* in ([0-9.]+)s.*/\1/p' pytest.log | tail -n 1)" >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: suite-${{ matrix.ref }}-shard-${{ matrix.shard }}
+          path: |
+            evidence.jsonl
+            junit.xml
+            pytest.log
+            collection_errors.txt
+          if-no-files-found: ignore
+
+  wheel:
+    # The PyPI wheel is the code of the tag: virgil-astro==0.4.2 against `git archive v0.4.2`, by the digest of N1 (every
+    # .py file under the package) and, when it differs, the names of the files that do.
+    needs: plan
+    if: needs.plan.outputs.suite == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v4
+        with:
+          repository: benjaminpope/virgil
+          ref: ${{ needs.plan.outputs.tag }}
+          path: virgil-tag
+      - name: compare
+        run: |
+          uv venv --python 3.12 .venv-wheel
+          uv pip install --python .venv-wheel/bin/python pyyaml
+          mkdir wheel && uv pip install --python .venv-wheel/bin/python --no-deps --target wheel "virgil-astro==0.4.2"
+          git -C virgil-tag archive --prefix=archive/ "$TAG" | tar -x
+          PYTHONPATH=src .venv-wheel/bin/python - <<'PY' | tee wheel_check.txt
+          import pathlib, sys
+          from evidence.fields import tree_digest
+          def pkg(root):
+              found = sorted(p.parent for p in pathlib.Path(root).rglob("__init__.py") if p.parent.name == "virgil" and "tests" not in p.parts)
+              assert found, f"no virgil package under {root}"
+              return found[0]
+          wheel, archive = pkg("wheel"), pkg("archive")
+          a, b = tree_digest(wheel), tree_digest(archive)
+          print("wheel  ", wheel, a)
+          print("archive", archive, b)
+          if a != b:
+              names = lambda d: {p.relative_to(d).as_posix() for p in d.rglob("*.py")}
+              print("only in wheel:", sorted(names(wheel) - names(archive)))
+              print("only in archive:", sorted(names(archive) - names(wheel)))
+              print("differing:", sorted(n for n in names(wheel) & names(archive) if (wheel / n).read_bytes() != (archive / n).read_bytes()))
+              sys.exit(1)
+          print("identical")
+          PY
+          cat wheel_check.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wheel-check
+          path: wheel_check.txt
+
+  platform:
+    # Extended, report only (a red job here changes no verdict): the fast tier on macos-latest, and the tests marked float32.
+    needs: plan
+    if: needs.plan.outputs.suite == 'true'
+    name: platform-${{ matrix.case }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: macos, os: macos-latest, select: "not slow and not external and not campaign"}
+          - {case: float32, os: ubuntu-latest, select: "float32 and not slow and not external and not campaign"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ needs.plan.outputs.tag }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - name: tests
+        run: |
+          rc=0
+          set -o pipefail
+          .venv/bin/python -m pytest -m "${{ matrix.select }}" --continue-on-collection-errors -q --durations=20 \
+            --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log | tail -n 30 || rc=$?
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-${{ matrix.case }}
+          path: |
+            evidence.jsonl
+            junit.xml
+            pytest.log
+          if-no-files-found: ignore
+
+  merge:
+    # Merge each suite's shards against its manifest (scripts/merge_evidence.py refuses a missing shard, a duplicated test id,
+    # differing virgil or vv shas and an id set that differs from the manifest), then list what N10 cares about. Uploads; prints
+    # only counts and the first lines of what it refuses.
+    needs: [plan, manifest, suite, wheel]
+    if: always() && needs.plan.outputs.suite == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - name: merge and check
+        run: |
+          set -o pipefail
+          status=0
+          for ref in tag pin; do
+            mkdir -p merged
+            .venv/bin/python scripts/merge_evidence.py "merged/evidence-$ref.jsonl" parts/suite-$ref-shard-*/evidence.jsonl \
+              --manifest "parts/manifest-$ref/manifest.json" 2>&1 | tee -a merge.log | head -n 20 || status=1
+            # N10: nothing may go missing silently. A module that could not be imported is named here; it fails the batch.
+            if [ -s "parts/manifest-$ref/collection_errors.txt" ]; then
+              { echo "## collection errors at $ref"; echo '```'; head -n 40 "parts/manifest-$ref/collection_errors.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+              [ "${{ needs.plan.outputs.stage }}" = batch ] && status=1
+            fi
+          done
+          # one line each for the summary: counts only
+          for f in merged/*.jsonl; do echo "$f: $(($(wc -l < "$f") - 1)) records" >> "$GITHUB_STEP_SUMMARY"; done
+          cp parts/manifest-*/manifest.json . 2>/dev/null || true
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: merged-evidence
+          path: |
+            merged/
+            merge.log
+          if-no-files-found: ignore
+
+  tierc:
+    # The small second dispatch, at vr1-results: the tier C summary readers (the tests that read stamped campaign summaries).
+    needs: plan
+    if: needs.plan.outputs.stage == 'tierc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ needs.plan.outputs.tag }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - name: tier C readers
+        env:
+          VV_REQUIRE_VLTI: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+        run: |
+          rc=0
+          set -o pipefail
+          .venv/bin/python -m pytest -m campaign -q --durations=20 --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log | tail -n 40 || rc=$?
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tierc
+          path: |
+            evidence.jsonl
+            junit.xml
+            pytest.log
+          if-no-files-found: ignore

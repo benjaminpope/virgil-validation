@@ -53,105 +53,106 @@ jobs:
         run: |
           echo "## WARNING - the change freeze (rule N3) FAILED on this manual run. See the 'change freeze' step log. The tests were not affected." >> "$GITHUB_STEP_SUMMARY"
 
-  validate:
+  plan:
+    # Which lane, which virgil, which tests, how many shards (VR-1 V03). A pull request whose changed files are all new and
+    # outside the protected surface (new tests are free under N3) takes the fast lane: its own new tests and the trust tests,
+    # one job. Every other run takes the full lane: the suite in 8 shards by trust/shards.yml, merged in `collect`.
     runs-on: ubuntu-latest
-    # pull requests and pushes (fast tests, about 80-90 min on a shared runner by 2026-12); the weekly and manual run is every test and may take hours
-    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 360 || 150 }}  # a stalled or thrashing run fails with its log instead of 'lost communication' at 6 h
+    timeout-minutes: 10
+    outputs:
+      lane: ${{ steps.lane.outputs.lane }}
+      tests: ${{ steps.lane.outputs.tests }}
+      shards: ${{ steps.lane.outputs.shards }}
+      nshards: ${{ steps.lane.outputs.nshards }}
+      marker: ${{ steps.lane.outputs.marker }}
+      cont: ${{ steps.lane.outputs.cont }}
+      virgil_ref: ${{ steps.refs.outputs.virgil_ref }}
+      vlti_ref: ${{ steps.refs.outputs.vlti_ref }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
-      - name: environment
+      - name: refs
+        id: refs
         env:
           DISPATCH_VIRGIL_REF: ${{ inputs.virgil_ref }}
         run: |
-          if [ "$(uname)" = Linux ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends libgfortran5 patchelf
-          fi
-          uv venv --python 3.12 .venv
           ref="$VIRGIL_REF"
           vlti_ref="$VLTI_REF"
           if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then ref=main; vlti_ref=main; fi
           # a manual run may name the virgil ref to test (the release tag, a pin); empty keeps main
           if [ "${{ github.event_name }}" = workflow_dispatch ] && [ -n "$DISPATCH_VIRGIL_REF" ]; then ref="$DISPATCH_VIRGIL_REF"; fi
-          echo "Testing virgil at $ref, virgil-vlti at $vlti_ref"
-          uv pip install --python .venv/bin/python -e ".[external,polar-disk]" \
-            "virgil-astro[orbits,radio,pipeline] @ git+https://github.com/benjaminpope/virgil@$ref" \
-            "virgil-vlti @ git+https://github.com/benjaminpope/virgil-vlti@$vlti_ref"
-          if [ "$(uname)" = Linux ] && [ "$(uname -m)" = x86_64 ]; then
-            # casatools' manylinux_2_34 wheel links Rocky 9's libssl.so.3 (requiring Red Hat's
-            # OPENSSL_3.0.1 symbol version) against Ubuntu's system libcrypto.so.3; manylinux_2_28
-            # bundles a self-contained OpenSSL 1.1 pair in casatools.libs/.
-            uv pip install --no-deps --python .venv/bin/python --reinstall-package casatools \
-              --python-platform x86_64-manylinux_2_28 "casatools==6.7.6.14"
+          echo "virgil_ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "vlti_ref=$vlti_ref" >> "$GITHUB_OUTPUT"
+      - name: lane
+        id: lane
+        run: |
+          lane=full; tests=""
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            out=$(uv run --no-project --python 3.12 --with pyyaml python scripts/ci_lane.py "origin/${{ github.base_ref }}" HEAD)
+            lane=$(sed -n 's/^lane=//p' <<< "$out"); tests=$(sed -n 's/^tests=//p' <<< "$out")
           fi
-          if [ "$(uname)" = Linux ] && command -v patchelf >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then
-            while IFS= read -r so; do
-              if readelf -W -l "$so" 2>/dev/null | grep -q 'GNU_STACK.*RWE'; then
-                patchelf --clear-execstack "$so"
-              fi
-            done < <(find .venv -path '*casatools*/*.so*')
-          fi
-      - name: imaging-contest data cache
-        uses: actions/cache@v4
+          if [ "$lane" = fast ]; then shards='[1]'; n=1; else shards='[1,2,3,4,5,6,7,8]'; n=8; fi
+          # pull requests and pushes run the fast tests; the weekly and manual run is every test
+          marker="not slow"
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then marker=""; fi
+          # a manual run at an older virgil may not import some test modules: go on and list them
+          # (only a dispatch that names a virgil_ref; the schedule and an unpinned dispatch keep a collection error fatal).
+          cont=""
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ -n "${{ inputs.virgil_ref }}" ]; then cont=--continue-on-collection-errors; fi
+          { echo "lane=$lane"; echo "tests=$tests"; echo "shards=$shards"; echo "nshards=$n"; echo "marker=$marker"; echo "cont=$cont"; } >> "$GITHUB_OUTPUT"
+          echo "lane $lane, $n shard(s), tests: ${tests:-all}" >> "$GITHUB_STEP_SUMMARY"
+
+  validate:
+    # One shard of the suite (`pytest --shard K/N`, src/evidence/shard.py), or the fast lane's whole selection. Each shard
+    # uploads its own evidence; `collect` merges them against the collection manifest. About 25 min of tests per shard.
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60  # a stalled or thrashing shard fails with its log instead of 'lost communication' at 6 h
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
         with:
-          path: ~/data/imaging_contests
-          key: contests-${{ hashFiles('contests/manifest.yml') }}
-      - name: imaging-contest data (test binaries)
-        run: .venv/bin/python scripts/fetch_contests.py --year 2004 2006 2008 2010
-      - name: CANDID (own environment, pinned commit)
-        run: bash scripts/setup_candid.sh
-      - name: eht-imaging, MPoL, fouriever, orbitize! and CASA (own environments, pinned versions)
-        run: |
-          bash scripts/setup_external.sh ehtim mpol fouriever orbitize alma
-          echo "CASASITECONFIG=$GITHUB_WORKSPACE/.venv-alma/casasiteconfig.py" >> "$GITHUB_ENV"
-      - name: verify casatools in .venv
-        run: .venv/bin/python -c "import casatools; tb = casatools.table(); me = casatools.measures(); loc = me.observatory('ALMA'); assert 'm0' in loc; me.done(); print(casatools.version_string())"
-      - name: orbit page (generated, git-ignored; the docs-link tests and the Trust page read it)
-        run: |
-          .venv/bin/python scripts/orbit_gallery.py render --out build/orbit_gallery.md --json docs/assets/orbits.json
-          .venv/bin/python scripts/build_orbits_page.py
-      - name: fast tests
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ needs.plan.outputs.virgil_ref }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - name: tests
         env:
           VV_REQUIRE_VLTI: "1"  # tests/test_calibrated_load.py must not skip silently
           PYTHONUNBUFFERED: "1"  # a cancelled run shows the test that was running
           VV_REQUIRE_VIRGIL_IMPORTS: "1"  # a missing virgil module is a collection error, not a silent skip
+          MARKER: ${{ needs.plan.outputs.marker }}
+          TESTS: ${{ needs.plan.outputs.tests }}
+          CONT: ${{ needs.plan.outputs.cont }}
+          NSHARDS: ${{ needs.plan.outputs.nshards }}
+          SHARD: ${{ matrix.shard }}
         run: |
           # memory logger (one line a minute: used/free/available MB, biggest python RSS MB)
           ( while true; do echo "$(date +%T) $(free -m | sed -n 2p) pyRSS_MB=$(ps -C python -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')"; sleep 60; done ) > mem.log 2>&1 &
           memlog=$!
           trap 'kill $memlog 2>/dev/null || true' EXIT
-          .venv/bin/python -m pytest -m "not slow" -v --durations=60 --evidence evidence.jsonl
-      - name: all tests
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        env:
-          VV_REQUIRE_VLTI: "1"
-          PYTHONUNBUFFERED: "1"
-          VV_REQUIRE_VIRGIL_IMPORTS: "1"
-          DISPATCH_VIRGIL_REF: ${{ inputs.virgil_ref }}
-        run: |
-          # memory logger (one line a minute: used/free/available MB, biggest python RSS MB)
-          ( while true; do echo "$(date +%T) $(free -m | sed -n 2p) pyRSS_MB=$(ps -C python -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')"; sleep 60; done ) > mem.log 2>&1 &
-          memlog=$!
-          trap 'kill $memlog 2>/dev/null || true' EXIT
-          # a manual run at an older virgil may not import some test modules: go on and list them
-          # (only a dispatch that names a virgil_ref; the schedule and an unpinned dispatch keep a collection error fatal).
-          # The junit file and the full durations table (pytest.log) are uploaded below.
-          cont=""
-          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ -n "$DISPATCH_VIRGIL_REF" ]; then cont=--continue-on-collection-errors; fi
+          args=()
+          [ -n "$MARKER" ] && args+=(-m "$MARKER")
+          [ -n "$CONT" ] && args+=("$CONT")
+          if [ "$NSHARDS" -gt 1 ]; then args+=(--shard "$SHARD/$NSHARDS"); fi
+          # the fast lane names its files; the full lane runs testpaths
+          # modules that errored at collection leave no evidence record: they are listed for the summaries
           rc=0
           set -o pipefail
-          .venv/bin/python -m pytest -v --durations=0 $cont \
+          .venv/bin/python -m pytest $TESTS "${args[@]}" -v --durations=0 \
             --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log || rc=$?
-          # modules that errored at collection leave no evidence record: list them for the summaries
           sed -nE 's/^_+ ERROR collecting (.*) _+$/\1/p' pytest.log | sort -u > collection_errors.txt || true
           exit $rc
       - name: benchmark harness (thread pinning, paper rows, IM Lup)
         # the paper-performance harness has its own pytest.ini; thread pinning needs Linux (sched_setaffinity) to run fully.
         # imaging/ is left to the bench venv: its runners pin a virgil the repo .venv does not have
+        if: matrix.shard == 1 && needs.plan.outputs.lane == 'full'
         working-directory: benchmarks/paper_performance
         run: ../../.venv/bin/python -m pytest tests/test_thread_pinning.py tests/test_paper_rows.py alma/test_imlup.py -q
       - name: memory log
@@ -161,6 +162,79 @@ jobs:
           [ -f mem.log ] || exit 0
           cat mem.log
           awk '{split($NF,a,"="); if (a[2]+0>r) r=a[2]+0; if (min==""||$8+0<min) min=$8+0} END {print "PEAK python RSS MB:", r, "  MIN available MB:", min}' mem.log
+      - name: upload shard evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-evidence-${{ github.event_name }}-${{ github.run_id }}-${{ matrix.shard }}
+          path: |
+            evidence.jsonl
+            junit.xml
+            pytest.log
+            mem.log
+            collection_errors.txt
+          if-no-files-found: ignore
+
+  manifest:
+    # What a serial run would collect, made in this workflow: the ids `collect` checks the merged shards against.
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ needs.plan.outputs.virgil_ref }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - name: collect only
+        env:
+          VV_REQUIRE_VLTI: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+          MARKER: ${{ needs.plan.outputs.marker }}
+          TESTS: ${{ needs.plan.outputs.tests }}
+          CONT: ${{ needs.plan.outputs.cont }}
+        run: |
+          args=()
+          [ -n "$MARKER" ] && args+=(-m "$MARKER")
+          [ -n "$CONT" ] && args+=("$CONT")
+          .venv/bin/python -m pytest $TESTS "${args[@]}" --collect-only -q --shard-manifest manifest.json > collect.log 2>&1 || { tail -n 40 collect.log; exit 1; }
+          tail -n 3 collect.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-manifest-${{ github.event_name }}-${{ github.run_id }}
+          path: |
+            manifest.json
+            collect.log
+
+  collect:
+    # Merge the shards' evidence (scripts/merge_evidence.py refuses a missing shard, a duplicated test id, differing virgil or
+    # vv shas, and an id set that differs from the manifest), then everything that used to follow the tests.
+    needs: [plan, validate, manifest]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: tools (trust.py needs only PyYAML and src/evidence)
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python pyyaml
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/src" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*-${{ github.event_name }}-${{ github.run_id }}*
+          path: shards
+      - name: merge evidence
+        run: |
+          ls shards
+          cp shards/shard-manifest-*/manifest.json manifest.json
+          .venv/bin/python scripts/merge_evidence.py evidence.jsonl shards/shard-evidence-*/evidence.jsonl --manifest manifest.json
+          cat shards/shard-evidence-*/collection_errors.txt 2>/dev/null | sort -u > collection_errors.txt || true
       - name: virgil's own evidence
         # weekly and manual runs: the JUnit evidence from virgil's latest
         # successful CI run on main (the float64 Linux job), which matches the
@@ -260,16 +334,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           # a run at a named virgil_ref must not be picked up as the weekly evidence by scripts/fetch_ci_evidence.sh
-          # (it selects artefacts named evidence-*), so it gets a different prefix
+          # (it selects artefacts named evidence-*), so it gets a different prefix. The shards' own files (junit.xml,
+          # pytest.log, mem.log) are in the shard-evidence-* artefacts of the same run.
           name: ${{ (inputs.virgil_ref != '' && 'ref-evidence') || 'evidence' }}-${{ github.event_name }}-${{ github.run_id }}
           path: |
             evidence.jsonl
+            manifest.json
             virgil-evidence.jsonl
             evidence.md
-            mem.log
             collection_errors.txt
-            junit.xml
-            pytest.log
             trust.md
             trust.json
           if-no-files-found: ignore
