@@ -453,3 +453,185 @@ def test_a_reader_named_by_handle_or_with_no_commit_to_check_against_is_an_error
     assert fd.check(rows, [_row(rows[0], second_reader="reviewed by @jane-doe")], str(tmp_path), None, None)[2]
     rows[0].commit = ""
     assert fd.check(rows, [_row(rows[0])], str(tmp_path), None, None)[2]  # nobody to compare with: undeterminable
+
+
+def _merge_branch(root, name, files, edits=None):
+    """A feature branch that writes ``files`` (path -> text), one commit per file, then one commit per ``edits`` entry
+    (path -> new text) to files it created, merged --no-ff into main after main has moved, so main's first-parent
+    history holds only the merge."""
+    _git(root, "checkout", "-q", "-b", name)
+    for i, (rel, text) in enumerate(files.items()):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+        _commit(root, f"{name} {i}")
+    for i, (rel, text) in enumerate((edits or {}).items()):
+        (root / rel).write_text(text)
+        _commit(root, f"{name} edit {i}")
+    _git(root, "checkout", "-q", "main")
+    (root / "other.txt").write_text(name + "\n")
+    _commit(root, f"main moves for {name}")
+    _git(root, "merge", "--no-ff", "-q", "-m", f"merge {name}", name)
+
+
+def test_edits_by_a_later_merged_pr_are_classified_against_the_first_version_on_main(tmp_path):
+    base = _repo(tmp_path)
+    _merge_branch(tmp_path, "pr1", {"tests/test_new.py": "def test_n():\n    assert 1\n"})
+    # a second PR, with its own commits, edits the file after it landed on main
+    _git(tmp_path, "checkout", "-q", "-b", "pr2")
+    (tmp_path / "tests" / "test_new.py").write_text("def test_n():\n    assert 2\n")
+    _commit(tmp_path, "pr2 edit")
+    _git(tmp_path, "checkout", "-q", "main")
+    _git(tmp_path, "merge", "--no-ff", "-q", "-m", "merge pr2", "pr2")
+    rows = fd.classify(base, "HEAD", str(tmp_path))
+    assert _classes(rows) == ["file_added", "code_changed"]
+
+
+def test_a_new_file_edited_inside_its_pr_and_left_alone_after_is_one_free_row_with_no_mode_row(tmp_path):
+    """The creating PR's own later commit is part of 'file added'; an unmerged branch's edit is not on main; no '(mode change)' row."""
+    base = _repo(tmp_path)
+    _merge_branch(tmp_path, "pr1", {"tests/test_new.py": "def test_n():\n    assert 1\n"},
+                  edits={"tests/test_new.py": "def test_n():\n    assert 2\n"})  # an edit inside the creating PR
+    _git(tmp_path, "checkout", "-q", "-b", "pr1b")
+    (tmp_path / "tests" / "test_new.py").write_text("def test_n():\n    assert 3\n")
+    _commit(tmp_path, "edit inside a second branch")
+    _git(tmp_path, "checkout", "-q", "main")
+    _merge_branch(tmp_path, "pr3", {"unrelated/x.txt": "x\n"})
+    rows = fd.classify(base, "HEAD", str(tmp_path))
+    assert [r.cls for r in rows] == ["file_added"]  # pr1b was never merged
+
+
+def test_a_pure_mode_change_is_listed_unless_it_is_644_755_under_scripts(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_x.py").chmod(0o755)
+    _commit(tmp_path)
+    rows = fd.classify(base, "HEAD", str(tmp_path))
+    assert _classes(rows) == ["file_mode_changed"] and "100644 -> 100755" in rows[0].hunk_header
+    assert fd.mode_change_free("scripts/tool.py", "100644", "100755")
+    assert not fd.mode_change_free("scripts/tool.py", "100644", "120000")
+    assert not fd.mode_change_free("tests/test_x.py", "100644", "100755")
+
+
+def test_a_mode_change_together_with_a_content_change_is_not_hidden(tmp_path):
+    base = _repo(tmp_path)
+    p = tmp_path / "src" / "crosscheck" / "mod.py"
+    p.write_text("def f(x):\n    return x + 1\n")
+    p.chmod(0o755)
+    _commit(tmp_path)
+    assert sorted(_classes(fd.classify(base, "HEAD", str(tmp_path)))) == ["code_changed", "file_mode_changed"]
+
+
+def test_a_file_created_after_base_with_an_unchanged_mode_has_no_mode_row(tmp_path):
+    """The old code reported '(mode change)' for any file whose first version equalled HEAD's content."""
+    base = _repo(tmp_path)
+    for name in ("a", "b"):
+        _merge_branch(tmp_path, name, {f"tests/test_{name}.py": "def test_n():\n    assert 1\n"})
+    assert _classes(fd.classify(base, "HEAD", str(tmp_path))) == ["file_added", "file_added"]
+
+
+def test_a_moved_hunk_keeps_its_row_when_the_context_before_it_changes_on_main(tmp_path):
+    """The row binds the hunk's own lines: lines inserted above it later on main change its header but not its digest."""
+    base = _repo(tmp_path)
+    p = tmp_path / "src" / "crosscheck" / "mod.py"
+    p.write_text("def f(x):\n    return x * 2\n")
+    _commit(tmp_path)
+    first = fd.classify(base, "HEAD", str(tmp_path))
+    p.write_text("# new comment\n# another\ndef f(x):\n    return x * 2\n")
+    _commit(tmp_path)
+    second = fd.classify(base, "HEAD", str(tmp_path))
+    digest = [r.digest for r in first if r.cls == "code_changed"]
+    assert digest and digest == [r.digest for r in second if r.cls == "code_changed"]
+
+
+def test_the_freeze_check_is_its_own_job_so_it_cannot_skip_the_tests():
+    import yaml
+    wf = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text())
+    jobs = wf["jobs"]
+    assert any("freeze_diff.py" in str(s.get("run", "")) and "--strict" in str(s.get("run", "")) for s in jobs["freeze"]["steps"])
+    assert not any("freeze_diff" in str(s.get("run", "")) for s in jobs["validate"]["steps"])
+    for other in ("validate", "report"):
+        assert "freeze" not in jobs[other].get("needs", [])  # nothing makes the suite wait on it
+    fz = jobs["freeze"]
+    assert "if" not in fz and "continue-on-error" not in fz  # the job always runs and fails as a job
+    step = next(x for x in fz["steps"] if "freeze_diff.py" in str(x.get("run", "")))
+    assert "if" not in step
+    # non-fatal only for a manual run: pull requests, pushes and the schedule fail on it
+    assert step["continue-on-error"] == "${{ github.event_name == 'workflow_dispatch' }}"
+    assert "35179e7facb5cf572ab0ba08581a30687738457a HEAD" in step["run"]
+    assert "--list trust/releases/VR-1/prefreeze_changes.yml" in step["run"] and "--strict" in step["run"]
+
+
+def test_a_file_moved_off_the_surface_is_judged_as_what_it_was_for_its_mode(tmp_path):
+    """tests/test_x.py -> scripts/x.py with chmod +x: the scripts/ exemption must not apply to the new path."""
+    base = _repo(tmp_path)
+    _git(tmp_path, "mv", "tests/test_x.py", "scripts_x.py")
+    (tmp_path / "scripts").mkdir()
+    _git(tmp_path, "mv", "scripts_x.py", "scripts/x.py")
+    (tmp_path / "scripts" / "x.py").chmod(0o755)
+    _commit(tmp_path)
+    assert "file_mode_changed" in _classes(fd.classify(base, "HEAD", str(tmp_path)))
+
+
+def test_a_type_change_to_a_symlink_and_an_added_symlink_are_listed_not_hidden(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "src" / "crosscheck" / "mod.py").unlink()
+    (tmp_path / "src" / "crosscheck" / "mod.py").symlink_to("/etc/hostname")
+    (tmp_path / "tests" / "test_link.py").symlink_to("/etc/hostname")
+    _commit(tmp_path)
+    rows = fd.classify(base, "HEAD", str(tmp_path))
+    by = {}
+    for r in rows:
+        by.setdefault(r.file, []).append(r.cls)
+    assert by["tests/test_link.py"] == ["file_changed"]
+    # the replaced file is both a listed type change and judged on the content it lost
+    assert "file_changed" in by["src/crosscheck/mod.py"] and "file_mode_changed" in by["src/crosscheck/mod.py"]
+    assert {"function_removed", "code_changed"} & set(by["src/crosscheck/mod.py"])
+
+
+def test_replacing_a_test_module_by_a_symlink_reports_the_removed_functions(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_x.py").unlink()
+    (tmp_path / "tests" / "test_x.py").symlink_to("/etc/hostname")
+    _commit(tmp_path)
+    classes = _classes(fd.classify(base, "HEAD", str(tmp_path)))
+    assert "file_mode_changed" in classes and "file_changed" in classes and not set(classes) <= fd.FREE
+
+
+def test_a_signed_off_mode_row_round_trips_through_the_skeleton_and_does_not_cover_another_mode_change(tmp_path):
+    import yaml
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_x.py").chmod(0o755)
+    _commit(tmp_path)
+    rows = fd.classify(base, "HEAD", str(tmp_path))
+    listed = yaml.safe_load(fd.emit_skeleton(rows))
+    for r in listed:
+        r["reason"], r["second_reader"] = "a reason", "Someone Else"
+    unlisted, soft, hard, stale = fd.check(rows, listed, str(tmp_path), base, "HEAD")
+    assert not unlisted and not hard and not soft
+    # the same file turned into a symlink instead is a different change: the approved 644 -> 755 row does not match it
+    (tmp_path / "tests" / "test_x.py").unlink()
+    (tmp_path / "tests" / "test_x.py").symlink_to("/etc/hostname")
+    _commit(tmp_path)
+    rows2 = fd.classify(base, "HEAD", str(tmp_path))
+    unlisted2, *_ = fd.check(rows2, listed, str(tmp_path), base, "HEAD")
+    assert any(r.cls == "file_mode_changed" for r in unlisted2)
+
+
+def test_rows_without_a_hunk_carry_a_digest_that_binds_the_change_and_the_skeleton_quotes_it(tmp_path):
+    base = _repo(tmp_path)
+    (tmp_path / "tests" / "test_x.py").chmod(0o755)
+    _commit(tmp_path)
+    r1 = fd.classify(base, "HEAD", str(tmp_path))[0]
+    assert r1.cls == "file_mode_changed" and len(r1.digest) == 64
+    import yaml
+    assert yaml.safe_load(fd.emit_skeleton([r1]))[0]["hunk_sha256"] == r1.digest
+    # the digest is of the recorded modes, so it differs from that of any other change of the file
+    assert r1.digest != fd._ident_digest(str(tmp_path), base, "HEAD", "tests/test_x.py", "tests/test_x.py", "M")
+    (tmp_path / "tests" / "test_x.py").chmod(0o644)
+    _commit(tmp_path)
+    assert fd.classify(base, "HEAD", str(tmp_path)) == []
+
+
+def test_a_git_failure_in_mode_lookup_raises_instead_of_failing_open(tmp_path):
+    _repo(tmp_path)
+    with pytest.raises(fd.GitError):
+        fd.mode_of(str(tmp_path), "no-such-revision", "tests/test_x.py")
