@@ -1,0 +1,84 @@
+# Rules for sorting the single-root nodes by kind (VR-1 package V20; PLAN.md sections 2a and 6).
+#
+# Committed BEFORE scripts/node_kinds.py is run on the real graph. Read by that script; to change a rule,
+# change this file and say why in the commit (a change after the first run is a change to the sort).
+#
+# Input: virgil's source at TAG, read as text and parsed with `ast`. The script computes nothing with virgil.
+# The span of a node is the definition (a class with its whole body, or a function or method) found in the
+# source files the node lists in trust/graph.yml under `source:`.
+
+version: 1
+tag: 1ef68e715b90675cc8018523470a8a81d8d89115   # virgil v0.4.2
+
+# Which nodes are sorted. "Verified with mathematics as the only strong root": verdict `verified`, id under
+# `virgil.`, and the set of strong roots is exactly {mathematics}. The verdicts are those scripts/trust.py
+# computes from the committed trust/graph.yml, trust/ledger.yml and trust/evidence/*.jsonl, or the deployed
+# trust.json of the same shape (--model).
+selection:
+  id_prefix: virgil.
+  verdict: verified
+  strong_roots: [mathematics]
+
+# --- Rule `structure` -------------------------------------------------------------------------------------
+# Fires when the node's span has no arithmetic operator and no call into a numerical library.
+structure:
+  # AST operators counted as arithmetic: BinOp with these operators, AugAssign with these, and unary minus
+  # on anything that is not a numeric literal (`-1` is a constant, not arithmetic). Bitwise operators,
+  # comparisons and boolean operators are not arithmetic. `str % x` and `str + str` with a string literal on
+  # one side are formatting, not arithmetic. Type annotations (`X | None`) are not read.
+  operators: [Add, Sub, Mult, Div, FloorDiv, Mod, Pow, MatMult]
+  # Numerical libraries: a call whose function is rooted in a name bound by `import` or `from ... import` to
+  # one of these modules (or a submodule), e.g. `np.sum`, `jnp.where`, `math.sqrt`, `map_coordinates(...)`
+  # imported from `jax.scipy.ndimage`. Aliases are resolved from the import statements of the source file.
+  libraries: [numpy, scipy, jax, math, cmath, optax, numpyro, blackjax, jaxbessel, interpax, lineax,
+              optimistix, diffrax, astropy, jaxopt]
+
+# --- Rule `formula` ---------------------------------------------------------------------------------------
+# Fires when either:
+#  (a) the node's own docstring has a line starting `Source:` (a citation), or
+#  (b) the node's name or the first line of its docstring matches a row of `table` below.
+# The table is a STAND-IN for V22's design/external_equivalents.yml, which does not exist yet; V22 will
+# replace it (the script reads whichever path --table names). Patterns are matched, case-insensitively,
+# against "<name tokens> | <first docstring line>", where name tokens are the node's last dotted component
+# split at underscores and camelCase and joined with spaces ("GaussianRing" -> "gaussian ring"). `target` is
+# informational (the package callable V22 is expected to compare against); matching it is V22's job.
+formula:
+  source_citation: '(?mi)^\s*Sources?:'
+  table:
+    - {id: uniform-disk,  pattern: '\buniform\b.*\bdisk\b|\bud\b',  target: "oimodeler oimUD; PMOIRED ud; eht-imaging disk"}
+    - {id: limb-darkened, pattern: 'limb\s*dark',                   target: "oimodeler limb-darkened disks"}
+    - {id: ring,          pattern: '\b(ring|mring)\b',              target: "eht-imaging ring, thick_ring, mring"}
+    - {id: black-body,    pattern: 'black\s*body|\bplanck\b',       target: "astropy.modeling.models.BlackBody"}
+    - {id: lorentz,       pattern: '\blorentz',                     target: "astropy.modeling.models.Lorentz1D"}
+    - {id: gaussian,      pattern: '\bgauss(ian)?\b',               target: "astropy.modeling.models.Gaussian1D/2D"}
+    - {id: logmeanexp,    pattern: 'log\s*mean\s*exp|logsumexp',    target: "scipy.special.logsumexp"}
+    - {id: fold,          pattern: '\bfold\b',                      target: "sklearn.model_selection.KFold"}
+    - {id: ncc,           pattern: '\bncc\b|normali[sz]ed cross.correlation', target: "skimage.feature.match_template"}
+    - {id: delta-mag,     pattern: 'delta\s*mag|flux to mag',        target: "astropy magnitudes"}
+    - {id: hessian,       pattern: '\bhessian\b',                   target: "skimage.feature.hessian_matrix"}
+    - {id: convolve,      pattern: '\bconvolv',                     target: "astropy.convolution; scipy.signal"}
+
+# --- Rule `transform` -------------------------------------------------------------------------------------
+# Fires when either:
+#  (a) the node is a class that subclasses (directly or through other virgil classes) one of `base_classes`,
+#      or a method defined in such a class; or
+#  (b) the node is a module-level function whose name matches `function_name` or whose docstring's first
+#      line matches `function_doc` (it returns complex visibilities of a brightness distribution).
+# `Component` is virgil's component base class. `_RadialProfile` is added because the plan's own list of
+# transforms (Gap, RadialPowerLaw, ThinRing, GaussianRing) are radial brightness profiles that do not derive
+# from `Component`; `SourceModel` is Component's parent.
+transform:
+  base_classes: [Component, SourceModel, _RadialProfile]
+  function_name: '(^|_)(cvis|visibilit(y|ies))($|_)'
+  function_doc: 'complex visibilit'
+
+# --- Rule `procedure` -------------------------------------------------------------------------------------
+# Everything else. It never fires alongside another rule, so it is never borderline.
+procedure: {}
+
+# --- Resolution -------------------------------------------------------------------------------------------
+# kind: the first of these whose rule fired. `borderline: true` when two of structure, formula and transform
+# fired; `rules_fired` lists them all. A node whose span cannot be found in the source files its graph entry
+# names is not dropped: it is `procedure`, rule `unresolved`, `borderline: false`, and `resolved: false`,
+# and the PR lists these.
+priority: [transform, formula, structure, procedure]
