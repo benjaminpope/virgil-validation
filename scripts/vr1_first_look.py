@@ -14,7 +14,7 @@ fails, errs, skips, xfails, missing = [], [], [], [], []
 for tc in ET.parse(junit).getroot().iter("testcase"):
     tid = tc.get("classname").replace(".", "/") + ".py::" + tc.get("name")
     for ch in tc:
-        msg = " ".join((ch.get("message") or "").split())[:240]
+        msg = " ".join((ch.get("message") or "").split())
         if ch.tag in ("failure", "error"):
             (fails if ch.tag == "failure" else errs).append(tid)
             if "newton_cg" in msg + (ch.text or "")[:3000]:
