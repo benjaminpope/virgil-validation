@@ -113,11 +113,18 @@ jobs:
           ( while true; do echo "$(date +%T) $(free -m | sed -n 2p) pyRSS_MB=$(ps -C python -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')"; sleep 60; done ) > mem.log 2>&1 &
           memlog=$!
           trap 'kill $memlog 2>/dev/null || true' EXIT
-          # a manual run at an older virgil may not import some test modules: go on and list them.
+          # a manual run at an older virgil may not import some test modules: go on and list them
+          # (dispatch only; the weekly schedule keeps a collection error fatal).
           # The junit file and the full durations table (pytest.log) are uploaded below.
+          cont=""
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then cont=--continue-on-collection-errors; fi
+          rc=0
           set -o pipefail
-          .venv/bin/python -m pytest -v --durations=0 --continue-on-collection-errors \
-            --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log
+          .venv/bin/python -m pytest -v --durations=0 $cont \
+            --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log || rc=$?
+          # modules that errored at collection leave no evidence record: list them for the summaries
+          grep -E '^ERROR .*(collecting|\.py)' pytest.log | sort -u > collection_errors.txt || true
+          exit $rc
       - name: benchmark harness (thread pinning, paper rows, IM Lup)
         # the paper-performance harness has its own pytest.ini; thread pinning needs Linux (sched_setaffinity) to run fully.
         # imaging/ is left to the bench venv: its runners pin a virgil the repo .venv does not have
@@ -132,16 +139,28 @@ jobs:
           awk '{split($NF,a,"="); if (a[2]+0>r) r=a[2]+0; if (min==""||$8+0<min) min=$8+0} END {print "PEAK python RSS MB:", r, "  MIN available MB:", min}' mem.log
       - name: virgil's own evidence
         # weekly and manual runs: the JUnit evidence from virgil's latest
-        # successful CI run on main (the float64 Linux job). These runs install
-        # virgil main (the environment step), so main's run is the matching one.
+        # successful CI run on main (the float64 Linux job), which matches the
+        # virgil main these runs install. A manual run at a given virgil_ref uses
+        # the successful run at that exact commit instead (a full 40-hex sha), and
+        # is skipped when there is none, so evidence never mixes two commits.
         # The release gate's virgil.jsonl at a release-branch commit is not
         # built here: ingest the run at that sha with scripts/ingest_virgil_evidence.py.
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          DISPATCH_VIRGIL_REF: ${{ inputs.virgil_ref }}
         run: |
-          read -r run sha <<< "$(gh run list -R benjaminpope/virgil -w tests.yml -b main -s success -L 1 --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')"
+          if [ -n "$DISPATCH_VIRGIL_REF" ]; then
+            if ! [[ "$DISPATCH_VIRGIL_REF" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "virgil_ref is not a full sha: no matching virgil evidence run; skipping"; exit 0
+            fi
+            sel=(--commit "$DISPATCH_VIRGIL_REF")
+          else
+            sel=(-b main)
+          fi
+          read -r run sha <<< "$(gh run list -R benjaminpope/virgil -w tests.yml "${sel[@]}" -s success -L 1 --json databaseId,headSha --jq '.[0] | select(. != null) | "\(.databaseId) \(.headSha)"')" || true
+          if [ -z "${run:-}" ]; then echo "no successful virgil run for this ref; skipping"; exit 0; fi
           gh run download "$run" -R benjaminpope/virgil -n virgil-evidence-ubuntu-latest-py3.12-x641 -D virgil-ci
           .venv/bin/python scripts/ingest_virgil_evidence.py virgil-ci/junit-evidence.xml virgil-evidence.jsonl \
             --commit "$sha" --run-url "https://github.com/benjaminpope/virgil/actions/runs/$run"
@@ -158,6 +177,9 @@ jobs:
           extra=$( [ -f virgil-evidence.jsonl ] && echo "--evidence virgil-evidence.jsonl" )
           .venv/bin/python scripts/trust.py --evidence evidence.jsonl $extra \
             --virgil virgil-src --out trust.md --json trust.json
+          if [ -s collection_errors.txt ]; then
+            { echo "## WARNING: test modules that could not be collected (their tests are absent from the evidence, so verdicts below may be too favourable)"; echo '```'; head -c 20000 collection_errors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           # GitHub rejects a step summary over 1 MiB: keep each appended file under 900 kB
           head -c 900000 trust.md >> "$GITHUB_STEP_SUMMARY"
           [ "$(wc -c < trust.md)" -le 900000 ] || printf "\n**trust.md truncated for the 1 MiB step-summary limit; the full file is in the artifact.**\n" >> "$GITHUB_STEP_SUMMARY"
@@ -214,6 +236,7 @@ jobs:
             virgil-evidence.jsonl
             evidence.md
             mem.log
+            collection_errors.txt
             junit.xml
             pytest.log
             trust.md
@@ -233,10 +256,12 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
       - name: environment
+        env:
+          DISPATCH_VIRGIL_REF: ${{ inputs.virgil_ref }}
         run: |
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python -e ".[external]" \
-            "virgil-astro[orbits,radio,pipeline] @ git+https://github.com/benjaminpope/virgil@main"
+            "virgil-astro[orbits,radio,pipeline] @ git+https://github.com/benjaminpope/virgil@${DISPATCH_VIRGIL_REF:-main}"
       - name: report
         run: .venv/bin/python scripts/report.py --pulls 200
       - uses: actions/upload-artifact@v4
