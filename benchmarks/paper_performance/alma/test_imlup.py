@@ -17,10 +17,12 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
+sys.path.append(str(HERE.parents[2] / "tests"))  # appended, so it shadows nothing: only for _newton_cg_guard
 
 import common  # noqa: E402
 import imlup_lib as lib  # noqa: E402
 import run_imlup as run  # noqa: E402
+from _newton_cg_guard import needs_newton_cg  # noqa: E402
 
 HAS_VIRGIL = importlib.util.find_spec("virgil_bridge") is not None or (common.ROOT / "src" / "virgil_bridge").exists()
 HAS_LINEARIMAGE = False
@@ -235,6 +237,7 @@ def test_scorer_matches_exact_dft_and_entropy(tmp_path):
 
 
 @pytest.mark.skipif(not HAS_LINEARIMAGE, reason="needs a virgil with LinearImage (the bench venv)")
+@needs_newton_cg  # the run defaults to --optimiser newton_cg; virgil v0.4.2 has no virgil.newton_cg (a TAG-only skip, K2)
 def test_virgil_tiny_run_and_score(tmp_path):
     out = tmp_path / "run"
     run.main(["--code", "virgil", "--device", "cpu", "--tiny", "--max-time", "6", "--snap-every", "0.5", "--out", str(out), "--start-flux", "0.2"])

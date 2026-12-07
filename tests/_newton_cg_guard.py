@@ -23,8 +23,13 @@ def _installed_is_the_tag():
     raw = dist.read_text("direct_url.json")
     if raw is None:
         return dist.version == "0.4.2"
-    vcs = json.loads(raw).get("vcs_info", {})
-    return vcs.get("commit_id") == TAG_SHA
+    if "vcs_info" in json.loads(raw):
+        return json.loads(raw)["vcs_info"].get("commit_id") == TAG_SHA
+    # a local or editable checkout has no vcs_info: take its HEAD, as the evidence record does, and refuse a dirty tree
+    from evidence.meta import virgil_source
+
+    src = virgil_source()
+    return src.get("commit") == TAG_SHA and not src.get("dirty")
 
 
 def _skip_here():
@@ -41,7 +46,13 @@ def needs_newton_cg_for(**params):
     It leaves the test's own ``parametrize`` call untouched (a changed call re-classes every hunk of the file under the change freeze)."""
     import functools
 
+    import inspect
+
     def deco(fn):
+        unknown = set(params) - set(inspect.signature(fn).parameters)
+        if unknown:  # a misspelt name would never skip at TAG and be invisible at PIN
+            raise TypeError(f"needs_newton_cg_for: {fn.__name__} has no parameter {sorted(unknown)}")
+
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
             if _skip_here() and all(kwargs.get(k) == v for k, v in params.items()):

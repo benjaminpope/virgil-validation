@@ -250,8 +250,8 @@
   hunk_header: "@@ -414,0 +423 @@ def test_the_softmax_control_has_a_free_flux(problem):"
   class: code_changed
   hunk_sha256: "fef47f315626c98d2367160bee7de963b6706980bd7ef91de2ae00f505c9063a"
-  reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  reason: "The one-line `@needs_newton_cg_for(name=\"lbfgsb_newton\")` decorator on test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (skip category not-in-TAG, listed in trust/expected_skips.yml): it skips only the lbfgsb_newton param, which fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN; the adam and fista params still run at TAG. The parametrize call, the body and every tolerance are unchanged. K2."
+  second_reader: null
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_dsharp_fit.py
@@ -274,6 +274,6 @@
   hunk_header: "@@ -23,0 +24,128 @@"
   class: skip_list_changed
   hunk_sha256: "e08bc9ade8dc76bdcf00321d00295460de733999d5e22224ef051d57effcb7fe"
-  reason: "31 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
+  reason: "32 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
