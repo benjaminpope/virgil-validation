@@ -77,6 +77,9 @@ transform:
 procedure: {}
 
 # --- Resolution -------------------------------------------------------------------------------------------
+# Resolution beyond a def named in the source files: a method not defined on its class is looked up on the
+# class's bases; an id that is the module of one of the node's source files is the whole file. (Added
+# with the script, after the first run showed 6 unresolved; the rules above did not change.)
 # kind: the first of these whose rule fired. `borderline: true` when two of structure, formula and transform
 # fired; `rules_fired` lists them all. A node whose span cannot be found in the source files its graph entry
 # names is not dropped: it is `procedure`, rule `unresolved`, `borderline: false`, and `resolved: false`,

@@ -1,0 +1,2931 @@
+{
+ "borderline": [
+  "virgil.crossval.cross_validate",
+  "virgil.epochs.PrimaryDiameter",
+  "virgil.fitting.GaussNewtonMass",
+  "virgil.grid_fit.Gaussian",
+  "virgil.imaging.Beam",
+  "virgil.inference.objective_laplace_covariance",
+  "virgil.inference.observed_information",
+  "virgil.likelihood.joint_loglike",
+  "virgil.likelihood.loglike",
+  "virgil.models.EllipticalLimbDarkenedDisk",
+  "virgil.models.FlaredDisk",
+  "virgil.models.Gap",
+  "virgil.models.GaussianRing",
+  "virgil.models.LimbDarkenedDisk",
+  "virgil.models.RadialPowerLaw",
+  "virgil.models.ThinRing",
+  "virgil.models.cvis_binary",
+  "virgil.models.cvis_limb_darkened_disk",
+  "virgil.models.cvis_radial_dirac_delta_modulated",
+  "virgil.models.cvis_uniform_disk",
+  "virgil.models.multipole_disk_cvis"
+ ],
+ "count": 222,
+ "counts": {
+  "formula": 42,
+  "procedure": 117,
+  "structure": 40,
+  "transform": 23
+ },
+ "nodes": {
+  "virgil._elr": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1,
+    458
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/_elr.py"
+  },
+  "virgil._linear": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1,
+    395
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/_linear.py"
+  },
+  "virgil.aliases.AliasBand": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    166,
+    171
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/aliases.py"
+  },
+  "virgil.aliases.AliasBandResult": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1651,
+    1873
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/aliases.py"
+  },
+  "virgil.aliases.AliasResult": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1901,
+    2223
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/aliases.py"
+  },
+  "virgil.aliases.alias_bands": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    174,
+    212
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/aliases.py"
+  },
+  "virgil.aliases.position_profile": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    350,
+    392
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/aliases.py"
+  },
+  "virgil.amigo.is_mixed_disco_record": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    29,
+    31
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/amigo.py"
+  },
+  "virgil.amigo.load_oi_data": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    146,
+    173
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/amigo.py"
+  },
+  "virgil.amigo.mixed_disco_fields": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    113,
+    143
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/amigo.py"
+  },
+  "virgil.amigo.validate_mixed_disco_record": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    34,
+    110
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/amigo.py"
+  },
+  "virgil.angles.is_angle_vector": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    25,
+    27
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/angles.py"
+  },
+  "virgil.angles.vector_angle": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    30,
+    34
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/angles.py"
+  },
+  "virgil.angles.vector_site": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    20,
+    22
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/angles.py"
+  },
+  "virgil.arcs.CycleCounts": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    113,
+    135
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/arcs.py"
+  },
+  "virgil.arcs.NightMotion": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    84,
+    109
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/arcs.py"
+  },
+  "virgil.arcs.arc_profile": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    576,
+    645
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/arcs.py"
+  },
+  "virgil.arcs.night_motion": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    178,
+    272
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/arcs.py"
+  },
+  "virgil.arcs.unwrap_cycles": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    453,
+    573
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/arcs.py"
+  },
+  "virgil.coverage.ami_grid_record": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    85,
+    161
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/coverage.py"
+  },
+  "virgil.coverage.mask_transfer": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    57,
+    82
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/coverage.py"
+  },
+  "virgil.coverage.nrm_oidata": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    164,
+    218
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/coverage.py"
+  },
+  "virgil.crossval.aggregate": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    330,
+    446
+   ],
+   "resolved": true,
+   "rule": "formula:table:fold",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/crossval.py"
+  },
+  "virgil.crossval.aggregate_files": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    325,
+    327
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/crossval.py"
+  },
+  "virgil.crossval.cross_validate": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    279,
+    306
+   ],
+   "resolved": true,
+   "rule": "formula:table:fold",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/crossval.py"
+  },
+  "virgil.crossval.cv_task": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    122,
+    276
+   ],
+   "resolved": true,
+   "rule": "formula:table:fold",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/crossval.py"
+  },
+  "virgil.crossval.fold_masks": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    65,
+    76
+   ],
+   "resolved": true,
+   "rule": "formula:table:fold",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/crossval.py"
+  },
+  "virgil.crossval.load_records": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    315,
+    322
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/crossval.py"
+  },
+  "virgil.crossval.save_record": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    309,
+    312
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/crossval.py"
+  },
+  "virgil.detection.local_nsigma": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    160,
+    182
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/detection.py"
+  },
+  "virgil.detection.rescale_errors": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    458,
+    518
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/detection.py"
+  },
+  "virgil.ensemble.Draw": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    188,
+    218
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/ensemble.py"
+  },
+  "virgil.ensemble.Ensemble": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    288,
+    360
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/ensemble.py"
+  },
+  "virgil.ensemble.Group": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    222,
+    243
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/ensemble.py"
+  },
+  "virgil.ensemble.Member": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    247,
+    284
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/ensemble.py"
+  },
+  "virgil.ensemble.combine": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    966,
+    1209
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/ensemble.py"
+  },
+  "virgil.ensemble.reference_starts": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    445,
+    481
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/ensemble.py"
+  },
+  "virgil.epochs.EpochPeaks": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    1335,
+    1368
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.EpochPositions": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1395,
+    1519
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.Epochs": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    95,
+    332
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.NightFlag": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    1372,
+    1391
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.PrimaryDiameter": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    2606,
+    2637
+   ],
+   "resolved": true,
+   "rule": "formula:table:uniform-disk",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.RankedOrbits": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1133,
+    1185
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.broad_loglike": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    2108,
+    2196
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.chain_starts": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1294,
+    1331
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.epoch_positions": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    2280,
+    2589
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.estimate_primary_diameter": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    2640,
+    2863
+   ],
+   "resolved": true,
+   "rule": "formula:table:uniform-disk",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.marginal_loglike": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    925,
+    965
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.rank_orbits": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    1203,
+    1263
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.epochs.sidelobe_flags": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    2199,
+    2277
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/epochs.py"
+  },
+  "virgil.fields.GaussianField": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    142,
+    247
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/fields.py"
+  },
+  "virgil.fields.field_spectrum": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    82,
+    139
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/fields.py"
+  },
+  "virgil.fields.multipole_field_priors": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    628,
+    669
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/fields.py"
+  },
+  "virgil.fields.polar_interpolate": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    301,
+    340
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/fields.py"
+  },
+  "virgil.fitting.FitResult": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    683,
+    728
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/fitting.py"
+  },
+  "virgil.fitting.GaussNewtonMass": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    97,
+    108
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/fitting.py"
+  },
+  "virgil.fitting.gauss_newton_mass": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    1325,
+    1416
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/fitting.py"
+  },
+  "virgil.gains.GainModes": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    70,
+    312
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/gains.py"
+  },
+  "virgil.gains.gain_modes": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    358,
+    506
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/gains.py"
+  },
+  "virgil.grid_fit.Gaussian": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    341,
+    349
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.grid_fit.LinearFluxGrid": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    434,
+    445
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.grid_fit.LogUniform": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    352,
+    361
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.grid_fit.best_grid_point": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    718,
+    743
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.grid_fit.laplace_flux_uncertainty_grid": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    634,
+    681
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.grid_fit.linear_flux_grid": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    530,
+    630
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.grid_fit.optimized_flux_grid": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    306,
+    320
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.grid_fit.optimized_likelihood_grid": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    272,
+    286
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/grid_fit.py"
+  },
+  "virgil.harmonics.cone_coefficients": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    322,
+    341
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/harmonics.py"
+  },
+  "virgil.harmonics.from_image_harmonics": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    419,
+    482
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/harmonics.py"
+  },
+  "virgil.harmonics.from_legacy": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    349,
+    368
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/harmonics.py"
+  },
+  "virgil.harmonics.rim_coefficients": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    302,
+    319
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/harmonics.py"
+  },
+  "virgil.harmonics.to_image_harmonics": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    398,
+    416
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/harmonics.py"
+  },
+  "virgil.harmonics.to_legacy": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    371,
+    392
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/harmonics.py"
+  },
+  "virgil.imaging.Beam": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    1107,
+    1120
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.Centroid": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    546,
+    595
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.CleanResult": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1505,
+    1571
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.Diagnosis": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3497,
+    3525
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.Laplacian": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    368,
+    403
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.LogSum": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    503,
+    543
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.StarletL1": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    456,
+    500
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.beam": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1123,
+    1169
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.chi2_by_observable": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3313,
+    3375
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.clean": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    1574,
+    1853
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.convolve_beam": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    1172,
+    1228
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.diagnose": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3572,
+    3727
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.dirty_image": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    823,
+    926
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.envelope_fwhm": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    965,
+    976
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.field_of_view": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    651,
+    669
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.image_field": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    747,
+    795
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.image_priors": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    598,
+    636
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.l_curve": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3212,
+    3297
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.nyquist_pixel_scale": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    639,
+    648
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.residual_image": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3447,
+    3493
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.second_moment_fwhm": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    672,
+    744
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.short_baseline_residual": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3397,
+    3444
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.starlet": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    409,
+    453
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.imaging.starting_image": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    987,
+    1103
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/imaging.py"
+  },
+  "virgil.inference.expected_fisher": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    160,
+    205
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/inference.py"
+  },
+  "virgil.inference.fisher": {
+   "borderline": false,
+   "kind": "procedure",
+   "resolved": false,
+   "rule": "unresolved",
+   "rules_fired": [],
+   "source": [
+    "src/virgil/inference.py"
+   ]
+  },
+  "virgil.inference.fisher_projection": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    208,
+    243
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/inference.py"
+  },
+  "virgil.inference.gaussian_fisher": {
+   "borderline": false,
+   "kind": "procedure",
+   "resolved": false,
+   "rule": "unresolved",
+   "rules_fired": [],
+   "source": [
+    "src/virgil/inference.py"
+   ]
+  },
+  "virgil.inference.hessian_matrix": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    54,
+    76
+   ],
+   "resolved": true,
+   "rule": "formula:table:hessian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/inference.py"
+  },
+  "virgil.inference.laplace_covariance": {
+   "borderline": false,
+   "kind": "procedure",
+   "resolved": false,
+   "rule": "unresolved",
+   "rules_fired": [],
+   "source": [
+    "src/virgil/inference.py"
+   ]
+  },
+  "virgil.inference.laplace_parameter_uncertainty": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    377,
+    434
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/inference.py"
+  },
+  "virgil.inference.objective_laplace_covariance": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    146,
+    157
+   ],
+   "resolved": true,
+   "rule": "formula:table:hessian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/inference.py"
+  },
+  "virgil.inference.observed_information": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    438,
+    480
+   ],
+   "resolved": true,
+   "rule": "formula:table:hessian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/inference.py"
+  },
+  "virgil.inference.regularized_inverse": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    79,
+    143
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/inference.py"
+  },
+  "virgil.likelihood.build_model": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    661,
+    671
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.flux_scale_posterior": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1014,
+    1085
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.group_outlier_mixture": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    1101,
+    1131
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.group_outlier_probabilities": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1134,
+    1149
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.inflated_errors": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    250,
+    333
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.is_tied": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    336,
+    341
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.joint_data": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    633,
+    637
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.joint_errors": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    641,
+    645
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.joint_loglike": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    649,
+    658
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.joint_prediction": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    618,
+    629
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.loglike": {
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    675,
+    701
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.noise_for": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    416,
+    422
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.noise_sites": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    356,
+    413
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.posterior_predictive_summary": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    973,
+    1010
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.likelihood.tied_log_prior": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    344,
+    353
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/likelihood.py"
+  },
+  "virgil.limits.contrast_to_flux": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    68,
+    70
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/limits.py"
+  },
+  "virgil.limits.delta_mag_to_flux": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    82,
+    84
+   ],
+   "resolved": true,
+   "rule": "formula:table:delta-mag",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/limits.py"
+  },
+  "virgil.limits.flux_to_contrast": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    59,
+    65
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/limits.py"
+  },
+  "virgil.limits.flux_to_delta_mag": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    73,
+    79
+   ],
+   "resolved": true,
+   "rule": "formula:table:delta-mag",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/limits.py"
+  },
+  "virgil.limits.radial_profile": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    90,
+    144
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/limits.py"
+  },
+  "virgil.limits.ruffio_upperlimit": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    265,
+    318
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/limits.py"
+  },
+  "virgil.metrics.align": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    314,
+    385
+   ],
+   "resolved": true,
+   "rule": "formula:table:ncc",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/metrics.py"
+  },
+  "virgil.metrics.l1_score": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    185,
+    217
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/metrics.py"
+  },
+  "virgil.metrics.ncc": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    161,
+    182
+   ],
+   "resolved": true,
+   "rule": "formula:table:ncc",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/metrics.py"
+  },
+  "virgil.metrics.resample": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    103,
+    146
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/metrics.py"
+  },
+  "virgil.metrics.rms_convolved": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    220,
+    267
+   ],
+   "resolved": true,
+   "rule": "formula:table:convolve",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/metrics.py"
+  },
+  "virgil.metrics.score": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    388,
+    464
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/metrics.py"
+  },
+  "virgil.mode_search.Mode": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    68,
+    79
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/mode_search.py"
+  },
+  "virgil.mode_search.distinct_modes": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    155,
+    173
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/mode_search.py"
+  },
+  "virgil.mode_search.laplace_log_evidence": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    140,
+    147
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/mode_search.py"
+  },
+  "virgil.mode_search.logmeanexp": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    131,
+    137
+   ],
+   "resolved": true,
+   "rule": "formula:table:logmeanexp",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/mode_search.py"
+  },
+  "virgil.models.Attached": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    6079,
+    6215
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:SourceModel",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.Component": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    388,
+    450
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:SourceModel",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.Cone": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    4689,
+    4723
+   ],
+   "resolved": true,
+   "rule": "formula:table:ring",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.EllipticalLimbDarkenedDisk": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    1491,
+    1553
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:Component",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.ExpTail": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    3317,
+    3411
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:_RadialProfile",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.FlaredDisk": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    2784,
+    2914
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:Component",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.Gap": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    3414,
+    3486
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:_RadialProfile",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.GaussianRing": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    3172,
+    3236
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:_RadialProfile",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.HarmonixModel": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    6423,
+    6523
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:SourceModel",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.Image.from_model": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    2488,
+    2506
+   ],
+   "resolved": true,
+   "rule": "transform:method-of-subclass:Image",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.Image.model_on_grid": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    2331,
+    2343
+   ],
+   "resolved": true,
+   "rule": "transform:method-of-subclass:_BrightnessImage",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.LimbDarkenedDisk": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    1438,
+    1488
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:Component",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.LinearImage": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    2525,
+    2697
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:Component",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.OrbitalBinary": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    6223,
+    6291
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:SourceModel",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.PowerLawHeight": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    4726,
+    4761
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.RadialGPFunction": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    3986,
+    4059
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.RadialLinear": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3616,
+    3642
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.RadialPower": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    3645,
+    3671
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.RadialPowerLaw": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    3239,
+    3314
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:_RadialProfile",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.RadialSum": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    3509,
+    3605
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:_RadialProfile",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.SourceModel": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    214,
+    385
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.ThinRing": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    3125,
+    3169
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:_RadialProfile",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.TruncatedCone": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    915,
+    1139
+   ],
+   "resolved": true,
+   "rule": "transform:subclass-of:Component",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.VonMises": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    4567,
+    4676
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.circular_support": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    2174,
+    2184
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.cvis_binary": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    6531,
+    6557
+   ],
+   "resolved": true,
+   "rule": "transform:function-name",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.cvis_limb_darkened_disk": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    6598,
+    6641
+   ],
+   "resolved": true,
+   "rule": "transform:function-name",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.cvis_radial_dirac_delta_modulated": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    6644,
+    6702
+   ],
+   "resolved": true,
+   "rule": "transform:function-name",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.cvis_uniform_disk": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    6561,
+    6595
+   ],
+   "resolved": true,
+   "rule": "transform:function-name",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.gp_priors": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    5492,
+    5555
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.models.multipole_disk_cvis": {
+   "borderline": true,
+   "kind": "transform",
+   "lines": [
+    4790,
+    4891
+   ],
+   "resolved": true,
+   "rule": "transform:function-name",
+   "rules_fired": [
+    "transform",
+    "formula"
+   ],
+   "source": "src/virgil/models.py"
+  },
+  "virgil.night_summaries.NightPeak": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    56,
+    117
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/night_summaries.py"
+  },
+  "virgil.night_summaries.NightSummary": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    121,
+    201
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/night_summaries.py"
+  },
+  "virgil.night_summaries.keep_peaks": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    427,
+    463
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/night_summaries.py"
+  },
+  "virgil.night_summaries.night_summaries": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    378,
+    414
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/night_summaries.py"
+  },
+  "virgil.observables.FluxSpectrum": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    314,
+    726
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/observables.py"
+  },
+  "virgil.observables.continuum_operator": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    104,
+    135
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/observables.py"
+  },
+  "virgil.observables.in_ranges": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    57,
+    63
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/observables.py"
+  },
+  "virgil.oidata.OIData.with_flux_scale": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1725,
+    1822
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/oidata.py"
+  },
+  "virgil.oidata.closure_phases": {
+   "borderline": false,
+   "kind": "transform",
+   "lines": [
+    2245,
+    2272
+   ],
+   "resolved": true,
+   "rule": "transform:function-doc",
+   "rules_fired": [
+    "transform"
+   ],
+   "source": "src/virgil/oidata.py"
+  },
+  "virgil.oidata.cp_indices": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    2275,
+    2325
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/oidata.py"
+  },
+  "virgil.oidata.find_uv_grid": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    498,
+    571
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/_geometry.py"
+  },
+  "virgil.orbit_cells.Cell": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    289,
+    300
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.CellFit": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    1767,
+    1840
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.CellsResult": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    2170,
+    2226
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.OutlierPrior": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    338,
+    412
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.PeriodDomain": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    146,
+    169
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.choose_anchors": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    255,
+    285
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.decode_particles": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1843,
+    1853
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.make_cells": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    303,
+    329
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.outlier_prior": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    428,
+    483
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.period_domain": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    179,
+    252
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.position_leg": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    1904,
+    2030
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.reference_jitter": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    2033,
+    2089
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.search_cell": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    1595,
+    1727
+   ],
+   "resolved": true,
+   "rule": "formula:source-citation",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_cells.search_plan": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1314,
+    1462
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_cells.py"
+  },
+  "virgil.orbit_search.OrbitScores": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    118,
+    170
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/orbit_search.py"
+  },
+  "virgil.orbit_search.SharedFlux": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    74,
+    114
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/orbit_search.py"
+  },
+  "virgil.orbit_search.rank_scores": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    173,
+    208
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_search.py"
+  },
+  "virgil.orbit_search.score_orbits": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    944,
+    1132
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbit_search.py"
+  },
+  "virgil.orbits.orientation_from_varpi": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1760,
+    1772
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbits.py"
+  },
+  "virgil.orbits.period_grid": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    798,
+    835
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbits.py"
+  },
+  "virgil.orbits.position_angle_log_jacobian": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    1783,
+    1810
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbits.py"
+  },
+  "virgil.orbits.position_angle_prior": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    1841,
+    1863
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/orbits.py"
+  },
+  "virgil.orbits.starting_orbits": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    857,
+    937
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/orbits.py"
+  },
+  "virgil.radio.ComplexVisData": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    88,
+    1007
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/radio.py"
+  },
+  "virgil.radio.ComplexVisData.dirty_beam": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    841,
+    875
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/radio.py"
+  },
+  "virgil.radio.ComplexVisData.dirty_image": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    877,
+    950
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/radio.py"
+  },
+  "virgil.scenes.gaussian_blob": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    118,
+    140
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/scenes.py"
+  },
+  "virgil.scenes.ring": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    20,
+    61
+   ],
+   "resolved": true,
+   "rule": "formula:table:ring",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/scenes.py"
+  },
+  "virgil.scenes.spiral": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    64,
+    115
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/scenes.py"
+  },
+  "virgil.spectra.BlackBody": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    145,
+    205
+   ],
+   "resolved": true,
+   "rule": "formula:table:black-body",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.GaussianLine": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    261,
+    290
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.LorentzianLine": {
+   "borderline": false,
+   "kind": "formula",
+   "lines": [
+    293,
+    309
+   ],
+   "resolved": true,
+   "rule": "formula:table:lorentz",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.Nodes": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    382,
+    548
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.PowerLaw": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    89,
+    142
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.Scaled": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    312,
+    379
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.Spectrum": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    56,
+    86
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.Sum": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    551,
+    628
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.flux_at": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    674,
+    678
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.spectra.reference_flux": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    681,
+    689
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/spectra.py"
+  },
+  "virgil.tempering.ChannelFactors": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    50,
+    109
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/tempering.py"
+  },
+  "virgil.tempering.block_dof": {
+   "borderline": false,
+   "kind": "procedure",
+   "lines": [
+    112,
+    134
+   ],
+   "resolved": true,
+   "rule": "procedure:default",
+   "rules_fired": [],
+   "source": "src/virgil/tempering.py"
+  },
+  "virgil.tempering.out_of_range": {
+   "borderline": false,
+   "kind": "structure",
+   "lines": [
+    261,
+    266
+   ],
+   "resolved": true,
+   "rule": "structure:no-arithmetic-no-library",
+   "rules_fired": [
+    "structure"
+   ],
+   "source": "src/virgil/tempering.py"
+  }
+ },
+ "rules_sha256": "b08a3ffc73832cc87d726fd1f947d941c231461f5ddffbdcb852c7893e16679d",
+ "tag": "1ef68e715b90675cc8018523470a8a81d8d89115",
+ "unresolved": [
+  "virgil.inference.fisher",
+  "virgil.inference.gaussian_fisher",
+  "virgil.inference.laplace_covariance"
+ ],
+ "verdict_source": "rebuilt by scripts/trust.py from committed graph, ledger and evidence"
+}
