@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import builtins
 import copy
 import fnmatch
 import hashlib
@@ -208,7 +207,7 @@ def _class_header(c):
 
 def _bound_names(tree):
     """Every name the old module binds anywhere (imports, assignments, definitions): a new definition may not reuse one."""
-    names = set(dir(builtins)) | {"__getattr__", "__dir__"}
+    names = set(dir(sys.modules["builtins"])) | {"__getattr__", "__dir__"}
     for n in ast.walk(tree):
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             names |= {(a.asname or a.name).split(".")[0] for a in n.names}

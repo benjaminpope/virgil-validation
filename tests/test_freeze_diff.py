@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-SPEC = importlib.util.spec_from_file_location("freeze_diff", Path(__file__).resolve().parents[1] / "scripts" / "freeze_diff.py")
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("freeze_diff", ROOT / "scripts" / "freeze_diff.py")
 fd = importlib.util.module_from_spec(SPEC)
 sys.modules["freeze_diff"] = fd
 SPEC.loader.exec_module(fd)
