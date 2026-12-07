@@ -862,15 +862,15 @@ def _values(obj, f, theta):
 class _Unidentified:
     """The objective of the ``problem`` fixture with two nuisances, a gain the data constrain and an offset it cannot see (a flat image at the strongest rung): the offset has zero Hessian and gradient ``g``."""
 
-    def __init__(self, obj, g):
-        self._obj, self._g = obj, g
-        self.theta = np.array([1.0, 0.0])
+    def __init__(self, obj, g, H=None):
+        self._obj, self._g, self._H = obj, g, np.diag([1.0, 0.0]) if H is None else np.asarray(H, float)
+        self.theta = np.zeros(len(self._H))
 
     def __getattr__(self, name):
         return getattr(self._obj, name)
 
     def nuisance_gh(self, f):
-        return np.array([0.0, self._g]), np.diag([1.0, 0.0])
+        return np.atleast_1d(np.array(self._g, float)) if np.ndim(self._g) else np.array([0.0, self._g]), self._H
 
 
 def test_a_converged_iterate_with_an_unidentified_nuisance_certifies(problem):
@@ -882,3 +882,25 @@ def test_a_converged_iterate_with_an_unidentified_nuisance_certifies(problem):
     assert ok["nuisance_decrement"] < ok["decrement_threshold"] and ok["tests"]["nuisance"] and ok["certified"]
     bad = ac.Evaluator(_Unidentified(obj, 1e-3)).evaluate(f_ref)  # a real gradient along a flat direction: the optimum is not reached
     assert not bad["tests"]["nuisance"] and not bad["certified"]
+
+
+@pytest.mark.parametrize(
+    "g, H, passes",
+    [
+        ((0.0, 3e-4), np.diag([1e8, 1e-4]), False),  # weakly identified offset with a real gradient: true decrement 90x the threshold at w = 1e3
+        ((0.0, 0.3), np.diag([1e8, 100.0]), False),  # the same physics with the offset in arcsec rather than mas
+        ((0.0, 1e-6), np.diag([1e8, -5e-3]), False),  # a saddle
+        ((0.0, 0.0), np.zeros((2, 2)), True),  # every nuisance unidentified, converged
+        ((1e-6, 0.0), np.zeros((2, 2)), False),  # ... with a real gradient: not converged
+        ((0.0, 1e-18), np.diag([1e8, 0.0]), True),  # a flat offset, converged
+    ],
+)
+def test_the_nuisance_test_is_not_loosened_by_units_saddles_or_flat_blocks(g, H, passes):
+    class Obj:
+        theta, weight = np.zeros(2), 1e3
+
+        def nuisance_gh(self, f):
+            return np.array(g, float), np.array(H, float)
+
+    D, n = ac.nuisance_decrement(Obj(), None)
+    assert n == 2 and (D < ac.decrement_threshold(Obj.weight)) == passes

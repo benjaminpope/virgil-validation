@@ -46,15 +46,18 @@ def newton_decrement(obj, f, g, *, rtol=CG_RTOL, maxit=CG_MAXIT):
     return 0.5 * float(b @ delta), dict(iterations=iters, converged=bool(ok), rel_residual=rel)
 
 
-NUISANCE_FLOOR = 1e-10  # eigenvalues of the nuisance Hessian below this fraction of its largest are unidentified directions
+FLAT_DIAG = 1e-15  # a nuisance whose Hessian diagonal is below this fraction of the largest is unidentified (roundoff level, not weak curvature)
+FLAT_GRAD = 1e-12  # ... and its gradient must vanish to this, in units of sqrt(largest diagonal): g_i^2 / (2 H_max) <= 5e-25
+SADDLE_TOL = 1e-12  # eigenvalue of the Jacobi-scaled (unit diagonal) Hessian below which the block is a saddle or a maximum (roundoff is ~1e-16 n)
 
 
 def nuisance_decrement(obj, f):
     """``(D_theta, n)``: ``1/2 g' H^-1 g`` of the nuisance block (dense), or ``(0.0, 0)`` for an objective without one.
 
-    ``H`` is eigendecomposed and its eigenvalues floored at ``NUISANCE_FLOOR * max(eig)``, so a direction the data cannot see (the offsets of a flat image, as at the strongest rung, where
-    the visibility vanishes beyond the first null) contributes ``(v.g)^2 / floor``: nothing when its gradient is zero, a failure when it is not. An eigenvalue below ``-floor`` is a saddle
-    or a maximum and gives ``inf``. A Cholesky of the exactly singular ``H`` failed there, so the nuisance test never passed and the ladder never left its first rung."""
+    A nuisance the data cannot see (the offsets of a flat image, as at the strongest rung, where the visibility vanishes beyond the first null) has zero gradient and zero Hessian, so a
+    Cholesky of ``H`` failed there and the nuisance test never passed. Such a parameter (``H_ii <= FLAT_DIAG * max H_jj``, roundoff level, unit-free) is dropped from the solve and instead
+    required to have a gradient at roundoff (``FLAT_GRAD``), else ``inf``. The identified rest is Jacobi-scaled (gains and offsets differ in units) and solved exactly:
+    a scaled eigenvalue below ``-SADDLE_TOL`` (or a negative diagonal) is a saddle or a maximum and gives ``inf``, as before."""
     if not hasattr(obj, "nuisance_gh") or np.asarray(obj.theta).size == 0:
         return 0.0, 0
     g, H = obj.nuisance_gh(f)
@@ -62,11 +65,23 @@ def nuisance_decrement(obj, f):
     n = int(g.size)
     if not (np.all(np.isfinite(g)) and np.all(np.isfinite(H))):
         return float("inf"), n
-    lam, V = np.linalg.eigh(0.5 * (H + H.T))
-    floor = NUISANCE_FLOOR * max(float(lam.max()), 1e-300)
-    if lam.min() < -floor:
-        return float("inf"), n  # not positive semi-definite: a saddle or a maximum, never stationary-and-minimal, so the nuisance test fails
-    return 0.5 * float(np.sum((V.T @ g) ** 2 / np.maximum(lam, floor))), n
+    H = 0.5 * (H + H.T)
+    d = np.diag(H)
+    hmax = max(float(d.max()), 0.0)
+    flat = np.abs(d) <= FLAT_DIAG * hmax if hmax > 0 else np.ones(n, bool)
+    if np.any(np.abs(g[flat]) > FLAT_GRAD * np.sqrt(hmax) + 1e-14):
+        return float("inf"), n  # a gradient along a direction with no curvature: not stationary
+    k = ~flat
+    if not k.any():
+        return 0.0, n
+    if np.any(d[k] <= 0):
+        return float("inf"), n
+    s = 1.0 / np.sqrt(d[k])
+    Hs, gs = H[np.ix_(k, k)] * s[:, None] * s[None, :], g[k] * s
+    lam, V = np.linalg.eigh(Hs)
+    if lam.min() < -SADDLE_TOL:
+        return float("inf"), n
+    return 0.5 * float(np.sum((V.T @ gs) ** 2 / np.maximum(lam, SADDLE_TOL))), n
 
 
 NUISANCE_CHUNK_BYTES = 20e9  # peak device memory of one block of the nuisance Hessian's rows (an A100-80GB also holds the data and the image-side buffers)
