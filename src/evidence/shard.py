@@ -30,6 +30,7 @@ import yaml
 TABLE = pathlib.Path(__file__).resolve().parents[2] / "trust" / "shards.yml"
 _PLAN = pytest.StashKey[dict]()
 _MANIFEST = pytest.StashKey[list]()
+_PREVIOUS = pytest.StashKey[object]()
 
 
 def parse_shard(text):
@@ -100,7 +101,17 @@ def pytest_configure(config):
     except (ValueError, OSError, yaml.YAMLError) as e:
         raise pytest.UsageError(str(e)) from None
     config.stash[_PLAN] = {"k": k, "n": n, "plan": plan}
+    config.stash[_PREVIOUS] = os.environ.get("VV_SHARD")
     os.environ["VV_SHARD"] = f"{k}/{n}"  # read by evidence.fields.shard() for every record
+
+
+def pytest_unconfigure(config):
+    if _PREVIOUS in config.stash:  # leave the environment as found (in-process runs, child processes)
+        previous = config.stash[_PREVIOUS]
+        if previous is None:
+            os.environ.pop("VV_SHARD", None)
+        else:
+            os.environ["VV_SHARD"] = previous
 
 
 def _relpath(config, path):
@@ -125,10 +136,11 @@ def pytest_ignore_collect(collection_path, config):
     return True if shard_of(rel, sharding["plan"], sharding["n"]) != sharding["k"] else None
 
 
-@pytest.hookimpl(trylast=True)
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
-    """Safety net behind ``pytest_ignore_collect``: nothing of another shard stays in the run. It removes items
-    without calling ``pytest_deselected``, so they are not counted as deselected."""
+    """Safety net behind ``pytest_ignore_collect``: nothing of another shard stays in the run. It goes first, before
+    the ``-m`` and ``-k`` deselection, and removes items without calling ``pytest_deselected``, so they are not counted
+    as deselected (a count each shard would report, and the merge would sum)."""
     sharding = config.stash.get(_PLAN, None)
     if sharding is None:
         return
@@ -167,5 +179,8 @@ def pytest_collection_finish(session):
     if not path:
         return
     # in the order a serial run writes records: module-level skips (at collection), then the items
-    ids = config.stash[_MANIFEST] + [item.nodeid for item in session.items]
+    from . import plugin
+
+    # only items that get a record: the evidence plugin writes none for a test without a validates marker
+    ids = config.stash[_MANIFEST] + [item.nodeid for item in session.items if plugin._claims(item)]
     pathlib.Path(path).write_text(json.dumps({"ids": ids}, indent=0) + "\n")

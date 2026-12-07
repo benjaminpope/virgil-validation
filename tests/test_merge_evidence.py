@@ -13,7 +13,7 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-GUARD = pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
+pytestmark = pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
 
 
 def _load(name, path):
@@ -102,7 +102,6 @@ def _normal(records):
 
 # --- packing ---
 
-@GUARD
 def test_pack_is_greedy_longest_first_and_deterministic():
     plan = shardmod.pack({"a": 30, "b": 20, "c": 20, "d": 1}, 2)
     assert plan == {"a": 1, "b": 2, "c": 2, "d": 1}  # a (30) alone; b, c (40) together; d (1) on the lighter
@@ -110,21 +109,18 @@ def test_pack_is_greedy_longest_first_and_deterministic():
     assert shardmod.loads({"a": 30, "b": 20, "c": 20, "d": 1}, 2) == [31, 40]
 
 
-@GUARD
 def test_a_file_missing_from_the_table_goes_to_the_last_shard():
     plan = shardmod.pack({"a": 5}, 4)
     assert shardmod.shard_of("a", plan, 4) == 1
     assert shardmod.shard_of("new_file.py", plan, 4) == 4
 
 
-@GUARD
 @pytest.mark.parametrize("bad", ["0/2", "3/2", "x", "1/0", "1-2"])
 def test_a_malformed_shard_is_refused(bad):
     with pytest.raises(ValueError):
         shardmod.parse_shard(bad)
 
 
-@GUARD
 def test_the_committed_table_packs_every_listed_test_file_into_eight_shards():
     durations = shardmod.load_durations()
     assert durations and all(name.startswith("tests/test_") for name in durations)
@@ -134,7 +130,6 @@ def test_the_committed_table_packs_every_listed_test_file_into_eight_shards():
 
 # --- sharded = serial ---
 
-@GUARD
 def test_shards_partition_the_tests_and_merge_equal_to_the_serial_run(runs):
     d = runs
     out = d / "merged.jsonl"
@@ -150,7 +145,6 @@ def test_shards_partition_the_tests_and_merge_equal_to_the_serial_run(runs):
     assert all(len(m["sha256"]) == 64 for m in hm["merged"])
 
 
-@GUARD
 def test_each_record_carries_its_shard_and_no_test_runs_in_both(runs):
     d = runs
     by_shard = {k: {r["test"] for r in _records(d / f"s{k}.jsonl")[1:]} for k in (1, 2)}
@@ -161,7 +155,6 @@ def test_each_record_carries_its_shard_and_no_test_runs_in_both(runs):
     assert {t.split("::")[0] for t in by_shard[2]} == {"test_b.py", "test_c.py", "test_e_unlisted.py"}
 
 
-@GUARD
 def test_the_manifest_lists_every_id_of_a_serial_run(runs):
     ids = json.loads((runs / "manifest.json").read_text())["ids"]
     assert {r["test"] for r in _records(runs / "serial.jsonl")[1:]} == set(ids)
@@ -173,21 +166,18 @@ def _merge(d, tmp_path, *inputs, manifest="manifest.json"):
     return merge_evidence.main([str(tmp_path / "out.jsonl"), *map(str, inputs), "--manifest", str(d / manifest)])
 
 
-@GUARD
 def test_control_a_missing_shard_fails_the_merge(runs, tmp_path, capsys):
     assert _merge(runs, tmp_path, runs / "s1.jsonl") == 1
     assert "absent from the merge" in capsys.readouterr().err
     assert not (tmp_path / "out.jsonl").exists()
 
 
-@GUARD
 def test_control_a_duplicated_shard_fails_the_merge(runs, tmp_path, capsys):
     assert _merge(runs, tmp_path, runs / "s1.jsonl", runs / "s1.jsonl", runs / "s2.jsonl") == 1
     err = capsys.readouterr().err
     assert "test id in" in err and "appears in both" in err
 
 
-@GUARD
 def test_control_a_mixed_header_fails_the_merge(runs, tmp_path, capsys):
     header, *records = _records(runs / "s2.jsonl")
     for field, mutate in (("virgil_tree_digest", lambda h: h.update(virgil_tree_digest="0" * 64)),
@@ -203,7 +193,6 @@ def test_control_a_mixed_header_fails_the_merge(runs, tmp_path, capsys):
         assert f"{field} differs" in capsys.readouterr().err
 
 
-@GUARD
 def test_control_a_manifest_from_another_collection_fails_the_merge(runs, tmp_path, capsys):
     ids = json.loads((runs / "manifest.json").read_text())["ids"]
     other = tmp_path / "other.json"
@@ -213,7 +202,6 @@ def test_control_a_manifest_from_another_collection_fails_the_merge(runs, tmp_pa
     assert "test_f.py::test_new" in capsys.readouterr().err
 
 
-@GUARD
 def test_a_file_without_a_header_is_refused(runs, tmp_path, capsys):
     bad = tmp_path / "bad.jsonl"
     bad.write_text(json.dumps({"record": "test", "test": "x"}) + "\n")
@@ -226,7 +214,6 @@ def test_a_file_without_a_header_is_refused(runs, tmp_path, capsys):
 ci_lane = _load("ci_lane", ROOT / "scripts" / "ci_lane.py")
 
 
-@GUARD
 @pytest.mark.parametrize("files, expected", [
     ([("A", "tests/test_new.py"), ("A", "tests/test_new2.py")], ("fast", ["tests/test_new.py", "tests/test_new2.py"])),
     ([("A", "docs/new.md")], ("full", [])),  # tests read docs/
@@ -243,3 +230,26 @@ ci_lane = _load("ci_lane", ROOT / "scripts" / "ci_lane.py")
 ])
 def test_the_fast_lane_is_only_for_new_files_outside_the_protected_surface(files, expected):
     assert ci_lane.lane(files) == expected
+
+
+def test_a_file_that_holds_another_header_or_two_shards_is_refused(runs, tmp_path, capsys):
+    lines = (runs / "s1.jsonl").read_text() + (runs / "s2.jsonl").read_text()  # two files concatenated
+    cat = tmp_path / "cat.jsonl"
+    cat.write_text(lines)
+    assert _merge(runs, tmp_path, cat) == 1
+    assert "not a test record" in capsys.readouterr().err
+    header, *records = _records(runs / "s1.jsonl")
+    records[0] = {**records[0], "shard": "2/2"}
+    mixed = tmp_path / "mixed.jsonl"
+    mixed.write_text("\n".join(json.dumps(x) for x in [header, *records]) + "\n")
+    assert _merge(runs, tmp_path, mixed, runs / "s2.jsonl") == 1
+    assert "more than one shard" in capsys.readouterr().err
+
+
+def test_vv_shard_is_restored_after_a_sharded_run(runs):
+    d = runs
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTEST_ADDOPTS": "", "VV_SHARD": ""}
+    code = ("import pytest, os; rc = pytest.main(['-q', '-p', 'no:cacheprovider', '--shard', '1/2', '--shard-table', 'shards.yml',"
+            " '--collect-only']); print('VV_SHARD=' + repr(os.environ.get('VV_SHARD')))")
+    out = subprocess.run([sys.executable, "-c", code], cwd=d, env=env, capture_output=True, text=True).stdout
+    assert "VV_SHARD=''" in out

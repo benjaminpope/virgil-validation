@@ -36,7 +36,7 @@ def lane(files):
     for status, path in files:
         if status != "A" or path.rsplit("/", 1)[-1] in freeze_diff.CONFIG_FILES or path in freeze_diff.ROOT_CONFIG:
             return "full", []
-        if not freeze_diff.is_test_file(path):
+        if not (freeze_diff.is_test_file(path) and path.endswith(".py")):
             # existing tests read docs/, oidb/, scripts/ and more, none on the surface: only new tests are safe to run alone
             return "full", []
         new_tests.append(path)

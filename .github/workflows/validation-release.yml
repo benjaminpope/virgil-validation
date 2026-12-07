@@ -146,9 +146,10 @@ jobs:
         run: |
           uv venv --python 3.12 .venv-wheel
           uv pip install --python .venv-wheel/bin/python pyyaml
-          mkdir wheel && uv pip install --python .venv-wheel/bin/python --no-deps --target wheel "virgil-astro==0.4.2"
+          mkdir wheel && uv pip install --python .venv-wheel/bin/python --no-deps --only-binary :all: --target wheel "virgil-astro==0.4.2"
           git -C virgil-tag archive --prefix=archive/ "$TAG" | tar -x
-          PYTHONPATH=src .venv-wheel/bin/python - <<'PY' | tee wheel_check.txt
+          rc=0
+          PYTHONPATH=src .venv-wheel/bin/python - > wheel_check.txt 2>&1 <<'PY' || rc=1
           import pathlib, sys
           from evidence.fields import tree_digest
           def pkg(root):
@@ -168,6 +169,8 @@ jobs:
           print("identical")
           PY
           cat wheel_check.txt >> "$GITHUB_STEP_SUMMARY"
+          cat wheel_check.txt
+          exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -236,14 +239,18 @@ jobs:
             .venv/bin/python scripts/merge_evidence.py "merged/evidence-$ref.jsonl" parts/suite-$ref-shard-*/evidence.jsonl \
               --manifest "parts/manifest-$ref/manifest.json" >> merge.log 2>&1 || { status=1; tail -n 20 merge.log; }
             # N10: nothing may go missing silently. A module that could not be imported is named here; it fails the batch.
-            if [ -s "parts/manifest-$ref/collection_errors.txt" ]; then
-              { echo "## collection errors at $ref"; echo '```'; head -n 40 "parts/manifest-$ref/collection_errors.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            cat "parts/manifest-$ref/collection_errors.txt" parts/suite-$ref-shard-*/collection_errors.txt 2>/dev/null | sort -u > "ce-$ref.txt" || true
+            if [ -s "ce-$ref.txt" ]; then
+              { echo "## collection errors at $ref"; echo '```'; head -n 40 "ce-$ref.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
               [ "${{ needs.plan.outputs.stage }}" = batch ] && status=1
             fi
           done
           # one line each for the summary: counts only
-          for f in merged/*.jsonl; do echo "$f: $(($(wc -l < "$f") - 1)) records" >> "$GITHUB_STEP_SUMMARY"; done
-          cp parts/manifest-*/manifest.json . 2>/dev/null || true
+          for f in merged/*.jsonl; do [ -f "$f" ] || continue; echo "$f: $(($(wc -l < "$f") - 1)) records" >> "$GITHUB_STEP_SUMMARY"; done
+          for ref in tag pin; do
+            cp "parts/manifest-$ref/manifest.json" "merged/manifest-$ref.json" 2>/dev/null || true
+            cat "parts/manifest-$ref/collection_errors.txt" parts/suite-$ref-shard-*/collection_errors.txt 2>/dev/null | sort -u > "merged/collection_errors-$ref.txt" || true
+          done
           exit $status
       - uses: actions/upload-artifact@v4
         if: always()
@@ -273,7 +280,10 @@ jobs:
         run: |
           rc=0
           set -o pipefail
-          .venv/bin/python -m pytest -m campaign -q --durations=20 --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log | tail -n 40 || rc=$?
+          # the tier C readers: the test files that declare tier="C" (they read stamped campaign summaries)
+          readers=$(grep -l 'tier="C"' tests/test_*.py | sort)
+          echo "$readers" > readers.txt
+          .venv/bin/python -m pytest $readers --continue-on-collection-errors -q --durations=20 --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log | tail -n 40 || rc=$?
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()

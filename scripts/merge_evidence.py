@@ -35,6 +35,11 @@ SAME = (
     # a dirty tree in any shard must stay visible: the merged header is the first input's
     ("virgil.dirty", ("virgil", "dirty")),
     ("validation_dirty", ("validation_dirty",)),
+    ("candid", ("candid",)),
+    ("external", ("external",)),
+    ("jax_enable_x64", ("jax", "jax_enable_x64")),
+    ("markexpr", ("invocation", "markexpr")),
+    ("keyword", ("invocation", "keyword")),
 )
 
 
@@ -50,6 +55,9 @@ def read_evidence(path):
     lines = [json.loads(line) for line in data.decode().splitlines() if line.strip()]
     if not lines or lines[0].get("record") != "run":
         raise ValueError(f"{path}: no run header on the first line")
+    odd = [i for i, r in enumerate(lines[1:], 2) if r.get("record") != "test" or "test" not in r]
+    if odd:  # e.g. two evidence files concatenated: a second header would be merged as if it were a test
+        raise ValueError(f"{path}: line {odd[0]} is not a test record ({len(odd)} such lines)")
     return lines[0], lines[1:], hashlib.sha256(data).hexdigest()
 
 
@@ -73,7 +81,9 @@ def check(parts, manifest_ids):
     labels = {}
     for name, _, records, _ in parts:
         shards = {r.get("shard") for r in records}
-        if len(shards) == 1:
+        if len(shards) > 1:  # several shards in one file, or a labelled and an unlabelled record
+            problems.append(f"{name} holds records of more than one shard: {sorted(map(str, shards))}")
+        elif len(shards) == 1:
             (label,) = shards
             if label is not None and label in labels:
                 problems.append(f"shard {label} appears in both {labels[label]} and {name}")
