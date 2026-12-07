@@ -67,7 +67,7 @@
   class: skip_added
   hunk_sha256: ''
   reason: 'V08c: my new tier C and campaign tests for SBC v2 (the file is new in this PR; later commits of the PR edit its hunks).'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: afe7d5d612c7db43d5f06b13c42a3d79529bf16a
   file: tests/test_detection_v3.py
@@ -75,7 +75,7 @@
   class: code_changed
   hunk_sha256: 2852d978c1a31b595512941d81aae6c278f77b815b0dfad1f9ad17333ffa97f9
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
   file: tests/test_detection_v3.py
@@ -83,7 +83,7 @@
   class: code_changed
   hunk_sha256: 570461935f533b728b72594113245c39785e5d34fe584df6b39e452c1f95df22
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
   file: tests/test_detection_v3.py
@@ -91,7 +91,7 @@
   class: code_changed
   hunk_sha256: e1307f0b0600baa4ce64629c2d0614fb97447c82db4b8cbbc5c2d6af1316c7a3
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
   file: tests/test_detection_v3.py
@@ -99,7 +99,7 @@
   class: code_changed
   hunk_sha256: a3d3ccba0c5800e2825de7a57038c4e7483b06986ed2f572d6d49c3408c5149a
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
   file: tests/test_detection_v3.py
@@ -107,7 +107,7 @@
   class: code_changed
   hunk_sha256: e4b8debdc724f0c8bd1bc5d80dca75fb7685304f1d854c13299e991d7f629957
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: afe7d5d612c7db43d5f06b13c42a3d79529bf16a
   file: tests/test_pull_precision.py
@@ -115,7 +115,7 @@
   class: function_removed
   hunk_sha256: ff8007334f2220c146bbbc5821ebe3fec274aa8a12c7e3fb06c02f9ed0b5ae69
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
   file: tests/test_pull_precision.py
@@ -123,7 +123,7 @@
   class: function_removed
   hunk_sha256: 6fc5833ff099e3193290864fd7f875fd9fa9002385ae4ebc7da39f812b5d25d4
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
   file: tests/test_pull_precision.py
@@ -131,7 +131,7 @@
   class: function_removed
   hunk_sha256: 2667f7ec0f758a9304660ec73c889da0d1a4044a4e5608e1550e5c6b811c7775
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: d1f49eb34b926b3b765bc6d569b0637a62c9ccc9
   file: tests/test_pull_precision.py
@@ -139,5 +139,5 @@
   class: function_removed
   hunk_sha256: 335ac0a2e7cf0ced9b6a9a6141b675da9f57ac0252ff7a791ddb1dc280d02524
   reason: 'V08c, coordinator request: unify N1 provenance across the campaigns (tree digest from evidence.fields.tree_digest; env_hash and lock_file_hash replace the old lock keys); this test follows the script change. The file is new since BASE.'
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
