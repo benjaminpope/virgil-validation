@@ -1,0 +1,282 @@
+"""VR-1 V04: the provenance and per-test fields of an evidence file (rules N1, N9, N10), and scripts/check_skips.py.
+
+Record only: nothing here reads a field to decide a verdict."""
+import hashlib
+import json
+import pathlib
+import sys
+
+import pytest
+
+from evidence import fields
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
+import check_skips  # noqa: E402
+
+pytest_plugins = ["pytester"]
+GUARD = pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
+
+
+def _records(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+INNER = '''
+import pathlib, subprocess, sys
+import pytest
+
+@pytest.fixture
+def needs():
+    pytest.skip("setup reason")
+
+@pytest.mark.validates("pmoired.model", roots=["pmoired", "mathematics"], kind="control")
+def test_never_loads_pmoired():
+    assert 1 + 1 == 2
+
+@pytest.mark.validates("virgil.x", roots=["frank"])
+def test_loads_frank():
+    import frank
+
+@pytest.mark.validates("virgil.x", roots=["candid"])
+def test_run():
+    subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("candid_worker.py"))], check=True)
+
+@pytest.mark.validates("virgil.x", roots=["fouriever"])
+def test_popen():
+    subprocess.Popen([sys.executable, "-c", "pass"]).wait()  # not a worker script: not recorded
+
+@pytest.mark.validates("virgil.x", roots=["candid"])
+def test_nothing_started():
+    pass
+
+@pytest.mark.validates("virgil.x", roots=["mathematics"])
+def test_setup_skip(needs):
+    pass
+
+@pytest.mark.validates("virgil.x", roots=["mathematics"])
+def test_call_skip():
+    pytest.skip("call reason")
+
+@pytest.mark.validates("virgil.x", roots=["mathematics"])
+def test_deselected():
+    pass
+'''
+
+
+@pytest.fixture(scope="module")
+def inner(tmp_path_factory):
+    """One subprocess run of INNER under the plugin: (header, {test name: record})."""
+    import os
+    import subprocess
+
+    d = tmp_path_factory.mktemp("inner")
+    (d / "test_inner.py").write_text(INNER)
+    (d / "frank.py").write_text("")  # a stand-in: only the name in sys.modules matters
+    (d / "candid_worker.py").write_text("print('ok')\n")
+    env = {**os.environ, "PYTHONPATH": str(pathlib.Path(fields.__file__).resolve().parents[1]), "PYTEST_ADDOPTS": ""}
+    subprocess.run([sys.executable, "-m", "pytest", "-q", "-k", "not test_deselected", "--evidence", "ev.jsonl"],
+                   cwd=d, env=env, check=False, capture_output=True)
+    header, *records = _records(d / "ev.jsonl")
+    return header, {r["test"].split("::")[-1]: r for r in records}
+
+
+# --- N9: a root is claimed only if it ran ---
+
+@GUARD
+def test_a_control_that_declares_pmoired_and_never_loads_it_shows_the_root_unseen(inner):
+    rec = inner[1]["test_never_loads_pmoired"]
+    assert rec["roots"] == ["pmoired", "mathematics"]
+    assert "pmoired" not in rec["roots_seen"]
+    assert fields.roots_unseen(rec) == ["pmoired"]  # mathematics has no package: neither seen nor unseen
+    assert rec["outcome"] == "passed" and rec["skip_reason"] is None
+
+
+@GUARD
+def test_a_root_whose_module_is_loaded_is_seen(inner):
+    rec = inner[1]["test_loads_frank"]
+    assert "frank" in rec["roots_seen"] and fields.roots_unseen(rec) == []
+
+
+@GUARD
+def test_a_worker_started_through_subprocess_is_recorded_by_basename(inner):
+    recs = inner[1]
+    assert "candid_worker.py" in recs["test_run"]["roots_seen"] and fields.roots_unseen(recs["test_run"]) == []
+    assert "candid_worker.py" not in recs["test_popen"]["roots_seen"]  # a plain command is not a worker
+    assert fields.roots_unseen(recs["test_popen"]) == ["fouriever"]
+    # workers are per test; modules are not: `frank` stays in sys.modules after test_loads_frank (the spec's
+    # "present in sys.modules after the call"), so a later test shows it as seen
+    assert recs["test_nothing_started"]["roots_seen"] == ["frank"]
+    assert fields.roots_unseen(recs["test_nothing_started"]) == ["candid"]
+
+
+@GUARD
+def test_the_subprocess_patch_is_undone():
+    import subprocess
+
+    real_run, real_init = subprocess.run, subprocess.Popen.__init__
+    started = set()
+    with fields.watch_workers(started):
+        assert subprocess.run is not real_run
+    assert subprocess.run is real_run and subprocess.Popen.__init__ is real_init
+
+
+# --- N10: skip reasons, at setup and at call ---
+
+@GUARD
+def test_skip_reason_is_recorded_for_setup_call_and_collection_skips(inner, pytester):
+    recs = inner[1]
+    assert recs["test_setup_skip"]["skip_reason"] == "setup reason"
+    assert recs["test_call_skip"]["skip_reason"] == "call reason"
+    assert recs["test_never_loads_pmoired"]["skip_reason"] is None
+    pytester.makepyfile(test_gone='import pytest\npytest.importorskip("nope_not_here")\n'
+                                  'pytestmark = pytest.mark.validates("x", roots=["mathematics"])\n\ndef test_a():\n    pass\n')
+    pytester.runpytest_subprocess("--evidence", "ev2.jsonl", "test_gone.py")
+    (rec,) = _records(pytester.path / "ev2.jsonl")[1:]
+    assert rec["phase"] == "collection" and "nope_not_here" in rec["skip_reason"]
+
+
+# --- N1: header ---
+
+@GUARD
+def test_header_carries_digests_and_the_deselected_count(inner):
+    header = inner[0]
+    assert header["deselected"] == 1 == header["invocation"]["deselected"]
+    assert len(header["lock_hash"]) == 64
+    assert {"virgil_tree_digest", "vlti_sha"} <= set(header)
+    assert {"seed_offset", "shard", "virgil_files"} <= set(inner[1]["test_loads_frank"])
+
+
+@GUARD
+def test_tree_digest_follows_content_and_paths_not_timestamps(tmp_path):
+    pkg = tmp_path / "pkg"
+    (pkg / "sub").mkdir(parents=True)
+    (pkg / "a.py").write_text("x = 1\n")
+    (pkg / "sub" / "b.py").write_text("y = 2\n")
+    (pkg / "data.txt").write_text("ignored")
+    d0 = fields.tree_digest(pkg)
+    assert d0 == fields.tree_digest(pkg) and len(d0) == 64
+    (pkg / "data.txt").write_text("still ignored")
+    assert fields.tree_digest(pkg) == d0
+    (pkg / "a.py").write_text("x = 2\n")
+    d1 = fields.tree_digest(pkg)
+    assert d1 != d0
+    (pkg / "a.py").write_text("x = 1\n")
+    assert fields.tree_digest(pkg) == d0
+    (pkg / "sub" / "b.py").rename(pkg / "sub" / "c.py")  # same bytes, new path
+    assert fields.tree_digest(pkg) != d0
+    expected = hashlib.sha256()
+    for rel, text in (("a.py", "x = 1\n"), ("sub/c.py", "y = 2\n")):
+        expected.update(rel.encode() + b"\0" + str(len(text)).encode() + b"\0" + text.encode())
+    assert fields.tree_digest(pkg) == expected.hexdigest()
+    assert fields.tree_digest(None) is None
+
+
+@GUARD
+def test_seed_offset_and_shard_come_from_the_environment(monkeypatch):
+    monkeypatch.delenv("VV_SEED_OFFSET", raising=False)
+    monkeypatch.delenv("VV_SHARD", raising=False)
+    assert fields.seed_offset() == 0 and fields.shard() is None
+    monkeypatch.setenv("VV_SEED_OFFSET", "7")
+    monkeypatch.setenv("VV_SHARD", "2/8")
+    assert fields.seed_offset() == 7 and fields.shard() == "2/8"
+    monkeypatch.setenv("VV_SEED_OFFSET", "x")
+    assert fields.seed_offset() == 0
+
+
+@GUARD
+def test_virgil_files_lists_the_virgil_sources_imported():
+    pytest.importorskip("virgil.models")
+    files = fields.virgil_files()
+    assert "virgil/models.py" in files or any(f.startswith("virgil/models") for f in files)
+    assert all(f.startswith("virgil/") and f.endswith(".py") for f in files)
+
+
+# --- scripts/check_skips.py ---
+
+def _evidence(tmp_path, *rows):
+    path = tmp_path / "ev.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in [{"record": "run"}, *rows]) + "\n")
+    return path
+
+
+def _list(tmp_path, *rows):
+    import yaml
+
+    path = tmp_path / "skips.yml"
+    path.write_text(yaml.safe_dump(list(rows)))
+    return path
+
+
+def _skip(test, reason="", outcome="skipped", **kw):
+    return {"record": "test", "test": test, "outcome": outcome, "skip_reason": reason, "kind": "check",
+            "objects": ["virgil.x"], "roots": ["mathematics"], **kw}
+
+
+ROW = {"test": "tests/test_a.py::test_one", "category": "not-in-TAG", "reason": "main only", "message": "main-only"}
+
+
+@GUARD
+def test_a_skip_outside_the_list_fails_and_a_listed_one_passes(tmp_path, capsys):
+    allow = _list(tmp_path, ROW)
+    listed = _evidence(tmp_path, _skip("tests/test_a.py::test_one", "a main-only feature"))
+    assert check_skips.main([str(listed), "--allowlist", str(allow)]) == 0
+    other = _evidence(tmp_path, _skip("tests/test_a.py::test_one", "a main-only feature"),
+                      _skip("tests/test_b.py::test_two", "whatever"))
+    assert check_skips.main([str(other), "--allowlist", str(allow)]) == 1
+    assert "UNLISTED SKIP tests/test_b.py::test_two" in capsys.readouterr().out
+
+
+@GUARD
+def test_a_listed_test_skipping_for_another_reason_fails(tmp_path):
+    allow = _list(tmp_path, ROW)
+    ev = _evidence(tmp_path, _skip("tests/test_a.py::test_one", "ruff is not installed"))
+    assert check_skips.main([str(ev), "--allowlist", str(allow)]) == 1
+
+
+@GUARD
+def test_a_record_with_no_recorded_reason_is_covered_by_its_id(tmp_path):
+    allow = _list(tmp_path, ROW)
+    ev = _evidence(tmp_path, {k: v for k, v in _skip("tests/test_a.py::test_one").items() if k != "skip_reason"})
+    assert check_skips.main([str(ev), "--allowlist", str(allow)]) == 0
+
+
+@GUARD
+def test_passing_tests_need_no_row_and_stale_rows_never_fail(tmp_path, capsys):
+    allow = _list(tmp_path, ROW)
+    ev = _evidence(tmp_path, _skip("tests/test_a.py::test_one", outcome="passed"))
+    assert check_skips.main([str(ev), "--allowlist", str(allow)]) == 0
+    assert "stale row" in capsys.readouterr().out
+
+
+@GUARD
+def test_malformed_rows_and_truncated_evidence_are_errors(tmp_path):
+    for bad in ({**ROW, "category": "flaky"}, {**ROW, "test": "tests/*.py::test_*"}, {**ROW, "reason": ""},
+                {k: v for k, v in ROW.items() if k != "category"}):
+        with pytest.raises(ValueError):
+            check_skips.load_allowlist(_list(tmp_path, bad))
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("")
+    with pytest.raises(ValueError):
+        check_skips.read_evidence(empty)
+    check_skips.load_allowlist(_list(tmp_path, {**ROW, "test": "tests/test_a.py::test_one[*]"}))  # * in ids is fine
+
+
+@GUARD
+def test_nodes_whose_only_check_of_a_root_was_skipped_are_listed(tmp_path, capsys):
+    allow = _list(tmp_path, ROW)
+    ev = _evidence(
+        tmp_path,
+        _skip("tests/test_a.py::test_one", "main-only", objects=["virgil.a"], roots=["casa", "mathematics"]),
+        _skip("tests/test_c.py::test_c", outcome="passed", objects=["virgil.a"], roots=["mathematics"]),
+        _skip("tests/test_d.py::test_d", "x", kind="control", objects=["virgil.b"], roots=["casa"]),
+    )
+    check_skips.main([str(ev), "--allowlist", str(allow)])
+    out = capsys.readouterr().out
+    assert "ONLY SKIPPED virgil.a: casa" in out and "mathematics" not in out.split("ONLY SKIPPED virgil.a:")[1].split("\n")[0]
+    assert "virgil.b" not in out  # a control is not a check of the node
+
+
+@GUARD
+def test_the_committed_list_is_well_formed():
+    rows = check_skips.load_allowlist(check_skips.ALLOWLIST)
+    assert rows and {r["category"] for r in rows} <= set(check_skips.CATEGORIES)
