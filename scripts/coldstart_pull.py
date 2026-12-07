@@ -348,7 +348,7 @@ def draw(cell, seed, tmp):
 
     try:
         ref = scored_fit(scene.template, priors, data, paths)
-        if not np.isfinite(ref["chi2"]):
+        if not (np.isfinite(ref["chi2"]) and np.isfinite(ref["loss"])):
             raise ValueError("non-finite reference chi2")
     except Exception as e:  # noqa: BLE001
         print(f"seed={seed} reference fit failed: {type(e).__name__}: {e}", flush=True)
@@ -362,7 +362,7 @@ def draw(cell, seed, tmp):
             for p, v in start.items():
                 template = template.set(p, float(v))
         cold = scored_fit(template, priors, data, paths)
-        if not np.isfinite(cold["chi2"]):
+        if not (np.isfinite(cold["chi2"]) and np.isfinite(cold["loss"])):  # registered: "returned a non-finite loss"
             raise ValueError("non-finite cold chi2")
     except Exception as e:  # noqa: BLE001
         print(f"seed={seed} cold fit failed: {type(e).__name__}: {e}", flush=True)
@@ -503,7 +503,8 @@ def analyse(cells, s):
         for kind in ("better", "alias", "same_mode"):
             e[kind] = int(sum(x == kind for x in vk))
         e["gross_errors"] = int(sum(1 for r in valid if r.get("pulls") and any(p is not None and abs(p) > s["gross_pull_sigma"] for p in r["pulls"])))
-        e["rate_at_delta"] = {str(d): int(sum(classify(r, s, d) == "failure" for r in valid)) for d in (0.1, 10.0)}
+        e["failures_at_delta"] = {str(d): int(sum(classify(r, s, d) == "failure" for r in valid)) for d in (0.1, 10.0)}
+        e["rate_at_delta"] = {d: (v / n if n else None) for d, v in e["failures_at_delta"].items()}
         if n:
             bt = stats.binomtest(k, n, bound, alternative="greater")
             pv[cell] = float(bt.pvalue)
@@ -543,8 +544,8 @@ def analyse(cells, s):
     precise = all(c.get("rule_out_met", "precision" not in s) for c in out["cells"].values())
     out["pass"] = bool(pv and not out["rejected"] and set(out["cells"]) == set(s["cells"]) and precise
                        and all(c["enough"] and c["reference_ok"] for c in out["cells"].values()))
-    # signals: anything that is not a clean pass; the ruling on one is a rerun on fresh seeds
-    # (must_hold rerun_on_fresh_seeds in design/coldstart_pull_precision.yml)
+    # signals: anything that is not a clean pass, published whatever the verdict (must_hold signals_are_published in
+    # design/coldstart_pull_precision.yml; there is no rerun: PLAN section 6)
     out["signals"] = (list(out["rejected"]) + [f"rule_out:{c}" for c, e in out["cells"].items() if not e.get("rule_out_met", True)]
                       + [f"pull_not_equivalent:{c}:{n}" for c, e in out["cells"].items()
                          for n, v in e["pulls"].items() if not v.get("equivalent", True) and not v.get("underpowered")]
@@ -589,6 +590,8 @@ def aggregate(args):
             raise SystemExit(f"{r.get('cell')} task {r.get('task')}: no virgil tree digest")
         if r["cell"] not in cell_names or not 0 <= r["task"] < s["counts"]["tasks_per_cell"]:
             raise SystemExit(f"task {r['task']} of {r['cell']} is not one of the registered tasks")
+        if not r["smoke"] and r["draws"] != s["counts"]["draws_per_task"]:
+            raise SystemExit(f"{r['cell']} task {r['task']}: {r['draws']} draws, not the registered {s['counts']['draws_per_task']}")
         seed0 = sb + cell_names.index(r["cell"]) * 1_000_000 + r["task"] * r["draws"]
         if r.get("seed0") != seed0 or [x["seed"] for x in r["rows"]] != list(range(seed0, seed0 + len(r["rows"]))):
             raise SystemExit(f"{r['cell']} task {r['task']}: seeds are not those of seed_base {sb}")
@@ -618,7 +621,7 @@ def aggregate(args):
                "virgil_commit": commits.pop(),
                "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
                "precision_criteria_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
-               **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "seed_base": runs[0]["seed_base"],
+               **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "env_hash": runs[0]["env_hash"], "seed_base": runs[0]["seed_base"],
                # what produced the draws (None for a git-archive snapshot: unknown, checked against the freeze manifest by
                # the readout); the aggregating checkout is recorded apart, and fails closed
                "vv_commit": runs[0]["vv_commit"], "vv_dirty": any(r["vv_dirty"] is True for r in runs),

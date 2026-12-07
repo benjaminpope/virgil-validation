@@ -485,3 +485,48 @@ def test_smoke_real_draw(tmp_path):
     assert not r["cold_failed"] and not r["ref_failed"]
     assert cp.classify(r, S) in ("same_mode", "better", "alias", "failure")
     assert np.isfinite(r["snr"]) and len(r["pulls"]) == 3
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_task_with_the_wrong_number_of_draws_is_refused_and_env_hash_is_the_runs(tmp_path, monkeypatch, capsys):
+    synthetic_summary(tmp_path, monkeypatch, tasks=1, draws=3, smoke=True)  # smoke tasks may be short
+    for f in tmp_path.glob("coldstart_*.json"):
+        r = json.loads(f.read_text())
+        r.update(smoke=False, env_hash="e" * 64)  # a real task of 3 draws, made in another environment
+        f.write_text(json.dumps(r))
+    with pytest.raises(SystemExit, match="not the registered 125"):
+        cp.aggregate(argparse.Namespace(dirs=[str(tmp_path)], summary=None))
+    for f in tmp_path.glob("coldstart_*.json"):
+        r = json.loads(f.read_text())
+        r.update(draws=125, rows=[])
+        f.write_text(json.dumps(r))
+    # (no rows: the seeds trivially agree) the summary records the runs' environment, not the aggregating checkout's
+    cp.aggregate(argparse.Namespace(dirs=[str(tmp_path)], summary=str(tmp_path / "s2.json")))
+    assert json.loads((tmp_path / "s2.json").read_text())["env_hash"] == "e" * 64
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_non_finite_loss_is_a_failure_or_a_reference_failure(tmp_path, monkeypatch):
+    fit = {"chi2": 10.0, "values": np.zeros(3), "sigma": np.ones(3), "converged": True, "loss": float("nan")}
+    monkeypatch.setattr(cp, "scored_fit", lambda *a, **k: dict(fit))
+    monkeypatch.setattr(cp, "observe", lambda *a, **k: None)
+    import types
+
+    import virgil_bridge as vb
+
+    monkeypatch.setattr(vb, "load", lambda path: None)
+    monkeypatch.setattr(cp, "scene_of", lambda *a, **k: types.SimpleNamespace(truth={p: 0.0 for p in cp.param_names("binary_bright")},
+                                                                                template=None))
+    monkeypatch.setattr(cp, "snr_of", lambda *a, **k: 0.0)
+    assert cp.draw("binary_bright", 1, tmp_path)["ref_failed"]  # a NaN reference loss: the draw is dropped and counted
+    calls = []
+
+    def sf(*a, **k):
+        calls.append(1)
+        return dict(fit, loss=0.0 if len(calls) == 1 else float("nan"))
+
+    monkeypatch.setattr(cp, "scored_fit", sf)
+    monkeypatch.setattr(cp, "cold_start", lambda cell_spec, data: ({"dra": 0.0, "ddec": 0.0, "flux": 0.1}, 0.0))
+    monkeypatch.setattr(cp, "generic_template", lambda name: (lambda **k: None))
+    r = cp.draw("binary_bright", 1, tmp_path)
+    assert r["cold_failed"] and not r["ref_failed"]  # a NaN cold loss with a finite reference is a FAILURE
