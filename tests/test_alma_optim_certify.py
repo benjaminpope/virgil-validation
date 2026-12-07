@@ -858,3 +858,52 @@ def _values(obj, f, theta):
         v[k] = theta[a0:b0].reshape(obj._shapes[k])
     v["pixels"] = jnp.sqrt(jnp.maximum(f, 1e-300)).reshape((obj.prob.npix, obj.prob.npix))
     return v
+
+
+class _Box:
+    """A joint objective stub: a convex quadratic data term in (gain, offset_x, offset_y) with a box on the offsets, the data minimum outside it in x (the tiny DSHARP disc: obs 1 sits 40 mas
+    from the phase centre, the box is 20). ``theta`` is the nuisance block, as ``VirgilObjective``'s."""
+
+    LO, HI = np.array([1e-3, -20.0, -20.0]), np.array([np.inf, 20.0, 20.0])
+    H = np.array([[1e4, 0.0, 0.0], [0.0, 0.06, 0.01], [0.0, 0.01, 0.045]])
+    STAR = np.array([1.1, 40.0, 14.0])
+
+    def __init__(self, theta):
+        self.theta = np.array(theta, float)
+
+    def set_theta(self, t):
+        self.theta = np.array(t, float)
+
+    def theta_bounds(self):
+        return self.LO, self.HI
+
+    def nuisance_gh(self, f):
+        return self.H @ (self.theta - self.STAR), self.H
+
+    def data_vg(self, f):
+        d = self.theta - self.STAR
+        return 0.5 * d @ self.H @ d, None
+
+
+def test_an_offset_pinned_at_the_box_wall_does_not_block_the_nuisance_test_or_the_other_nuisances():
+    """The tiny DSHARP preflight (22372762-3, reproduced locally on main) never left w = 1e6: one offset sat on the 20 mas wall with its gradient pushing out (g = -1.9), so ``newton_nuisance``
+    rejected every trial (each left the box), the other offset never moved (g = -0.4 there) and the nuisance decrement stayed at 32 against 5e-3. The wall coordinate is now held (the KKT
+    active set) and the rest are solved."""
+    obj = _Box([1.1, 20.0, 4.0])
+    g, _ = obj.nuisance_gh(None)
+    assert g[1] < 0 and g[2] < 0 and list(ao.active_set(obj.theta, g, *obj.theta_bounds())) == [False, True, False]
+    D0, n = ac.nuisance_decrement(obj, None)
+    assert n == 3 and D0 > 1.0  # the free offset is not stationary
+    ao.newton_nuisance(obj, None)
+    assert obj.theta[1] == 20.0  # held on the wall
+    assert obj.theta[2] == pytest.approx(14.0 + (0.01 / 0.045) * 20.0, rel=1e-6)  # the free offset's conditional minimum given the wall value
+    D, _ = ac.nuisance_decrement(obj, None)
+    assert D < 1e-6 < D0
+
+
+def test_the_active_set_needs_the_gradient_to_push_out_of_the_box():
+    lo, hi = np.array([-20.0, -20.0, 1e-3]), np.array([20.0, 20.0, np.inf])
+    theta = np.array([20.0, -20.0, 0.5])
+    assert list(ao.active_set(theta, np.array([-1.0, 1.0, 1.0]), lo, hi)) == [True, True, False]  # at the walls, pushed out
+    assert list(ao.active_set(theta, np.array([1.0, -1.0, 1.0]), lo, hi)) == [False, False, False]  # pushed back in: free
+    assert not ao.active_set(theta, np.array([-1.0, 1.0, 1.0]), None, None).any()  # no bounds, nothing binds

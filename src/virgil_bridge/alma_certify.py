@@ -49,15 +49,26 @@ def newton_decrement(obj, f, g, *, rtol=CG_RTOL, maxit=CG_MAXIT):
 
 
 def nuisance_decrement(obj, f):
-    """``(D_theta, n)``: ``1/2 g' H^-1 g`` of the nuisance block (dense), or ``(0.0, 0)`` for an objective without one."""
+    """``(D_theta, n)``: ``1/2 g' H^-1 g`` of the nuisance block (dense), or ``(0.0, 0)`` for an objective without one.
+
+    A nuisance pinned at a bound of ``theta_bounds()`` with its gradient pushing out (the offset of an observation whose true shift is beyond the box) is stationary in the constrained
+    sense, and its gradient never vanishes: the unconstrained decrement of the whole block stayed at 32 (threshold 5e-3) on the tiny DSHARP disc and the nuisance test never passed.
+    Those coordinates are dropped (``alma_optim.active_set``, the KKT test) and the decrement is that of the free block; ``n`` still counts all of them."""
     if not hasattr(obj, "nuisance_gh") or np.asarray(obj.theta).size == 0:
         return 0.0, 0
     g, H = obj.nuisance_gh(f)
+    g, H = np.asarray(g, float), np.asarray(H, float)
+    n = int(g.size)
+    lo, hi = obj.theta_bounds() if hasattr(obj, "theta_bounds") else (None, None)
+    free = ~ao.active_set(np.asarray(obj.theta, float), g, lo, hi)
+    if not free.any():
+        return 0.0, n
+    g, H = g[free], H[np.ix_(free, free)]
     try:
         cf = linalg.cho_factor(0.5 * (H + H.T), lower=True)
     except (np.linalg.LinAlgError, linalg.LinAlgError, ValueError):
-        return float("inf"), int(g.size)  # not positive definite: a saddle or a maximum, never stationary-and-minimal, so the nuisance test fails
-    return 0.5 * float(g @ linalg.cho_solve(cf, g)), int(g.size)
+        return float("inf"), n  # not positive definite: a saddle or a maximum, never stationary-and-minimal, so the nuisance test fails
+    return 0.5 * float(g @ linalg.cho_solve(cf, g)), n
 
 
 NUISANCE_CHUNK_BYTES = 20e9  # peak device memory of one block of the nuisance Hessian's rows (an A100-80GB also holds the data and the image-side buffers)
@@ -547,7 +558,7 @@ def production_optimiser(method, *, check_s=30.0, options=None):
 
         def on_slice(res, f, theta, rec):
             steps[0] += res.steps
-            log(f"    {method}: {res.steps} steps, kkt_w {rec['kkt_w']:.3g}, decrement {rec['decrement']:.3g} / {rec['decrement_threshold']:.3g}, certified {rec['certified']}")
+            log(f"    {method}: {res.steps} steps, kkt_w {rec['kkt_w']:.3g}, decrement {rec['decrement']:.3g} / {rec['decrement_threshold']:.3g}, nuisance D {rec['nuisance_decrement']:.3g} (n {rec['n_nuisance']}), tests {rec['tests']}, certified {rec['certified']}")
             if on_round is not None:
                 on_round(merged(f), dict(steps=steps[0], stop="converged" if rec["certified"] else "budget", loss=rec["J"]), [], steps[0])
 
