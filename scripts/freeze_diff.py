@@ -664,15 +664,28 @@ def first_version(repo, base, head, path):
     return out[0] if out else None
 
 
+def mode_of(repo, rev, path):
+    """The git file mode of ``path`` at ``rev`` (``100644``, ``100755``, ``120000``...), or None."""
+    out = git(repo, "ls-tree", rev, "--", path, check=False).split()
+    return out[0] if out else None
+
+
+def mode_change_free(path, old_mode, new_mode):
+    """A pure 644 <-> 755 change under ``scripts/`` is free; any other mode change is listed."""
+    return path.startswith("scripts/") and {old_mode, new_mode} <= {"100644", "100755"}
+
+
 def _hunks(repo, base, head, old_path, new_path, st, cpath, add):
+    # blob diffs ignore modes, so compare them directly (also when the content changed too)
+    om, nm = mode_of(repo, base, old_path), mode_of(repo, head, new_path)
+    if om != nm and not mode_change_free(new_path, om, nm):
+        add(new_path, f"(mode change {om} -> {nm})", "file_mode_changed")
     patch = git(repo, "diff", "--no-ext-diff", "--no-color", "--diff-algorithm=myers", "-U0", f"{base}:{old_path}", f"{head}:{new_path}")
     if "\nBinary files " in "\n" + patch or "GIT binary patch" in patch:
         add(new_path, "(binary)", "binary_changed")
         return
     hunks = parse_hunks(patch)
-    if not hunks:
-        if st == "M":
-            add(new_path, "(mode change)", "file_mode_changed")
+    if not hunks:  # no content change: a mode change, if any, was reported above
         return
     old_text, new_text = show(repo, base, old_path), show(repo, head, new_path)
     classes = [classify_hunk(cpath, old_text, h) for h in hunks]
