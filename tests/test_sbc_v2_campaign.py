@@ -229,12 +229,15 @@ def test_a_margin_the_data_cannot_show_is_inconclusive_not_a_pass():
             reps.append({"seed": k, "ranks": ranks, "ess": {q: 1e3 for q in QUANTITIES}, "rhat": {q: 1.0 for q in QUANTITIES},
                          "divergences": 0, "fit_converged": True})
         by[regime] = reps
+    # a smooth linear tilt of the rank density, f(u) = 1 + eps (2u - 1): the mean rank rises by eps / 6 = 0.028 while the
+    # histogram, the central coverages and the ECDF stay close to uniform
+    eps = 0.17
     base = np.array([r["ranks"]["flux"] for r in by["bright"]])
-    shifted = base.copy()
-    up = np.random.default_rng(3).choice(n, int(0.0555 * n), replace=False)  # moves the mean by about 0.027 * 99 ranks
-    shifted[up] = np.clip(shifted[up] + np.random.default_rng(4).integers(35, 65, up.size), 0, 99)
-    for r, v in zip(by["bright"], shifted):
-        r["ranks"]["flux"] = int(v)
+    v = (base + (np.arange(n) * 0.6180339887) % 1.0) / 100.0
+    u = (-(1 - eps) + np.sqrt((1 - eps) ** 2 + 4 * eps * v)) / (2 * eps)
+    shifted = np.clip(np.floor(u * 100), 0, 99)
+    for r, x in zip(by["bright"], shifted):
+        r["ranks"]["flux"] = int(x)
     out = sbc.analyse(by, s)
     mean_flux = out["precision"]["tests"]["bright:flux:mean_rank"]
     assert not out["rejected"], out["rejected"]  # nothing is rejected ...
@@ -339,11 +342,14 @@ def test_a_changed_addendum_is_refused_before_any_draw(tmp_path, monkeypatch):
     from crosscheck.preregistration import CriteriaError
 
     assert sbc.provenance()["addendum_criteria_commit"]
-    copy = tmp_path / "sbc_v2_addendum.yml"
+    copy = sbc.ADDENDUM_FILE.with_name("untracked_copy_of_addendum.yml")  # inside the repository, never added to it
     copy.write_text(sbc.ADDENDUM_FILE.read_text() + "\n# edited\n")
-    monkeypatch.setattr(sbc, "ADDENDUM_FILE", copy)
-    with pytest.raises(CriteriaError):
-        sbc.provenance()
+    try:
+        monkeypatch.setattr(sbc, "ADDENDUM_FILE", copy)
+        with pytest.raises(CriteriaError):
+            sbc.provenance()
+    finally:
+        copy.unlink()
 
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
