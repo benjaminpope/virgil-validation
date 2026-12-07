@@ -149,3 +149,35 @@
   reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: cd5002368f60f074045f0b4092b59194ff73be86
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -7,0 +8,2 @@ gate does (vv ``alma_lambda.py`` ``fit_point``): our ``kkt_w`` is virgil's.\"\"\""
+  class: code_changed
+  hunk_sha256: "b649b1341c91554fb30e38a52fdd1566b7bd2a810ee03dd8d4070dcf49f968a2"
+  reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (failed on main run 47889072712 at 3.0039 s against a 3 ms real-clock slack: the meter ends a run a few clock reads past the budget). Every clock read of the run (the meter, and time.perf_counter, which the Newton-CG phase and virgil newton_cg read) is now one fake 1 ms clock, so the overshoot is a count of ticks (measured at a 3 s budget: 4, 6, 5 for lbfgsb_newton, adam, fista). The budget is raised from 3 s to 10 s so that those ticks stay inside the UNCHANGED 0.1% bound (budget*(1+1e-3), as certify_series allows); snap_every 0.3 to 1.0 with it. Added: import time, and a whole-ticks assertion on every snapshot t. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change. The fake clock is deterministic apart from other perf_counter readers during the run; the margin of about 4 ticks covers those."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: fb26c95a809c4d5bb12d97450955eb0a7c998d11
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -416,0 +419,11 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
+  class: code_changed
+  hunk_sha256: "128d8c3a299c3e65331cc578d0f1f208969a54e682203adc8cdb1efb97e801cf"
+  reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (failed on main run 47889072712 at 3.0039 s against a 3 ms real-clock slack: the meter ends a run a few clock reads past the budget). Every clock read of the run (the meter, and time.perf_counter, which the Newton-CG phase and virgil newton_cg read) is now one fake 1 ms clock, so the overshoot is a count of ticks (measured at a 3 s budget: 4, 6, 5 for lbfgsb_newton, adam, fista). The budget is raised from 3 s to 10 s so that those ticks stay inside the UNCHANGED 0.1% bound (budget*(1+1e-3), as certify_series allows); snap_every 0.3 to 1.0 with it. Added: import time, and a whole-ticks assertion on every snapshot t. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change. The fake clock is deterministic apart from other perf_counter readers during the run; the margin of about 4 ticks covers those."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: fb26c95a809c4d5bb12d97450955eb0a7c998d11
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -421 +434 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
+  class: code_changed
+  hunk_sha256: "20360727b0832413747beef89bf3df2cadfa4a235d2fe2a67b545f8708957abc"
+  reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (failed on main run 47889072712 at 3.0039 s against a 3 ms real-clock slack: the meter ends a run a few clock reads past the budget). Every clock read of the run (the meter, and time.perf_counter, which the Newton-CG phase and virgil newton_cg read) is now one fake 1 ms clock, so the overshoot is a count of ticks (measured at a 3 s budget: 4, 6, 5 for lbfgsb_newton, adam, fista). The budget is raised from 3 s to 10 s so that those ticks stay inside the UNCHANGED 0.1% bound (budget*(1+1e-3), as certify_series allows); snap_every 0.3 to 1.0 with it. Added: import time, and a whole-ticks assertion on every snapshot t. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change. The fake clock is deterministic apart from other perf_counter readers during the run; the margin of about 4 ticks covers those."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: fb26c95a809c4d5bb12d97450955eb0a7c998d11
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -424 +437,3 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
+  class: code_changed
+  hunk_sha256: "c76bc7229119ff35798ca7aa62190df9f0932f5e43b236e40ea28c5d0f6bba5f"
+  reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (failed on main run 47889072712 at 3.0039 s against a 3 ms real-clock slack: the meter ends a run a few clock reads past the budget). Every clock read of the run (the meter, and time.perf_counter, which the Newton-CG phase and virgil newton_cg read) is now one fake 1 ms clock, so the overshoot is a count of ticks (measured at a 3 s budget: 4, 6, 5 for lbfgsb_newton, adam, fista). The budget is raised from 3 s to 10 s so that those ticks stay inside the UNCHANGED 0.1% bound (budget*(1+1e-3), as certify_series allows); snap_every 0.3 to 1.0 with it. Added: import time, and a whole-ticks assertion on every snapshot t. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change. The fake clock is deterministic apart from other perf_counter readers during the run; the margin of about 4 ticks covers those."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
