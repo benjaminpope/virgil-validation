@@ -189,7 +189,7 @@ def test_analysis_flags_rates_over_bound():
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
 def test_the_pull_flag_uses_the_registered_margins_and_is_never_pass_fail():
     rng = np.random.default_rng(5)
-    n = 1000
+    n = 1600  # above the minimum of 1510 draws per cell
 
     def cells(shift, scale):
         out = {}
