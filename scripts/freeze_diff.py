@@ -37,6 +37,7 @@ for the reader). Always an error: a row with no digest, a duplicate row, no reas
 committer or Co-Authored-By of any commit in BASE..HEAD that touched the file (or no way to tell who they are).
 ``--strict`` also fails on a null ``second_reader``. ``--emit-list`` prints a skeleton for the unlisted rows.
 
+A mode change is read from the git modes (blob diffs ignore them): listed, except 644 <-> 755 under ``scripts/``.
 A file added after BASE is free only in the commit that creates it (the first commit on HEAD's first-parent history
 that adds it); every later change to it is judged against that first version.
 
