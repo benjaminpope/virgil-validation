@@ -488,6 +488,7 @@ NOMINAL = {"1e-2": 1e-2, "1e-3": 1e-3, "1e-4": 1e-4, "3sigma": 1.349898031630093
 
 def holm(pvalues, alpha):
     """Holm's step-down procedure: {name: rejected}."""
+    pvalues = {n: (p if np.isfinite(p) else 1.0) for n, p in pvalues.items()}  # a NaN p-value is a failure, not a pass
     names = sorted(pvalues, key=pvalues.get)
     reject, k = {}, len(names)
     for rank, name in enumerate(names):
@@ -503,7 +504,7 @@ def ratio_test(ratio, log_se, margin):
     """The equivalence test of ln(ratio) within +-ln(margin), and the 95% interval."""
     from crosscheck import tails
 
-    if not (np.isfinite(ratio) and ratio > 0 and np.isfinite(log_se)):
+    if not (np.isfinite(ratio) and ratio > 0 and np.isfinite(log_se) and log_se > 0):
         return {"ratio": None, "log_se": None, "ci95": None, "p": 1.0}
     half = 1.959964 * log_se
     return {"ratio": float(ratio), "log_se": float(log_se), "ci95": [float(ratio * np.exp(-half)), float(ratio * np.exp(half))],

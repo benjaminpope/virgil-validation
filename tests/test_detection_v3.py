@@ -46,6 +46,7 @@ def registered_seed_base(freeze_sha):
 def holm_rejects(pvalues, alpha):
     """Names Holm's step-down rejects (independent of the script's own implementation)."""
     rejected = []
+    pvalues = {k: (v if v == v and 0.0 <= v <= 1.0 else 1.0) for k, v in pvalues.items()}  # NaN or out of range fails
     for rank, (name, p) in enumerate(sorted(pvalues.items(), key=lambda kv: kv[1])):
         if p > alpha / (len(pvalues) - rank):
             break
@@ -94,7 +95,7 @@ def violations(summary, spec, crit_commit, seed_base):
         from crosscheck.tails import equivalence_pvalue
 
         # the TOST p-value is recomputed from the ratio and its error, not read from the summary
-        pv = {k: equivalence_pvalue(v["ratio"], v["log_se"], prim["margin"]) if v.get("ratio") and v.get("log_se") else 1.0
+        pv = {k: equivalence_pvalue(v["ratio"], v["log_se"], prim["margin"]) if v.get("ratio") and (v.get("log_se") or 0) > 0 else 1.0
               for k, v in summary["primary"].items()}
         rejected = holm_rejects(pv, prim["family_alpha"])
         if set(rejected) != set(prim["tests"]):
