@@ -24,7 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import crosscheck.preregistration as prereg  # noqa: E402
-from evidence import fields  # noqa: E402
+from evidence import fields, meta  # noqa: E402
 
 CRITERIA_FILE = ROOT / "design" / "orbitize_posterior.yml"
 LOCK_FILES = ("uv.lock", "requirements-vr1.txt")
@@ -52,13 +52,16 @@ def orbitize_environment():
 
 def provenance():
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
-    head = git("rev-parse", "HEAD")
-    status = git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
-    in_git = head.returncode == 0 and status.returncode == 0
+    top = git("rev-parse", "--show-toplevel")
+    # a git-archive snapshot inside some other checkout is not a checkout of vv: the toplevel must be ROOT itself
+    in_git = top.returncode == 0 and pathlib.Path(top.stdout.strip()).resolve() == ROOT.resolve()
+    head = git("rev-parse", "HEAD") if in_git else None
+    vsrc = meta.virgil_source()
     ov, oh = orbitize_environment()
     lock = next((n for n in LOCK_FILES if (ROOT / n).exists()), None)
-    return {"vv_commit": head.stdout.strip() if head.returncode == 0 else None,
-            "vv_dirty": bool(status.stdout.strip()) if in_git else None,
+    return {"vv_commit": head.stdout.strip() if in_git and head.returncode == 0 else None,
+            "vv_dirty": meta._dirty(ROOT) if in_git else None,
+            "virgil_commit": vsrc.get("commit"), "virgil_dirty": vsrc.get("dirty"),
             "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
             "criteria_commit": prereg.criteria_commit(CRITERIA_FILE, root=ROOT) if in_git else None,
             "criteria_sha256": file_sha256(CRITERIA_FILE),

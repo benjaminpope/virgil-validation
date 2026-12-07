@@ -21,7 +21,7 @@ def _provenance_module():
     return mod
 
 
-@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
 def test_criteria_file_is_consistent():
     c = yaml.safe_load(CRITERIA.read_text())
     assert c["n_checks"] == len(c["quantities"]) * len(c["quantiles"])
@@ -29,7 +29,7 @@ def test_criteria_file_is_consistent():
     assert set(c["full_run"]) == {"virgil", "orbitize"}
 
 
-@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
 def test_provenance_digests_are_computed_independently(tmp_path, monkeypatch):
     """The sidecar's digests against independent computations. Needs a clean, committed design/orbitize_posterior.yml
     (provenance() refuses a dirty one, as a run does), so it fails for anyone with uncommitted edits to it."""
@@ -53,7 +53,7 @@ def test_provenance_digests_are_computed_independently(tmp_path, monkeypatch):
     assert p["criteria_file"] == "design/orbitize_posterior.yml"
 
 
-@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
 def test_criteria_file_is_wired_like_the_other_gates():
     """What tests/test_gate_criteria.py checks of the other criteria files: tracked, with a change log, and the run
     refuses an uncommitted file before any draw (the posterior test calls criteria_commit, through its loader)."""
