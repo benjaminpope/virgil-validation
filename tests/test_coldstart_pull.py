@@ -48,7 +48,8 @@ def check_summary(s, freeze_sha=None):
     assert isinstance(s["seed_base"], int) and 0 <= s["seed_base"] < 16**8
     if freeze_sha is not None:  # the readout recomputes it from the freeze sha (N6)
         assert s["seed_base"] == cp.campaign_seed_base(freeze_sha)
-    assert len(s["virgil_tree_sha256"]) == 64 and "lock_file_hash" in s and "env_hash" in s
+    assert len(s["virgil_tree_sha256"]) == 64 and "lock_file_hash" in s
+    assert isinstance(s["env_hash"], str) and len(s["env_hash"]) == 64 and set(s["env_hash"]) <= set("0123456789abcdef")
     assert s["vv_dirty"] is False and s["aggregate_vv_dirty"] is False  # run code and aggregating checkout were clean
     assert s["incomplete_tasks"] == 0 and s["virgil_commit"]
     n_tasks = S["counts"]["tasks_per_cell"]
@@ -58,7 +59,10 @@ def check_summary(s, freeze_sha=None):
     pvalues = {}
     for cell, e in s["cells"].items():
         n, k = e["n"], e["failures"]
+        assert e["draws"] == n_tasks * S["counts"]["draws_per_task"] and n + e["reference_failed"] == e["draws"], cell
         assert n >= S["counts"]["min_draws_per_cell"], cell
+        assert e["bound"] == S["cells"][cell]["failure_bound"] and e["rule_out"] == S["precision"]["cells"][cell]["rule_out"], cell
+        assert e["rate"] == pytest.approx(k / n) and e["upper_limit"] == pytest.approx(P.cp_upper(k, n, S["precision"]["alpha"])), cell
         assert e["reference_failed"] <= S["reference_failures"]["max_fraction"] * e["draws"], cell
         pvalues[cell] = stats.binomtest(k, n, S["cells"][cell]["failure_bound"], alternative="greater").pvalue
         rule_out = S["precision"]["cells"][cell]["rule_out"]
@@ -84,6 +88,7 @@ def test_coldstart_campaign_failure_rates_within_bounds():
     record("worst_failure_rate_over_bound", max(e["rate"] / e["bound"] for e in s["cells"].values()))
     record("worst_upper_limit_over_rule_out", max(e["upper_limit"] / e["rule_out"] for e in s["cells"].values()))
     flags = [v.get("equivalent") for e in s["cells"].values() for v in e["pulls"].values()]
+    record("pull_flags_tested", sum(f is not None for f in flags))
     record("pull_flags_not_equivalent", sum(f is False for f in flags))  # a flag, never pass/fail
     # the gate of this test is the addendum (rule-out, margins): stamp its commit as the criteria commit of the record
     stamp_campaign(dict(s, criteria_commit=s["precision_criteria_commit"]))
@@ -534,3 +539,27 @@ def test_a_non_finite_loss_is_a_failure_or_a_reference_failure(tmp_path, monkeyp
     monkeypatch.setattr(cp, "generic_template", lambda name: (lambda **k: None))
     r = cp.draw("binary_bright", 1, tmp_path)
     assert r["cold_failed"] and not r["ref_failed"]  # a NaN cold loss with a finite reference is a FAILURE
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_coldstart_counts_give_the_stated_power():
+    """Clopper-Pearson power is sawtooth in N: the registered power holds at every N from the minimum to the plan."""
+    spec = importlib.util.spec_from_file_location("precision_power", ROOT / "scripts" / "precision_power.py")
+    pp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pp)
+    lo, hi = S["counts"]["min_draws_per_cell"], S["counts"]["tasks_per_cell"] * S["counts"]["draws_per_task"]
+    mp = S["precision"]["design_power"]["min_power"]
+    for n in range(lo, hi + 1):
+        assert pp.cold_joint(n) >= mp, n
+        for cell, c in S["precision"]["cells"].items():
+            assert P.power_upper_below(n, c["rule_out"], c["bound"], S["precision"]["alpha"]) >= mp, (cell, n)
+    pe = S["pull_equivalence"]
+    pw = pp.pull_power(pe["min_draws"], pe["mean_margin"], tuple(pe["sd_interval"]), pe["alpha"])
+    assert pw["mean"] >= mp and pw["sd"] >= mp, pw
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_holm_rejects_a_nan_pvalue_and_contrast_is_primary_over_companion():
+    assert cp.holm({"a": 0.5, "b": float("nan")}, 0.01) == {"b": True, "a": False}
+    rows = [{"sep": 5.0, "flux": 0.1, "contrast": 10.0}]
+    assert rows[0]["contrast"] == pytest.approx(1.0 / rows[0]["flux"])

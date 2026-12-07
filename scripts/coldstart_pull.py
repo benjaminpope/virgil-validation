@@ -157,7 +157,8 @@ def design_hash():
     """What the registered file states only in words: the code that draws,
     starts, fits and scores, and our simulator's and scenes' sources."""
     h = hashlib.sha256()
-    for fn in (draw_truth, observe, cold_start, scored_fit, draw, grid_axes, stage1_axes, _axis, flat_of, snr_of):
+    for fn in (draw_truth, observe, cold_start, scored_fit, draw, grid_axes, stage1_axes, _axis, flat_of, snr_of,
+               priors_key, param_names, scene_of, generic_template, priors_of):
         h.update(inspect.getsource(fn).encode())
     for name in ("simulate.py", "sky.py", "array.py"):
         h.update((ROOT / "src" / "crosscheck" / name).read_bytes())
@@ -301,7 +302,8 @@ def scored_fit(template, priors, data, paths):
     values = flat_of(result.values, paths)
     try:
         cov = np.asarray(laplace_cov(values=values, params=list(paths), model=result.model, data=data))
-        sig = np.sqrt(np.diag(cov))
+        diag = np.diag(cov)  # an indefinite Hessian can give a negative variance: NaN, counted, no warning
+        sig = np.where(diag > 0.0, np.sqrt(np.maximum(diag, 0.0)), np.nan)
     except Exception:  # noqa: BLE001 - a failed covariance is a counted NaN
         sig = np.full(len(paths), np.nan)
     return {"chi2": chi2, "values": values, "sigma": sig, "converged": bool(result.info.get("converged")),
@@ -343,16 +345,19 @@ def draw(cell, seed, tmp):
     paths = param_names(cell)
     truth = flat_of(scene.truth, paths)
     priors = priors_of(cell_spec["scene"])
-    row = {"seed": seed, "truth": {k: v for k, v in t.items()}, "sep": t.get("sep_mas"), "contrast": t["flux"],
+    row = {"seed": seed, "truth": {k: v for k, v in t.items()}, "sep": t.get("sep_mas"), "flux": t["flux"],
+           "contrast": (1.0 / t["flux"] if "sep_mas" in t else None),  # primary/companion; the envelope has no companion
            "cold_failed": False, "ref_failed": False}
 
     try:
         ref = scored_fit(scene.template, priors, data, paths)
-        if not (np.isfinite(ref["chi2"]) and np.isfinite(ref["loss"])):
+        if not (np.isfinite(ref["chi2"]) and np.isfinite(ref["loss"]) and np.all(np.isfinite(ref["values"]))):
             raise ValueError("non-finite reference chi2")
     except Exception as e:  # noqa: BLE001
         print(f"seed={seed} reference fit failed: {type(e).__name__}: {e}", flush=True)
         return {**row, "ref_failed": True}
+    # S/N depends on the data and the reference fit only: taken before the cold fit, so a draw whose cold fit raises is in its S/N bin
+    row["snr"] = snr_of(cell_spec, scene, data, ref["values"], paths)
     try:
         start, ll_max = cold_start(cell_spec, data)
         template = generic_template(cell_spec["scene"])
@@ -362,7 +367,7 @@ def draw(cell, seed, tmp):
             for p, v in start.items():
                 template = template.set(p, float(v))
         cold = scored_fit(template, priors, data, paths)
-        if not (np.isfinite(cold["chi2"]) and np.isfinite(cold["loss"])):  # registered: "returned a non-finite loss"
+        if not (np.isfinite(cold["chi2"]) and np.isfinite(cold["loss"]) and np.all(np.isfinite(cold["values"]))):  # registered: "returned a non-finite loss"
             raise ValueError("non-finite cold chi2")
     except Exception as e:  # noqa: BLE001
         print(f"seed={seed} cold fit failed: {type(e).__name__}: {e}", flush=True)
@@ -371,7 +376,7 @@ def draw(cell, seed, tmp):
     with np.errstate(invalid="ignore", divide="ignore"):
         pull_truth = (cold["values"] - truth) / cold["sigma"]
         pull_ref = (cold["values"] - ref["values"]) / ref["sigma"]
-    row |= {"snr": snr_of(cell_spec, scene, data, ref["values"], paths), "start": {k: float(v) for k, v in start.items()},
+    row |= {"start": {k: float(v) for k, v in start.items()},
             "ref_chi2": ref["chi2"], "cold_chi2": cold["chi2"], "ref_converged": ref["converged"],
             "cold_converged": cold["converged"], "cold_values": cold["values"].tolist(), "ref_values": ref["values"].tolist(),
             "pulls": [None if not np.isfinite(p) else float(p) for p in pull_truth],
@@ -447,6 +452,7 @@ def smoke(args):
 
 
 def holm(pvalues, alpha):
+    pvalues = {k: (v if np.isfinite(v) and 0.0 <= v <= 1.0 else 0.0) for k, v in pvalues.items()}  # a NaN p-value is rejected, never passed
     names = sorted(pvalues, key=pvalues.get)
     m, rejected, stop = len(names), {}, False
     for i, name in enumerate(names):

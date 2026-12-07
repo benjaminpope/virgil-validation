@@ -58,7 +58,8 @@ Secondary and not pass/fail: pulls of the SAME MODE draws (mean and sd tests), g
 The failure bounds and sizing are set from what a user should expect and from the binomial
 arithmetic, before any draw was run. The smoke run (`coldstart_pull.py smoke`, three draws per
 cell, seeds outside the registered range) is for timing and for checking the pipeline; its
-outputs are marked and refused by `aggregate`.
+outputs are marked `smoke` (they need an explicit `--seed-base`, there is no default), and `aggregate` turns an all-smoke directory into a
+summary marked `smoke: true` that can never pass and refuses a mix of smoke and real outputs.
 
 ## Amendment 1 (2026-10-12, before any campaign draw)
 

@@ -21,7 +21,7 @@
 # 2.4%. Following detection v3 (design/detection_v3.yml, an equivalence margin with power),
 # each cell now also states the failure rate it must RULE OUT, and the counts are sized so
 # that a pipeline exactly as good as its bound passes with power at least 0.8. The
-# calculation is scripts/precision_power.py (tests/test_precision.py reproduces every number
+# calculation is scripts/precision_power.py (tests/test_coldstart_pull.py reproduces every number
 # below from it); the formulas are in src/crosscheck/precision.py. Rationale and the order of
 # the campaigns: design/precision_targets.md.
 #
@@ -48,7 +48,7 @@ precision:
     # N = 1625 (planned): bright 0.991 (met when failures <= 26), resolved_companion/envelope 0.991 (<= 46),
     # faint/wide/sparse 0.965 (<= 97); all six at once 0.875. N = 1510 (the minimum): 0.98, 0.985, 0.948;
     # all six 0.81. At the registered N = 1000: each 0.79 to 0.89, all six 0.34: too low, hence more draws.
-    # tests/test_precision.py checks every N from the minimum to the plan.
+    # tests/test_coldstart_pull.py checks every N from the minimum to the plan.
 
 counts:                       # overrides design/coldstart_pull.yml's counts
   draws_per_task: 125
