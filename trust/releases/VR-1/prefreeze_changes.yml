@@ -267,7 +267,7 @@
   class: skip_added
   hunk_sha256: "5d3df62038804454040ea961a0ed8d62fd7eb229127ecfe767e1d06bbe330715"
   reason: "New helper tests/_newton_cg_guard.py: the pytest skipif marker needs_newton_cg (no virgil.newton_cg in v0.4.2). Revised after review comments on #360: the skip fires only when the installed virgil is the tag (git commit 1ef68e7; for a local or editable install with no vcs_info, evidence.meta.virgil_source() must give that commit on a clean tree; or 0.4.2 from an index), so a missing or moved newton_cg at PIN or main fails instead of skipping; needs_newton_cg_for raises TypeError at decoration for a parameter name the test lacks. Also used by benchmarks/paper_performance/alma/test_imlup.py (outside the protected surface). Adds no assertion and changes no existing test; classed skip_added because it creates a skipif. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_alma_cg_device.py
@@ -331,7 +331,7 @@
   class: code_changed
   hunk_sha256: "fef47f315626c98d2367160bee7de963b6706980bd7ef91de2ae00f505c9063a"
   reason: "The one-line `@needs_newton_cg_for(name=\"lbfgsb_newton\")` decorator on test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (skip category not-in-TAG, listed in trust/expected_skips.yml): it skips only the lbfgsb_newton param, which fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN; the adam and fista params still run at TAG. The parametrize call, the body and every tolerance are unchanged. K2."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/test_dsharp_fit.py
@@ -353,7 +353,7 @@
   file: trust/expected_skips.yml
   hunk_header: "@@ -23,0 +24,132 @@"
   class: skip_list_changed
-  hunk_sha256: "e08bc9ade8dc76bdcf00321d00295460de733999d5e22224ef051d57effcb7fe"
+  hunk_sha256: "5d55b2a4f1cb48fc43b9aad5a8fd457e6cd4f683fa945d8f8b691bba00c5e94e"
   reason: "33 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  second_reader: null
   ledger: K2
