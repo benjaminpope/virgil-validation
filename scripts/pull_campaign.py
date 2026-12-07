@@ -98,7 +98,7 @@ def git_criteria_commit(path):
 
     if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--git-dir"], capture_output=True).returncode:
         raise SystemExit(f"{path}: not a git checkout; run the campaign from a clone (CRITERIA_COMMIT is not trusted)")
-    return prereg.criteria_commit(path)
+    return prereg.criteria_commit(path, root=ROOT)
 
 
 def provenance():
