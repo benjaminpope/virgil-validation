@@ -181,3 +181,11 @@
   reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (failed on main run 47889072712 at 3.0039 s against a 3 ms real-clock slack: the meter ends a run a few clock reads past the budget). Every clock read of the run (the meter, and time.perf_counter, which the Newton-CG phase and virgil newton_cg read) is now one fake 1 ms clock, so the overshoot is a count of ticks (measured at a 3 s budget: 4, 6, 5 for lbfgsb_newton, adam, fista). The budget is raised from 3 s to 10 s so that those ticks stay inside the UNCHANGED 0.1% bound (budget*(1+1e-3), as certify_series allows); snap_every 0.3 to 1.0 with it. Added: import time, and a whole-ticks assertion on every snapshot t. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change. The fake clock is deterministic apart from other perf_counter readers during the run; the margin of about 4 ticks covers those."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: e101d4aacd4fd0a558db9414273f893cc97053c4
+  file: pyproject.toml
+  hunk_header: "@@ -24,0 +25 @@ evidence = \"evidence.plugin\""
+  class: pytest_option_changed
+  hunk_sha256: "edb05b6fb8bc8016bd8c36acb24d3b6e1b4cfed371773a5ba0278420b0509abd"
+  reason: "VR-1 V03: registers the new pytest plugin evidence.shard (--shard K/N, --shard-manifest) as a pytest11 entry point, one added line beside evidence = evidence.plugin. No pytest option, marker, addopts or collection rule changes: without --shard the plugin does nothing (it writes a manifest only when --shard-manifest is given)."
+  second_reader: null
+  ledger: null
