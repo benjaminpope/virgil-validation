@@ -56,6 +56,10 @@ jobs:
               fi
             done < <(find .venv -path '*casatools*/*.so*')
           fi
+      - name: change freeze (rule N3 of VR-1)
+        # scripts/freeze_diff.py: every hunk on the protected surface since the plan's base commit is free or listed in
+        # trust/releases/VR-1/prefreeze_changes.yml (reason and second reader); stdlib and PyYAML only
+        run: .venv/bin/python scripts/freeze_diff.py 35179e7facb5cf572ab0ba08581a30687738457a HEAD --list trust/releases/VR-1/prefreeze_changes.yml
       - name: imaging-contest data cache
         uses: actions/cache@v4
         with:

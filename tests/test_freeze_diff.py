@@ -1,0 +1,172 @@
+"""scripts/freeze_diff.py (rule N3 of VR-1): each class of hunk in a synthetic git repository."""
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SPEC = importlib.util.spec_from_file_location("freeze_diff", Path(__file__).resolve().parents[1] / "scripts" / "freeze_diff.py")
+fd = importlib.util.module_from_spec(SPEC)
+sys.modules["freeze_diff"] = fd
+SPEC.loader.exec_module(fd)
+
+pytestmark = pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+
+TEST_PY = '''"""Module docstring."""
+import pytest
+
+
+@pytest.mark.parametrize("x", [1, 2])
+@pytest.mark.validates("a.b", roots=["mathematics"])
+def test_one(x):
+    """Docstring."""
+    assert x > 0
+
+
+def test_two():
+    assert 1 + 1 == 2
+'''
+
+GRAPH = """# comment
+nodes:
+  a:
+    layer: models
+    roots: 2
+    depends: [b]
+  b:
+    layer: models
+    convention: [pa]
+pipelines:
+  p: {}
+"""
+
+CRITERIA = "tol: 0.1\n# c\nband: [1, 2]\n"
+
+BASE_FILES = {
+    "tests/test_x.py": TEST_PY,
+    "src/crosscheck/mod.py": "def f(x):\n    return x\n",
+    "trust/graph.yml": GRAPH,
+    "trust/expected_skips.yml": "skips: []\n",
+    "design/crit.yml": CRITERIA,
+    "pyproject.toml": '[tool.pytest.ini_options]\naddopts = "--strict-markers"\n\n[project]\nname = "x"\n',
+    "README.md": "hello\n",
+}
+
+
+def _git(repo, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *args], cwd=repo, check=True, capture_output=True)
+
+
+def _run(tmp_path, edit):
+    """Commit BASE_FILES, apply ``edit(path)`` and commit; return the rows of the freeze classifier."""
+    for rel, text in BASE_FILES.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
+    edit(tmp_path)
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "change")
+    return fd.classify(base, "HEAD", str(tmp_path))
+
+
+def _sub(rel, old, new):
+    def edit(root):
+        p = root / rel
+        text = p.read_text()
+        assert old in text
+        p.write_text(text.replace(old, new))
+    return edit
+
+
+def _classes(rows):
+    return [r.cls for r in rows]
+
+
+CASES = {
+    # free
+    "file_added": (lambda r: (r / "tests" / "test_new.py").write_text("def test_n():\n    pass\n"), "file_added"),
+    "test_added": (lambda r: (r / "tests" / "test_x.py").write_text(TEST_PY + "\n\ndef test_three():\n    assert True\n"), "test_added"),
+    "docstring_and_comment": (_sub("tests/test_x.py", '"""Docstring."""\n    assert x > 0', "# now a comment\n    assert x > 0"), "comment_only"),
+    "node_added": (_sub("trust/graph.yml", "pipelines:", "  c:\n    layer: models\n    roots: 1\npipelines:"), "node_added"),
+    "depends_added": (_sub("trust/graph.yml", "depends: [b]", "depends: [b, c]"), "depends_added"),
+    # listed
+    "test_deleted": (_sub("tests/test_x.py", "def test_two():\n    assert 1 + 1 == 2\n", ""), "function_removed"),
+    "parametrize_changed": (_sub("tests/test_x.py", "[1, 2]", "[1]"), "parametrize_changed"),
+    "validates_changed": (_sub("tests/test_x.py", '"a.b"', '"a.c"'), "validates_changed"),
+    "graph_line_removed": (_sub("trust/graph.yml", "    layer: models\n    roots: 2\n", "    roots: 2\n"), "graph_line_removed"),
+    "roots_changed": (_sub("trust/graph.yml", "roots: 2", "roots: 1"), "requirement_changed"),
+    "convention_removed": (_sub("trust/graph.yml", "    convention: [pa]\n", ""), "graph_line_removed"),
+    "new_skip": (_sub("tests/test_x.py", "def test_two():\n", "@pytest.mark.skip(reason='x')\ndef test_two():\n"), "skip_added"),
+    "criteria_value": (_sub("design/crit.yml", "tol: 0.1", "tol: 0.2"), "criteria_changed"),
+    "code_changed": (_sub("src/crosscheck/mod.py", "return x", "return x + 1"), "code_changed"),
+    "pytest_option": (_sub("pyproject.toml", '"--strict-markers"', '"--strict-markers -x"'), "pytest_option_changed"),
+}
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_each_class_of_hunk_is_classified_as_specified(tmp_path, name):
+    edit, expected = CASES[name]
+    rows = _run(tmp_path, edit)
+    assert _classes(rows) == [expected], rows
+    assert rows[0].free == (expected in fd.FREE)
+
+
+def test_a_rename_is_a_listed_row(tmp_path):
+    def edit(root):
+        subprocess.run(["git", "mv", "tests/test_x.py", "tests/test_y.py"], cwd=root, check=True)
+    rows = _run(tmp_path, edit)
+    assert _classes(rows) == ["file_renamed"] and not rows[0].free
+
+
+def test_delete_and_re_add_under_a_new_name_lists_the_delete(tmp_path):
+    def edit(root):
+        (root / "tests" / "test_x.py").unlink()
+        (root / "tests" / "test_renamed.py").write_text("def test_other():\n    assert True\n")
+    rows = _run(tmp_path, edit)
+    assert sorted(_classes(rows)) == ["file_added", "file_deleted"]
+    assert [r.cls for r in rows if not r.free] == ["file_deleted"]
+
+
+def test_a_file_off_the_surface_and_a_non_pytest_pyproject_hunk_are_not_rows(tmp_path):
+    def edit(root):
+        (root / "README.md").write_text("changed\n")
+        _sub("pyproject.toml", 'name = "x"', 'name = "y"')(root)
+    assert _run(tmp_path, edit) == []
+
+
+def test_a_docstring_hunk_and_a_code_hunk_of_one_function_are_separate_rows(tmp_path):
+    def edit(root):
+        (root / "src" / "crosscheck" / "mod.py").write_text('def f(x):\n    """Doc."""\n    return x + 1\n')
+    rows = _run(tmp_path, edit)
+    assert "code_changed" in _classes(rows)
+
+
+def test_the_list_must_hold_every_listed_row_and_never_frees_a_free_one(tmp_path):
+    rows = _run(tmp_path, _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
+    unlisted, soft, hard, stale = fd.check(rows, [], str(tmp_path))
+    assert len(unlisted) == 1 and rows[0].status == "UNLISTED"
+    listed = [{"file": rows[0].file, "hunk_header": rows[0].hunk_header, "class": "code_changed", "reason": "r", "second_reader": "someone"}]
+    rows = _run(tmp_path / "again", _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
+    unlisted, soft, hard, stale = fd.check(rows, listed, str(tmp_path / "again"))
+    assert not unlisted and not soft and not hard and rows[0].status == "listed"
+    unlisted, soft, hard, stale = fd.check(rows, [dict(listed[0], reason=None, second_reader=None)], str(tmp_path / "again"))
+    assert len(soft) == 2 and not unlisted
+
+
+def test_a_second_reader_who_is_the_author_is_an_error(tmp_path):
+    rows = _run(tmp_path, _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
+    listed = [{"file": rows[0].file, "hunk_header": rows[0].hunk_header, "class": "code_changed", "reason": "r", "second_reader": "T"}]
+    unlisted, soft, hard, stale = fd.check(rows, listed, str(tmp_path))
+    assert len(hard) == 1
+
+
+def test_the_real_list_parses():
+    rows = fd.load_list(Path(__file__).resolve().parents[1] / "trust" / "releases" / "VR-1" / "prefreeze_changes.yml")
+    assert rows and all({"commit", "file", "hunk_header", "class", "reason", "second_reader", "ledger"} <= set(r) for r in rows)
+    assert all(r["class"] in fd.LISTED for r in rows)
