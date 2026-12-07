@@ -31,7 +31,10 @@ structure:
   # one of these modules (or a submodule), e.g. `np.sum`, `jnp.where`, `math.sqrt`, `map_coordinates(...)`
   # imported from `jax.scipy.ndimage`. Aliases are resolved from the import statements of the source file.
   libraries: [numpy, scipy, jax, math, cmath, optax, numpyro, blackjax, jaxbessel, interpax, lineax,
-              optimistix, diffrax, astropy, jaxopt]
+              optimistix, diffrax, astropy, jaxopt, nufftax, jaxoplanet]
+  # Python built-ins and array methods that compute (a call to one counts like a library call).
+  numeric_builtins: [sum, min, max, abs, round, pow, divmod]
+  numeric_methods: [sum, mean, std, var, prod, cumsum, dot, min, max, argmin, argmax]
 
 # --- Rule `formula` ---------------------------------------------------------------------------------------
 # Fires when either:
@@ -44,15 +47,17 @@ structure:
 # informational (the package callable V22 is expected to compare against); matching it is V22's job.
 formula:
   source_citation: '(?mi)^\s*Sources?:'
+  # A citation line that says it is background only does not count.
+  source_exclude: '(?i)ideas only|simplified|no published source'
   table:
     - {id: uniform-disk,  pattern: '\buniform\b.*\bdisk\b|\bud\b',  target: "oimodeler oimUD; PMOIRED ud; eht-imaging disk"}
     - {id: limb-darkened, pattern: 'limb\s*dark',                   target: "oimodeler limb-darkened disks"}
     - {id: ring,          pattern: '\b(ring|mring)\b',              target: "eht-imaging ring, thick_ring, mring"}
     - {id: black-body,    pattern: 'black\s*body|\bplanck\b',       target: "astropy.modeling.models.BlackBody"}
     - {id: lorentz,       pattern: '\blorentz',                     target: "astropy.modeling.models.Lorentz1D"}
-    - {id: gaussian,      pattern: '\bgaussian\b',               target: "astropy.modeling.models.Gaussian1D/2D"}
+    - {id: gaussian,      pattern: '\bgaussian\b', name_only: true,               target: "astropy.modeling.models.Gaussian1D/2D"}
     - {id: logmeanexp,    pattern: 'log\s*mean\s*exp|logsumexp',    target: "scipy.special.logsumexp"}
-    - {id: fold,          pattern: '\bfold\b',                      target: "sklearn.model_selection.KFold"}
+    - {id: fold,          pattern: '\bfold\b', name_only: true,                      target: "sklearn.model_selection.KFold"}
     - {id: ncc,           pattern: '\bncc\b|normali[sz]ed cross.correlation', target: "skimage.feature.match_template"}
     - {id: delta-mag,     pattern: 'delta\s*mag|flux to mag',        target: "astropy magnitudes"}
     - {id: hessian,       pattern: '\bhessian\b',                   target: "skimage.feature.hessian_matrix"}
@@ -68,9 +73,9 @@ formula:
 # transforms (Gap, RadialPowerLaw, ThinRing, GaussianRing) are radial brightness profiles that do not derive
 # from `Component`; `SourceModel` is Component's parent.
 transform:
-  base_classes: [Component, SourceModel, _RadialProfile]
+  base_classes: [Component, SourceModel, _RadialProfile, _Azimuthal, _Height]
   function_name: '(^|_)(cvis|visibilit(y|ies))($|_)'
-  function_doc: 'complex visibilit'
+  function_doc: '(?<!from )complex visibilit'
 
 # --- Rule `procedure` -------------------------------------------------------------------------------------
 # Everything else. It never fires alongside another rule, so it is never borderline.

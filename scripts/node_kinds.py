@@ -77,6 +77,10 @@ def imports_of(tree):
     return out
 
 
+def _is_sequence_or_string(n):
+    return _is_string(n) or isinstance(n, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp))
+
+
 def _is_string(n):
     return isinstance(n, ast.JoinedStr) or (isinstance(n, ast.Constant) and isinstance(n.value, str))
 
@@ -90,11 +94,11 @@ def arithmetic_in(span, operators):
         if found:
             return
         if isinstance(n, ast.BinOp) and type(n.op) in ops and not (
-            isinstance(n.op, (ast.Mod, ast.Add)) and (_is_string(n.left) or _is_string(n.right))
-        ):
+            isinstance(n.op, (ast.Mod, ast.Add, ast.Mult)) and (_is_sequence_or_string(n.left) or _is_sequence_or_string(n.right))
+        ) and not (isinstance(n.op, ast.Div) and (_is_string(n.left) or _is_string(n.right))):
             found.append(type(n.op).__name__)
             return
-        if isinstance(n, ast.AugAssign) and type(n.op) in ops:
+        if isinstance(n, ast.AugAssign) and type(n.op) in ops and not _is_sequence_or_string(n.value):
             found.append("Aug" + type(n.op).__name__)
             return
         if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub) and not (
@@ -113,12 +117,16 @@ def arithmetic_in(span, operators):
     return found[0] if found else None
 
 
-def library_call_in(span, imports, libraries):
-    """First call whose function is rooted in a name imported from a numerical library, else None."""
+def library_call_in(span, imports, libraries, builtins=(), methods=()):
+    """First call into a numerical library (by import), a numeric built-in or an array-method name, else None."""
     libs = set(libraries)
     for n in ast.walk(span):
         if isinstance(n, ast.Call):
             f = n.func
+            if isinstance(f, ast.Name) and f.id in builtins and f.id not in imports:
+                return "builtins." + f.id
+            if isinstance(f, ast.Attribute) and f.attr in methods:
+                return "method." + f.attr
             while isinstance(f, ast.Attribute):
                 f = f.value
             if isinstance(f, ast.Name) and f.id in imports and imports[f.id].split(".")[0] in libs:
@@ -151,6 +159,17 @@ def resolve(src, node_id, source_files):
     """
     parts = node_id.split(".")[1:]
     for path in source_files:
+        mod = path[len("src/"):-3].replace("/", ".").removesuffix(".__init__").split(".")[1:]
+        tree = src.tree(path)
+        if tree is not None and parts[:len(mod)] == mod and len(parts) > len(mod):
+            hit = find_span(tree, parts[len(mod):])
+            if hit:
+                return path, hit[0], hit[1]
+    if len(parts) >= 2:
+        inherited = _inherited(src, parts)
+        if inherited:
+            return inherited
+    for path in source_files:
         tree = src.tree(path)
         if tree is None:
             continue
@@ -158,18 +177,6 @@ def resolve(src, node_id, source_files):
             hit = find_span(tree, parts[start:])
             if hit:
                 return path, hit[0], hit[1]
-    if len(parts) >= 2:
-        seen, todo = set(), [parts[-2]]
-        while todo:
-            cname = todo.pop(0)
-            if cname in seen:
-                continue
-            seen.add(cname)
-            for path, cls in class_index(src).get(cname, ()):
-                hit = find_span(cls, [parts[-1]])
-                if hit:
-                    return path, hit[0], [cls]
-                todo.extend(b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", "") for b in cls.bases)
     alias = resolve_alias(src, parts, source_files)
     if alias:
         return alias
@@ -180,6 +187,22 @@ def resolve(src, node_id, source_files):
                 tree.name = parts[-1]
                 tree.lineno, tree.end_lineno = 1, len(src.git("show", f"{src.tag}:{path}").splitlines())
                 return path, tree, []
+    return None
+
+
+def _inherited(src, parts):
+    """A method of the named class, defined on one of its bases (names are looked up across the package)."""
+    seen, todo = set(), [parts[-2]]
+    while todo:
+        cname = todo.pop(0)
+        if cname in seen:
+            continue
+        seen.add(cname)
+        for path, cls in class_index(src).get(cname, ()):
+            hit = find_span(cls, [parts[-1]])
+            if hit:
+                return path, hit[0], [cls]
+            todo.extend(b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", "") for b in cls.bases)
     return None
 
 
@@ -281,18 +304,20 @@ def classify_span(span, parents, tree, bases, rules, table=None):
 
     # formula
     f = rules["formula"]
-    if re.search(f["source_citation"], doc):
+    cited = [ln for ln in doc.splitlines() if re.search(f["source_citation"], ln)]
+    if cited and not any(re.search(f.get("source_exclude", r"(?!)"), ln) for ln in cited):
         fired["formula"] = "formula:source-citation"
     else:
-        text = name_tokens(span.name) + " | " + first.lower()
+        tag = "table" if table is not None else "standin-table"
         for row in table if table is not None else f["table"]:
+            text = name_tokens(span.name) + ("" if row.get("name_only") else " | " + first.lower())
             if re.search(row["pattern"], text, re.I):
-                fired["formula"] = f"formula:table:{row['id']}"
+                fired["formula"] = f"formula:{tag}:{row['id']}"
                 break
 
     # structure
     s = rules["structure"]
-    if arithmetic_in(span, s["operators"]) is None and library_call_in(span, imports_of(tree), s["libraries"]) is None:
+    if arithmetic_in(span, s["operators"]) is None and library_call_in(span, imports_of(tree), s["libraries"], s.get("numeric_builtins", ()), s.get("numeric_methods", ())) is None:
         fired["structure"] = "structure:no-arithmetic-no-library"
 
     for kind in rules["priority"]:
@@ -342,26 +367,41 @@ def load_model(args):
     return trust.build(graph, ledger, records, runs, pathlib.Path(args.virgil))
 
 
+def entry_for(i, graph, src, bases, rules, table=None):
+    """The output record of one node."""
+    files = graph["nodes"].get(i, {}).get("source") or []
+    hit = resolve(src, i, files)
+    if hit is None:
+        return {"kind": "procedure", "rule": "unresolved", "rules_fired": [], "borderline": False,
+                "resolved": False, "source": files}
+    path, span, parents = hit
+    alias = [p[1] for p in parents if isinstance(p, tuple)]
+    parents = [p for p in parents if not isinstance(p, tuple)]
+    kind, rule, fired = classify_span(span, parents, src.tree(path), bases, rules, table)
+    out = {"kind": kind, "rule": rule, "rules_fired": fired, "borderline": len(fired) > 1,
+           "resolved": True, "source": path, "lines": [span.lineno, span.end_lineno]}
+    if alias:
+        out["alias_of"] = alias[0]
+    if kind == "structure":
+        out["delegates_to"] = delegated_calls(span, src.tree(path))
+    return out
+
+
 def sort_nodes(model, graph, src, rules, table=None):
     bases = class_bases(src)
+    return {i: entry_for(i, graph, src, bases, rules, table) for i in select_nodes(model, rules["selection"])}
+
+
+def other_nodes(model, graph, src, rules, table=None):
+    """The same static sort for every other virgil node of the graph (kind and rule only), so a node that
+    becomes single-root at the freeze already has a kind. These are not part of the single-root count."""
+    bases = class_bases(src)
+    chosen = set(select_nodes(model, rules["selection"]))
     out = {}
-    for i in select_nodes(model, rules["selection"]):
-        files = graph["nodes"].get(i, {}).get("source") or []
-        hit = resolve(src, i, files)
-        if hit is None:
-            out[i] = {"kind": "procedure", "rule": "unresolved", "rules_fired": [], "borderline": False,
-                      "resolved": False, "source": files}
-            continue
-        path, span, parents = hit
-        alias = [p[1] for p in parents if isinstance(p, tuple)]
-        parents = [p for p in parents if not isinstance(p, tuple)]
-        kind, rule, fired = classify_span(span, parents, src.tree(path), bases, rules, table)
-        out[i] = {"kind": kind, "rule": rule, "rules_fired": fired, "borderline": len(fired) > 1,
-                  "resolved": True, "source": path, "lines": [span.lineno, span.end_lineno]}
-        if alias:
-            out[i]["alias_of"] = alias[0]
-        if kind == "structure":
-            out[i]["delegates_to"] = delegated_calls(span, src.tree(path))
+    for i in sorted(graph["nodes"]):
+        if i.startswith(rules["selection"]["id_prefix"]) and i not in chosen:
+            e = entry_for(i, graph, src, bases, rules, table)
+            out[i] = {"kind": e["kind"], "rule": e["rule"], "borderline": e["borderline"], "resolved": e["resolved"]}
     return out
 
 
@@ -385,15 +425,23 @@ def main(argv=None):
     nodes = sort_nodes(model, graph, src, rules, table)
 
     counts = collections.Counter(n["kind"] for n in nodes.values())
+    table_text = pathlib.Path(args.table).read_text() if args.table else None
+    evidence_commits = sorted({r.get("virgil") for r in model.get("runs", []) if r.get("virgil")})
     result = {
         "tag": rules["tag"],
         "rules_sha256": hashlib.sha256(rules_text.encode()).hexdigest(),
+        "formula_table": {"source": args.table or "design/node_kinds.yml (stand-in for V22's table)",
+                          "stand_in": args.table is None,
+                          "sha256": hashlib.sha256((table_text or rules_text).encode()).hexdigest()},
+        "evidence_virgil_commits": evidence_commits,
+        "evidence_matches_tag": evidence_commits == [rules["tag"]] if evidence_commits else None,
         "verdict_source": args.model or "rebuilt by scripts/trust.py from committed graph, ledger and evidence",
         "count": len(nodes),
         "counts": {k: counts.get(k, 0) for k in ("structure", "formula", "transform", "procedure")},
         "borderline": sorted(i for i, n in nodes.items() if n["borderline"]),
         "unresolved": sorted(i for i, n in nodes.items() if not n["resolved"]),
         "nodes": nodes,
+        "other_virgil_nodes": other_nodes(model, graph, src, rules, table),
     }
     pathlib.Path(args.out).write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")
     print(result["count"], result["counts"], "borderline", len(result["borderline"]), "unresolved", len(result["unresolved"]))

@@ -49,7 +49,7 @@ def test_formula_by_source_citation_and_by_table():
     cited = 'def anything(x):\n    """Whatever.\n\n    Source: Born & Wolf (1999), eq. 8.3.\n    """\n    return x * 2\n'
     assert kind_of(cited, "anything")[:2] == ("formula", "formula:source-citation")
     by_name = "def logmeanexp(x):\n    return np.log(np.mean(np.exp(x)))\n"
-    assert kind_of(by_name, "logmeanexp")[:2] == ("formula", "formula:table:logmeanexp")
+    assert kind_of(by_name, "logmeanexp")[:2] == ("formula", "formula:standin-table:logmeanexp")
     # a word that merely contains a table word does not match: 'string' is not 'ring'
     assert kind_of("def string_width(x):\n    return x + 1\n", "string_width")[0] == "procedure"
 
@@ -133,7 +133,7 @@ def test_resolution_finds_inherited_methods_and_whole_modules_and_reports_the_re
 
 def test_gauss_newton_is_not_a_gaussian_profile():
     assert kind_of("def gauss_newton_step(x):\n    return x + 1\n", "gauss_newton_step")[0] == "procedure"
-    assert kind_of("def gaussian_blob(x):\n    return x + 1\n", "gaussian_blob")[1] == "formula:table:gaussian"
+    assert kind_of("def gaussian_blob(x):\n    return x + 1\n", "gaussian_blob")[1] == "formula:standin-table:gaussian"
 
 
 def test_a_listed_base_class_is_a_transform_like_its_children():
@@ -146,3 +146,47 @@ def test_module_level_alias_resolves_to_its_target_and_delegation_is_recorded():
     assert nk.alias_target(tree, "old") == "target"
     span = nk.find_span(tree, ["wrap"])[0]
     assert nk.delegated_calls(span, tree) == ["target"]
+
+
+def test_numeric_builtins_and_array_methods_defeat_structure_but_list_concatenation_is_not_arithmetic():
+    assert kind_of("def f(a, b):\n    return min(a, b)\n", "f")[0] == "procedure"
+    assert kind_of("def g(a):\n    return a.sum()\n", "g")[0] == "procedure"
+    code = 'class Diagnosis:\n    def __str__(self):\n        lines = ["a"]\n        lines += ["b"]\n        return "\\n".join(lines)\n'
+    assert kind_of(code, "Diagnosis")[0] == "structure"
+
+
+def test_background_only_citations_do_not_make_a_formula():
+    doc = 'def f(x):\n    """Thing.\n\n    Source: Smith (2001), ideas only.\n    """\n    return x * 2\n'
+    assert kind_of(doc, "f")[0] == "procedure"
+
+
+def test_closure_phases_that_consume_visibilities_are_not_a_transform():
+    code = 'def closure_phases(v):\n    """Calculate closure phases from complex visibilities."""\n    return v * 1\n'
+    assert kind_of(code, "closure_phases")[0] == "procedure"
+
+
+def test_an_inherited_method_is_not_shadowed_by_a_top_level_def_of_the_same_name():
+    class Src(_FakeSource):
+        FILES = {"src/virgil/m.py": "class Base:\n    def grid(self, u):\n        return u\nclass Child(Base):\n    pass\ndef grid(u):\n    return 0\n"}
+
+    path, span, parents = nk.resolve(Src(), "virgil.m.Child.grid", ["src/virgil/m.py"])
+    assert [p.name for p in parents] == ["Base"]
+
+
+def test_precedence_is_the_plans_transform_then_formula_then_structure():
+    assert RULES["priority"] == ["transform", "formula", "structure", "procedure"]
+
+
+def test_committed_output_matches_the_rules_file_and_is_self_consistent():
+    import hashlib
+    import json
+
+    out = json.load(open(ROOT / "trust" / "node_kinds.json"))
+    assert out["tag"] == RULES["tag"]
+    assert out["rules_sha256"] == hashlib.sha256((ROOT / "design" / "node_kinds.yml").read_bytes()).hexdigest()
+    assert out["formula_table"]["stand_in"] is True
+    assert out["evidence_matches_tag"] is True
+    assert out["count"] == len(out["nodes"]) == sum(out["counts"].values())
+    assert out["borderline"] == sorted(i for i, n in out["nodes"].items() if n["borderline"])
+    assert out["unresolved"] == sorted(i for i, n in out["nodes"].items() if not n["resolved"])
+    assert all(n["rule"].startswith(n["kind"]) or n["rule"] == "unresolved" for n in out["nodes"].values())
