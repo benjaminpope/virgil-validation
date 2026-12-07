@@ -169,20 +169,25 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: benjaminpope/virgil
+          ref: ${{ inputs.virgil_ref }}  # empty: the default branch, as before
           path: virgil-src
           fetch-depth: 0
       - name: trust page
         if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
-          extra=$( [ -f virgil-evidence.jsonl ] && echo "--evidence virgil-evidence.jsonl" )
+          extra=""
+          if [ -f virgil-evidence.jsonl ]; then extra="--evidence virgil-evidence.jsonl"; fi
           .venv/bin/python scripts/trust.py --evidence evidence.jsonl $extra \
             --virgil virgil-src --out trust.md --json trust.json
           if [ -s collection_errors.txt ]; then
             { echo "## WARNING: test modules that could not be collected (their tests are absent from the evidence, so verdicts below may be too favourable)"; echo '```'; head -c 20000 collection_errors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
-          # GitHub rejects a step summary over 1 MiB: keep each appended file under 900 kB
-          head -c 900000 trust.md >> "$GITHUB_STEP_SUMMARY"
-          [ "$(wc -c < trust.md)" -le 900000 ] || printf "\n**trust.md truncated for the 1 MiB step-summary limit; the full file is in the artifact.**\n" >> "$GITHUB_STEP_SUMMARY"
+          # GitHub rejects a step summary over 1 MiB: drop the embedded vt-data JSON line (about 1 MiB,
+          # and cutting inside its script tag would swallow the rest), keep under 900 kB, and drop a
+          # UTF-8 character cut in half
+          grep -v 'id="vt-data"' trust.md > trust_summary.md || true
+          head -c 900000 trust_summary.md | iconv -c -f UTF-8 -t UTF-8 >> "$GITHUB_STEP_SUMMARY"
+          [ "$(wc -c < trust_summary.md)" -le 900000 ] || printf "\n**trust.md truncated for the 1 MiB step-summary limit; the full file is in the artifact.**\n" >> "$GITHUB_STEP_SUMMARY"
       - name: verdict diff against main (informational, never fails the job)
         # The Trust page's verdicts on this PR's evidence against those on the
         # newest push run on main, and the validates-marker changes in the
@@ -223,14 +228,16 @@ jobs:
           if [ -f evidence.jsonl ]; then
             .venv/bin/python scripts/evidence_table.py evidence.jsonl evidence.md \
               $( [ -f virgil-evidence.jsonl ] && echo virgil-evidence.jsonl )
-            head -c 900000 evidence.md >> "$GITHUB_STEP_SUMMARY"
+            head -c 900000 evidence.md | iconv -c -f UTF-8 -t UTF-8 >> "$GITHUB_STEP_SUMMARY"
             [ "$(wc -c < evidence.md)" -le 900000 ] || printf "\n**evidence.md truncated for the 1 MiB step-summary limit; the full file is in the artifact.**\n" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: upload evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: evidence-${{ github.event_name }}-${{ github.run_id }}
+          # a run at a named virgil_ref must not be picked up as the weekly evidence by scripts/fetch_ci_evidence.sh
+          # (it selects artefacts named evidence-*), so it gets a different prefix
+          name: ${{ (inputs.virgil_ref != '' && 'ref-evidence') || 'evidence' }}-${{ github.event_name }}-${{ github.run_id }}
           path: |
             evidence.jsonl
             virgil-evidence.jsonl
