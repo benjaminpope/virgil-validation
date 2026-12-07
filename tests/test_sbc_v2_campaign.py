@@ -51,14 +51,23 @@ def check_summary(s, freeze_sha=None):
     assert set(s["regimes"]) == set(c["regimes"]) == {"bright", "low_astrometric"}
     for regime, e in s["regimes"].items():
         assert e["n"] >= c["counts"]["min_replicates_per_regime"] and e["enough"], (regime, e["n"])
-        assert e["health"]["pass"], (regime, e["health"])
-    assert s["tests"] == 60 and not s["rejected"], s["rejected"]
+        h, hl = e["health"], c["sampler_health"]  # recomputed from the counts, not read from the stored flag
+        assert h["unhealthy"] / e["n"] <= hl["max_unhealthy_fraction"] and h["with_divergences"] / e["n"] <= hl["max_divergent_fraction"], (regime, h)
+        assert h["pass"], (regime, h)
+        reg = c["regimes"][regime]
+        assert s["task_ids"][regime] == list(range(reg["tasks"])), regime  # the registered layout, no shopping
+    expected = {f"{r}:{q}:{t}" for r in c["regimes"] for q in c["quantities"] for t in c["rank_tests"]}
+    assert s["tests"] == 60 and set(s["pvalues"]) == expected and not s["rejected"], s["rejected"]
+    pv = sorted(s["pvalues"].values())
+    assert all(isinstance(x, float) and 0.0 <= x <= 1.0 for x in pv), "a p-value is missing or not finite"
+    assert pv[0] > c["family_alpha"] / len(pv), "Holm step-down at the family alpha rejects (checked independently)"
     p = s["precision"]
+    assert set(p["tests"]) == {f"{r}:{q}:{t}" for r in c["regimes"] for q in c["quantities"] for t in ("coverage_68", "coverage_95", "mean_rank")}
     assert p["expected"] == c["precision"]["tests"] == 36 and len(p["tests"]) == 36, "the claim is all 36 tests"
     margins, alpha, L = c["precision"]["margins"], c["precision"]["alpha"], c["draws_per_replicate"]
     sd_rank = float(np.sqrt(((L + 1) ** 2 - 1) / 12.0)) / L
     for key, v in p["tests"].items():
-        regime, q, test = key.split(":")
+        regime, _q, test = key.split(":")
         n = s["regimes"][regime]["n"]
         m = margins[test]
         if test == "mean_rank":
@@ -100,13 +109,17 @@ def balanced_ranks(n, q, seed=0):
     return np.random.default_rng(seed + QUANTITIES.index(q)).permutation(r)
 
 
-def synthetic_summary(out, monkeypatch, capsys, rank_of=balanced_ranks, n=1280, seed_base=7, healthy=True, dirty=False, strip=()):
-    """Run each campaign regime as one task of ``n`` stub replicates, aggregate through the script, return the summary."""
+def synthetic_summary(out, monkeypatch, capsys, rank_of=balanced_ranks, n=1280, seed_base=7, healthy=True, dirty=False, strip=(),
+                      archive=False):
+    """Run each campaign regime as ``n / 8`` tasks of 8 stub replicates (the registered layout), aggregate through the
+    script, return the summary. ``archive`` records the run as made from a git-archive snapshot (no commits)."""
     full = sbc.campaign_spec()
     monkeypatch.setattr(sbc, "campaign_spec", lambda: {**full, "ecdf_simulations": 300})
     real = sbc.provenance
     monkeypatch.setattr(sbc, "provenance", lambda: {**real(), "vv_dirty": False})  # a developer's tree is not the run's
     monkeypatch.setattr(sbc, "virgil_dirty", lambda: dirty)
+    per = full["regimes"]["bright"]["replicates_per_task"]
+    out.mkdir(parents=True, exist_ok=True)
 
     def stub(regime):
         def f(seed, reg, override):
@@ -116,14 +129,18 @@ def synthetic_summary(out, monkeypatch, capsys, rank_of=balanced_ranks, n=1280, 
                     "divergences": 0, "fit_converged": True}
         return f
 
-    for regime in full["regimes"]:  # one real ``run`` for the head (provenance), then the stub replicates written in one go
+    for regime in full["regimes"]:  # one real ``run`` for the head (provenance), copied to every task with its stub replicates
         sbc.run(argparse.Namespace(regime=regime, task=0, replicates=1, seed_base=seed_base, warmup=0, samples=0, chains=0,
                                    out=str(out)), replicate_fn=stub(regime))
-        f = out / f"task_{regime}_0000.json"
-        r = json.loads(f.read_text())
-        r["replicates"] = [stub(regime)(seed_base + sbc.SEED_OFFSET[regime] + k, regime, None) for k in range(n)]
-        r["replicates_planned"] = n
-        f.write_text(json.dumps(r))
+        head = json.loads((out / f"task_{regime}_0000.json").read_text())
+        for task in range(-(-n // per)):
+            r = dict(head, task=task, replicates_planned=per)
+            r["replicates"] = [stub(regime)(seed_base + sbc.SEED_OFFSET[regime] + k, regime, None)
+                               for k in range(task * per, min(n, (task + 1) * per))]
+            if archive:
+                r.update(criteria_commit=None, addendum_criteria_commit=None, precision_criteria_commit=None, vv_commit=None,
+                         vv_dirty=None)
+            (out / f"task_{regime}_{task:04d}.json").write_text(json.dumps(r))
     for f in out.glob("task_*.json"):
         r = json.loads(f.read_text())
         for k in strip:
@@ -344,20 +361,74 @@ def test_the_seed_base_is_recorded_and_comes_from_the_freeze_sha(tmp_path, monke
     assert task["seed_base"] == 123456 and task["replicates"][0]["seed"] == 123456 + sbc.SEED_OFFSET["bright"]
 
 
+def _isolated_repo(tmp_path, monkeypatch, git):
+    """The three criteria files copied into a scratch directory (a git repository when ``git``), and the script pointed at it."""
+    import shutil
+    import subprocess
+
+    d = tmp_path / "repo"
+    (d / "design").mkdir(parents=True)
+    for name in ("CRITERIA_FILE", "ADDENDUM_FILE", "PRECISION_FILE"):
+        src = getattr(sbc, name)
+        shutil.copy(src, d / "design" / src.name)
+        monkeypatch.setattr(sbc, name, d / "design" / src.name)
+    monkeypatch.setattr(sbc, "ROOT", d)
+    if git:
+        run = lambda *a: subprocess.run(["git", "-C", str(d), *a], check=True, capture_output=True)  # noqa: E731
+        run("init", "-q")
+        run("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
+        run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "criteria")
+    return d
+
+
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
-def test_a_changed_addendum_is_refused_before_any_draw(tmp_path, monkeypatch):
-    """provenance() reads all three criteria files with git and raises on an uncommitted or untracked one."""
+@pytest.mark.parametrize("which", ["CRITERIA_FILE", "ADDENDUM_FILE", "PRECISION_FILE"])
+def test_an_uncommitted_edit_to_any_criteria_file_is_refused_before_any_draw(tmp_path, monkeypatch, which):
+    """provenance() reads all three criteria files with git and raises on an uncommitted edit; ``run`` calls it first."""
     from crosscheck.preregistration import CriteriaError
 
+    d = _isolated_repo(tmp_path, monkeypatch, git=True)
     assert sbc.provenance()["addendum_criteria_commit"]
-    copy = sbc.ADDENDUM_FILE.with_name("untracked_copy_of_addendum.yml")  # inside the repository, never added to it
-    copy.write_text(sbc.ADDENDUM_FILE.read_text() + "\n# edited\n")
-    try:
-        monkeypatch.setattr(sbc, "ADDENDUM_FILE", copy)
-        with pytest.raises(CriteriaError):
-            sbc.provenance()
-    finally:
-        copy.unlink()
+    f = getattr(sbc, which)
+    f.write_text(f.read_text() + "\n# edited\n")
+    with pytest.raises(CriteriaError):
+        sbc.provenance()
+    with pytest.raises(CriteriaError):
+        sbc.run(argparse.Namespace(regime="bright", task=0, replicates=1, seed_base=1, warmup=0, samples=0, chains=0,
+                                   out=str(d / "out")), replicate_fn=lambda *a: pytest.fail("a draw was made"))
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_a_git_archive_snapshot_records_digests_without_commits_and_aggregates(tmp_path, monkeypatch, capsys):
+    """V09 runs on a snapshot with no repository: no commits, the byte digests are the record, and the aggregate (in a
+    checkout) accepts them; a checkout run that lacks a commit is a provenance problem."""
+    d = _isolated_repo(tmp_path / "snap", monkeypatch, git=False)
+    p = sbc.provenance()
+    assert p["criteria_commit"] is None and p["addendum_criteria_commit"] is None and p["precision_criteria_commit"] is None
+    assert all(len(p[k]) == 64 for k in ("criteria_sha256", "addendum_criteria_sha256", "precision_criteria_sha256"))
+    monkeypatch.undo()
+    s = synthetic_summary(tmp_path / "agg", monkeypatch, capsys, n=80, archive=True)
+    assert s["provenance_ok"] and s["vv_commit"] is None and s["vv_dirty"] is False
+    s2 = synthetic_summary(tmp_path / "agg2", monkeypatch, capsys, n=80, strip=("addendum_criteria_commit",))
+    assert not s2["provenance_ok"] and s2["outcome"] == "invalid"
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_task_windows_outside_the_registered_layout_are_not_counted(tmp_path, monkeypatch, capsys):
+    """Task ``160`` (outside 0..159), a task file that plans another block size, and an unknown regime are provenance
+    problems, never an exception or a silent extra window."""
+    synthetic_summary(tmp_path, monkeypatch, capsys, n=80)
+    base = json.loads((tmp_path / "task_bright_0000.json").read_text())
+    for name, change in (("far", dict(task=160)), ("planned", dict(replicates_planned=16)), ("regime", dict(regime="nonsense"))):
+        d = tmp_path / name
+        d.mkdir()
+        for f in tmp_path.glob("task_*.json"):
+            (d / f.name).write_text(f.read_text())
+        (d / "task_bright_0000.json").write_text(json.dumps(dict(base, **change)))
+        sbc.aggregate(argparse.Namespace(dirs=[str(d)], summary=str(d / "s.json")))
+        s = json.loads((d / "s.json").read_text())
+        capsys.readouterr()
+        assert not s["provenance_ok"] and s["outcome"] == "invalid" and not s["pass"], name
 
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
@@ -384,7 +455,7 @@ def test_the_position_measurement_term_and_the_jitter_follow_the_addendum():
         assert lo <= min(flux) and max(flux) <= hi and abs(np.mean(np.log(flux)) - (np.log(lo) + np.log(hi)) / 2) < 0.1
 
 
-@pytest.mark.validates("virgil.grid_fit.likelihood_grid", roots=["statistics"], kind="regression")
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
 def test_the_start_calls_likelihood_grid_by_keyword():
     """virgil 0.4 made ``likelihood_grid(model, *, data, grid)`` keyword-only; the earlier positional call invalidated the
     only SBC v2 run. Checked on the source, so it holds whatever virgil is installed; the smoke replicate and

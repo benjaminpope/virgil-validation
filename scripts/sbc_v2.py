@@ -101,6 +101,7 @@ def campaign_spec():
         s["regimes"][name].update(counts)
     s["counts"] = {**s["counts"], "min_replicates_per_regime": q["counts"]["min_replicates_per_regime"]}
     s["precision"] = q["precision"]
+    s["must_hold"] = q["must_hold"]
     return s
 
 
@@ -592,8 +593,11 @@ def aggregate(args):
         by_regime.setdefault(r["regime"], []).extend(r["replicates"])
         if r["regime"] in s["regimes"]:  # a smoke task of the registered `low` regime shares seeds with low_astrometric
             seeds += [x["seed"] for x in r["replicates"]]
-    if prereg.require_same_commit(runs) != crit_commit:  # no override: changed criteria mean a rerun
-        raise SystemExit(f"the runs used criteria commit {prereg.require_same_commit(runs)}, this checkout has {crit_commit}: rerun")
+    # a run made from a git-archive snapshot (the cluster) has no commit (None): its byte digests are checked below; runs
+    # that name a commit must all name this checkout's
+    named = [r for r in runs if r.get("criteria_commit")]
+    if named and prereg.require_same_commit(named) != crit_commit:  # no override: changed criteria mean a rerun
+        raise SystemExit(f"the runs used criteria commit {prereg.require_same_commit(named)}, this checkout has {crit_commit}: rerun")
     if designs != {design_hash()}:
         raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
     if len(commits) != 1:
@@ -614,21 +618,30 @@ def aggregate(args):
     for r in runs:
         name = f"{r['regime']} task {r.get('task')}"
         sb = r.get("seed_base")
-        if not isinstance(sb, int) or isinstance(sb, bool):
-            problems.append(f"{name}: no integer seed_base")
-        elif [x["seed"] for x in r["replicates"]] != [sb + SEED_OFFSET[r["regime"]] + r["task"] * r["replicates_planned"] + k
-                                                      for k in range(len(r["replicates"]))]:
-            problems.append(f"{name}: seeds are not those of seed_base {sb}")
+        reg = s["regimes"].get(r["regime"])
+        if reg is None:
+            problems.append(f"{name}: regime {r['regime']} is not a campaign regime (the registered low regime is smoke only)")
+        else:  # the registered layout: tasks 0..tasks-1 of replicates_per_task each, whatever the task file says
+            task, planned = r.get("task"), r.get("replicates_planned")
+            if not isinstance(task, int) or isinstance(task, bool) or not 0 <= task < reg["tasks"]:
+                problems.append(f"{name}: task is outside 0..{reg['tasks'] - 1}")
+            if planned != reg["replicates_per_task"]:
+                problems.append(f"{name}: replicates_planned {planned} is not the registered {reg['replicates_per_task']}")
+            if not isinstance(sb, int) or isinstance(sb, bool):
+                problems.append(f"{name}: no integer seed_base")
+            elif [x["seed"] for x in r["replicates"]] != [sb + SEED_OFFSET[r["regime"]] + r["task"] * r["replicates_planned"] + k
+                                                          for k in range(len(r["replicates"]))]:
+                problems.append(f"{name}: seeds are not those of seed_base {sb}")
         if not _hex64(r.get("virgil_tree_sha256")):
             problems.append(f"{name}: no virgil tree digest")
         if not _hex64(r.get("env_hash")):
             problems.append(f"{name}: no environment hash (env_hash)")
         if r.get("virgil_dirty") is not False:
             problems.append(f"{name}: virgil_dirty is {r.get('virgil_dirty')!r}, not false")
-        if any(r.get(k) is None for k in PROVENANCE_KEYS):
+        # the byte digests are always required; the commits only of a run made in a git checkout (vv_commit named)
+        needed = PROVENANCE_KEYS if r.get("vv_commit") is not None else [k for k in PROVENANCE_KEYS if k.endswith("_sha256")]
+        if any(not r.get(k) for k in needed):
             problems.append(f"{name}: criteria commits or digests missing")
-        if r["regime"] not in s["regimes"]:
-            problems.append(f"{name}: regime {r['regime']} is not a campaign regime (the registered low regime is smoke only)")
     task_ids = {g: sorted(r["task"] for r in runs if r["regime"] == g) for g in by_regime}
     print(f"{len(files)} task files ({partial} incomplete), {len(seeds)} replicates", file=sys.stderr)
     out = analyse({g: v for g, v in by_regime.items() if g in s["regimes"]}, s)
@@ -645,7 +658,7 @@ def aggregate(args):
                "env_hash": runs[0].get("env_hash"), "seed_base": runs[0].get("seed_base"),
                # what produced the draws (None for a git-archive snapshot: unknown, checked by the readout); the
                # aggregating checkout is recorded apart, and fails closed
-               "vv_commit": runs[0].get("vv_commit"), "vv_dirty": any(r.get("vv_dirty") is not False for r in runs),
+               "vv_commit": runs[0].get("vv_commit"), "vv_dirty": any(r.get("vv_dirty") is True for r in runs),
                "aggregate_vv_commit": prov["vv_commit"], "aggregate_vv_dirty": prov["vv_dirty"] is not False,
                "provenance_ok": not problems, "provenance_problems": problems, "task_ids": task_ids,
                "design_hash": design_hash(), "criteria": s, **out}

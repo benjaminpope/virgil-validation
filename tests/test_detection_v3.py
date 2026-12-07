@@ -68,9 +68,10 @@ def violations(summary, spec, crit_commit, seed_base):
     for key in ("virgil_commit", "virgil_tree_sha256", "criteria_sha256"):
         if not summary.get(key):
             bad.append(key)
-    for key in ("env_hash", "lock_file_hash"):
-        if key not in summary:
-            bad.append(key)
+    if not (isinstance(summary.get("env_hash"), str) and len(summary["env_hash"]) == 64):
+        bad.append("env_hash")
+    if "lock_file_hash" not in summary or summary["lock_file_hash"] is not None and len(summary["lock_file_hash"]) != 64:
+        bad.append("lock_file_hash")
     c, n = spec["counts"], summary["counts"]
     cpu = n["virgil"].get("cpu", 0)
     other = max([v for d, v in n["virgil"].items() if d != "cpu"] or [0])
