@@ -149,15 +149,6 @@
   reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
-ERROR: rows of a listed class missing from the list (rule N3):
-  code_changed: tests/test_alma_optim_certify.py @@ -416,0 +417,8 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
-  code_changed: tests/test_alma_optim_certify.py @@ -421 +429 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
-  code_changed: tests/test_alma_optim_certify.py @@ -424 +432,3 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
-UNLISTED code_changed         tests/test_alma_optim_certify.py  @@ -416,0 +417,8 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(  9da1915a
-UNLISTED code_changed         tests/test_alma_optim_certify.py  @@ -421 +429 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(  e4241e76
-UNLISTED code_changed         tests/test_alma_optim_certify.py  @@ -424 +432,3 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(  e4241e76
-
-3 hunks on the protected surface: 0 free, 0 listed, 3 UNLISTED
 - commit: 9da1915a98570b950c3ed90c54e733979f1b4b00
   file: tests/test_alma_optim_certify.py
   hunk_header: "@@ -416,0 +417,8 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget("
