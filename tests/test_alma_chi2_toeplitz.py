@@ -60,7 +60,8 @@ def test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gra
     lam = va.lam_r(len(data.u))
     direct = va.build_problem(data, "R", lam=lam, npix=NPIX, use=use, mask=mask)
     toep = va.build_problem(data, "R", lam=lam, npix=NPIX, use=use, mask=mask, chi2="toeplitz")
-    assert direct.chi2_info["engine"] == "auto"  # the default request is named "auto" since vv d1d3b1b6; the term's own chi2_and_log_norm is the direct engine either way
+    # the bridge's "direct" request leaves use.term at virgil's chi2="auto" and records it so since vv d1d3b1b6; the term's own chi2_and_log_norm is the direct engine either way
+    assert direct.chi2_info == dict(engine="auto", note="use.term was left at virgil's chi2=\"auto\": the dirty-beam form where it is exact (e.g. one observation, enough points per pixel), else the direct NUFFT; fit decides, so this is not necessarily direct")
     ci = toep.chi2_info
     assert ci["engine"] == "toeplitz" and ci["precompute_s"] > 0 and ci["arrays_gb"] > 0 and ci["offsets"] == "spread" and ci["max_offset_mas"] == va.TOEPLITZ_OFFSET_BOUND_MAS
     assert toep.offset_bound_mas == va.TOEPLITZ_OFFSET_BOUND_MAS  # the prior box is the precompute's

@@ -420,7 +420,7 @@ def test_the_softmax_control_has_a_free_flux(problem):
     assert ev.evaluate(res.f)["J_minus_Jstar"] < 1.0
 
 
-@pytest.mark.parametrize("name", ["lbfgsb_newton", "adam", "fista"])
+@pytest.mark.parametrize("name", [pytest.param("lbfgsb_newton", marks=needs_newton_cg), "adam", "fista"])
 def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(name, monkeypatch, tmp_path):
     now = [0.0]
     tick, budget = 1e-3, 10.0
