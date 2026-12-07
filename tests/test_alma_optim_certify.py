@@ -884,18 +884,26 @@ def test_a_converged_iterate_with_an_unidentified_nuisance_certifies(problem):
     assert not bad["tests"]["nuisance"] and not bad["certified"]
 
 
+@pytest.mark.validates("virgil_bridge.alma_certify", roots=["mathematics"], kind="guard")
 @pytest.mark.parametrize(
     "g, H, passes",
     [
         ((0.0, 3e-4), np.diag([1e8, 1e-4]), False),  # weakly identified offset with a real gradient: true decrement 90x the threshold at w = 1e3
         ((0.0, 0.3), np.diag([1e8, 100.0]), False),  # the same physics with the offset in arcsec rather than mas
         ((0.0, 1e-6), np.diag([1e8, -5e-3]), False),  # a saddle
+        ((0.0, 0.0), np.diag([1e8, -5e-6]), False),  # a small negative diagonal, stationary
+        ((0.0, 0.0), -np.eye(2), False),  # a strict local maximum
+        ((0.0, 0.0), np.array([[0.0, 1.0], [1.0, 0.0]]), False),  # off-diagonal saddles
+        ((0.0, 0.0), np.array([[1.0, 1.0], [1.0, 0.0]]), False),
         ((0.0, 0.0), np.zeros((2, 2)), True),  # every nuisance unidentified, converged
         ((1e-6, 0.0), np.zeros((2, 2)), False),  # ... with a real gradient: not converged
         ((0.0, 1e-18), np.diag([1e8, 0.0]), True),  # a flat offset, converged
+        ((1e-18, -1e-18), 1e-8 * np.ones((2, 2)), True),  # a rotated null mode (1, -1), roundoff gradient
+        ((1e-18, -1e-18), np.array([[1e8, 1e8], [1e8, 1e8]]), True),  # rotated null mode, roundoff gradient
+        ((1e-3, -1e-3), np.array([[1e8, 1e8], [1e8, 1e8]]), False),  # rotated null mode, real gradient
     ],
 )
-def test_the_nuisance_test_is_not_loosened_by_units_saddles_or_flat_blocks(g, H, passes):
+def test_the_nuisance_test_is_not_loosened_by_saddles_flat_blocks_or_weak_directions(g, H, passes):
     class Obj:
         theta, weight = np.zeros(2), 1e3
 
@@ -903,4 +911,4 @@ def test_the_nuisance_test_is_not_loosened_by_units_saddles_or_flat_blocks(g, H,
             return np.array(g, float), np.array(H, float)
 
     D, n = ac.nuisance_decrement(Obj(), None)
-    assert n == 2 and (D < ac.decrement_threshold(Obj.weight)) == passes
+    assert n == 2 and (D < ac.decrement_threshold(Obj.weight)) == passes, D
