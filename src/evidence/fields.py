@@ -9,10 +9,14 @@ Record (per test): ``skip_reason``, ``roots_seen``, ``virgil_files``, ``seed_off
 import contextlib
 import hashlib
 import importlib.util
+import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
+import types
+import urllib.parse
 from importlib import metadata
 
 # Registered roots that are packages: the root name, and the top-level modules whose presence in
@@ -31,21 +35,22 @@ ROOT_MODULES = {
     "visr": ("vis_r", "visr"),
     "frap": ("frap",),
     "oimodeler": ("oimodeler",),
+    "basis": ("BASIS", "basis"),
     "casa": ("casatools", "casatasks"),
     "mpol": ("mpol",),
 }
 
 # Worker scripts (src/external_bridge) and the root each one exercises. Matching by name prefix is unreliable
 # (m87_casa_worker.py is casa); tests/test_evidence_fields.py checks that every *_worker.py there has an entry.
-# basis_worker.py and m87_worker.py run Lai et al.'s BASIS/RingFit on eht-imaging, so they count as ehtim.
+# basis_worker.py and m87_worker.py run in BASIS's own environment (Lai et al.), the `basis` root.
 WORKER_ROOTS = {
     "alma_worker.py": "casa",
     "casa_clean_worker.py": "casa",
     "m87_casa_worker.py": "casa",
     "candid_worker.py": "candid",
     "ehtim_worker.py": "ehtim",
-    "basis_worker.py": "ehtim",
-    "m87_worker.py": "ehtim",
+    "basis_worker.py": "basis",
+    "m87_worker.py": "basis",
     "fouriever_worker.py": "fouriever",
     "mpol_worker.py": "mpol",
     "orbitize_worker.py": "orbitize",
@@ -73,35 +78,54 @@ def tree_digest(package_dir):
     if package_dir is None:
         return None
     h = hashlib.sha256()
-    for path in sorted(p for p in package_dir.rglob("*.py") if "__pycache__" not in p.parts):
+    files = [p for p in package_dir.rglob("*.py") if p.is_file() and "__pycache__" not in p.parts]
+    for path in sorted(files, key=lambda p: p.relative_to(package_dir).as_posix()):
         data = path.read_bytes()
         h.update(path.relative_to(package_dir).as_posix().encode() + b"\0" + str(len(data)).encode() + b"\0" + data)
     return h.hexdigest()
 
 
+def _canonical(name):
+    """PEP 503 normalised distribution name."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def lock_hash():
-    """SHA-256 of the sorted ``name==version`` lines of every distribution installed in this environment:
-    what was actually installed, not what a requirements file says."""
-    lines = sorted({f"{(d.metadata['Name'] or '').lower()}=={d.version}" for d in metadata.distributions()
-                    if d.metadata["Name"]})
-    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+    """SHA-256 of the sorted lines of every distribution installed in this environment: the canonical name, the
+    version and, for a git install (PEP 610 ``direct_url.json``), the commit. What was actually installed, not what
+    a requirements file says; two commits of one version hash differently."""
+    lines = set()
+    for d in metadata.distributions():
+        name = d.metadata["Name"]
+        if not name:
+            continue
+        try:
+            info = json.loads(d.read_text("direct_url.json") or "{}")
+        except ValueError:
+            info = {}
+        commit = (info.get("vcs_info") or {}).get("commit_id") or ""
+        lines.add(f"{_canonical(name)}=={d.version}@{commit}")
+    return hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
 
 
 def vlti_sha():
-    """The virgil-vlti commit installed: the installer's record (PEP 610) or, for a local checkout, its HEAD."""
+    """The virgil-vlti commit installed: the installer's record (PEP 610) or, for a local checkout, its HEAD.
+    A checkout with uncommitted changes gives ``<sha>-dirty``."""
     try:
         info = metadata.distribution("virgil-vlti").read_text("direct_url.json")
     except metadata.PackageNotFoundError:
         return None
-    import json
-
     info = json.loads(info or "{}")
     commit = info.get("vcs_info", {}).get("commit_id")
     url = info.get("url") or ""
     if url.startswith("file://"):
+        path = urllib.parse.unquote(urllib.parse.urlparse(url).path)
         try:
-            commit = subprocess.check_output(["git", "-C", url[len("file://"):], "rev-parse", "HEAD"], text=True,
+            commit = subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True,
                                              stderr=subprocess.DEVNULL).strip()
+            if subprocess.check_output(["git", "-C", path, "status", "--porcelain", "--untracked-files=no"],
+                                       text=True, stderr=subprocess.DEVNULL).strip():
+                commit += "-dirty"
         except (OSError, subprocess.CalledProcessError):
             commit = None
     return commit
@@ -117,11 +141,9 @@ def header_fields(deselected):
 
 
 def seed_offset():
-    """The seed offset of this run (``VV_SEED_OFFSET``, an integer; 0 when unset)."""
-    try:
-        return int(os.environ.get("VV_SEED_OFFSET", "0"))
-    except ValueError:
-        return 0
+    """The seed offset of this run (``VV_SEED_OFFSET``, an integer; 0 when unset or empty, ValueError when it is not an integer)."""
+    raw = os.environ.get("VV_SEED_OFFSET")
+    return int(raw) if raw else 0  # an unset or empty variable is 0; anything else must be an integer
 
 
 def shard():
@@ -130,33 +152,31 @@ def shard():
 
 
 def _worker_name(args):
-    """Basename of the first ``.py`` argument of a command (the worker script), or None for a plain command."""
+    """Basename of the first ``*_worker.py`` argument of a command (a worker script), or None for any other command."""
     if isinstance(args, (str, bytes, os.PathLike)):
         args = str(os.fsdecode(args)).split()
     for a in args or ():
         a = os.fsdecode(a) if isinstance(a, (bytes, os.PathLike)) else str(a)
-        if a.endswith(".py"):
+        if a.endswith("_worker.py"):
             return os.path.basename(a)
     return None
 
 
 @contextlib.contextmanager
 def watch_workers(started):
-    """Add the basename of every worker script started through ``subprocess.run`` or ``subprocess.Popen``
-    to the set ``started`` while the block runs."""
+    """Add the basename of every worker script started through ``subprocess.run`` or ``subprocess.Popen`` to the
+    set ``started`` while the block runs. A worker counts once it has started; a launch that raises (no such
+    interpreter, no such file) is not credited. Its exit status is not read: a worker that ran and failed ran."""
     real_run, real_init = subprocess.run, subprocess.Popen.__init__
 
     def run(args, *a, **kw):
-        name = _worker_name(args)
-        if name:
-            started.add(name)
-        return real_run(args, *a, **kw)
+        return real_run(args, *a, **kw)  # starts a Popen, which records the worker
 
     def init(self, args, *a, **kw):
+        real_init(self, args, *a, **kw)
         name = _worker_name(args)
         if name:
             started.add(name)
-        return real_init(self, args, *a, **kw)
 
     subprocess.run, subprocess.Popen.__init__ = run, init
     try:
@@ -178,13 +198,23 @@ def _root_modules_in(names):
     return {root for root, mods in ROOT_MODULES.items() if any(m in names for m in mods)}
 
 
-def roots_seen(started, before):
-    """Registered root packages whose module first appeared in ``sys.modules`` during this test, plus the worker
-    scripts started. A module an earlier test (or conftest) imported is not seen here: it is in ``roots_preloaded``.
-    A module virgil itself imports during the test still counts (casatools as virgil's optional extra); the
-    record cannot tell that from the test's own import."""
+def _roots_bound_in(namespace):
+    """Roots whose package a module of ``namespace`` (a test module's globals) is bound to: ``pm = importorskip(...)``,
+    ``import dLux as dl``. This attributes a package imported at collection time to the tests of the file that
+    imports it."""
+    tops = {getattr(v, "__name__", "").split(".")[0] for v in list(namespace.values()) if isinstance(v, types.ModuleType)}
+    return {root for root, mods in ROOT_MODULES.items() if tops & set(mods)}
+
+
+def roots_seen(started, before, namespace=None):
+    """Registered root packages the test used: a module first loaded in ``sys.modules`` during this test, or bound
+    in the test module's namespace, plus the worker scripts started. A module an earlier test or conftest imported
+    and this module does not bind is only in ``roots_preloaded``. A module virgil itself imports during the test
+    (casatools as virgil's optional extra) still counts: the record cannot tell it from the test's own import.
+    Workers started in a module-scoped fixture are credited to the test that built it, not to the later ones."""
     new = _root_modules_in(sys.modules) - _root_modules_in(before)
-    return sorted(new | set(started))
+    bound = _roots_bound_in(namespace or {}) & _root_modules_in(sys.modules)
+    return sorted(new | bound | set(started))
 
 
 def roots_preloaded(before):

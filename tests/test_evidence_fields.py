@@ -152,8 +152,8 @@ def test_skip_reason_is_recorded_for_setup_call_and_collection_skips(inner, pyte
 def test_header_carries_digests_and_the_deselected_count(inner):
     header = inner[0]
     assert header["deselected"] == 1 == header["invocation"]["deselected"]
-    assert len(header["lock_hash"]) == 64
-    assert {"virgil_tree_digest", "vlti_sha"} <= set(header)
+    assert header["lock_hash"] == fields.lock_hash()
+    assert header["virgil_tree_digest"] == fields.tree_digest(fields.virgil_package_dir())
     assert {"seed_offset", "shard", "virgil_files"} <= set(inner[1]["test_loads_frank"])
 
 
@@ -183,6 +183,101 @@ def test_tree_digest_follows_content_and_paths_not_timestamps(tmp_path):
 
 
 @GUARD
+def test_lock_hash_and_vlti_sha_follow_what_is_installed(tmp_path, monkeypatch):
+    import subprocess
+    from importlib import metadata
+
+    lines = []
+    for d in metadata.distributions():
+        if d.metadata["Name"]:
+            info = json.loads(d.read_text("direct_url.json") or "{}")
+            name = d.metadata["Name"].lower().replace("_", "-").replace(".", "-")
+            lines.append(f"{name}=={d.version}@{(info.get('vcs_info') or {}).get('commit_id') or ''}")
+    assert fields.lock_hash() == hashlib.sha256("\n".join(sorted(set(lines))).encode()).hexdigest()
+
+    repo = tmp_path / "a b"  # a space, percent-encoded in the URL
+    repo.mkdir()
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    git("init", "-q")
+    (repo / "f.txt").write_text("x")
+    git("add", "f.txt")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "m")
+    head = git("rev-parse", "HEAD")
+
+    class Dist:
+        def read_text(self, name):
+            return json.dumps({"url": "file://" + str(repo).replace(" ", "%20")})
+
+    monkeypatch.setattr(metadata, "distribution", lambda name: Dist())
+    assert fields.vlti_sha() == head
+    (repo / "f.txt").write_text("edited")
+    assert fields.vlti_sha() == head + "-dirty"
+
+    class Pep610(Dist):
+        def read_text(self, name):
+            return json.dumps({"url": "https://example/x.git", "vcs_info": {"commit_id": "abc"}})
+
+    monkeypatch.setattr(metadata, "distribution", lambda name: Pep610())
+    assert fields.vlti_sha() == "abc"
+
+
+@GUARD
+def test_roots_cover_the_other_peoples_code_roots_and_every_worker_maps_to_one():
+    import yaml
+
+    roots = yaml.safe_load((pathlib.Path(__file__).resolve().parents[1] / "trust" / "roots.yml").read_text())["roots"]
+    theirs = {r["id"] for r in roots if r["class"] == "other-peoples-code"}
+    assert theirs == set(fields.ROOT_MODULES) | {"pmoired", "candid"} - set()  # every one is seen or unseen-able
+    assert fields.WORKER_ROOTS["basis_worker.py"] == "basis"
+
+
+@GUARD
+def test_a_worker_is_credited_once_started_and_not_when_the_launch_raises(tmp_path):
+    import subprocess
+    import sys
+
+    ok, bad = tmp_path / "ok_worker.py", tmp_path / "bad_worker.py"
+    ok.write_text("")
+    bad.write_text("raise SystemExit(3)")
+    started = set()
+    with fields.watch_workers(started):
+        subprocess.run([sys.executable, str(ok)], check=True)
+        subprocess.run([sys.executable, str(bad)])
+        subprocess.run([sys.executable, "-c", "pass", "detection_campaign.py"])  # not a worker
+        with pytest.raises(OSError):
+            subprocess.run(["/no/such/interpreter", str(tmp_path / "gone_worker.py")])
+    assert started == {"ok_worker.py", "bad_worker.py"}  # a failed worker ran; a launch that raised did not
+
+
+@GUARD
+def test_a_module_bound_in_the_test_modules_namespace_counts_as_seen():
+    import types
+
+    before = frozenset({"frank"})
+    frank = types.ModuleType("frank")
+    sys_modules_has = "frank" in sys.modules
+    sys.modules.setdefault("frank", frank)
+    try:
+        assert fields.roots_seen(set(), before, {"fr": frank}) == ["frank"]
+        assert fields.roots_seen(set(), before, {}) == []
+        assert fields.roots_preloaded(before) == ["frank"]
+    finally:
+        if not sys_modules_has:
+            del sys.modules["frank"]
+
+
+@GUARD
+def test_tree_digest_orders_paths_as_git_does(tmp_path):
+    for rel in ("foo/bar.py", "foo-bar.py", "foo.py"):
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text(rel)
+    expected = hashlib.sha256()
+    for rel in ("foo-bar.py", "foo.py", "foo/bar.py"):  # ASCII order of the strings, as git ls-tree
+        expected.update(rel.encode() + b"\0" + str(len(rel)).encode() + b"\0" + rel.encode())
+    assert fields.tree_digest(tmp_path) == expected.hexdigest()
+
+
+@GUARD
 def test_seed_offset_and_shard_come_from_the_environment(monkeypatch):
     monkeypatch.delenv("VV_SEED_OFFSET", raising=False)
     monkeypatch.delenv("VV_SHARD", raising=False)
@@ -190,8 +285,11 @@ def test_seed_offset_and_shard_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("VV_SEED_OFFSET", "7")
     monkeypatch.setenv("VV_SHARD", "2/8")
     assert fields.seed_offset() == 7 and fields.shard() == "2/8"
-    monkeypatch.setenv("VV_SEED_OFFSET", "x")
+    monkeypatch.setenv("VV_SEED_OFFSET", "")
     assert fields.seed_offset() == 0
+    monkeypatch.setenv("VV_SEED_OFFSET", "x")
+    with pytest.raises(ValueError):
+        fields.seed_offset()
 
 
 @GUARD
@@ -245,10 +343,11 @@ def test_a_listed_test_skipping_for_another_reason_fails(tmp_path):
 
 
 @GUARD
-def test_a_record_with_no_recorded_reason_is_covered_by_its_id(tmp_path):
+def test_a_record_with_no_recorded_reason_is_covered_by_nothing(tmp_path):
     allow = _list(tmp_path, ROW)
     ev = _evidence(tmp_path, {k: v for k, v in _skip("tests/test_a.py::test_one").items() if k != "skip_reason"})
-    assert check_skips.main([str(ev), "--allowlist", str(allow)]) == 0
+    assert check_skips.main([str(ev), "--allowlist", str(allow)]) == 1
+    assert check_skips.main([str(_evidence(tmp_path, _skip("tests/test_a.py::test_one", ""))), "--allowlist", str(allow)]) == 1
 
 
 @GUARD
@@ -262,7 +361,9 @@ def test_passing_tests_need_no_row_and_stale_rows_never_fail(tmp_path, capsys):
 @GUARD
 def test_malformed_rows_and_truncated_evidence_are_errors(tmp_path):
     for bad in ({**ROW, "category": "flaky"}, {**ROW, "test": "tests/*.py::test_*"}, {**ROW, "reason": ""},
-                {k: v for k, v in ROW.items() if k != "category"}):
+                {k: v for k, v in ROW.items() if k != "category"}, {k: v for k, v in ROW.items() if k != "message"},
+                {**ROW, "test": "tests/test_a.py::test_one[0]*"}, {**ROW, "test": "tests/test_a.py::test_["},
+                {**ROW, "test": "tests/test_a.py::test"}):
         with pytest.raises(ValueError):
             check_skips.load_allowlist(_list(tmp_path, bad))
     empty = tmp_path / "empty.jsonl"
@@ -270,6 +371,7 @@ def test_malformed_rows_and_truncated_evidence_are_errors(tmp_path):
     with pytest.raises(ValueError):
         check_skips.read_evidence(empty)
     check_skips.load_allowlist(_list(tmp_path, {**ROW, "test": "tests/test_a.py::test_one[*]"}))  # * in ids is fine
+    check_skips.load_allowlist(_list(tmp_path, {**ROW, "test": "tests/test_a.py::TestSuite::test_case"}))  # a class
 
 
 @GUARD
@@ -280,11 +382,16 @@ def test_nodes_whose_only_check_of_a_root_was_skipped_are_listed(tmp_path, capsy
         _skip("tests/test_a.py::test_one", "main-only", objects=["virgil.a"], roots=["casa", "mathematics"]),
         _skip("tests/test_c.py::test_c", outcome="passed", objects=["virgil.a"], roots=["mathematics"]),
         _skip("tests/test_d.py::test_d", "x", kind="control", objects=["virgil.b"], roots=["casa"]),
+        _skip("tests/test_e.py::test_e", "x", kind="reference", objects=["virgil.c"], roots=["literature", "self-consistency"]),
+        _skip("tests/test_f.py::test_f", "x", objects=["virgil.d"], roots=["frap"]),
+        _skip("tests/test_g.py::test_g", outcome="failed", objects=["virgil.d"], roots=["frank"]),
     )
     check_skips.main([str(ev), "--allowlist", str(allow)])
     out = capsys.readouterr().out
     assert "ONLY SKIPPED virgil.a: casa" in out and "mathematics" not in out.split("ONLY SKIPPED virgil.a:")[1].split("\n")[0]
     assert "virgil.b" not in out  # a control is not a check of the node
+    assert "ONLY SKIPPED virgil.c: literature" in out and "virgil.c: literature, self" not in out  # reference counts
+    assert "ONLY SKIPPED virgil.d: frank" in out  # frap is frank; a failed sibling does not hide it
 
 
 @GUARD
