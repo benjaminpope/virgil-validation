@@ -170,6 +170,9 @@ def resolve(src, node_id, source_files):
                 if hit:
                     return path, hit[0], [cls]
                 todo.extend(b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", "") for b in cls.bases)
+    alias = resolve_alias(src, parts, source_files)
+    if alias:
+        return alias
     for path in source_files:
         if path[len("src/"):-3].replace("/", ".") == node_id:
             tree = src.tree(path)
@@ -177,6 +180,32 @@ def resolve(src, node_id, source_files):
                 tree.name = parts[-1]
                 tree.lineno, tree.end_lineno = 1, len(src.git("show", f"{src.tag}:{path}").splitlines())
                 return path, tree, []
+    return None
+
+
+def alias_target(tree, name):
+    """The name that module-level ``name = <Name>`` or ``name = f("name", <Name>)`` points at, else None."""
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in n.targets):
+            v = n.value
+            if isinstance(v, ast.Name):
+                return v.id
+            if isinstance(v, ast.Call):
+                names = [a.id for a in v.args if isinstance(a, ast.Name)]
+                if names:
+                    return names[-1]
+    return None
+
+
+def resolve_alias(src, parts, source_files):
+    """Resolve a module-level alias to the span of its target (same file); the result carries alias_of."""
+    for path in source_files:
+        tree = src.tree(path)
+        target = alias_target(tree, parts[-1]) if tree is not None else None
+        if target:
+            hit = find_span(tree, [target])
+            if hit:
+                return path, hit[0], hit[1] + [("alias", target)]
     return None
 
 
@@ -229,9 +258,13 @@ def classify_span(span, parents, tree, bases, rules, table=None):
     targets = set(t["base_classes"])
     hit = None
     if isinstance(span, ast.ClassDef):
-        hit = descends_from(span.name, targets, bases)
-        if hit:
-            fired["transform"] = f"transform:subclass-of:{hit}"
+        if span.name in targets:
+            hit = span.name
+            fired["transform"] = f"transform:is-base-class:{hit}"
+        else:
+            hit = descends_from(span.name, targets, bases)
+            if hit:
+                fired["transform"] = f"transform:subclass-of:{hit}"
     if hit is None:
         for p in parents:
             if isinstance(p, ast.ClassDef):
@@ -270,6 +303,23 @@ def classify_span(span, parents, tree, bases, rules, table=None):
     raise AssertionError("priority list must end in procedure")
 
 
+def delegated_calls(span, tree):
+    """Names a structure node calls that are virgil's own: module-level defs of the file, relative imports,
+    and ``self.<method>``. Informational: the structure rule is about the node's own span, and a node that
+    delegates here may still hide arithmetic in the callee (a downstream user must not treat it as inert)."""
+    local = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    local |= {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level for a in n.names}
+    out = set()
+    for n in ast.walk(span):
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name) and f.id in local and f.id != getattr(span, "name", None):
+                out.add(f.id)
+            elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "self":
+                out.add("self." + f.attr)
+    return sorted(out)
+
+
 # -------------------------------------------------------------------------------------------- selection
 def select_nodes(model, sel):
     """Ids of the nodes the rules select, sorted."""
@@ -303,9 +353,15 @@ def sort_nodes(model, graph, src, rules, table=None):
                       "resolved": False, "source": files}
             continue
         path, span, parents = hit
+        alias = [p[1] for p in parents if isinstance(p, tuple)]
+        parents = [p for p in parents if not isinstance(p, tuple)]
         kind, rule, fired = classify_span(span, parents, src.tree(path), bases, rules, table)
         out[i] = {"kind": kind, "rule": rule, "rules_fired": fired, "borderline": len(fired) > 1,
                   "resolved": True, "source": path, "lines": [span.lineno, span.end_lineno]}
+        if alias:
+            out[i]["alias_of"] = alias[0]
+        if kind == "structure":
+            out[i]["delegates_to"] = delegated_calls(span, src.tree(path))
     return out
 
 

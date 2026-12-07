@@ -2,9 +2,10 @@
  "borderline": [
   "virgil.crossval.cross_validate",
   "virgil.epochs.PrimaryDiameter",
-  "virgil.fitting.GaussNewtonMass",
   "virgil.grid_fit.Gaussian",
   "virgil.imaging.Beam",
+  "virgil.inference.fisher",
+  "virgil.inference.laplace_covariance",
   "virgil.inference.objective_laplace_covariance",
   "virgil.inference.observed_information",
   "virgil.likelihood.joint_loglike",
@@ -24,10 +25,10 @@
  ],
  "count": 222,
  "counts": {
-  "formula": 42,
-  "procedure": 117,
-  "structure": 40,
-  "transform": 23
+  "formula": 43,
+  "procedure": 114,
+  "structure": 41,
+  "transform": 24
  },
  "nodes": {
   "virgil._elr": {
@@ -56,6 +57,7 @@
   },
   "virgil.aliases.AliasBand": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     166,
@@ -118,6 +120,7 @@
   },
   "virgil.amigo.is_mixed_disco_record": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     29,
@@ -168,6 +171,7 @@
   },
   "virgil.angles.is_angle_vector": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     25,
@@ -194,6 +198,7 @@
   },
   "virgil.angles.vector_site": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     20,
@@ -208,6 +213,7 @@
   },
   "virgil.arcs.CycleCounts": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     113,
@@ -222,6 +228,7 @@
   },
   "virgil.arcs.NightMotion": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     84,
@@ -324,6 +331,10 @@
   },
   "virgil.crossval.aggregate_files": {
    "borderline": false,
+   "delegates_to": [
+    "aggregate",
+    "load_records"
+   ],
    "kind": "structure",
    "lines": [
     325,
@@ -381,6 +392,7 @@
   },
   "virgil.crossval.load_records": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     315,
@@ -395,6 +407,7 @@
   },
   "virgil.crossval.save_record": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     309,
@@ -435,6 +448,7 @@
   },
   "virgil.ensemble.Draw": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     188,
@@ -461,6 +475,7 @@
   },
   "virgil.ensemble.Group": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     222,
@@ -511,6 +526,7 @@
   },
   "virgil.epochs.EpochPeaks": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     1335,
@@ -549,6 +565,7 @@
   },
   "virgil.epochs.NightFlag": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     1372,
@@ -652,6 +669,13 @@
   },
   "virgil.epochs.rank_orbits": {
    "borderline": false,
+   "delegates_to": [
+    "_check_scales",
+    "_loglikes",
+    "_orbit_list",
+    "_ranked",
+    "_stack"
+   ],
    "kind": "structure",
    "lines": [
     1203,
@@ -728,6 +752,7 @@
   },
   "virgil.fitting.FitResult": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     683,
@@ -741,32 +766,30 @@
    "source": "src/virgil/fitting.py"
   },
   "virgil.fitting.GaussNewtonMass": {
-   "borderline": true,
-   "kind": "formula",
+   "borderline": false,
+   "delegates_to": [],
+   "kind": "structure",
    "lines": [
     97,
     108
    ],
    "resolved": true,
-   "rule": "formula:table:gaussian",
+   "rule": "structure:no-arithmetic-no-library",
    "rules_fired": [
-    "formula",
     "structure"
    ],
    "source": "src/virgil/fitting.py"
   },
   "virgil.fitting.gauss_newton_mass": {
    "borderline": false,
-   "kind": "formula",
+   "kind": "procedure",
    "lines": [
     1325,
     1416
    ],
    "resolved": true,
-   "rule": "formula:table:gaussian",
-   "rules_fired": [
-    "formula"
-   ],
+   "rule": "procedure:default",
+   "rules_fired": [],
    "source": "src/virgil/fitting.py"
   },
   "virgil.gains.GainModes": {
@@ -810,6 +833,7 @@
   },
   "virgil.grid_fit.LinearFluxGrid": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     434,
@@ -824,6 +848,7 @@
   },
   "virgil.grid_fit.LogUniform": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     352,
@@ -876,6 +901,13 @@
   },
   "virgil.grid_fit.optimized_flux_grid": {
    "borderline": false,
+   "delegates_to": [
+    "_optimize_flux_grid",
+    "batch_size_or_default",
+    "old_order",
+    "resolve_grid_keys",
+    "warn_unconverged"
+   ],
    "kind": "structure",
    "lines": [
     306,
@@ -890,6 +922,13 @@
   },
   "virgil.grid_fit.optimized_likelihood_grid": {
    "borderline": false,
+   "delegates_to": [
+    "_optimize_flux_grid",
+    "batch_size_or_default",
+    "old_order",
+    "resolve_grid_keys",
+    "warn_unconverged"
+   ],
    "kind": "structure",
    "lines": [
     272,
@@ -952,6 +991,7 @@
   },
   "virgil.harmonics.to_image_harmonics": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     398,
@@ -1143,6 +1183,9 @@
   },
   "virgil.imaging.envelope_fwhm": {
    "borderline": false,
+   "delegates_to": [
+    "_envelope_fit"
+   ],
    "kind": "structure",
    "lines": [
     965,
@@ -1157,6 +1200,10 @@
   },
   "virgil.imaging.field_of_view": {
    "borderline": false,
+   "delegates_to": [
+    "fringe_scales",
+    "smearing_scale"
+   ],
    "kind": "structure",
    "lines": [
     651,
@@ -1294,14 +1341,20 @@
    "source": "src/virgil/inference.py"
   },
   "virgil.inference.fisher": {
-   "borderline": false,
-   "kind": "procedure",
-   "resolved": false,
-   "rule": "unresolved",
-   "rules_fired": [],
-   "source": [
-    "src/virgil/inference.py"
-   ]
+   "alias_of": "observed_information",
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    438,
+    480
+   ],
+   "resolved": true,
+   "rule": "formula:table:hessian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/inference.py"
   },
   "virgil.inference.fisher_projection": {
    "borderline": false,
@@ -1316,14 +1369,19 @@
    "source": "src/virgil/inference.py"
   },
   "virgil.inference.gaussian_fisher": {
+   "alias_of": "expected_fisher",
    "borderline": false,
-   "kind": "procedure",
-   "resolved": false,
-   "rule": "unresolved",
-   "rules_fired": [],
-   "source": [
-    "src/virgil/inference.py"
-   ]
+   "kind": "formula",
+   "lines": [
+    160,
+    205
+   ],
+   "resolved": true,
+   "rule": "formula:table:gaussian",
+   "rules_fired": [
+    "formula"
+   ],
+   "source": "src/virgil/inference.py"
   },
   "virgil.inference.hessian_matrix": {
    "borderline": false,
@@ -1340,14 +1398,20 @@
    "source": "src/virgil/inference.py"
   },
   "virgil.inference.laplace_covariance": {
-   "borderline": false,
-   "kind": "procedure",
-   "resolved": false,
-   "rule": "unresolved",
-   "rules_fired": [],
-   "source": [
-    "src/virgil/inference.py"
-   ]
+   "alias_of": "objective_laplace_covariance",
+   "borderline": true,
+   "kind": "formula",
+   "lines": [
+    146,
+    157
+   ],
+   "resolved": true,
+   "rule": "formula:table:hessian",
+   "rules_fired": [
+    "formula",
+    "structure"
+   ],
+   "source": "src/virgil/inference.py"
   },
   "virgil.inference.laplace_parameter_uncertainty": {
    "borderline": false,
@@ -1405,6 +1469,7 @@
   },
   "virgil.likelihood.build_model": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     661,
@@ -1469,6 +1534,7 @@
   },
   "virgil.likelihood.is_tied": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     336,
@@ -1549,6 +1615,7 @@
   },
   "virgil.likelihood.noise_for": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     416,
@@ -1755,6 +1822,7 @@
   },
   "virgil.mode_search.Mode": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     68,
@@ -1827,7 +1895,7 @@
     450
    ],
    "resolved": true,
-   "rule": "transform:subclass-of:SourceModel",
+   "rule": "transform:is-base-class:Component",
    "rules_fired": [
     "transform"
    ],
@@ -2087,14 +2155,16 @@
   },
   "virgil.models.SourceModel": {
    "borderline": false,
-   "kind": "procedure",
+   "kind": "transform",
    "lines": [
     214,
     385
    ],
    "resolved": true,
-   "rule": "procedure:default",
-   "rules_fired": [],
+   "rule": "transform:is-base-class:SourceModel",
+   "rules_fired": [
+    "transform"
+   ],
    "source": "src/virgil/models.py"
   },
   "virgil.models.ThinRing": {
@@ -2277,6 +2347,9 @@
   },
   "virgil.night_summaries.night_summaries": {
    "borderline": false,
+   "delegates_to": [
+    "_summarize"
+   ],
    "kind": "structure",
    "lines": [
     378,
@@ -2377,6 +2450,7 @@
   },
   "virgil.orbit_cells.Cell": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     289,
@@ -2391,6 +2465,7 @@
   },
   "virgil.orbit_cells.CellFit": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     1767,
@@ -2405,6 +2480,7 @@
   },
   "virgil.orbit_cells.CellsResult": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     2170,
@@ -2431,6 +2507,7 @@
   },
   "virgil.orbit_cells.PeriodDomain": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     146,
@@ -2557,6 +2634,9 @@
   },
   "virgil.orbit_search.OrbitScores": {
    "borderline": false,
+   "delegates_to": [
+    "rank_scores"
+   ],
    "kind": "structure",
    "lines": [
     118,
@@ -2571,6 +2651,7 @@
   },
   "virgil.orbit_search.SharedFlux": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     74,
@@ -2645,6 +2726,9 @@
   },
   "virgil.orbits.position_angle_prior": {
    "borderline": false,
+   "delegates_to": [
+    "_PositionAnglePrior"
+   ],
    "kind": "structure",
    "lines": [
     1841,
@@ -2683,6 +2767,9 @@
   },
   "virgil.radio.ComplexVisData.dirty_beam": {
    "borderline": false,
+   "delegates_to": [
+    "self._dirty"
+   ],
    "kind": "structure",
    "lines": [
     841,
@@ -2697,6 +2784,10 @@
   },
   "virgil.radio.ComplexVisData.dirty_image": {
    "borderline": false,
+   "delegates_to": [
+    "self._dirty",
+    "self.sigma_hat"
+   ],
    "kind": "structure",
    "lines": [
     877,
@@ -2853,6 +2944,7 @@
   },
   "virgil.spectra.flux_at": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     674,
@@ -2867,6 +2959,7 @@
   },
   "virgil.spectra.reference_flux": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     681,
@@ -2881,6 +2974,9 @@
   },
   "virgil.tempering.ChannelFactors": {
    "borderline": false,
+   "delegates_to": [
+    "block_dof"
+   ],
    "kind": "structure",
    "lines": [
     50,
@@ -2907,6 +3003,7 @@
   },
   "virgil.tempering.out_of_range": {
    "borderline": false,
+   "delegates_to": [],
    "kind": "structure",
    "lines": [
     261,
@@ -2920,12 +3017,8 @@
    "source": "src/virgil/tempering.py"
   }
  },
- "rules_sha256": "b08a3ffc73832cc87d726fd1f947d941c231461f5ddffbdcb852c7893e16679d",
+ "rules_sha256": "8b83d37c6f5b4b18b91633bbe36d121604ae39f927097f77fd59d5485b2a3d1f",
  "tag": "1ef68e715b90675cc8018523470a8a81d8d89115",
- "unresolved": [
-  "virgil.inference.fisher",
-  "virgil.inference.gaussian_fisher",
-  "virgil.inference.laplace_covariance"
- ],
+ "unresolved": [],
  "verdict_source": "rebuilt by scripts/trust.py from committed graph, ledger and evidence"
 }

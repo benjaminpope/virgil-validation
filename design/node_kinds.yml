@@ -50,7 +50,7 @@ formula:
     - {id: ring,          pattern: '\b(ring|mring)\b',              target: "eht-imaging ring, thick_ring, mring"}
     - {id: black-body,    pattern: 'black\s*body|\bplanck\b',       target: "astropy.modeling.models.BlackBody"}
     - {id: lorentz,       pattern: '\blorentz',                     target: "astropy.modeling.models.Lorentz1D"}
-    - {id: gaussian,      pattern: '\bgauss(ian)?\b',               target: "astropy.modeling.models.Gaussian1D/2D"}
+    - {id: gaussian,      pattern: '\bgaussian\b',               target: "astropy.modeling.models.Gaussian1D/2D"}
     - {id: logmeanexp,    pattern: 'log\s*mean\s*exp|logsumexp',    target: "scipy.special.logsumexp"}
     - {id: fold,          pattern: '\bfold\b',                      target: "sklearn.model_selection.KFold"}
     - {id: ncc,           pattern: '\bncc\b|normali[sz]ed cross.correlation', target: "skimage.feature.match_template"}
@@ -60,7 +60,7 @@ formula:
 
 # --- Rule `transform` -------------------------------------------------------------------------------------
 # Fires when either:
-#  (a) the node is a class that subclasses (directly or through other virgil classes) one of `base_classes`,
+#  (a) the node is a class that is, or subclasses (directly or through other virgil classes), one of `base_classes`,
 #      or a method defined in such a class; or
 #  (b) the node is a module-level function whose name matches `function_name` or whose docstring's first
 #      line matches `function_doc` (it returns complex visibilities of a brightness distribution).
@@ -80,8 +80,12 @@ procedure: {}
 # Resolution beyond a def named in the source files: a method not defined on its class is looked up on the
 # class's bases; an id that is the module of one of the node's source files is the whole file. (Added
 # with the script, after the first run showed 6 unresolved; the rules above did not change.)
+# A module-level alias (`fisher = deprecated_name("fisher", observed_information)`) resolves to its target's
+# span and the output carries `alias_of`. A `structure` node also lists `delegates_to`: the virgil functions
+# and `self.` methods its span calls, because the structure rule looks at the span alone and a delegating node
+# may hide arithmetic in the callee.
 # kind: the first of these whose rule fired. `borderline: true` when two of structure, formula and transform
 # fired; `rules_fired` lists them all. A node whose span cannot be found in the source files its graph entry
-# names is not dropped: it is `procedure`, rule `unresolved`, `borderline: false`, and `resolved: false`,
+# names (no def, class, alias or module of that name) is not dropped: it is `procedure`, rule `unresolved`, `borderline: false`, and `resolved: false`,
 # and the PR lists these.
 priority: [transform, formula, structure, procedure]

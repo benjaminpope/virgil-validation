@@ -129,3 +129,20 @@ def test_resolution_finds_inherited_methods_and_whole_modules_and_reports_the_re
     path, span, _ = nk.resolve(src, "virgil._mod", ["src/virgil/_mod.py"])
     assert isinstance(span, ast.Module) and span.end_lineno == 2
     assert nk.resolve(src, "virgil.m.vanished", ["src/virgil/m.py"]) is None
+
+
+def test_gauss_newton_is_not_a_gaussian_profile():
+    assert kind_of("def gauss_newton_step(x):\n    return x + 1\n", "gauss_newton_step")[0] == "procedure"
+    assert kind_of("def gaussian_blob(x):\n    return x + 1\n", "gaussian_blob")[1] == "formula:table:gaussian"
+
+
+def test_a_listed_base_class_is_a_transform_like_its_children():
+    assert kind_of("class Component:\n    def f(self):\n        return 1\n", "Component")[:2] == ("transform", "transform:is-base-class:Component")
+
+
+def test_module_level_alias_resolves_to_its_target_and_delegation_is_recorded():
+    tree = ast.parse("def target(x):\n    return x * 2\nold = deprecated_name('old', target)\n"
+                     "def wrap(x):\n    return target(x)\n")
+    assert nk.alias_target(tree, "old") == "target"
+    span = nk.find_span(tree, ["wrap"])[0]
+    assert nk.delegated_calls(span, tree) == ["target"]
