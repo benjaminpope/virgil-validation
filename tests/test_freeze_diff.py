@@ -455,15 +455,18 @@ def test_a_reader_named_by_handle_or_with_no_commit_to_check_against_is_an_error
     assert fd.check(rows, [_row(rows[0])], str(tmp_path), None, None)[2]  # nobody to compare with: undeterminable
 
 
-def _merge_branch(root, name, files, msgs=("add",)):
-    """A feature branch that writes ``files`` (path -> text) one commit per entry of ``msgs`` cycle, merged --no-ff into main
-    after main has moved, so main's first-parent history holds only the merge."""
+def _merge_branch(root, name, files, edits=None):
+    """A feature branch that writes ``files`` (path -> text), one commit per file, then one commit per ``edits`` entry
+    (path -> new text) to files it created, merged --no-ff into main after main has moved, so main's first-parent
+    history holds only the merge."""
     _git(root, "checkout", "-q", "-b", name)
-    items = list(files.items())
-    for i, (rel, text) in enumerate(items):
+    for i, (rel, text) in enumerate(files.items()):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(text)
         _commit(root, f"{name} {i}")
+    for i, (rel, text) in enumerate((edits or {}).items()):
+        (root / rel).write_text(text)
+        _commit(root, f"{name} edit {i}")
     _git(root, "checkout", "-q", "main")
     (root / "other.txt").write_text(name + "\n")
     _commit(root, f"main moves for {name}")
@@ -484,9 +487,10 @@ def test_edits_by_a_later_merged_pr_are_classified_against_the_first_version_on_
 
 
 def test_a_new_file_edited_inside_its_pr_and_left_alone_after_is_one_free_row_with_no_mode_row(tmp_path):
-    """Both the creating PR's later commits and the unchanged file at HEAD must leave only 'file added' (no '(mode change)')."""
+    """The creating PR's own later commit is part of 'file added'; an unmerged branch's edit is not on main; no '(mode change)' row."""
     base = _repo(tmp_path)
-    _merge_branch(tmp_path, "pr1", {"tests/test_new.py": "def test_n():\n    assert 1\n"})
+    _merge_branch(tmp_path, "pr1", {"tests/test_new.py": "def test_n():\n    assert 1\n"},
+                  edits={"tests/test_new.py": "def test_n():\n    assert 2\n"})  # an edit inside the creating PR
     _git(tmp_path, "checkout", "-q", "-b", "pr1b")
     (tmp_path / "tests" / "test_new.py").write_text("def test_n():\n    assert 3\n")
     _commit(tmp_path, "edit inside a second branch")
@@ -545,3 +549,14 @@ def test_the_freeze_check_is_its_own_job_so_it_cannot_skip_the_tests():
     assert any("freeze_diff.py" in str(s.get("run", "")) and "--strict" in str(s.get("run", "")) for s in jobs["freeze"]["steps"])
     assert not any("freeze_diff" in str(s.get("run", "")) for s in jobs["validate"]["steps"])
     assert "freeze" not in jobs["validate"].get("needs", [])  # nothing makes the suite wait on it
+
+
+def test_a_file_moved_off_the_surface_is_judged_as_what_it_was_for_its_mode(tmp_path):
+    """tests/test_x.py -> scripts/x.py with chmod +x: the scripts/ exemption must not apply to the new path."""
+    base = _repo(tmp_path)
+    _git(tmp_path, "mv", "tests/test_x.py", "scripts_x.py")
+    (tmp_path / "scripts").mkdir()
+    _git(tmp_path, "mv", "scripts_x.py", "scripts/x.py")
+    (tmp_path / "scripts" / "x.py").chmod(0o755)
+    _commit(tmp_path)
+    assert "file_mode_changed" in _classes(fd.classify(base, "HEAD", str(tmp_path)))

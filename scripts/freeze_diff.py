@@ -679,7 +679,7 @@ def mode_change_free(path, old_mode, new_mode):
 def _hunks(repo, base, head, old_path, new_path, st, cpath, add):
     # blob diffs ignore modes, so compare them directly (also when the content changed too)
     om, nm = mode_of(repo, base, old_path), mode_of(repo, head, new_path)
-    if om != nm and not mode_change_free(new_path, om, nm):
+    if om != nm and not mode_change_free(cpath, om, nm):  # cpath: a file that left the surface is judged as what it was
         add(new_path, f"(mode change {om} -> {nm})", "file_mode_changed")
     patch = git(repo, "diff", "--no-ext-diff", "--no-color", "--diff-algorithm=myers", "-U0", f"{base}:{old_path}", f"{head}:{new_path}")
     if "\nBinary files " in "\n" + patch or "GIT binary patch" in patch:
