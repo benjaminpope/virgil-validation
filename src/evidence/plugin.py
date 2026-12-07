@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-from . import KINDS, ROOTS
+from . import KINDS, ROOTS, fields
 from .meta import invocation, run_header
 
 _RECORDS = pytest.StashKey[list]()
@@ -106,6 +106,20 @@ def pytest_runtest_call(item):
         yield
     finally:
         _CONFIG["item"] = None
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    """Watch the workers (a ``.py`` script run through ``subprocess.run`` or ``Popen``) a test starts, setup to teardown."""
+    started = set()
+    _CONFIG["workers"] = started
+    launched = []
+    _CONFIG["launched"] = launched
+    fields.start_monitoring()
+    with fields.watch_workers(started, launched):
+        yield
+    fields.stop_monitoring()
+    _CONFIG["workers"] = None
 
 
 def pytest_configure(config):
@@ -3628,6 +3642,19 @@ def pytest_runtest_logreport(report):
         if report.failed:
             outcome = "error"
         records = _CONFIG["config"].stash[_RECORDS]
+        files = fields.executed_files()
+        extra = {
+            # why a test skipped, at setup or at call (N10); None for any other outcome
+            "skip_reason": _skip_reason(decisive) if outcome == "skipped" else None,
+            # what the test loaded and ran (N9): record only, no verdict reads it
+            "roots_seen": fields.roots_seen(_CONFIG.get("workers") or (), files),
+            "workers": sorted(_CONFIG.get("workers") or ()),
+            "virgil_files": fields.virgil_files(files),
+            # a subprocess runs Python this process cannot see: its files are then incomplete (VR-2 refuses to carry over)
+            "virgil_files_complete": None if files is None else not _CONFIG.get("launched"),
+            "seed_offset": fields.seed_offset(),
+            "shard": fields.shard(),
+        }
         for claim in claims:
             records.append(
                 {
@@ -3635,6 +3662,7 @@ def pytest_runtest_logreport(report):
                     "test": report.nodeid,
                     **claim,
                     "outcome": outcome,
+                    **extra,
                     "duration_s": round(decisive.duration, 3),
                     # the teardown report carries every recorded property
                     "metrics": metrics_of(report.user_properties),
@@ -3657,10 +3685,10 @@ def pytest_sessionfinish(session):
         return
     header = session.config.stash.get(_HEADER, None) or run_header(evidence=path)
     # known only now: what the run was asked to select and what it left out
-    header["invocation"] = {
-        **invocation(session.config),
-        "deselected": len(set(session.config.stash.get(_DESELECTED, ()))),
-    }
+    deselected = len(set(session.config.stash.get(_DESELECTED, ())))
+    header["invocation"] = {**invocation(session.config), "deselected": deselected}
+    # provenance by content, not by declaration (N1)
+    header.update(fields.header_fields(deselected))
     with open(path, "w") as f:
         f.write(json.dumps(header) + "\n")
         for record in session.config.stash[_RECORDS]:
@@ -3813,6 +3841,13 @@ def pytest_collectreport(report):
                     "outcome": "skipped",
                     "phase": "collection",
                     "reason": reason,
+                    "skip_reason": reason,
+                    "roots_seen": [],
+                    "workers": [],
+                    "virgil_files": [],
+                    "virgil_files_complete": True,
+                    "seed_offset": fields.seed_offset(),
+                    "shard": fields.shard(),
                     "duration_s": 0.0,
                     "metrics": {},
                     "line": line,

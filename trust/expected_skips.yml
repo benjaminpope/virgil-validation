@@ -1,0 +1,55 @@
+# The skips an evidence run may contain (VR-1 rule N10: a skip is not a pass).
+#
+# scripts/check_skips.py EVIDENCE fails on a skipped record that is not listed here. A row is
+#   test:      a test id; `*` matches any run of characters inside the [parameter ids] only
+#   category:  one of the closed set below
+#   reason:    one line: what is missing and how a runner would get it
+#   message:   text the recorded skip reason must contain, so that a test listed for one cause cannot go on
+#              skipping for another unnoticed. A skip with no recorded reason is covered by no row.
+#
+# Categories:
+#   not-in-TAG                       the check needs a feature virgil's release tag does not have
+#   package-unavailable-on-runner    the check needs a package or environment the runner does not install
+#   campaign-summary-absent          the check reads a campaign summary that is absent or not gate evidence
+#   needs-gpu                        the check needs a GPU
+#   retired                          the check is superseded and kept only as a record
+#
+# Anything else (a parameter combination, a data file absent, an import that fails, a release gate) fits no
+# category: fix the test or the runner, do not list it.
+#
+# Categories were assigned from the tests' own skip conditions. The committed evidence (trust/evidence/*.jsonl)
+# was written before skip reasons were recorded, so check_skips.py reports every one of its skips as unlisted;
+# evidence written by this plugin carries the reasons.
+
+- test: tests/test_m87_findings.py::test_p15_basis_floor_gaussian_render_matches_its_visibilities
+  category: package-unavailable-on-runner
+  reason: needs the basis environment (.venv-basis or BASIS_PYTHON, basis.sif)
+  message: needs .venv-basis
+- test: tests/test_m87_rings.py::test_virgil_ring_features_match_the_crosscheck[*]
+  category: not-in-TAG
+  reason: virgil.metrics.ring_features is main-only (virgil#715), not in v0.4.2
+  message: ring_features
+- test: tests/test_m87_rings.py::test_virgil_ring_features_on_the_published_images
+  category: not-in-TAG
+  reason: stage 1 ran without virgil.metrics.ring_features (main-only, virgil#715)
+  message: ring_features
+- test: tests/test_m87_rings.py::test_our_extraction_matches_their_ringfit
+  category: package-unavailable-on-runner
+  reason: their RingFit runs in .venv-basis, which the runner does not install
+  message: RingFit
+- test: tests/test_sbc_numpyro.py::test_sbc_ranks_are_uniform
+  category: retired
+  reason: SBC v1's tier C test; the committed summary predates the criteria-commit scheme and v2 supersedes it
+  message: criteria_commit
+- test: tests/test_sbc_v2.py::test_sbc_v2_ranks_are_uniform_and_the_sampler_healthy
+  category: campaign-summary-absent
+  reason: the SBC v2 campaign summary does not exist yet (OzSTAR job sbc_v2 has not run)
+  message: SBC v2 campaign has not run
+- test: tests/test_detection_campaign.py::test_detection_campaign_meets_its_criteria
+  category: campaign-summary-absent
+  reason: no committed detection-campaign summary carries a criteria_commit (OzSTAR job detection_mc_v2)
+  message: criteria_commit
+- test: tests/test_pull_campaign.py::test_pull_campaign_pulls_are_standard_normal
+  category: campaign-summary-absent
+  reason: no committed pull-campaign summary carries a criteria_commit
+  message: criteria_commit
