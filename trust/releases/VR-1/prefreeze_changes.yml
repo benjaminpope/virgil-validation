@@ -187,5 +187,5 @@
   class: pytest_option_changed
   hunk_sha256: "edb05b6fb8bc8016bd8c36acb24d3b6e1b4cfed371773a5ba0278420b0509abd"
   reason: "VR-1 V03: registers the new pytest plugin evidence.shard (--shard K/N, --shard-manifest) as a pytest11 entry point, one added line beside evidence = evidence.plugin. No pytest option, marker, addopts or collection rule changes: without --shard the plugin does nothing (it writes a manifest only when --shard-manifest is given)."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
