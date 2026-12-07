@@ -54,7 +54,7 @@ def test_sbc_a_none_run_with_a_false_run_is_refused(tmp_path, monkeypatch, capsy
 
 
 @pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
-def test_pull_a_none_run_with_a_false_run_is_dirty_and_refused(tmp_path, monkeypatch):
+def test_pull_a_none_run_with_a_false_run_is_refused(tmp_path, monkeypatch):
     out = tmp_path / "mixed"
     pull_summary(out, monkeypatch, 20, tasks=2)
     files = sorted(out.glob("pull_*_*.json"))
@@ -62,11 +62,8 @@ def test_pull_a_none_run_with_a_false_run_is_dirty_and_refused(tmp_path, monkeyp
     for i, f in enumerate(files):
         r = json.loads(f.read_text())
         f.write_text(json.dumps({**r, "vv_dirty": None if i == 0 else False}))
-    pc.aggregate(argparse.Namespace(dirs=[str(out)], summary=str(out / "s.json")))
-    s = json.loads((out / "s.json").read_text())
-    assert s["vv_dirty"] is True
-    with pytest.raises(AssertionError):
-        pull_check(s)
+    with pytest.raises(SystemExit, match="vv_dirty differs"):  # mixed runs are not aggregated
+        pc.aggregate(argparse.Namespace(dirs=[str(out)], summary=str(out / "s.json")))
     for f in files:  # every run unknown: unknown
         f.write_text(json.dumps({**json.loads(f.read_text()), "vv_dirty": None}))
     pc.aggregate(argparse.Namespace(dirs=[str(out)], summary=str(out / "s.json")))
