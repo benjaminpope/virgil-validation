@@ -606,3 +606,26 @@ def test_holm_rejects_a_nan_pvalue_and_contrast_is_primary_over_companion():
     assert cp.holm({"a": 0.5, "b": float("nan")}, 0.01) == {"b": True, "a": False}
     rows = [{"sep": 5.0, "flux": 0.1, "contrast": 10.0}]
     assert rows[0]["contrast"] == pytest.approx(1.0 / rows[0]["flux"])
+
+
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+def test_vv_dirty_fails_closed_when_git_status_fails_and_is_unknown_only_without_git(monkeypatch):
+    import subprocess
+
+    real = subprocess.run
+
+    def fake(status_rc, head_rc):
+        def run(cmd, *a, **k):
+            if "rev-parse" in cmd and "HEAD" in cmd:
+                return subprocess.CompletedProcess(cmd, head_rc, "a" * 40 if head_rc == 0 else "", "")
+            if "status" in cmd:
+                return subprocess.CompletedProcess(cmd, status_rc, "", "")
+            return real(cmd, *a, **k)
+        return run
+
+    monkeypatch.setattr(subprocess, "run", fake(status_rc=128, head_rc=0))
+    assert cp.provenance()["vv_dirty"] is True  # HEAD resolves, status fails: dirty
+    monkeypatch.setattr(subprocess, "run", fake(status_rc=128, head_rc=128))
+    assert cp.provenance()["vv_dirty"] is None  # no git at all: unknown (a snapshot), which fails tier C
+    monkeypatch.setattr(subprocess, "run", fake(status_rc=0, head_rc=0))
+    assert cp.provenance()["vv_dirty"] is False
