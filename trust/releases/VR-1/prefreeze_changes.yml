@@ -61,3 +61,43 @@
   reason: "vv PR #340, newton_nuisance: the trial steps only the free coordinates, so pinned ones stay exactly on the bound and pass the box check."
   second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -714,0 +724,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 55ac5cd713e5aa33b7a6f4c20f2e6459503100c8012eee79a63816651346d654
+  reason: "VR-1 V08e (criteria-commit rule, N4): Reads the acceptance numbers from design/orbitize_posterior.yml (loads the criteria dict; adds names full_v and full_o for the full-run sampler settings). Values are those of the former literals: 4 chains, 2000 warmup, 5000 draws; ptemcee 20 temperatures, 1000 walkers, 2e6 orbits, burn 5000, thin 10. No value changes."
+  second_reader: null
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -720,2 +731,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: a115d2e38d417157b0e83d0e4e9ffcf268bc44cf84ce797a67c72d81c730f003
+  reason: "VR-1 V08e (criteria-commit rule, N4): orbitize! settings of the posterior test come from the criteria file instead of literals: num_temps 20, num_walkers 1000, n 2000000, burn 5000, thin 10 (smoke values unchanged, in the test). No value changes."
+  second_reader: null
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -727,2 +739,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 72cdca05e8175ff8d42c305075d1372ea8e63e3fe2feb667dfb48ca2d9311775
+  reason: "VR-1 V08e (criteria-commit rule, N4): virgil NUTS settings come from the criteria file instead of literals: warmup 2000, draws 5000, chains 4 (smoke values unchanged). No value changes."
+  second_reader: null
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -738 +750 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 7073d83aaa33afdce150089ebcb0f74b14f79f106207b50b5a58b6f414ea6b47
+  reason: "VR-1 V08e (criteria-commit rule, N4): Percentile levels [16, 50, 84] come from the criteria file instead of a literal list. No value changes."
+  second_reader: null
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -745 +757 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 3d75b672ea40b6d8094c1cfc6e94869b62a9fa9de825356ea3a6425a0eeed2c6
+  reason: "VR-1 V08e (criteria-commit rule, N4): The acceptance bound 0.15 (in orbitize!'s posterior sd) comes from the criteria file instead of a literal. No value changes."
+  second_reader: null
+  ledger: null
