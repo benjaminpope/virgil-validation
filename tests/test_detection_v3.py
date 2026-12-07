@@ -91,7 +91,12 @@ def violations(summary, spec, crit_commit, seed_base):
                 bad.append("primary margin or precision")
                 break
         # equivalence is shown when Holm rejects "not equivalent": a failure is a test that is NOT rejected
-        rejected = holm_rejects({k: v["p"] for k, v in summary["primary"].items()}, prim["family_alpha"])
+        from crosscheck.tails import equivalence_pvalue
+
+        # the TOST p-value is recomputed from the ratio and its error, not read from the summary
+        pv = {k: equivalence_pvalue(v["ratio"], v["log_se"], prim["margin"]) if v.get("ratio") and v.get("log_se") else 1.0
+              for k, v in summary["primary"].items()}
+        rejected = holm_rejects(pv, prim["family_alpha"])
         if set(rejected) != set(prim["tests"]):
             bad.append("primary equivalence")
     registered = {"chernoff_zero_fraction", "chernoff_positive", "chernoff_mean", "boundary_pit", "boundary_mean",
@@ -116,7 +121,7 @@ def synthetic(spec, crit_commit="c" * 40, seed_base=12345):
         "version": 3, "virgil_dirty": False, "virgil_commit": "a" * 40, "virgil_tree_sha256": "b" * 64,
         "criteria_file": "design/detection_v3.yml", "criteria_commit": crit_commit, "criteria_sha256": "d" * 64,
         "seed_base": seed_base, "lock_hash": None, "design_hash": "0" * 16,
-        "primary": {name: {"ratio": 1.0, "log_se": 0.05, "p": 1e-6} for name in spec["primary"]["tests"]},
+        "primary": {name: {"ratio": 1.0, "log_se": 0.05, "p": 0.0} for name in spec["primary"]["tests"]},
         "pvalues": {"chernoff_zero_fraction": 0.5, "chernoff_positive": 0.4, "chernoff_mean": 0.3,
                     "simulators_ad_delta_chi2": 0.2, "simulators_ad_log_bayes_factor": 0.3, "simulators_ad_max_snr": 0.4,
                     "boundary_pit": 0.6, "boundary_mean": 0.7},
@@ -148,7 +153,7 @@ def test_the_registered_pass_rule_passes_a_synthetic_pass_and_fails_each_clause(
     assert broken(lambda s: s.pop("lock_hash")) == ["lock_hash"]
     assert broken(lambda s: s["counts"].update(null=spec["counts"]["min_null"] - 1)) == ["counts"]
     assert broken(lambda s: s["counts"]["virgil"].pop("gpu")) == ["counts"]
-    assert broken(lambda s: s["primary"]["e2e_tail_1e-3"].update(p=0.2)) == ["primary equivalence"]
+    assert broken(lambda s: s["primary"]["e2e_tail_1e-3"].update(ratio=1.25, log_se=0.08, p=1e-6)) == ["primary equivalence"]
     assert broken(lambda s: s["primary"].pop("noise_tail_1e-2")) == ["primary tests"]
     assert broken(lambda s: s["pvalues"].update(boundary_pit=1e-5)) == ["secondary"]
     assert broken(lambda s: s["must_hold"]["is_weights"].update({"pass": False})) == ["must_hold"]
@@ -159,7 +164,7 @@ def test_the_registered_pass_rule_passes_a_synthetic_pass_and_fails_each_clause(
     assert broken(lambda s: s["pvalues"].pop("boundary_mean")) == ["secondary names"]
     assert broken(lambda s: s.update(criteria_file="design/detection_v2.yml")) == ["criteria_file"]
     # a summary that says it passed is not believed
-    assert broken(lambda s: (s.update(**{"pass": True}), s["primary"]["noise_tail_1e-3"].update(p=0.5))) == ["primary equivalence"]
+    assert broken(lambda s: (s.update(**{"pass": True}), s["primary"]["noise_tail_1e-3"].update(ratio=1.2, log_se=0.085))) == ["primary equivalence"]
 
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard", tier="C")
@@ -180,17 +185,18 @@ def freeze_sha():
                        "virgil.detection.DetectionMC", "virgil.detection.gaussian_null", roots=["statistics"], tier="C")
 def test_detection_v3_campaign_meets_its_registered_pass_rule():
     summary = json.loads(SUMMARY.read_text())
-    stamp_campaign(summary)  # skips a summary without criteria_commit, virgil_commit or a clean virgil tree
     s = script()
+    # the rule first: stamp_campaign skips (hides) a summary without a commit or a clean virgil tree, which must fail here
+    bad = violations(summary, s.criteria(), criteria_commit(s.CRITERIA_FILE), registered_seed_base(freeze_sha()))
+    assert not bad, bad
+    assert summary["criteria_sha256"] == s.criteria_sha256(), "the criteria bytes changed after the campaign ran"
+    assert summary["design_hash"] == s.design_hash(), "the experiment changed after the campaign ran"
+    stamp_campaign(summary)
     for name, test in summary["primary"].items():
         record(f"p_equivalence_{name}", test["p"])
         record(f"ratio_{name}", test["ratio"])
     for name, p in summary["pvalues"].items():
         record(f"p_{name}", p)
-    bad = violations(summary, s.criteria(), criteria_commit(s.CRITERIA_FILE), registered_seed_base(freeze_sha()))
-    assert not bad, bad
-    assert summary["criteria_sha256"] == s.criteria_sha256(), "the criteria bytes changed after the campaign ran"
-    assert summary["design_hash"] == s.design_hash(), "the experiment changed after the campaign ran"
 
 
 def aggregate(*dirs, **kw):

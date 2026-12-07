@@ -3,6 +3,7 @@
 # | commit | what changed | changed after seeing a result: yes/no | note |
 # |---|---|---|---|
 # | ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG (virgil v0.4.2, 1ef68e7) | the file as registered on 2026-10-12 (commits 099b4184 and 82e6e43e on review/integration), brought to main's criteria-commit scheme: the header sentence about the SHA-256 registry is replaced by the git scheme, and this change log is added | no | no margin, level, count, threshold or test changed (the YAML loaded before and after is equal). No v3 draw has ever been run, so the registration was not changed after seeing a result. The detection v2 result the file responds to (288 of 24000 against 240) was known when it was registered, as its header says. virgil v0.4.2's API needed no change to the registered design. The aggregate keys the `check` part's repeated-seed test by device (the registered two-device check repeats keys by design; a bug of the branch's aggregate, no registered value changed); see the PR. |
+# | the coordinating session's ruling on PR 344 | design/detection_v3.md gains a paragraph, "Scope of the registered checks", stating that is_precision and min_is are applied at 1e-3 and the far-tail importance estimates are reported only | no | documentation only, no criterion changed (every YAML value, key and test is as in the row above); no v3 draw has been run |
 #
 # Criteria for the detection campaign, version 3 (scripts/detection_campaign.py).
 # Registered on 2026-10-12, before any v3 draw was run. Version 2 (OzSTAR job

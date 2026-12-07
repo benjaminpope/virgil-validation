@@ -103,7 +103,7 @@ def virgil_tree_sha256():
 
     base = pathlib.Path(virgil.__file__).resolve().parent
     h = hashlib.sha256()
-    for f in sorted(base.rglob("*.py")):
+    for f in sorted(base.rglob("*.py"), key=lambda f: f.relative_to(base).as_posix()):  # git ls-tree order
         h.update(f.relative_to(base).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
     return h.hexdigest()
 
@@ -111,7 +111,7 @@ def virgil_tree_sha256():
 def in_git_checkout():
     import subprocess
 
-    return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--git-dir"], capture_output=True).returncode == 0
+    return subprocess.run(["git", "-C", str(CRITERIA_FILE.parent), "rev-parse", "--git-dir"], capture_output=True).returncode == 0
 
 
 def run_criteria_commit():
@@ -376,6 +376,8 @@ def run(args):
     jax.config.update("jax_enable_x64", True)
     cpu = jax.devices("cpu")[0]
     device = cpu if getattr(args, "device", "cpu") == "cpu" else jax.devices()[0]
+    if getattr(args, "device", "cpu") != "cpu" and device.platform == "cpu":
+        raise SystemExit("--device default found only a cpu (is the GPU visible?): refusing to write cpu results as the other device")
     with jax.default_device(device):
         _run(args, device.platform)
 
@@ -556,6 +558,8 @@ def aggregate(args):
     commits, designs, seeds, records = set(), set(), defaultdict(list), []
     for f in files:
         r = json.loads(f.read_text())
+        if not r.get("complete"):
+            raise SystemExit(f"{f} is not complete (a task stopped at its time limit): rerun it to finish before aggregating")
         commits.add(r["virgil_commit"])
         records.append(r)
         designs.add(r.get("design_hash"))
@@ -588,7 +592,7 @@ def aggregate(args):
     if named and prereg.require_same_commit(named) != crit_commit:
         raise SystemExit(f"criteria changed since the runs: they used criteria commit "
                          f"{prereg.require_same_commit(named)}, this checkout has {crit_commit}: rerun")
-    for field in ("virgil_tree_sha256", "seed_base", "lock_hash"):
+    for field in ("virgil_tree_sha256", "seed_base", "lock_hash", "criteria_commit"):
         if len({json.dumps(r.get(field)) for r in records}) != 1:
             raise SystemExit(f"the runs disagree on {field}: {sorted({json.dumps(r.get(field)) for r in records})}")
     if records[0].get("virgil_tree_sha256") is None:
@@ -692,7 +696,8 @@ def aggregate(args):
         if part == "check":
             d_ = np.abs(np.array([x["real"] - x["proxy"] for x in r]))
             ident[device] = {"n": len(r), "max_abs_diff": float(d_.max()), "ok": bool(len(r) >= counts["min_check"] and d_.max() <= 0.05)}
-    mh["statistic_identity"] = {"devices": ident, "pass": bool(ident) and all(v["ok"] for v in ident.values())}
+    mh["statistic_identity"] = {"devices": ident, "pass": bool(ident) and set(mcs) <= set(ident)
+                                and all(v["ok"] for v in ident.values())}  # a check run on each device virgil ran on
     pairs = {}
     for device, chunks in mcs.items():
         if device == "cpu":
@@ -769,7 +774,8 @@ def aggregate(args):
     enough = (len(null) >= counts["min_null"] and len(inj) >= counts["min_injected"]
               and n_virgil.get("cpu", 0) >= counts["min_virgil_cpu"] and n_other >= counts["min_virgil_other"]
               and all(len(v) >= counts["min_proxy"] for v in values.values())
-              and all(len(rows[(sim, "1e-3", None)]) >= counts["min_is"] for sim in ("null_is", "virgil_is")))
+              and all(len(rows[(sim, "1e-3", None)]) >= counts["min_is"] for sim in ("null_is", "virgil_is"))
+              and bool(ident) and set(mcs) <= set(ident) and all(v["n"] >= counts["min_check"] for v in ident.values()))
     out["enough"] = bool(enough)
     out["pass"] = bool(enough and not out["rejected_primary"] and not out["rejected"]
                        and all(v["pass"] for v in mh.values()))
