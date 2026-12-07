@@ -5,6 +5,8 @@ solve, the certification of a polished optimum and the failure of a perturbed on
 virgil's Toeplitz term): a toy radio data set at 64^2 through ``build_s2_problem`` and ``VirgilObjective``, a run and its certification, and the ``FitResult`` rebuilt for ``kkt_report`` as the
 gate does (vv ``alma_lambda.py`` ``fit_point``): our ``kkt_w`` is virgil's."""
 
+import time
+
 import numpy as np
 import pytest
 
@@ -412,6 +414,9 @@ def test_the_softmax_control_has_a_free_flux(problem):
     assert ev.evaluate(res.f)["J_minus_Jstar"] < 1.0
 
 
+BOUND_TICKS = 6  # measured on the fake clock: lbfgsb_newton 4, adam 6, fista 5 ticks past the budget, identical on every run (the meter stops at the first check past it and a method reads the clock a few times per iteration)
+
+
 @pytest.mark.parametrize("name", ["lbfgsb_newton", "adam", "fista"])
 def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(name, monkeypatch, tmp_path):
     now = [0.0]
@@ -422,6 +427,7 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
         now[0] += 1e-3
         return now[0]
 
+    monkeypatch.setattr(time, "perf_counter", clock)  # the Newton-CG phase and virgil's solver read time.perf_counter themselves: one fake clock for all of them
     calls = []
     real = ao.newton_nuisance
     monkeypatch.setattr(ao, "newton_nuisance", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
@@ -429,9 +435,9 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
     res = ao.run(name, obj, obj.flat(), budget_s=3.0, joint_rounds=6, out=tmp_path, snap_every=0.3, clock=clock)
     assert len(calls) >= 3, (name, len(calls))
     assert res.theta[0] != 1.0
-    # The meter stops at the first check past the budget and a method reads the clock a few times per iteration (Adam for its schedule), so a run ends at most a few ticks late: 10 ticks (10 ms, 0.33% of the budget)
-    # bound it with margin, independent of the machine.
-    assert max(s["t"] for s in res.snapshots) <= 3.0 + 10 * 1e-3
+    ticks = [s["t"] / 1e-3 for s in res.snapshots]
+    assert all(abs(k - round(k)) < 1e-6 for k in ticks), (name, ticks)  # whole ticks only: no real seconds leaked in
+    assert max(ticks) <= 3000 + BOUND_TICKS, (name, max(ticks))
 
 
 @pytest.mark.parametrize("accel", [True, False])
