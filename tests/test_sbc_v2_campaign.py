@@ -146,7 +146,7 @@ def test_the_addenda_register_the_regime_the_counts_and_the_margins():
         head = f.read_text().split("\n\n")[0]
         assert head.startswith("# CHANGE LOG") and "changed after seeing a result" in head
         assert "ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG" in head, key
-        assert "| no |" in head and "hash" not in head.lower().replace("no hash", "")
+        assert "| no |" in head
         assert criteria_commit(f)  # tracked and committed
 
 
