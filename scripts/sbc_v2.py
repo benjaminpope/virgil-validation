@@ -549,8 +549,12 @@ def analyse(by_regime, s):
     precise = out["precision"]["all_met"] if "precision" in s else True  # the registered file alone has no targets
     out["pass"] = bool(pv and not out["rejected"] and complete and healthy and precise)
     # fail: a rejection or an unhealthy regime; inconclusive: nothing rejected but the margins are not shown
-    out["outcome"] = "pass" if out["pass"] else "fail" if (out["rejected"] or not healthy) else "inconclusive"
+    # "incomplete" is not a registered verdict: a run cut short (a regime under its count, or missing) is not a result,
+    # so it must not be read as the final "inconclusive" (published, no rerun)
+    out["outcome"] = ("pass" if out["pass"] else "fail" if (out["rejected"] or not healthy)
+                      else "incomplete" if not complete else "inconclusive")
     out["signals"] = out["rejected"] + [f"unhealthy:{r}" for r, e in out["regimes"].items() if not e["health"]["pass"]] \
+        + [f"incomplete:{r}" for r in s["regimes"] if r not in out["regimes"] or not out["regimes"][r]["enough"]] \
         + ([f"margin:{k}" for k in out["precision"]["not_met"]] if "precision" in s else [])
     return out
 
@@ -586,7 +590,8 @@ def aggregate(args):
         commits.add(r.get("virgil_commit"))
         versions.add(r.get("virgil"))
         by_regime.setdefault(r["regime"], []).extend(r["replicates"])
-        seeds += [x["seed"] for x in r["replicates"]]
+        if r["regime"] in s["regimes"]:  # a smoke task of the registered `low` regime shares seeds with low_astrometric
+            seeds += [x["seed"] for x in r["replicates"]]
     if prereg.require_same_commit(runs) != crit_commit:  # no override: changed criteria mean a rerun
         raise SystemExit(f"the runs used criteria commit {prereg.require_same_commit(runs)}, this checkout has {crit_commit}: rerun")
     if designs != {design_hash()}:

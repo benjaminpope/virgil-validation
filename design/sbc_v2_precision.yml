@@ -2,6 +2,7 @@
 # commit that touched this file (precision_criteria_commit) and refuses a dirty file; changed criteria mean a rerun (no hash, no override flag).
 # | commit | what changed | changed after seeing a result: yes/no | note |
 # |---|---|---|---|
+# | this V08c commit (review of PR 352) | comment only: the coverage_95 width factors (0.87, 1.11) used z = 1.96; from the nominal 0.94 (z = 1.881) they are 0.90 and 1.15, and the sentence after them says 10 to 15%. No criterion value changed. | no | before any run. |
 # | this V08c commit | ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG (v0.4.2, 1ef68e71). Brought as a new file with the SHA-256 sentences replaced by the git scheme (precision_criteria_commit of this file; the three files' commits and byte SHA-256, N1). The fresh-seed rerun rule (`must_hold.rerun_on_fresh_seeds`, `rerun_seed_base` 40261007) and the word "rerun" in `outcomes` are dropped: seeds now come from the freeze (PLAN N6, --seed-base) and there is no confirmation run or second submission (PLAN section 6; the same drop as design/pull_campaign_precision.yml). The summary still lists its `signals`. No margin, alpha, count, quantity or power figure changed. | no | No valid SBC v2 run exists, so nothing here followed a campaign result. |
 #
 # Addendum 2 to design/sbc_v2.yml (scripts/sbc_v2.py): precision targets, registered on
@@ -36,8 +37,8 @@
 #   mean_rank     the mean normalised rank (nominal 0.5) within +-0.04
 # What the margins mean for a Gaussian posterior of the right location whose width is f times the
 # true width (central interval coverage 2 Phi(z f) - 1): the 68% margin is reached at f = 0.88 and f = 1.13,
-# the 95% margin at f = 0.87 and f = 1.11 (measured from the nominal 0.94 of the 100-rank set).
-# So each test rules out an error of about 12% in the posterior width. A bias b (in posterior standard
+# the 95% margin at f = 0.90 and f = 1.15 (measured from the nominal 0.94 of the 100-rank set, z = 1.881).
+# So each test rules out an error of about 10 to 15% in the posterior width. A bias b (in posterior standard
 # deviations) moves the mean rank by about 0.28 b, so +-0.04 rules out a bias of about 0.14 sigma.
 # Power (scripts/precision_power.py; src/crosscheck/precision.py), the true coverages being nominal:
 #   N = 1280 replicates per regime: coverage_68 0.997, coverage_95 0.993, mean rank 0.999 per test,

@@ -66,7 +66,14 @@ def check_summary(s, freeze_sha=None):
         else:
             ci = P.cp_interval(int(round(v["estimate"] * n)), n, alpha)
         assert v["ci"] == pytest.approx(list(ci)), key
-        assert P.inside(ci, v["nominal"] - m, v["nominal"] + m), (key, ci, m)
+        if test == "mean_rank":
+            nominal = 0.5
+        else:  # recomputed from L, not read from the summary
+            level = int(test.split("_")[1])
+            nominal = float((np.abs(np.arange(L + 1) - L / 2) < level / 100 * (L + 1) / 2).mean())
+            assert nominal == pytest.approx({68: 0.68, 95: 0.94}[level])  # the registered values for L = 99
+        assert v["nominal"] == pytest.approx(nominal), key
+        assert P.inside(ci, nominal - m, nominal + m), (key, ci, m)
     assert s["outcome"] == "pass" and s["pass"] is True, s["signals"]
 
 
@@ -210,6 +217,7 @@ def test_a_sick_sampler_fails_the_rule_whatever_the_ranks(tmp_path, monkeypatch,
 def test_too_few_replicates_is_not_a_pass(tmp_path, monkeypatch, capsys):
     s = synthetic_summary(tmp_path, monkeypatch, capsys, n=1000)  # under 1270
     assert not s["pass"] and not s["regimes"]["bright"]["enough"]
+    assert s["outcome"] == "incomplete" and "incomplete:bright" in s["signals"]  # not the final "inconclusive"
     with pytest.raises(AssertionError):
         check_summary(s)
 
