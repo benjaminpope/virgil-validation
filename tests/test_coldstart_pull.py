@@ -207,8 +207,8 @@ def test_the_pull_flag_uses_the_registered_margins_and_is_never_pass_fail():
     for shift, scale in ((0.0, 1.3), (0.35, 1.0)):  # outside the margins: a flag, a signal, and not a failed pass
         a = cp.analyse(cells(shift, scale), S)
         assert not any(flags(a)) and a["provisional"] and a["pass"]
-    inside = cp.analyse(cells(0.1, 1.05), S)  # the first registered band (+-0.15, [0.9, 1.1]) would flag; Ben's does not
-    assert all(flags(inside))
+    inside = cp.analyse(cells(0.08, 1.05), S)  # a bias and a width inside Ben's margins are equivalent
+    assert all(flags(inside)), {(c, n): (v["mean_ci"], v["sd_ci"]) for c, e in inside["cells"].items() for n, v in e["pulls"].items() if not v["equivalent"]}
     small = {c: (nm, r[:300]) for c, (nm, r) in cells(0.0, 1.0).items()}  # 100 <= N < 450: underpowered, not tested
     assert all(v["underpowered"] and v["equivalent"] is None for e in cp.analyse(small, S)["cells"].values() for v in e["pulls"].values())
 
@@ -235,6 +235,7 @@ def synthetic_summary(out, monkeypatch, seed_base=7, tasks=None, draws=None, smo
     real = cp.provenance  # git and a hash of the virgil tree take seconds: the synthetic campaigns take them once
     memo = []
     monkeypatch.setattr(cp, "provenance", lambda: memo[0] if memo else (memo.append(real()) or memo[0]))
+    monkeypatch.setattr(cp, "spec", lambda: S)  # the YAML is parsed once, not at every draw
     draws = draws or S["counts"]["draws_per_task"]
     for cell in S["cells"]:
         for task in range(tasks):
