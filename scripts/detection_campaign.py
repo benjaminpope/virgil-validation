@@ -185,7 +185,7 @@ def stats_of(data, grid):
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # flux-axis diagnostics on noise draws
-        s = detection.detection_statistics(data, models.BinaryModelCartesian, grid)
+        s = detection.detection_statistics(models.BinaryModelCartesian, data, grid)
     return {k: float(np.asarray(v)) for k, v in s.items()}
 
 
@@ -351,7 +351,7 @@ def draw_proxy(sim, seed0, n, batch=5000):
         path = pathlib.Path(tmp) / "template.fits"
         observe(path, 0.0, 0.0, 0.0, None)
         template = OIData(str(path))
-    simulator = detection.gaussian_null(template, models.BinaryModelCartesian(0.0, 0.0, 0.0))
+    simulator = detection.gaussian_null(models.BinaryModelCartesian(0.0, 0.0, 0.0), template)
     a, m0_ = jnp.asarray(search.a), jnp.asarray(m0)
 
     @jax.jit
@@ -423,9 +423,8 @@ def _run(args, platform):
                 continue
             n = min(VIRGIL_CHUNK, args.draws - c * VIRGIL_CHUNK)
             # chunk c's key is seed0 + c * VIRGIL_CHUNK: distinct from every other chunk and task
-            mc = detection.injection_recovery(template, models.BinaryModelCartesian(0.0, 0.0, 0.0),
-                                              models.BinaryModelCartesian, GRID, seed0 + c * VIRGIL_CHUNK, n_null=n,
-                                              progress=False)
+            mc = detection.injection_recovery(models.BinaryModelCartesian, models.BinaryModelCartesian(0.0, 0.0, 0.0),
+                                              template, GRID, seed0 + c * VIRGIL_CHUNK, n_null=n, progress=False)
             mc.save(out_dir / name)
             chunks.append(name)
             tmp_meta = meta.with_suffix(".tmp")
@@ -458,7 +457,7 @@ def _run(args, platform):
             template_path = pathlib.Path(tmp) / "template.fits"
             observe(template_path, 0.0, 0.0, 0.0, None)
             template = OIData(str(template_path))
-        simulator = detection.gaussian_null(template, models.BinaryModelCartesian(0.0, 0.0, 0.0))
+        simulator = detection.gaussian_null(models.BinaryModelCartesian(0.0, 0.0, 0.0), template)
     with tempfile.TemporaryDirectory() as tmp:
         for k in range(args.draws):
             seed = seed0 + k
@@ -571,6 +570,14 @@ def aggregate(args):
         else:
             rows[(part, r.get("threshold"), device if part == "check" else None)] += r["rows"]
             seeds[(part, r.get("threshold"))] += [x["seed"] for x in r["rows"]]
+    if designs != {design_hash()}:
+        raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
+    if len(commits) != 1:
+        raise SystemExit(f"the parts ran on different virgil commits: {commits}")
+    for key, s_ in seeds.items():
+        if len(set(s_)) != len(s_):
+            raise SystemExit(f"{key[0]}: repeated seeds")
+    # provenance (N1), after the structural checks
     crit_commit = prereg.criteria_commit(CRITERIA_FILE)  # this checkout's, from git: refuses uncommitted criteria
     if {r.get("criteria_sha256") for r in records} != {criteria_sha256()}:
         raise SystemExit("criteria changed since the runs (the SHA-256 of the criteria bytes differs): rerun")
@@ -583,13 +590,6 @@ def aggregate(args):
             raise SystemExit(f"the runs disagree on {field}: {sorted({json.dumps(r.get(field)) for r in records})}")
     if records[0].get("virgil_tree_sha256") is None:
         raise SystemExit("the runs carry no digest of the virgil tree they imported")
-    if designs != {design_hash()}:
-        raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
-    if len(commits) != 1:
-        raise SystemExit(f"the parts ran on different virgil commits: {commits}")
-    for key, s_ in seeds.items():
-        if len(set(s_)) != len(s_):
-            raise SystemExit(f"{key[0]}: repeated seeds")
     spec = criteria()
     thr, counts = spec["thresholds"], spec["counts"]
     margin, prim = spec["primary"]["margin"], spec["primary"]

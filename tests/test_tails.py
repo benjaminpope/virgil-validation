@@ -137,7 +137,7 @@ def test_both_simulators_draw_the_templates_covariance(dc, template):
             mine.append(grabbed["phi"])
     finally:
         simulate.oifits_writer.write = real
-    sim = detection.gaussian_null(data, models.BinaryModelCartesian(0.0, 0.0, 0.0))
+    sim = detection.gaussian_null(models.BinaryModelCartesian(0.0, 0.0, 0.0), data)
     theirs = np.array([np.asarray(sim(jax.random.PRNGKey(k)).phi) for k in range(n)])
     sigma = np.asarray(data.d_phi)
     for name, x in (("ours", np.array(mine)), ("virgil", theirs)):
@@ -158,7 +158,7 @@ def test_delta_chi2_is_the_linear_search_statistic(dc, template):
     from virgil.oidata import OIData
 
     data = OIData(str(template))
-    sim = detection.gaussian_null(data, models.BinaryModelCartesian(0.0, 0.0, 0.0))
+    sim = detection.gaussian_null(models.BinaryModelCartesian(0.0, 0.0, 0.0), data)
     diffs = []
     for k in range(12):
         draw = sim(jax.random.PRNGKey(300 + k))
@@ -199,7 +199,7 @@ def test_importance_sampling_of_both_simulators_agrees_to_five_sigma(dc, tmp_pat
 
     template = tmp_path / "template.fits"
     dc.observe(template, 0.0, 0.0, 0.0, None)
-    sim = detection.gaussian_null(OIData(str(template)), models.BinaryModelCartesian(0.0, 0.0, 0.0))
+    sim = detection.gaussian_null(models.BinaryModelCartesian(0.0, 0.0, 0.0), OIData(str(template)))
     thresholds = dc.criteria()["thresholds"]
     for name in ("1e-3", "5sigma"):
         t = thresholds[name]
