@@ -8,7 +8,7 @@
 # beta Pic b's orbit from orbitize!'s example data (sep/PA rows of betaPic.csv, no RV) is sampled twice with matched
 # invariant priors: virgil (PositionData likelihood of KeplerOrbit, NumPyro NUTS) and orbitize! (ptemcee). Claim: the
 # 16th, 50th and 84th percentiles of each quantity of virgil's posterior lie within `bound` of orbitize!'s posterior
-# standard deviation of the same quantity's percentile.   |Q_virgil(q) - Q_orbitize(q)| / sd_orbitize < bound, all 18.
+# standard deviation of the quantity itself (np.std of its samples).   |Q_virgil(q) - Q_orbitize(q)| / sd_orbitize < bound, all 18.
 
 bound: 0.15                    # in units of orbitize!'s posterior sd, strict inequality
 quantiles: [16, 50, 84]        # percent
