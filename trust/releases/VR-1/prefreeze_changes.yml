@@ -1,48 +1,63 @@
 # Pre-freeze changes to the protected surface (rule N3, VR-1): hunks between BASE 35179e7f and the
 # vr1-freeze tag in a listed class, each with a reason and a second reader (not the author).
-# Checked by scripts/freeze_diff.py BASE HEAD --list this-file; `--strict` also fails on a null reason or
-# second_reader, as the freeze PR must. The free classes (files and tests added, docstring and comment
+# Checked by scripts/freeze_diff.py BASE HEAD --list this-file; `--strict` also fails on a null
+# second_reader or a missing hunk_sha256, as the freeze PR must. The free classes (files and tests added, docstring and comment
 # hunks, graph nodes and depends entries added) need no row.
-# second_reader is null where none exists yet.
+# Each row's hunk_sha256 is the digest of the hunk's - and + lines: an edit inside a signed-off hunk no longer matches.
+# A reason is required; second_reader is null where none exists yet (an error under --strict, as the freeze PR runs it).
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_certify.py
-  hunk_header: '@@ -55,0 +60,7 @@ def nuisance_decrement(obj, f):'
+  hunk_header: "@@ -55,0 +60,7 @@ def nuisance_decrement(obj, f):"
   class: code_changed
-  reason: 'Fix for tiny ALMA preflight 22372762/3 (vv PR #340, commit 1a6155e): an offset pinned at the 20 mas box wall with its gradient pushing out blocked the nuisance test. active_set marks such coordinates; nuisance_decrement is now the decrement of the free block (KKT test), n still counts all.'
-  second_reader: 'independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07'
+  hunk_sha256: 2142c5031e630f8c74db1fc07a261019955976fc99840b4c702d261349a570ef
+  reason: "Fix for tiny ALMA preflight 22372762/3 (vv PR #340, commit 1a6155e): an offset pinned at the 20 mas box wall with its gradient pushing out blocked the nuisance test. active_set marks such coordinates; nuisance_decrement is now the decrement of the free block (KKT test), n still counts all."
+  second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_certify.py
-  hunk_header: '@@ -59,2 +70,2 @@ def nuisance_decrement(obj, f):'
+  hunk_header: "@@ -59,2 +70,2 @@ def nuisance_decrement(obj, f):"
   class: code_changed
-  reason: 'Fix for tiny ALMA preflight 22372762/3 (vv PR #340, commit 1a6155e): an offset pinned at the 20 mas box wall with its gradient pushing out blocked the nuisance test. active_set marks such coordinates; nuisance_decrement is now the decrement of the free block (KKT test), n still counts all.'
-  second_reader: 'independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07'
+  hunk_sha256: d8964c100bf7d0daa81dd2ec5692f1862017c06eabf2cbb3fd7daac689ab1bd3
+  reason: "Fix for tiny ALMA preflight 22372762/3 (vv PR #340, commit 1a6155e): an offset pinned at the 20 mas box wall with its gradient pushing out blocked the nuisance test. active_set marks such coordinates; nuisance_decrement is now the decrement of the free block (KKT test), n still counts all."
+  second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
 - commit: ee1fe6a46853636c8c1a388a918a2a3c23cb10db
   file: src/virgil_bridge/alma_certify.py
-  hunk_header: '@@ -550 +561 @@ def production_optimiser(method, *, check_s=30.0, options=None):'
+  hunk_header: "@@ -550 +561 @@ def production_optimiser(method, *, check_s=30.0, options=None):"
   class: code_changed
-  reason: 'Per-slice log line of production_optimiser extended with the nuisance decrement, n_nuisance and tests (vv PR #340; log line only, ee1fe6a; its eigenvalue-partition change was reverted by 1a6155e). No change to the computation.'
-  second_reader: 'independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07'
+  hunk_sha256: 0da6b1d25ccf4ce58f8fdccb19f58b7e475c60ae8a0ad3029897c53640811769
+  reason: "Per-slice log line of production_optimiser extended with the nuisance decrement, n_nuisance and tests (vv PR #340; log line only, ee1fe6a; its eigenvalue-partition change was reverted by 1a6155e). No change to the computation."
+  second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_optim.py
-  hunk_header: '@@ -781 +795,5 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):'
+  hunk_header: "@@ -770,0 +771,12 @@ METHODS.update(lbfgsb=lbfgsb, lbfgs=lbfgs, lbfgsb_newton=lbfgsb_newton, newton_c"
   class: code_changed
-  reason: 'Same PR #340 fix, newton_nuisance (alma_optim.py): pinned coordinates are held at the wall and the Newton step is taken on the free block only; without it every trial left the box and no step was accepted.'
-  second_reader: 'independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07'
+  hunk_sha256: 16e1ba9edeb4da83c194235182c9c62d0fd89887bd0149d5197998d434b22fe3
+  reason: "vv PR #340 (commit 1a6155e): new helper alma_optim.active_set, the boolean mask of coordinates pinned at a bound of [lo, hi] with the gradient pushing out (the KKT active set), used by newton_nuisance and nuisance_decrement."
+  second_reader: null
   ledger: null
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_optim.py
-  hunk_header: '@@ -784 +802 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):'
+  hunk_header: "@@ -781 +795,5 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):"
   class: code_changed
-  reason: 'vv PR #340, newton_nuisance: Cholesky of the free-block Hessian Hf + lm I, sized to the free gradient gf (Newton on the free block).'
-  second_reader: 'independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07'
+  hunk_sha256: 2b58b183a15ae0739be6d117b2ebcaca8bc74bf1cac691726f26928f73e172b1
+  reason: "Same PR #340 fix, newton_nuisance (alma_optim.py): pinned coordinates are held at the wall and the Newton step is taken on the free block only; without it every trial left the box and no step was accepted."
+  second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_optim.py
-  hunk_header: '@@ -788 +806,2 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):'
+  hunk_header: "@@ -784 +802 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):"
   class: code_changed
-  reason: 'vv PR #340, newton_nuisance: the trial steps only the free coordinates, so pinned ones stay exactly on the bound and pass the box check.'
-  second_reader: 'independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07'
+  hunk_sha256: 3efc3faec3c6ae68739e409ec553a52a2c19187cb6399ef993fe991013e171eb
+  reason: "vv PR #340, newton_nuisance: Cholesky of the free-block Hessian Hf + lm I, sized to the free gradient gf (Newton on the free block)."
+  second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
+  ledger: null
+- commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
+  file: src/virgil_bridge/alma_optim.py
+  hunk_header: "@@ -788 +806,2 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):"
+  class: code_changed
+  hunk_sha256: 31f7c0fc50b8922266418422e9106673dc872af4391552e3edfcaf2d80665b06
+  reason: "vv PR #340, newton_nuisance: the trial steps only the free coordinates, so pinned ones stay exactly on the bound and pass the box check."
+  second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null

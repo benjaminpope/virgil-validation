@@ -142,22 +142,29 @@ def test_a_file_off_the_surface_and_a_non_pytest_pyproject_hunk_are_not_rows(tmp
 
 
 def test_a_docstring_hunk_and_a_code_hunk_of_one_function_are_separate_rows(tmp_path):
+    base = "def f(x):\n    a = 1\n    return x\n"
+
     def edit(root):
-        (root / "src" / "crosscheck" / "mod.py").write_text('def f(x):\n    """Doc."""\n    return x + 1\n')
-    rows = _run(tmp_path, edit)
-    assert "code_changed" in _classes(rows)
+        (root / "src" / "crosscheck" / "mod.py").write_text('def f(x):\n    """Doc."""\n    a = 1\n    return x + 1\n')
+    BASE = dict(BASE_FILES)
+    BASE_FILES["src/crosscheck/mod.py"] = base
+    try:
+        rows = _run(tmp_path, edit)
+    finally:
+        BASE_FILES.update(BASE)
+    assert _classes(rows) == ["comment_only", "code_changed"]
 
 
 def test_the_list_must_hold_every_listed_row_and_never_frees_a_free_one(tmp_path):
     rows = _run(tmp_path, _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
     unlisted, soft, hard, stale = fd.check(rows, [], str(tmp_path))
     assert len(unlisted) == 1 and rows[0].status == "UNLISTED"
-    listed = [{"file": rows[0].file, "hunk_header": rows[0].hunk_header, "class": "code_changed", "reason": "r", "second_reader": "someone"}]
+    listed = [{"file": rows[0].file, "hunk_header": rows[0].hunk_header, "class": "code_changed", "reason": "r", "second_reader": "someone", "hunk_sha256": rows[0].digest}]
     rows = _run(tmp_path / "again", _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
     unlisted, soft, hard, stale = fd.check(rows, listed, str(tmp_path / "again"))
     assert not unlisted and not soft and not hard and rows[0].status == "listed"
     unlisted, soft, hard, stale = fd.check(rows, [dict(listed[0], reason=None, second_reader=None)], str(tmp_path / "again"))
-    assert len(soft) == 2 and not unlisted
+    assert len(soft) == 1 and len(hard) == 1 and not unlisted  # no second reader (soft); no reason (hard)
 
 
 def test_a_second_reader_who_is_the_author_is_an_error(tmp_path):
@@ -196,3 +203,113 @@ def test_a_new_definition_may_not_shadow_an_import(tmp_path):
         p.write_text(p.read_text() + "\n\ndef pytest():\n    return 0.44\n")
     rows = _run(tmp_path, edit)
     assert [r.cls for r in rows] == ["code_changed"]
+
+
+def _with_base(tmp_path, files, edit):
+    saved = dict(BASE_FILES)
+    BASE_FILES.update(files)
+    try:
+        return _run(tmp_path, edit)
+    finally:
+        BASE_FILES.clear()
+        BASE_FILES.update(saved)
+
+
+def test_a_function_added_outside_a_test_module_is_listed(tmp_path):
+    rows = _run(tmp_path, _insert("src/crosscheck/mod.py", "\n\ndef g(x):\n    return x\n"))
+    assert _classes(rows) == ["code_changed"]
+
+
+def test_a_new_test_that_is_skipped_is_a_skip_not_a_free_test(tmp_path):
+    rows = _run(tmp_path, _insert("tests/test_x.py", "\n\n@pytest.mark.xfail(strict=False)\ndef test_new():\n    pass\n"))
+    assert _classes(rows) == ["skip_added"]
+
+
+def test_weakening_an_xfail_or_moving_a_marker_is_listed(tmp_path):
+    base = TEST_PY + "\n\n@pytest.mark.xfail(strict=True)\ndef test_three():\n    pass\n\n\ndef test_four():\n    pass\n"
+    rows = _with_base(tmp_path / "a", {"tests/test_x.py": base}, _sub("tests/test_x.py", "strict=True", "strict=False"))
+    assert _classes(rows) == ["skip_added"]
+    # the validates marker moves from test_one to test_two: the module's calls are unchanged
+    def move(root):
+        p = root / "tests" / "test_x.py"
+        t = p.read_text().replace('@pytest.mark.validates("a.b", roots=["mathematics"])\n', "")
+        p.write_text(t.replace("def test_two", '@pytest.mark.validates("a.b", roots=["mathematics"])\ndef test_two'))
+    rows = _run(tmp_path / "b", move)
+    assert _classes(rows) == ["validates_changed", "validates_changed"] or set(_classes(rows)) == {"validates_changed"}
+
+
+def test_deleting_a_test_class_is_listed(tmp_path):
+    rows = _with_base(tmp_path, {"tests/test_x.py": TEST_PY + "\n\nclass TestSub(Base):\n    pass\n"},
+                      _sub("tests/test_x.py", "\n\nclass TestSub(Base):\n    pass\n", ""))
+    assert _classes(rows) == ["function_removed"]
+
+
+def test_two_hunks_that_each_add_the_same_test_name_are_not_free(tmp_path):
+    def edit(root):
+        p = root / "tests" / "test_x.py"
+        p.write_text(p.read_text().replace("def test_two", "def test_dup():\n    pass\n\n\ndef test_two") + "\n\ndef test_dup():\n    pass\n")
+    rows = _run(tmp_path, edit)
+    assert rows and not any(r.free for r in rows)
+
+
+def test_a_body_wrapped_in_try_across_two_hunks_is_not_hidden_as_code_changed_or_free(tmp_path):
+    base = "def test_a():\n    x = 1\n\n    assert x\n"
+    wrapped = "def test_a():\n    try:\n        x = 1\n\n        assert x\n    except Exception:\n        pytest.skip('no')\n"
+    rows = _with_base(tmp_path, {"tests/test_x.py": base}, lambda r: (r / "tests" / "test_x.py").write_text(wrapped))
+    assert len(rows) >= 2 and set(_classes(rows)) == {"skip_added"}
+
+
+def test_a_yaml_value_changing_type_is_a_change(tmp_path):
+    rows = _run(tmp_path, _sub("design/crit.yml", "tol: 0.1", "tol: true"))
+    assert _classes(rows) == ["criteria_changed"]
+    rows = _with_base(tmp_path / "b", {"design/crit.yml": "n: 1\n"}, _sub("design/crit.yml", "n: 1", "n: true"))
+    assert _classes(rows) == ["criteria_changed"]
+
+
+def test_a_duplicate_yaml_key_is_not_silently_collapsed(tmp_path):
+    rows = _run(tmp_path, _sub("design/crit.yml", "tol: 0.1", "tol: 0.1\ntol: 0.1"))
+    assert _classes(rows) == ["criteria_changed"]
+
+
+def test_a_new_graph_node_with_roots_zero_is_a_requirement_change(tmp_path):
+    rows = _run(tmp_path, _sub("trust/graph.yml", "pipelines:", "  c:\n    layer: models\n    roots: 0\npipelines:"))
+    assert _classes(rows) == ["requirement_changed"]
+
+
+def test_a_duplicated_depends_entry_replaced_by_another_is_a_removal(tmp_path):
+    rows = _with_base(tmp_path, {"trust/graph.yml": GRAPH.replace("depends: [b]", "depends: [b, b]")},
+                      _sub("trust/graph.yml", "depends: [b, b]", "depends: [b, c]"))
+    assert "graph_line_removed" in _classes(rows)
+
+
+def _row(row, **kw):
+    d = {"file": row.file, "hunk_header": row.hunk_header, "class": row.cls, "reason": "r", "second_reader": "Someone Else", "hunk_sha256": row.digest}
+    d.update(kw)
+    return d
+
+
+def test_the_list_checks_reason_digest_authors_and_duplicates(tmp_path):
+    rows = _run(tmp_path, _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
+    r = rows[0]
+    def hard(**kw):
+        return fd.check(rows, [_row(r, **kw)], str(tmp_path))[2]
+    assert hard() == []
+    assert hard(reason=None) and hard(reason="TBD") and hard(reason=True)
+    assert hard(hunk_sha256="0" * 64)
+    assert hard(second_reader="T <t@example.org>") and hard(second_reader="reviewed by t, 2026-12-07")
+    assert fd.check(rows, [_row(r), _row(r)], str(tmp_path))[2]
+    assert fd.check(rows, [_row(r, hunk_sha256=None)], str(tmp_path))[1]  # soft: a missing digest
+
+
+def test_main_exit_codes(tmp_path, capsys):
+    rows = _run(tmp_path, _sub("src/crosscheck/mod.py", "return x", "return x + 1"))
+    lst = tmp_path / "list.yml"
+    base = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=tmp_path, capture_output=True, text=True).stdout.strip()
+    args = [base, "HEAD", "--repo", str(tmp_path), "--list", str(lst)]
+    import yaml
+    lst.write_text("[]\n")
+    assert fd.main(args) == 1
+    lst.write_text(yaml.safe_dump([_row(rows[0], second_reader=None)]))
+    assert fd.main(args) == 0 and fd.main(args + ["--strict"]) == 1
+    lst.write_text(yaml.safe_dump([_row(rows[0])]))
+    assert fd.main(args + ["--strict"]) == 0

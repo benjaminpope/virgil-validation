@@ -29,9 +29,10 @@ A hunk is classified on its own: it is applied alone to the BASE text and the re
 BASE text. So a docstring hunk and a code hunk of one function are classified separately, and the row
 key is (file, hunk_header, class). A free class cannot be listed away: only listed classes are matched.
 
-A list row is ``{commit, file, hunk_header, class, reason, second_reader, ledger}``; the file is a YAML list
-of such rows. ``--strict`` also fails on a matched row with no ``reason`` or no ``second_reader``; a second
-reader equal to the commit's author always fails. ``--emit-list`` prints a skeleton for the unlisted rows.
+A list row is ``{commit, file, hunk_header, class, reason, second_reader, ledger}`` plus ``hunk_sha256`` (the digest
+of the hunk's - and + lines, so a later edit inside a signed-off hunk no longer matches); the file is a YAML list of
+such rows. A missing reason, a duplicate row, a stale digest, or a second reader naming the commit's author (or a
+Co-Authored-By trailer) always fails; ``--strict`` also fails on a null ``second_reader`` or a missing digest. ``--emit-list`` prints a skeleton for the unlisted rows.
 
 Needs only git, PyYAML and the standard library (``tomllib``, Python 3.11 or later).
 """
@@ -42,6 +43,8 @@ import argparse
 import ast
 import copy
 import fnmatch
+import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -72,6 +75,7 @@ class Row:
     hunk_header: str
     cls: str
     commit: str = ""
+    digest: str = ""  # sha256 of the hunk's - and + lines
     status: str = ""  # free | listed | UNLISTED
     problems: list = field(default_factory=list)
 
@@ -119,6 +123,12 @@ class Hunk:
     new_start: int
     new_count: int
     added: list  # the '+' lines, with their newlines
+    removed: list = field(default_factory=list)
+
+    @property
+    def digest(self):
+        body = "".join("-" + x for x in self.removed) + "".join("+" + x for x in self.added)
+        return hashlib.sha256(body.encode()).hexdigest()
 
 
 def parse_hunks(patch):
@@ -131,6 +141,8 @@ def parse_hunks(patch):
             hunks.append(cur)
         elif cur is not None and line.startswith("+"):
             cur.added.append(line[1:] + "\n")
+        elif cur is not None and line.startswith("-"):
+            cur.removed.append(line[1:] + "\n")
     return hunks
 
 
@@ -233,8 +245,13 @@ def _defs_added_only(old, new, bound=None):
     old_names = {n.name for n in old if isinstance(n, DEF)}
     bound = old_names | (bound or set())
 
+    seen = set()
+
     def fresh(n):
-        return isinstance(n, DEF) and n.name not in bound and _inert_new_def(n)
+        ok = isinstance(n, DEF) and n.name not in bound and n.name not in seen and _inert_new_def(n)
+        if ok:
+            seen.add(n.name)
+        return ok
 
     j = 0
     for o in old:
@@ -262,8 +279,7 @@ def _functions(tree):
         for n in body:
             if isinstance(n, DEF):
                 q = prefix + n.name
-                if isinstance(n, FUNC):
-                    out[q] = n
+                out[q] = n
                 walk(n.body, q + ".")
             elif isinstance(n, (ast.If, ast.With, ast.Try, ast.For, ast.While)):
                 for attr in ("body", "orelse", "finalbody"):
@@ -275,29 +291,43 @@ def _functions(tree):
     return out
 
 
-def _calls(tree, name):
-    """Unparsed calls whose callee ends in ``name`` (``pytest.mark.parametrize(...)``), as a sorted list."""
+def _scoped_calls(tree, names):
+    """Multiset of (enclosing definition, unparsed call) for calls whose callee ends in one of ``names``
+    (``pytest.mark.parametrize(...)``), decorators included: moving a marker to another test changes it."""
     out = []
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Call):
-            f = n.func
-            fname = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-            if fname == name:
-                out.append(ast.unparse(n))
-    return sorted(out)
+
+    def walk(node, scope):
+        for ch in ast.iter_child_nodes(node):
+            if isinstance(ch, DEF):
+                for d in ch.decorator_list:
+                    visit(d, scope + [ch.name])
+                walk(ch, scope + [ch.name])
+            else:
+                visit(ch, scope)
+
+    def visit(n, scope):
+        for x in ast.walk(n):
+            if isinstance(x, ast.Call):
+                f = x.func
+                fname = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+                if fname in names:
+                    out.append((".".join(scope), ast.unparse(x)))
+            elif isinstance(x, (ast.Attribute, ast.Name)):
+                fname = x.attr if isinstance(x, ast.Attribute) else x.id
+                if fname in names and not _is_callee(n, x):
+                    out.append((".".join(scope), ast.unparse(x)))
+
+    def _is_callee(root, x):
+        return any(isinstance(c, ast.Call) and c.func is x for c in ast.walk(root))
+
+    walk(tree, [])
+    return sorted(set(out)) if False else sorted(out)
 
 
-def _skip_count(tree):
-    n = 0
-    for x in ast.walk(tree):
-        if isinstance(x, ast.Attribute) and x.attr in ("skip", "skipif", "xfail", "importorskip"):
-            n += 1
-        elif isinstance(x, ast.Name) and x.id in ("skip", "skipif", "xfail", "importorskip"):
-            n += 1
-    return n
+SKIP_NAMES = ("skip", "skipif", "xfail", "importorskip")
 
 
-def classify_python(old_text, new_text):
+def classify_python(old_text, new_text, test_file=True):
     try:
         old, new = ast.parse(old_text), ast.parse(new_text)
     except SyntaxError:
@@ -305,16 +335,16 @@ def classify_python(old_text, new_text):
     so, sn = _strip_docstrings(old), _strip_docstrings(new)
     if _same(so, sn):
         return "comment_only"
-    if _defs_added_only(so.body, sn.body, _bound_names(so)):
-        return "test_added"
     fo, fn = _functions(so), _functions(sn)
     if set(fo) - set(fn):
         return "function_removed"
-    if _skip_count(sn) > _skip_count(so):
+    if _scoped_calls(sn, SKIP_NAMES) != _scoped_calls(so, SKIP_NAMES):
         return "skip_added"
-    if _calls(sn, "parametrize") != _calls(so, "parametrize"):
+    if _defs_added_only(so.body, sn.body, _bound_names(so)):
+        return "test_added" if test_file else "code_changed"
+    if _scoped_calls(sn, ("parametrize",)) != _scoped_calls(so, ("parametrize",)):
         return "parametrize_changed"
-    if _calls(sn, "validates") != _calls(so, "validates"):
+    if _scoped_calls(sn, ("validates",)) != _scoped_calls(so, ("validates",)):
         return "validates_changed"
     return "code_changed"
 
@@ -323,44 +353,102 @@ def classify_python(old_text, new_text):
 # YAML and TOML
 # ---------------------------------------------------------------------------------------------
 
+def _tkey(x):
+    """A hashable key that tells 1 from True from 1.0 (YAML ints, bools and floats compare equal in Python)."""
+    if isinstance(x, dict):
+        return ("dict", tuple(sorted(((repr(_tkey(k)), _tkey(v)) for k, v in x.items()))))
+    if isinstance(x, (list, tuple)):
+        return ("list", tuple(_tkey(v) for v in x))
+    return (type(x).__name__, repr(x))
+
+
 def _events(o, n, path, ev):
-    """Differences between two parsed YAML values as ('added'|'removed'|'changed', path) events."""
+    """Differences between two parsed YAML values as ('added'|'removed'|'changed', path, value) events."""
     if isinstance(o, dict) and isinstance(n, dict):
         for k in list(o) + [k for k in n if k not in o]:
             if k not in n:
-                ev.append(("removed", path + [k]))
+                ev.append(("removed", path + [k], o[k]))
             elif k not in o:
-                ev.append(("added", path + [k]))
+                ev.append(("added", path + [k], n[k]))
             else:
                 _events(o[k], n[k], path + [k], ev)
     elif isinstance(o, list) and isinstance(n, list):
-        if o == n:
+        if _tkey(o) == _tkey(n):
             return
-        removed = [x for x in o if x not in n]
-        added = [x for x in n if x not in o]
+        rest = [_tkey(x) for x in n]
+        removed = []
+        for x in o:  # multiset difference, typed
+            k = _tkey(x)
+            if k in rest:
+                rest.remove(k)
+            else:
+                removed.append(x)
+        rest_o = [_tkey(x) for x in o]
+        added = []
+        for x in n:
+            k = _tkey(x)
+            if k in rest_o:
+                rest_o.remove(k)
+            else:
+                added.append(x)
         for x in removed:
-            ev.append(("removed", path + [x]))
+            ev.append(("removed", path + [x], x))
         for x in added:
-            ev.append(("added", path + [x]))
+            ev.append(("added", path + [x], x))
         if not removed and not added:
-            ev.append(("changed", path))  # reordered or duplicated
-    elif o != n:
-        ev.append(("changed", path))
+            ev.append(("changed", path, n))  # reordered
+    elif _tkey(o) != _tkey(n):
+        ev.append(("changed", path, n))
 
 
-def _graph_event_class(kind, path):
+def _count_ok(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
+def _new_node_ok(node):
+    """A node added with no ``roots`` (default 1) or integer roots and property counts of at least 1, so it arrives unchecked."""
+    if not isinstance(node, dict):
+        return False
+    if "roots" in node and not _count_ok(node["roots"]):
+        return False
+    props = node.get("properties")
+    if props is not None and not (isinstance(props, dict) and all(_count_ok(v) for v in props.values())):
+        return False
+    return True
+
+
+def _graph_event_class(kind, path, value=None):
     if kind == "removed":
         return "graph_line_removed"
     if path and path[0] == "nodes" and len(path) >= 3 and path[2] in REQUIREMENT_KEYS:
         return "requirement_changed"
     if kind == "added" and path and path[0] == "nodes":
         if len(path) == 2:
-            return "node_added"
-        if len(path) >= 3 and path[2] == "depends" and len(path) <= 4:
-            return "depends_added"
+            return "node_added" if _new_node_ok(value) else "requirement_changed"
+        if len(path) == 3 and path[2] == "depends":
+            return "depends_added" if isinstance(value, list) and value and all(isinstance(x, str) for x in value) else "graph_changed"
+        if len(path) == 4 and path[2] == "depends":
+            return "depends_added" if isinstance(value, str) else "graph_changed"
     if any(isinstance(p, str) and p in REQUIREMENT_KEYS for p in path):
         return "requirement_changed"
     return "graph_changed"
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """SafeLoader that rejects a duplicate mapping key instead of keeping the last."""
+
+
+def _no_dup_mapping(loader, node, deep=False):
+    seen = set()
+    for k, _ in node.value:
+        key = loader.construct_object(k, deep=True)
+        if key in seen:
+            raise yaml.YAMLError(f"duplicate key {key!r}")
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dup_mapping)
 
 
 YAML_CLASS = {
@@ -371,15 +459,15 @@ YAML_CLASS = {
 
 def classify_yaml(path, old_text, new_text):
     try:
-        old, new = yaml.safe_load(old_text), yaml.safe_load(new_text)
-    except yaml.YAMLError:
+        old, new = yaml.load(old_text, _StrictLoader), yaml.load(new_text, _StrictLoader)
+    except (yaml.YAMLError, TypeError):
         return "graph_changed" if path == "trust/graph.yml" else YAML_CLASS.get(path, "criteria_changed" if path.startswith("design/") else "fixture_changed")
     ev = []
     _events(old, new, [], ev)
     if not ev:
         return "comment_only"
     if path == "trust/graph.yml":
-        classes = [_graph_event_class(k, p) for k, p in ev]
+        classes = [_graph_event_class(k, p, v) for k, p, v in ev]
         for c in ("graph_line_removed", "requirement_changed", "graph_changed"):
             if c in classes:
                 return c
@@ -399,15 +487,44 @@ def classify_pyproject(old_text, new_text):
     return None if o == n else "pytest_option_changed"
 
 
-def classify_hunk(path, old_text, h):
-    new_text = apply_hunk(old_text.splitlines(keepends=True), h)
+def is_test_file(path):
+    return path.startswith("tests/") and path.rsplit("/", 1)[-1].startswith("test_")
+
+
+def classify_texts(path, old_text, new_text):
     if path == "pyproject.toml":
         return classify_pyproject(old_text, new_text)
     if path.endswith(".py"):
-        return classify_python(old_text, new_text)
+        return classify_python(old_text, new_text, is_test_file(path))
     if path.endswith((".yml", ".yaml")):
         return classify_yaml(path, old_text, new_text)
     return "fixture_changed"
+
+
+def classify_hunk(path, old_text, h):
+    return classify_texts(path, old_text, apply_hunk(old_text.splitlines(keepends=True), h))
+
+
+SPECIFIC = {"function_removed", "skip_added", "parametrize_changed", "validates_changed"}
+
+
+def upgrade(path, old_text, new_text, classes):
+    """Hunks are classified alone, so interacting hunks can hide each other (two ``def test_dup``; a body wrapped in
+    try/except across two hunks that each fail to parse). Where every hunk of a file is free but the whole file's class is listed, they all take that class; a
+    ``code_changed`` hunk takes a more specific whole-file class."""
+    whole = classify_texts(path, old_text, new_text)
+    if whole is None or whole in FREE:
+        return classes
+    all_free = all(c is None or c in FREE for c in classes)
+    out = []
+    for c in classes:
+        if c is None:
+            out.append(c)
+        elif (c in FREE and all_free) or (c == "code_changed" and whole in SPECIFIC):
+            out.append(whole)
+        else:
+            out.append(c)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------
@@ -430,7 +547,8 @@ def _commit_of(repo, base, head, path, h):
                 return max(times, key=times.get)
         except GitError:
             pass
-    return git(repo, "log", "-1", "--no-merges", "--format=%H", f"{base}..{head}", "--", path, check=False).strip()
+    return (git(repo, "log", "-1", "--no-merges", "--format=%H", f"{base}..{head}", "--", path, check=False).strip()
+            or git(repo, "log", "-1", "--format=%H", f"{base}..{head}", "--", path, check=False).strip())
 
 
 def classify(base, head, repo="."):
@@ -450,7 +568,7 @@ def classify(base, head, repo="."):
     rows = []
 
     def add(file, header, cls, h=None):
-        rows.append(Row(file, header, cls, _commit_of(repo, base, head, file, h)))
+        rows.append(Row(file, header, cls, _commit_of(repo, base, head, file, h), h.digest if h else ""))
 
     for st, old_path, new_path in sorted(entries, key=lambda e: e[2]):
         if not (on_surface(old_path) or on_surface(new_path)):
@@ -470,7 +588,7 @@ def classify(base, head, repo="."):
         elif st != "M":
             add(new_path, f"(status {st})", "file_changed" if st != "T" else "file_mode_changed")
             continue
-        patch = git(repo, "diff", "-U0", "-M", base, head, "--", old_path, new_path)
+        patch = git(repo, "diff", "--no-ext-diff", "--no-color", "--diff-algorithm=myers", "-U0", f"{base}:{old_path}", f"{head}:{new_path}")
         if "\nBinary files " in "\n" + patch or "GIT binary patch" in patch:
             add(new_path, "(binary)", "binary_changed")
             continue
@@ -479,9 +597,9 @@ def classify(base, head, repo="."):
             if st == "M":
                 add(new_path, "(mode change)", "file_mode_changed")
             continue
-        old_text = show(repo, base, old_path)
-        for h in hunks:
-            cls = classify_hunk(new_path, old_text, h)
+        old_text, new_text = show(repo, base, old_path), show(repo, head, new_path)
+        classes = [classify_hunk(new_path, old_text, h) for h in hunks]
+        for h, cls in zip(hunks, upgrade(new_path, old_text, new_text, classes)):
             if cls is not None:
                 add(new_path, h.header, cls, h)
     return rows
@@ -503,19 +621,39 @@ def load_list(path):
     return data
 
 
-def author_of(repo, commit):
+def authors_of(repo, commit):
+    """Lower-case names and emails of the commit's author and its Co-Authored-By trailers."""
     if not commit:
         return set()
-    out = git(repo, "log", "-1", "--format=%an%n%ae", commit, check=False).split("\n")
-    return {x.strip().lower() for x in out if x.strip()}
+    lines = git(repo, "log", "-1", "--format=%an%n%ae%n%b", commit, check=False).split("\n")
+    toks = {x.strip().lower() for x in lines[:2] if x.strip()}
+    for line in lines[2:]:
+        m = re.match(r"(?i)co-authored-by:\s*(.*?)\s*(?:<(.*)>)?\s*$", line.strip())
+        if m:
+            toks |= {t.strip().lower() for t in m.groups() if t and t.strip()}
+    return toks
+
+
+PLACEHOLDERS = {"", "null", "none", "tbd", "todo", "n/a", "na", "unknown", "?", "xxx"}
+
+
+def _text(v):
+    return v.strip() if isinstance(v, str) else ""
 
 
 def check(rows, listed, repo="."):
-    """Mark each row; return (unlisted rows, strict problems, hard problems, stale list rows)."""
-    index = {}
+    """Mark each row; return (unlisted rows, soft problems, hard problems, stale list keys).
+
+    Hard (always fail): a duplicate list key, a reason that is not real text, a second reader who is the commit's author
+    (or a Co-Authored-By trailer), a ``hunk_sha256`` that does not match the hunk's lines. Soft (fail under ``--strict``):
+    no second reader, no ``hunk_sha256``."""
+    index, hard = {}, []
     for r in listed:
-        index.setdefault((r.get("file"), r.get("hunk_header"), r.get("class")), r)
-    unlisted, soft, hard, used = [], [], [], set()
+        k = (r.get("file"), r.get("hunk_header"), r.get("class"))
+        if k in index:
+            hard.append(f"{k[0]} {k[1]} [{k[2]}]: duplicate list row")
+        index.setdefault(k, r)
+    unlisted, soft, used = [], [], set()
     for row in rows:
         if row.free:
             row.status = "free"
@@ -527,13 +665,21 @@ def check(rows, listed, repo="."):
             continue
         row.status = "listed"
         used.add(row.key())
-        if not str(r.get("reason") or "").strip():
-            soft.append(f"{row.file} {row.hunk_header} [{row.cls}]: no reason")
-        sr = r.get("second_reader")
-        if not str(sr or "").strip():
-            soft.append(f"{row.file} {row.hunk_header} [{row.cls}]: no second_reader")
-        elif str(sr).strip().lower() in author_of(repo, row.commit):
-            hard.append(f"{row.file} {row.hunk_header} [{row.cls}]: second_reader {sr!r} is the author of {row.commit[:8]}")
+        where = f"{row.file} {row.hunk_header} [{row.cls}]"
+        if _text(r.get("reason")).lower() in PLACEHOLDERS:
+            hard.append(f"{where}: no reason")
+        sr = _text(r.get("second_reader"))
+        if sr.lower() in PLACEHOLDERS:
+            soft.append(f"{where}: no second_reader")
+        else:
+            low = sr.lower()
+            if any(a and a in low for a in authors_of(repo, row.commit)):
+                hard.append(f"{where}: second_reader {sr!r} names the author of {row.commit[:8]}")
+        digest = r.get("hunk_sha256")
+        if digest is None:
+            soft.append(f"{where}: no hunk_sha256")
+        elif str(digest) != row.digest:
+            hard.append(f"{where}: hunk_sha256 does not match the hunk (its lines changed since the row was signed off)")
     stale = [k for k in index if k not in used]
     return unlisted, soft, hard, stale
 
@@ -541,8 +687,8 @@ def check(rows, listed, repo="."):
 def emit_skeleton(rows):
     out = []
     for r in rows:
-        out += [f"- commit: {r.commit}", f"  file: {r.file}", f"  hunk_header: {yaml.safe_dump(r.hunk_header).strip()}",
-                f"  class: {r.cls}", "  reason: null", "  second_reader: null", "  ledger: null"]
+        out += [f"- commit: {r.commit}", f"  file: {r.file}", f"  hunk_header: {json.dumps(r.hunk_header)}",
+                f"  class: {r.cls}", f"  hunk_sha256: {r.digest}", "  reason: null", "  second_reader: null", "  ledger: null"]
     return "\n".join(out)
 
 
@@ -551,7 +697,7 @@ def main(argv=None):
     ap.add_argument("base")
     ap.add_argument("head")
     ap.add_argument("--list", dest="list_file", help="prefreeze_changes.yml")
-    ap.add_argument("--strict", action="store_true", help="a matched row with no reason or second_reader also fails")
+    ap.add_argument("--strict", action="store_true", help="a matched row with no second_reader or no hunk_sha256 also fails (the freeze PR)")
     ap.add_argument("--emit-list", action="store_true", help="print a skeleton list row for every unlisted row")
     ap.add_argument("--repo", default=".")
     args = ap.parse_args(argv)
