@@ -684,13 +684,20 @@ def beta_pic_model(pos):
     return model
 
 
-def posterior_criteria():
-    """design/orbitize_posterior.yml: the acceptance numbers of the posterior test (criteria-commit rule)."""
+def posterior_criteria(committed=True):
+    """design/orbitize_posterior.yml: the acceptance numbers of the posterior test (criteria-commit rule). With
+    ``committed`` (every run but the smoke one) a file that is dirty or untracked is refused here, before any draw
+    (crosscheck.preregistration.criteria_commit); the numbers are parsed from the bytes read once."""
     import pathlib
 
     import yaml
 
-    return yaml.safe_load((pathlib.Path(__file__).resolve().parents[1] / "design" / "orbitize_posterior.yml").read_text())
+    from crosscheck import preregistration as prereg
+
+    path = pathlib.Path(__file__).resolve().parents[1] / "design" / "orbitize_posterior.yml"
+    if committed:
+        prereg.criteria_commit(path)
+    return yaml.safe_load(path.read_bytes().decode())
 
 
 @pytest.mark.slow
@@ -721,7 +728,7 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):
     # VALIDATION_CAMPAIGNS=smoke: the same pipeline at toy settings, to check
     # an OzSTAR job end to end in minutes; it records but does not assert
     smoke = os.environ.get("VALIDATION_CAMPAIGNS") == "smoke"
-    crit = posterior_criteria()
+    crit = posterior_criteria(committed=not smoke)
     full_v, full_o = crit["full_run"]["virgil"], crit["full_run"]["orbitize"]
     path, pos = _beta_pic_positions(tmp_path)
     r = ob.run({
@@ -745,6 +752,15 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):
     ref = {"a_mas": theirs["sma"] * theirs["plx"], "e": theirs["ecc"], "i": np.degrees(theirs["inc"]),
            "P": kepler_period(theirs["sma"], theirs["mtot"])}
     ref["omega"], ref["Omega"] = _fold(np.degrees(theirs["aop"]), np.degrees(theirs["pan"]))
+    # all quantities of the criteria file, and nothing else, are compared
+    assert sorted(ours) == sorted(ref) == sorted(crit["quantities"])
+    assert len(ours) * len(crit["quantiles"]) == crit["n_checks"]
+    # effective sample size of virgil's chains, recorded for the readout (min_ess in the criteria file)
+    from numpyro.diagnostics import effective_sample_size
+
+    chains = np.asarray(mcmc.get_samples(group_by_chain=True)["ecc"]).shape[:2]
+    for k in ours:
+        record(f"ess_virgil_{k}", np.min(effective_sample_size(np.asarray(ours[k]).reshape(chains))))
     worst = 0.0
     for k in ours:
         q = crit["quantiles"]

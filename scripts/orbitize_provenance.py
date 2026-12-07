@@ -3,7 +3,8 @@
 The orbitize driver is a pytest test, whose evidence plugin records numbers only, so the digests that N1 requires go in
 a sidecar ``provenance.json``: the SHA-256 of the ``.py`` files of the virgil package this interpreter imports (the one
 the test ran against; ``evidence.fields.tree_digest``, one recipe for the whole release), ``env_hash`` (fields.lock_hash: the
-installed environment) and ``lock_file_hash`` (the committed lock file, or null), of the criteria file's bytes, the criteria commit (git only: ``CRITERIA_COMMIT`` is never
+installed environment) and ``lock_file_hash`` (the committed lock file, or null; neither uv.lock nor requirements-vr1.txt exists before V12, so it
+is null today), the orbitize! version and a digest of its venv's installed distributions, of the criteria file's bytes, the criteria commit (git only: ``CRITERIA_COMMIT`` is never
 trusted; refuses a dirty file), the vv sha and dirtiness, and the seed of the run is the
 test's fixed ``PRNGKey(2020)`` (no seed base: this is one deterministic task).
 
@@ -33,11 +34,28 @@ def file_sha256(path):
     return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
+def orbitize_environment():
+    """orbitize!'s version and a SHA-256 of its venv's installed distributions (name==version, sorted), from its own
+    interpreter (external_bridge._subprocess.python); (None, None) when that venv is not there."""
+    from external_bridge import _subprocess as sp
+
+    code = ("import orbitize, hashlib; from importlib import metadata as m; "
+            "l = sorted({d.metadata['Name'].lower() + '==' + d.version for d in m.distributions() if d.metadata['Name']}); "
+            "print(orbitize.__version__); print(hashlib.sha256('\\n'.join(l).encode()).hexdigest())")
+    try:
+        r = subprocess.run([sp.python("orbitize"), "-W", "ignore", "-c", code], capture_output=True, text=True, check=True)
+        version, digest = r.stdout.strip().splitlines()[-2:]
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None, None
+    return version, digest
+
+
 def provenance():
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
     head = git("rev-parse", "HEAD")
     status = git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
     in_git = head.returncode == 0 and status.returncode == 0
+    ov, oh = orbitize_environment()
     lock = next((n for n in LOCK_FILES if (ROOT / n).exists()), None)
     return {"vv_commit": head.stdout.strip() if head.returncode == 0 else None,
             "vv_dirty": bool(status.stdout.strip()) if in_git else None,
@@ -46,6 +64,7 @@ def provenance():
             "criteria_sha256": file_sha256(CRITERIA_FILE),
             "virgil_tree_sha256": fields.tree_digest(fields.virgil_package_dir()),
             "env_hash": fields.lock_hash(),
+            "orbitize_version": ov, "orbitize_env_sha256": oh,
             "lock_file": lock, "lock_file_hash": file_sha256(ROOT / lock) if lock else None}
 
 
