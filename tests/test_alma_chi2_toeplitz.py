@@ -98,7 +98,7 @@ def syn7(tmp_path_factory):
 @pytest.mark.validates("virgil_bridge.alma", roots=["self-consistency"], kind="guard", tier="B")
 def test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compare_notes_show_them(syn7, tmp_path):
     """A short two-stage fit with ``--chi2 toeplitz``: result.json holds the engine, a precompute per stage, its total time and array size, and
-    ``at_bound``; the direct fit says ``direct`` with none; ``compare``'s notes carry both."""
+    ``at_bound``; the default (``--chi2 direct``) fit records ``auto``, since virgil resolves the engine at fit, with no precompute; ``compare``'s notes carry both."""
     out = tmp_path / "t"
     _call("fit", "--config", "R", "--chi2", "toeplitz", "--data", syn7, "--out", out, "--npix", NPIX, "--max-steps", 5, "--no-dirty")
     r = json.loads((out / "result.json").read_text())
