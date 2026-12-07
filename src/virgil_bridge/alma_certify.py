@@ -18,6 +18,7 @@ chain test, ``fit_result`` rebuilds the ``FitResult`` the gate gives ``kkt_repor
 
 import dataclasses
 import glob
+import json
 import time
 
 import numpy as np
@@ -354,6 +355,10 @@ class VirgilObjective(ao.Objective):
         v, g = self._vg(jnp.asarray(f), jnp.asarray(self.theta))
         return float(v), np.asarray(g, float)
 
+    def vg_jax(self, f, theta):
+        """The data term's value and gradient as a pure jax function of ``f`` (``theta`` the nuisance vector), for ``virgil.newton_cg``."""
+        return self._vg(f, theta)
+
     def hvp_jax(self, v, theta):
         """The data curvature ``T v`` as a pure jax function (``v``, ``theta`` device arrays), for the on-device CG of ``alma_optim.newton_cg_solve``."""
         return self._hvp(self._f0, v, theta)
@@ -483,8 +488,17 @@ def _flux_pixels(values):
 
 # G2's tuned options (S2 tuned.json, plan section 4.3): the production optimiser and its runner-up. ``_converge`` uses them unless ``options`` says otherwise.
 # Only S2's raced settings are listed. ``alma_optim.run`` merges ``DEFAULTS[method]`` underneath, which adds the later solver defaults S2 did not race: for ``newton_cg`` an Eisenstat-Walker
-# forcing term floored at ``cg_tol`` (``cg_forcing="ew"``) and CG on the device (``cg_device``); ``lbfgsb_newton`` keeps a fixed tolerance. ``cg_forcing="fixed"``, ``cg_device=False`` reproduce G2's runs.
+# forcing term floored at ``cg_tol`` (``cg_forcing="ew"``) and CG on the device (``cg_device``); ``lbfgsb_newton`` keeps a fixed tolerance. ``cg_forcing="fixed"`` reproduces G2's tolerance rule (the CG is now ``virgil.newton_cg``'s, on the device).
 TUNED = {"newton_cg": dict(cg_tol=1e-3), "lbfgsb_newton": dict(phase1=0.1, cg_tol=1e-2)}
+
+
+def tuned_options(method, extra=None):
+    """``TUNED[method]`` with ``extra`` (a dict, or its JSON text) laid over it: the options a run uses when it is given overrides."""
+    if isinstance(extra, str):
+        extra = json.loads(extra)
+    if extra is not None and not isinstance(extra, dict):
+        raise ValueError(f"optimiser options must be a JSON object, not {type(extra).__name__}")
+    return {**TUNED.get(method, {}), **(extra or {})}
 
 
 def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s, options=None, on_slice=None):
@@ -515,7 +529,7 @@ def _converge(obj, method, f0, theta0, ev, *, budget_s, check_s, options=None, o
     return f, np.array(obj.theta, float), rec, spent
 
 
-def production_optimiser(method, *, check_s=30.0):
+def production_optimiser(method, *, check_s=30.0, options=None):
     """The ``dsharp_fit.py`` optimiser of S2 method ``method`` (G2's pick, ``newton_cg``): ``(prob, init, *, max_steps, time_limit, log, on_round) -> (values, info, traj, why)``.
     It reconverges ``_converge``-style, in slices of ``check_s`` seconds (S2's snapshot interval; a method never stops itself, so a slice always runs its full length) with a polish, until the section 5.3 stop test (``Evaluator``, tests 1-4) passes or ``time_limit``: ``why`` is ``"converged"``
     only for a certified iterate, otherwise ``"budget"`` (a failed rung, as for a cap). The nuisances present in ``init`` (gains, offsets) are fitted jointly; ``max_steps`` is not used (the
@@ -537,7 +551,7 @@ def production_optimiser(method, *, check_s=30.0):
             if on_round is not None:
                 on_round(merged(f), dict(steps=steps[0], stop="converged" if rec["certified"] else "budget", loss=rec["J"]), [], steps[0])
 
-        f, theta, rec, spent = _converge(obj, method, f0, np.array(obj.theta, float), ev, budget_s=time_limit, check_s=min(check_s, time_limit), on_slice=on_slice)
+        f, theta, rec, spent = _converge(obj, method, f0, np.array(obj.theta, float), ev, budget_s=time_limit, check_s=min(check_s, time_limit), options=options, on_slice=on_slice)
         obj.set_theta(theta)
         certified = bool(rec is not None and rec["certified"])
         info = dict(steps=steps[0], stop="converged" if certified else "budget", loss=None if rec is None else rec["J"], certified=certified, seconds=spent,
@@ -613,7 +627,7 @@ def certify(prob, values, data, result, out):
                 obj.set_theta(th)
                 rows[name] = _restart_row(ev, f_ref, th_ref, f, th, ev.evaluate(f, th), spent) | dict(source="driver")
             else:
-                f, th, r, spent = _converge(obj, main_method, fs, ts, ev, budget_s=budget, check_s=min(120.0, budget))
+                f, th, r, spent = _converge(obj, main_method, fs, ts, ev, budget_s=budget, check_s=min(120.0, budget), options=tuned_options(main_method, args.get("optimiser_opts")))
                 rows[name] = _restart_row(ev, f_ref, th_ref, f, th, r, spent) | dict(source=f"certify:{main_method}")
         return rows
 

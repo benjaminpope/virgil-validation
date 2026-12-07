@@ -246,6 +246,7 @@ nodes:
   # casatasks in .venv-alma) add: from_arrays, dirty_image/dirty_beam, the joint default nuisance fit (F2), gauss_newton_diag
   # against finite differences, the antenna-gain Laplace marginal, read_ms against raw columns, fit_beam and clean against tclean.
   virgil.fitting.gauss_newton_diag: {layer: imaging, source: [src/virgil/fitting.py], depends: [virgil.fitting.fit, virgil.imaging.MaxEntropy, virgil.radio.ComplexVisData.term], doc: alma_conventions.md}
+  virgil.newton_cg: {layer: imaging, source: [src/virgil/newton_cg.py], depends: [virgil.imaging.MaxEntropy], doc: alma_conventions.md}  # truncated Newton-CG for the entropy-regularised image fit (virgil#812); alma_optim runs on it
   virgil.radio_toeplitz.ToeplitzVisData: {layer: likelihood, source: [src/virgil/radio_toeplitz.py, src/virgil/_nufft_spread.py], depends: [virgil.radio.ComplexVisData.term], doc: alma_conventions.md}
   crosscheck.radio_trust: {layer: references, doc: alma_conventions.md}  # numpy dirty image/beam sums, Briggs weights, gain-marginal quadrature (virgil#533)
   crosscheck.starlet_kkt_ref: {layer: references, doc: imaging/machinery.md#kkt-optimality-certificates}  # numpy/scipy scenes, B3 starlet, KKT, DoF discrepancy, L-curve corner, Laplace GP, MYTHRA & radio differencing (every helper self-checked in test_042_scenes_starlet_kkt.py)
