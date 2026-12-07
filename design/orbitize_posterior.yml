@@ -2,7 +2,7 @@
 # commit that touched this file (criteria_commit) and refuses a dirty file; changed criteria mean a rerun.
 # | commit | what changed | changed after seeing a result: yes/no | note |
 # |---|---|---|---|
-# | this V08e commit | acceptance numbers moved out of tests/test_orbitize.py::test_beta_pic_posterior_matches_orbitize into this file, values unchanged (bound 0.15 of orbitize!'s posterior sd; quantiles 16, 50, 84; the six quantities; the full-run sampler settings). The test reads them. The Monte Carlo error of the bound is stated below (VR-1 V08e; a statement, not a change to any value). | no | The campaign has never run (design/validation_release_2026-12/PLAN.md section 2: "orbitize! never ran"); the test's docstring said "written but not yet run". Ben's Q5 answer of 2026-12-07 includes the campaign in VR-1. |
+# | this V08e commit (updated in review) | acceptance numbers moved out of tests/test_orbitize.py::test_beta_pic_posterior_matches_orbitize into this file, values unchanged (bound 0.15 of orbitize!'s posterior sd; quantiles 16, 50, 84; the six quantities; the full-run sampler settings). The test reads them. The Monte Carlo error of the bound is stated below (VR-1 V08e), and `min_ess` is added as keys: the effective sample sizes below which a failure is read as inconclusive by the readout (the test still fails; it records virgil's ESS per quantity, orbitize!'s is not yet recorded, see V09). No acceptance value is changed. | no | The campaign has never run (design/validation_release_2026-12/PLAN.md section 2: "orbitize! never ran"); the test's docstring said "written but not yet run". Ben's Q5 answer of 2026-12-07 includes the campaign in VR-1. |
 #
 # Acceptance of tests/test_orbitize.py::test_beta_pic_posterior_matches_orbitize (pipeline:orbitize-posterior, tier C).
 # beta Pic b's orbit from orbitize!'s example data (sep/PA rows of betaPic.csv, no RV) is sampled twice with matched
@@ -13,6 +13,7 @@
 bound: 0.15                    # in units of orbitize!'s posterior sd, strict inequality
 quantiles: [16, 50, 84]        # percent
 quantities: [a_mas, e, i, Omega, omega, P]   # Omega folded to [0, 180) deg, omega moved with it (positions fix Omega mod 180)
+min_ess: {virgil: 2000, orbitize: 10000}   # reporting thresholds, from the table below; do not change the assertion
 n_checks: 18                   # = 6 quantities x 3 quantiles; all must hold
 full_run:
   virgil:   {chains: 4, warmup: 2000, draws: 5000}
@@ -34,8 +35,10 @@ full_run:
 # Reading: the bound is not a Monte Carlo coin flip only if n_eff is at least about 2000 (virgil) and 10000 (orbitize!)
 # per quantity. The nominal sizes are 20000 NUTS draws (4 x 5000) and 200000 thinned ptemcee orbits (2e6 / 10), but their
 # effective sizes are smaller by the autocorrelation; the real values are NOT known until the first run. Required of V11:
-# report the effective sample size of each of the 6 quantities for both codes alongside the verdict; if the smaller
-# n_eff is below those two figures, a failure at 0.15 is not evidence of disagreement (and a pass is not weakened).
+# report the effective sample size of each of the 6 quantities for both codes alongside the verdict (the test records
+# `ess_virgil_<quantity>`; orbitize!'s chains are not returned by the worker, so its ESS is open for V09); if the smaller
+# n_eff is below `min_ess`, the readout calls a failure at 0.15 inconclusive, never a pass, and the criterion fixes the
+# rule in advance: a failure with n_eff at or above `min_ess` is a finding about virgil (or orbitize!).
 # Not covered by the table: non-Gaussian posteriors (e, i near their bounds have lower density at the 16th/84th percentile
 # and so a larger se than the Gaussian formula gives), and ptemcee chains that have not converged. The bound itself is not
 # changed by this statement.
