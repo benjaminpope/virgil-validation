@@ -20,7 +20,8 @@ from astropy.io import fits
 
 import virgil.coverage as vcov
 import virgil.models as vm
-from crosscheck import oifits_writer, sky
+from virgil import imaging
+from crosscheck import oifits_writer, simulate, sky
 from virgil.likelihood import model_loglike
 from virgil.oidata import OIData
 from virgil.oifits import read_oifits
@@ -67,16 +68,17 @@ def test_a_phase_column_without_a_unit_is_read_as_degrees(tmp_path):
     _write(path, phi_deg=5.0)
 
     def strip_unit(hdu):
-        col = hdu.columns.names.index("T3PHI") + 1
-        del hdu.header[f"TUNIT{col}"]
+        for name in ("T3PHI", "T3PHIERR"):
+            del hdu.header[f"TUNIT{hdu.columns.names.index(name) + 1}"]
 
     _edit(path, "OI_T3", strip_unit)
     with fits.open(path) as raw:  # the unit is really gone, read by astropy on its own
-        assert raw["OI_T3"].columns["T3PHI"].unit is None
+        assert raw["OI_T3"].columns["T3PHI"].unit is None and raw["OI_T3"].columns["T3PHIERR"].unit is None
         stored = float(raw["OI_T3"].data["T3PHI"].ravel()[0])
     assert stored == 5.0
-    phi = np.asarray(read_oifits(str(path))["phi"])
-    np.testing.assert_allclose(phi, np.deg2rad(stored), rtol=1e-12)
+    rec = read_oifits(str(path))
+    np.testing.assert_allclose(np.asarray(rec["phi"]), np.deg2rad(stored), rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(rec["d_phi"]), np.deg2rad(1.0), rtol=1e-12)  # the error is in degrees too
 
 
 @pytest.mark.validates("virgil.oifits.read_oifits", roots=["mathematics"], kind="check")  # M09, the radians branch
@@ -87,12 +89,13 @@ def test_a_phase_column_in_radians_is_left_alone(tmp_path):
     _write(path, phi_deg=0.3)
 
     def to_radians(hdu):
-        col = hdu.columns.names.index("T3PHI") + 1
-        hdu.header[f"TUNIT{col}"] = "rad"
+        for name in ("T3PHI", "T3PHIERR"):
+            hdu.header[f"TUNIT{hdu.columns.names.index(name) + 1}"] = "rad"
 
     _edit(path, "OI_T3", to_radians)
-    phi = np.asarray(read_oifits(str(path))["phi"])
-    np.testing.assert_allclose(phi, 0.3, rtol=1e-12)
+    rec = read_oifits(str(path))
+    np.testing.assert_allclose(np.asarray(rec["phi"]), 0.3, rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(rec["d_phi"]), 1.0, rtol=1e-12)
 
 
 @pytest.mark.validates("virgil.oifits.read_oifits", roots=["standards"], kind="check")  # M83
@@ -165,7 +168,9 @@ def test_legs_under_another_insname_with_equal_wavelengths_reuse_the_visibility_
         hdus.append(table)
         hdus["OI_T3"].header["INSNAME"] = "OTHER"
         hdus.flush()
-    data = OIData(str(path))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # legs counted as unmatched would warn
+        data = OIData(str(path))
     expected = sorted((round(float(_uv(a, b)[0]), 6), round(float(_uv(a, b)[1]), 6)) for a, b in PAIRS)
     assert _sorted_baselines(data) == expected
     np.testing.assert_allclose(np.asarray(data.model(vm.BinaryModelCartesian(*BINARY))), _expected_binary(), atol=1e-10)
@@ -173,8 +178,9 @@ def test_legs_under_another_insname_with_equal_wavelengths_reuse_the_visibility_
 
 @pytest.mark.validates("virgil.oifits.read_oifits", "virgil.oidata.OIData", roots=["standards"], kind="check")  # M109
 def test_a_reversed_visibility_baseline_matches_its_triangle_leg(tmp_path):
-    """A visibility stored as baseline (2, 0) is the conjugate of baseline (0, 2): the leg takes it
-    with the sign it needs, so the closure phase is that of the binary (crosscheck.sky)."""
+    """A visibility stored as baseline (2, 0) is the conjugate of the triangle's leg (0, 2): the reader
+    finds it (no unmatched-leg warning) and so links its row to the triangle's frame, even when that
+    row's TIME is 20 s later (beyond the 8.64 s matching tolerance, within twice INT_TIME = 30 s)."""
     path = tmp_path / "reversed.fits"
     pairs = ((0, 1), (1, 2), (2, 0))
     u = np.array([_uv(*p)[0] for p in pairs])
@@ -185,9 +191,18 @@ def test_a_reversed_visibility_baseline_matches_its_triangle_leg(tmp_path):
     t3 = dict(phi=np.array([[5.0]]), err=np.array([[1.0]]), u1=[u1], v1=[v1], u2=[u2], v2=[v2],
               sta=np.array([[0, 1, 2]]))
     oifits_writer.write(path, wavelengths=[WAVELENGTH], stations_xyz=STATIONS, vis2=vis2, t3=t3)
+
+    def offset(hdu):
+        hdu.data["INT_TIME"] = 30.0
+        if hdu.name == "OI_VIS2":
+            hdu.data["TIME"][2] = 20.0  # the reversed (2, 0) row
+
+    _edit(path, "OI_VIS2", offset)
+    _edit(path, "OI_T3", offset)
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # a reversed leg counted as unmatched would warn
         data = OIData(str(path))
+    assert len(set(np.asarray(data.frame).tolist())) == 1  # the reversed row joined the triangle's frame
     np.testing.assert_allclose(np.asarray(data.model(vm.BinaryModelCartesian(*BINARY)))[3],
                                _expected_binary()[3], atol=1e-10)
 
@@ -224,8 +239,9 @@ def test_v2_errors_in_amplitude_mode_propagate_linearly():
 
 @pytest.mark.validates("virgil.oidata.OIData", roots=["mathematics"], kind="check")  # M73
 def test_amplitude_errors_in_v2_mode_carry_the_factor_two():
-    """Gaussian |V| = A +- s gives V^2 = A^2 with variance 4 A^2 s^2 + 2 s^4 (exact, 0.4.2),
-    which tends to the first-order (2 A s)^2 for s << A."""
+    """OIData maps the point value |V| = A +- s to V^2 = A^2 with the uncertainty sqrt(4 A^2 s^2 + 2 s^4)
+    (docs/conventions.md; the variance of X^2 for Gaussian X, kept positive as A -> 0), which tends to the
+    first-order 2 A s for s << A."""
     amp, sig = np.array([0.9, 0.5]), np.array([0.05, 0.08])
     data = OIData(_v2_record(vis=amp, d_vis=sig, v2_flag=False, vis_mode="v2"))
     np.testing.assert_allclose(np.asarray(data.vis), amp**2, rtol=1e-14)
@@ -258,7 +274,7 @@ def _zero_residual_loglike(sigma_v2, sigma_cp_deg):
     return float(model_loglike(model, data)), np.asarray(data.vis).size, n_cp
 
 
-@pytest.mark.validates("virgil.oidata.OIData.cp_noise", roots=["mathematics"], kind="check")  # M69
+@pytest.mark.validates("virgil.oidata.OIData.cp_noise", "virgil.likelihood.model_loglike", roots=["mathematics"], kind="check")  # M69
 def test_the_closure_phase_normalisation_scales_with_one_power_of_sigma_per_independent_phase():
     """With zero residuals the log-likelihood of independent Gaussians is -sum log(sigma_eff) + const,
     so doubling every error lowers it by n log 2 for n independent observables (four telescopes: the
@@ -268,6 +284,11 @@ def test_the_closure_phase_normalisation_scales_with_one_power_of_sigma_per_inde
     wider_cp, _, _ = _zero_residual_loglike(0.01, 2.0)
     wider_v2, _, _ = _zero_residual_loglike(0.02, 1.0)
     assert n_cp > 0 and n_vis > 0
+    # the value itself: independent Gaussians (sigma_v2 = 0.01, sigma_cp = 1 deg), the closure phases of the
+    # four-telescope groups with the pseudo-determinant factor (4/3) per group of three (Kammerer et al. 2020)
+    expected = (-n_vis * np.log(0.01) - n_cp * np.log(np.deg2rad(1.0)) - 0.5 * n_cp * np.log(4.0 / 3.0)
+                - 0.5 * (n_vis + n_cp) * np.log(2.0 * np.pi))
+    np.testing.assert_allclose(base, expected, rtol=1e-6)  # the log-likelihood is float32
     np.testing.assert_allclose(base - wider_cp, n_cp * np.log(2.0), rtol=1e-6)
     np.testing.assert_allclose(base - wider_v2, n_vis * np.log(2.0), rtol=1e-6)
 
@@ -311,6 +332,28 @@ def test_a_northern_pixel_is_resampled_to_the_northern_rows():
     u, v, wavel = np.array([20.0, 35.0, -10.0]), np.array([10.0, -15.0, 30.0]), np.full(3, 2.2e-6)
     np.testing.assert_allclose(np.angle(np.asarray(resampled.model(u, v, wavel))),
                                np.angle(sky.visibility(sky.point(-2.0, 3.0), u, v, wavel)), atol=1e-6)
+
+
+# ----------------------------------------------------------------------- CLEAN (M111)
+
+UTS = np.array([[-9.925, -20.335], [14.887, 30.502], [44.915, 66.183], [103.306, 43.999]])
+
+
+def _binary_vis(u, v, w):
+    return (sky.vis_point(u, v, w) + 0.3 * sky.vis_point(u, v, w, 4.0, 1.0)) / 1.3
+
+
+@pytest.mark.validates("virgil.imaging.clean", roots=["mathematics"], kind="check")  # M111, finding F12
+def test_clean_is_finite_and_descends_on_an_even_grid_with_four_telescopes(tmp_path):
+    """Four telescopes (correlated closure phases) on a 34-pixel grid, one of the even sizes whose gradient
+    was NaN before the dead pixels were dropped from the search. CLEAN must give a finite chi2 at every
+    iteration, and, taking each step because it lowers chi2, that chi2 must fall."""
+    path = tmp_path / "four_uts.fits"
+    simulate.observe(path, _binary_vis, UTS, hour_angles_h=np.linspace(-3, 3, 7), wavelengths=np.array([1.65e-6]),
+                     dec_deg=-30.0, sigma_v2=0.01, sigma_cp_deg=1.0)
+    chi2 = np.ravel(imaging.clean(OIData(str(path)), 34, 0.4, max_iterations=3).chi2_red)
+    assert chi2.size > 1 and np.all(np.isfinite(chi2))
+    assert np.all(np.diff(chi2) < 0.0)
 
 
 # ----------------------------------------------------------------- KeplerOrbit
