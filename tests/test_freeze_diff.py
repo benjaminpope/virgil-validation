@@ -96,6 +96,7 @@ CASES = {
     "node_added": (_sub("trust/graph.yml", "pipelines:", "  c:\n    layer: models\n    roots: 1\npipelines:"), "node_added"),
     "depends_added": (_sub("trust/graph.yml", "depends: [b]", "depends: [b, c]"), "depends_added"),
     # listed
+    "conftest_added": (lambda r: (r / "tests" / "conftest.py").write_text("def helper():\n    pass\n"), "config_added"),
     "test_deleted": (_sub("tests/test_x.py", "def test_two():\n    assert 1 + 1 == 2\n", ""), "function_removed"),
     "parametrize_changed": (_sub("tests/test_x.py", "[1, 2]", "[1]"), "parametrize_changed"),
     "validates_changed": (_sub("tests/test_x.py", '"a.b"', '"a.c"'), "validates_changed"),
@@ -170,3 +171,28 @@ def test_the_real_list_parses():
     rows = fd.load_list(Path(__file__).resolve().parents[1] / "trust" / "releases" / "VR-1" / "prefreeze_changes.yml")
     assert rows and all({"commit", "file", "hunk_header", "class", "reason", "second_reader", "ledger"} <= set(r) for r in rows)
     assert all(r["class"] in fd.LISTED for r in rows)
+
+
+def _insert(rel, text):
+    return lambda root: (root / rel).write_text((root / rel).read_text() + text)
+
+
+@pytest.mark.parametrize("text", [
+    "\n\n@pytest.fixture(autouse=True)\ndef _loose(monkeypatch):\n    pass\n",
+    "\n\ndef pytest_collection_modifyitems(items):\n    items[:] = []\n",
+    "\n\nclass X:\n    import builtins\n    builtins.abs = None\n",
+    "\n\nclass X:\n    builtins.abs = None\n",
+    "\n\n@some.decorator\ndef test_new():\n    pass\n",
+    "\n\ndef test_one():\n    pass\n",  # redefines an existing name
+])
+def test_a_new_definition_that_can_act_on_existing_tests_is_not_free(tmp_path, text):
+    rows = _run(tmp_path, _insert("tests/test_x.py", text))
+    assert [r.cls for r in rows if r.free] == [] and rows
+
+
+def test_a_new_definition_may_not_shadow_an_import(tmp_path):
+    def edit(root):
+        p = root / "tests" / "test_x.py"
+        p.write_text(p.read_text() + "\n\ndef pytest():\n    return 0.44\n")
+    rows = _run(tmp_path, edit)
+    assert [r.cls for r in rows] == ["code_changed"]

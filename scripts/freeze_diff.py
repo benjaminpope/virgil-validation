@@ -11,14 +11,16 @@ Protected surface: ``tests/**``, ``src/crosscheck/**``, ``src/external_bridge/**
 ``[tool.pytest.ini_options]`` table of ``pyproject.toml``.
 
 Free classes (the script decides; no list row needed):
-    file_added        a file new on the surface
-    test_added        function or class definitions added; no existing definition's AST changes
+    file_added        a file new on the surface (not conftest.py, pytest.ini, tox.ini, setup.cfg or __init__.py)
+    test_added        inert function or class definitions added under names the module does not bind: plain
+                      decorators only (pytest.mark.*), no pytest_* hook, no fixture, no class-body code; no
+                      existing definition's AST changes
     comment_only      the hunk leaves the AST (docstrings stripped) or the parsed YAML unchanged
     node_added        a node added to ``nodes:`` of ``trust/graph.yml``
     depends_added     an entry added to a node's ``depends:``
 
 Listed classes (everything else; each needs a row with a reason and a second reader):
-    file_deleted, file_renamed, file_changed, file_mode_changed, binary_changed
+    config_added, file_deleted, file_renamed, file_changed, file_mode_changed, binary_changed
     function_removed, skip_added, parametrize_changed, validates_changed, code_changed
     graph_line_removed, requirement_changed (roots/convention/properties), graph_changed
     golden_changed, skip_list_changed, criteria_changed, fixture_changed, pytest_option_changed
@@ -50,6 +52,7 @@ import yaml
 
 FREE = {"file_added", "test_added", "comment_only", "node_added", "depends_added"}
 LISTED = {
+    "config_added",
     "file_deleted", "file_renamed", "file_changed", "file_mode_changed", "binary_changed",
     "function_removed", "skip_added", "parametrize_changed", "validates_changed", "code_changed",
     "graph_line_removed", "requirement_changed", "graph_changed",
@@ -57,6 +60,8 @@ LISTED = {
 }
 SURFACE = ("tests/**", "src/crosscheck/**", "src/external_bridge/**", "src/virgil_bridge/**",
            "trust/golden.yml", "trust/graph.yml", "trust/expected_skips.yml", "design/*.yml", "pyproject.toml")
+# an added file of these names changes how existing tests are collected or imported
+CONFIG_FILES = {"conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "__init__.py"}
 REQUIREMENT_KEYS = {"roots", "convention", "properties"}
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -167,13 +172,69 @@ def _class_header(c):
     return _dump(h)
 
 
-def _defs_added_only(old, new):
-    """True if ``new`` is ``old`` with new function or class definitions (new names) inserted, recursing
-    into classes of the same name and header."""
+def _bound_names(tree):
+    """Every name the old module binds anywhere (imports, assignments, definitions): a new definition may not reuse one."""
+    names = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            names |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            names.add(n.id)
+        elif isinstance(n, DEF):
+            names.add(n.name)
+    return names
+
+
+def _plain_decorator(d):
+    """``pytest.mark.*`` (called or not), ``pytest.param``, staticmethod, classmethod, property: no hook, fixture or other import-time effect."""
+    core = d.func if isinstance(d, ast.Call) else d
+    if isinstance(core, ast.Name):
+        return core.id in ("staticmethod", "classmethod", "property")
+    chain = []
+    while isinstance(core, ast.Attribute):
+        chain.append(core.attr)
+        core = core.value
+    if not isinstance(core, ast.Name):
+        return False
+    chain = [core.id] + chain[::-1]
+    return chain[:2] == ["pytest", "mark"] or chain == ["pytest", "param"]
+
+
+def _plain_target(t):
+    return isinstance(t, ast.Name) or (isinstance(t, (ast.Tuple, ast.List)) and all(_plain_target(e) for e in t.elts))
+
+
+def _inert_new_def(n):
+    """A new definition that does nothing at import beyond binding its (new) name: plain decorators only, not a
+    pytest hook, and for a class a body of definitions, a docstring and assignments to plain names."""
+    if n.name.startswith("pytest_") or not all(_plain_decorator(d) for d in n.decorator_list):
+        return False
+    if isinstance(n, ast.ClassDef):
+        if n.bases or n.keywords:
+            return False
+        for m in n.body:
+            if isinstance(m, DEF):
+                if not _inert_new_def(m):
+                    return False
+            elif isinstance(m, ast.Pass) or (isinstance(m, ast.Expr) and isinstance(m.value, ast.Constant)):
+                continue
+            elif isinstance(m, ast.Assign) and all(_plain_target(t) for t in m.targets):
+                continue
+            elif isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name):
+                continue
+            else:
+                return False
+    return True
+
+
+def _defs_added_only(old, new, bound=None):
+    """True if ``new`` is ``old`` with new, inert function or class definitions inserted, whose names the old module
+    does not bind (so no existing name is shadowed), recursing into classes of the same name and header."""
     old_names = {n.name for n in old if isinstance(n, DEF)}
+    bound = old_names | (bound or set())
 
     def fresh(n):
-        return isinstance(n, DEF) and n.name not in old_names
+        return isinstance(n, DEF) and n.name not in bound and _inert_new_def(n)
 
     j = 0
     for o in old:
@@ -244,7 +305,7 @@ def classify_python(old_text, new_text):
     so, sn = _strip_docstrings(old), _strip_docstrings(new)
     if _same(so, sn):
         return "comment_only"
-    if _defs_added_only(so.body, sn.body):
+    if _defs_added_only(so.body, sn.body, _bound_names(so)):
         return "test_added"
     fo, fn = _functions(so), _functions(sn)
     if set(fo) - set(fn):
@@ -396,7 +457,8 @@ def classify(base, head, repo="."):
             continue
         if st == "A" or (st == "R" and not on_surface(old_path)):
             if on_surface(new_path):
-                add(new_path, "(file added)", "file_added")
+                base_name = new_path.rsplit("/", 1)[-1]
+                add(new_path, "(file added)", "config_added" if base_name in CONFIG_FILES else "file_added")
             continue
         if st == "D":
             add(old_path, "(file deleted)", "file_deleted")
