@@ -9,6 +9,7 @@ import time
 
 import numpy as np
 import pytest
+from _newton_cg_guard import needs_newton_cg, needs_newton_cg_for
 
 import virgil_bridge.alma_certify as ac
 import virgil_bridge.alma_optim as ao
@@ -98,7 +99,7 @@ def test_the_optimum_certifies_and_a_perturbed_start_does_not(problem):
     assert not ev.evaluate(near)["certified"]
 
 
-FAST = ("newton_cg", "lbfgsb_newton", "skilling_bryan")
+FAST = (pytest.param("newton_cg", marks=needs_newton_cg), pytest.param("lbfgsb_newton", marks=needs_newton_cg), "skilling_bryan")  # the first two run on virgil.newton_cg
 
 
 @pytest.mark.parametrize("name", FAST)
@@ -125,6 +126,7 @@ def test_every_other_method_descends_and_snapshots(problem, name, tmp_path):
     assert rec["J_minus_Jstar"] >= -1e-9
 
 
+@needs_newton_cg
 def test_a_step_cap_is_a_failed_run(problem):
     obj, _, _, _ = problem
     res = ao.run("newton_cg", obj, obj.flat(), budget_s=30.0, max_steps=2)
@@ -160,6 +162,7 @@ def test_reference_restarts_and_perturbation_use_the_c3_tolerances(problem):
     assert start.sum() == pytest.approx(0.25) and start.min() > 0 and start.argmax() in (7 * 16 + 7, 7 * 16 + 8, 8 * 16 + 7, 8 * 16 + 8)
 
 
+@needs_newton_cg
 def test_a_two_phase_method_alternates_with_the_nuisance_step_in_a_joint_run(monkeypatch):
     calls = []
     real = ao.newton_nuisance
@@ -199,6 +202,7 @@ def test_g2_needs_a_reference_and_ignores_uncertified_duplicates():
     assert drv.g2_select([row("b", 1, True, 5.0, ok=False), row("b", 30, True, 5.0, ok=False)]) is None
 
 
+@needs_newton_cg
 def test_the_joint_objective_fits_its_gain_and_certifies_the_nuisance_block():
     obj, _ = toy(seed=7, gain=1.0, gain_true=1.15)
     res = ao.run("newton_cg", obj, obj.flat(), budget_s=10.0, joint_rounds=40)
@@ -286,6 +290,7 @@ def test_the_virgil_data_term_is_exactly_quadratic(virgil_chain):
     assert d1 - d0 == pytest.approx(g0 @ v + 0.5 * v @ obj.hvp(v), rel=1e-7, abs=1e-8)
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 def test_a_run_certifies_and_the_rebuilt_fit_result_gives_the_same_kkt_w(virgil_chain, tmp_path):
     prob, obj = virgil_chain
@@ -302,6 +307,7 @@ def test_a_run_certifies_and_the_rebuilt_fit_result_gives_the_same_kkt_w(virgil_
     assert ac.virgil_kkt(obj, f)["kkt_w"] < 1e-4
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 def test_the_production_hook_runs_c1_to_c6_with_the_signature_dsharp_fit_calls(virgil_chain, tmp_path, monkeypatch):
     """``certify(prob=, values=, data=, result=, out=)`` as ``dsharp_fit.py --certify alma_certify:certify`` calls it, on a namespace shaped like ``build_production_problem``'s."""
@@ -414,6 +420,7 @@ def test_the_softmax_control_has_a_free_flux(problem):
     assert ev.evaluate(res.f)["J_minus_Jstar"] < 1.0
 
 
+@needs_newton_cg_for(name="lbfgsb_newton")
 @pytest.mark.parametrize("name", ["lbfgsb_newton", "adam", "fista"])
 def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(name, monkeypatch, tmp_path):
     now = [0.0]
@@ -439,6 +446,7 @@ def test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget(
     assert max(s["t"] for s in res.snapshots) <= budget * (1 + 1e-3)
 
 
+@needs_newton_cg
 @pytest.mark.parametrize("accel", [True, False])
 def test_a_slow_nuisance_step_still_ends_the_joint_run_inside_the_budget(accel, monkeypatch, tmp_path):
     """The final plain Newton step after the loop is unmetered, so the loop must reserve for it: with a nuisance step costing 0.2 s of a 3 s budget (fake clock, so no timing noise), the last snapshot stays inside the budget."""
@@ -502,6 +510,7 @@ def test_prepared_data_follow_the_probe_exactly(virgil_chain, tmp_path):
     assert np.asarray(data.vis).size == cols["vis"].size
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 @pytest.mark.parametrize("method", ["newton_cg", "lbfgsb_newton"])
 def test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver(virgil_chain, method, monkeypatch):
@@ -591,6 +600,7 @@ def _free_nuisance_problem():
     return path, prob, ac.VirgilObjective(prob, 20.0, free=tuple(prob.nuisance.defaults()))
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 def test_the_free_nuisance_bounds_are_flat_per_value_and_every_joint_method_runs(virgil_chain):
     """Tier B crashed on OzSTAR in ``theta_bounds`` (the offsets' prior bound has shape (n_obs, 2), the slice is flat). The bounds must match ``theta``, and the three tier-B methods run joint."""
@@ -603,6 +613,7 @@ def test_the_free_nuisance_bounds_are_flat_per_value_and_every_joint_method_runs
         assert res.reason == "budget" and res.theta.shape == (3,) and np.all(res.theta[1:] >= -20.0) and np.all(res.theta[1:] <= 20.0), (m, res.reason, res.theta)
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 def test_tier_b_reference_run_score_and_summary_run_end_to_end_with_gains_and_offsets_free(virgil_chain, tmp_path, monkeypatch):
     """The driver's tier-B chain on the toy, as the cluster runs it: ``reference --tier B`` (two families polished jointly), a short ``run`` and its ``score`` for each of the three tier-B methods,
@@ -623,6 +634,7 @@ def test_tier_b_reference_run_score_and_summary_run_end_to_end_with_gains_and_of
     assert "B_newton_cg_w30_flat" in (tmp_path / "summary.md").read_text()
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, tmp_path, monkeypatch):
     """The cluster's refb chain: one ``reference --methods m`` job per (weight, family) writes ``_fit.npz`` and ``_polished.npz`` (and nothing else of the reference); a family killed after its run
@@ -687,6 +699,7 @@ def test_tier_b_reference_splits_per_family_resumes_and_combines(virgil_chain, t
     assert all("pre_D" in t["before_shared_polish"] for t in rec["family_tests"])
 
 
+@needs_newton_cg
 def test_tier_a_reference_stores_the_evaluators_verdict_and_a_certified_family_is_not_polished_again(virgil_chain, tmp_path, monkeypatch):
     """Tier A has no nuisances: its polished file carries the evaluator's verdict (not a constant False), and a rerun of a certified family neither refits nor polishes again."""
     import virgil_bridge.alma_optim as aomod
@@ -716,6 +729,7 @@ def test_tier_a_reference_stores_the_evaluators_verdict_and_a_certified_family_i
 
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["self-consistency"], kind="guard")
 def test_a_killed_tier_b_polish_keeps_its_finished_stages(virgil_chain, tmp_path, monkeypatch):
     """The driver saves ``_polished.npz`` after every stage: a job killed (here: an exception raised right after the first stage's ``on_stage`` call) leaves a loadable file with ``certified`` and
@@ -793,6 +807,7 @@ def test_the_tier_b_polish_runs_until_the_evaluator_certifies_it(monkeypatch, ga
     assert len(stages) == 1
 
 
+@needs_newton_cg
 def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_faster_than_the_plain_step():
     """Tier B's runs crawled identically for every image method (job 22109278: J - J* 12576 -> 4660 over 10 slices, no run certified): the alternation of an image slice and a Newton nuisance step has a
     ratio near 1 along the gain-flux degeneracy. On the toy with a gain mismatch, the same 8 s run is at least 20x closer to the certified joint optimum in J with ``NuisanceAccel``, and the plain

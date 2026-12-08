@@ -60,7 +60,8 @@ def test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gra
     lam = va.lam_r(len(data.u))
     direct = va.build_problem(data, "R", lam=lam, npix=NPIX, use=use, mask=mask)
     toep = va.build_problem(data, "R", lam=lam, npix=NPIX, use=use, mask=mask, chi2="toeplitz")
-    assert direct.chi2_info == dict(engine="direct")
+    # the bridge's "direct" request leaves use.term at virgil's chi2="auto" and records it so since vv d1d3b1b6; the term's own chi2_and_log_norm is the direct engine either way
+    assert direct.chi2_info == dict(engine="auto", note="use.term was left at virgil's chi2=\"auto\": the dirty-beam form where it is exact (e.g. one observation, enough points per pixel), else the direct NUFFT; fit decides, so this is not necessarily direct")
     ci = toep.chi2_info
     assert ci["engine"] == "toeplitz" and ci["precompute_s"] > 0 and ci["arrays_gb"] > 0 and ci["offsets"] == "spread" and ci["max_offset_mas"] == va.TOEPLITZ_OFFSET_BOUND_MAS
     assert toep.offset_bound_mas == va.TOEPLITZ_OFFSET_BOUND_MAS  # the prior box is the precompute's
@@ -97,7 +98,7 @@ def syn7(tmp_path_factory):
 @pytest.mark.validates("virgil_bridge.alma", roots=["self-consistency"], kind="guard", tier="B")
 def test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compare_notes_show_them(syn7, tmp_path):
     """A short two-stage fit with ``--chi2 toeplitz``: result.json holds the engine, a precompute per stage, its total time and array size, and
-    ``at_bound``; the direct fit says ``direct`` with none; ``compare``'s notes carry both."""
+    ``at_bound``; the default (``--chi2 direct``) fit records ``auto``, since virgil resolves the engine at fit, with no precompute; ``compare``'s notes carry both."""
     out = tmp_path / "t"
     _call("fit", "--config", "R", "--chi2", "toeplitz", "--data", syn7, "--out", out, "--npix", NPIX, "--max-steps", 5, "--no-dirty")
     r = json.loads((out / "result.json").read_text())
@@ -112,7 +113,7 @@ def test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compar
     d = tmp_path / "d"
     _call("fit", "--config", "R", "--data", syn7, "--out", d, "--npix", NPIX, "--max-steps", 5, "--no-dirty")
     rd = json.loads((d / "result.json").read_text())
-    assert rd["chi2_engine"] == "direct" and rd["toeplitz_precompute_s"] is None and rd["args"]["chi2"] == "direct"
+    assert rd["chi2_engine"] == "auto" and rd["toeplitz_precompute_s"] is None and rd["args"]["chi2"] == "direct"
     assert r["args"]["offset_bound_mas"] == va.TOEPLITZ_OFFSET_BOUND_MAS and r["offset_bound"]["bound_mas"] == va.TOEPLITZ_OFFSET_BOUND_MAS
     _call("report", "--data", syn7, "--out", out, "--no-dirty")  # recomputes the report with the direct scorer, keeps the engine and the fitted box
     rr = json.loads((out / "result.json").read_text())

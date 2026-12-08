@@ -61,6 +61,54 @@
   reason: "vv PR #340, newton_nuisance: the trial steps only the free coordinates, so pinned ones stay exactly on the bound and pass the box check."
   second_reader: "independent Sonnet subagent of the ALMA round coordinator (virgil-paper session), read-only; did not write #340 (author: session local_4bb297fe); confirmed 2026-12-07"
   ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -714,0 +736,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 55ac5cd713e5aa33b7a6f4c20f2e6459503100c8012eee79a63816651346d654
+  reason: "VR-1 V08e (criteria-commit rule, N4): Reads the acceptance numbers from design/orbitize_posterior.yml (loads the criteria dict with posterior_criteria(), which in a git checkout refuses a dirty or untracked file before any draw, smoke included; adds names full_v and full_o for the full-run sampler settings). Values are those of the former literals: 4 chains, 2000 warmup, 5000 draws; ptemcee 20 temperatures, 1000 walkers, 2e6 orbits, burn 5000, thin 10. No value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -720,2 +731,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: a115d2e38d417157b0e83d0e4e9ffcf268bc44cf84ce797a67c72d81c730f003
+  reason: "VR-1 V08e (criteria-commit rule, N4): orbitize! settings of the posterior test come from the criteria file instead of literals: num_temps 20, num_walkers 1000, n 2000000, burn 5000, thin 10 (smoke values unchanged, in the test). No value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -727,2 +739,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 72cdca05e8175ff8d42c305075d1372ea8e63e3fe2feb667dfb48ca2d9311775
+  reason: "VR-1 V08e (criteria-commit rule, N4): virgil NUTS settings come from the criteria file instead of literals: warmup 2000, draws 5000, chains 4 (smoke values unchanged). No value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -738 +750 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 7073d83aaa33afdce150089ebcb0f74b14f79f106207b50b5a58b6f414ea6b47
+  reason: "VR-1 V08e (criteria-commit rule, N4): Percentile levels [16, 50, 84] come from the criteria file instead of a literal list. No value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -745 +757 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 3d75b672ea40b6d8094c1cfc6e94869b62a9fa9de825356ea3a6425a0eeed2c6
+  reason: "VR-1 V08e (criteria-commit rule, N4): The acceptance bound 0.15 (in orbitize!'s posterior sd) comes from the criteria file instead of a literal. No value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: c92f94fe55d5fe436a9deae453502fb1559e49d2
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -735,0 +755,9 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 3a90a2d1c2bddec425cea17627c75e09a6ea744c95a0c6275f6def0f90a7299c
+  reason: "VR-1 V08e (review fix): before the comparison loop, asserts that the compared quantities are exactly the criteria file's `quantities` and that their count times the quantiles equals `n_checks` (18), and records virgil's effective sample size per quantity (`ess_virgil_<k>`, numpyro) for the readout. Adds checks and records; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
 - commit: ff4b9fece12e0da8e1a81ae3a8fb0c71b6a28769
   file: tests/test_sbc_v2_campaign.py
   hunk_header: (file added)
@@ -229,6 +277,72 @@
   reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 4db81b2f46979c5be0f6b921dfbe640d1bf18f22
+  file: design/orbitize_posterior.yml
+  hunk_header: "@@ -15,0 +16 @@ quantities: [a_mas, e, i, Omega, omega, P]   # Omega folded to [0,\
+  \ 180) deg, ome"
+  class: criteria_changed
+  hunk_sha256: b6fce2ffe4f6743472e1d1c5cab9caac03d75d358ba209f4e57d56b076adacc2
+  reason: "VR-1 V08e (review fix): adds the `min_ess` key (virgil 2000, orbitize 10000) to the new criteria file. Reporting-only: the test records ESS and the bound check is unchanged; no acceptance number changes. A file added by this PR, listed because commit-by-commit classification sees the later hunk."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: c92f94fe55d5fe436a9deae453502fb1559e49d2
+  file: tests/test_orbitize_criteria.py
+  hunk_header: "@@ -3,0 +4 @@ those of the files on disk. They do not restate the acceptance numbers.\"\
+  \"\""
+  class: function_removed
+  hunk_sha256: e4789b21cf8b569f5905091be4dde13d37678ebca4da1a4df9890a2e7413ff6d
+  reason: "VR-1 V08e: hunk of the guard file tests/test_orbitize_criteria.py, which this PR adds. Review fixes only: guard roots relabelled statistics to self-consistency, provenance guard rewritten to hash independently, stronger key-set asserts (min_ess, full_run). Strengthens guards; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: c92f94fe55d5fe436a9deae453502fb1559e49d2
+  file: tests/test_orbitize_criteria.py
+  hunk_header: "@@ -5,0 +7,2 @@ import pathlib"
+  class: function_removed
+  hunk_sha256: 4c862048fb32791fe4feb435c05f723a8df1299801e4381f780854dd5031f6ae
+  reason: "VR-1 V08e: hunk of the guard file tests/test_orbitize_criteria.py, which this PR adds. Review fixes only: guard roots relabelled statistics to self-consistency, provenance guard rewritten to hash independently, stronger key-set asserts (min_ess, full_run). Strengthens guards; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 2ae1333530205868e0d86b058f92dde4854859c0
+  file: tests/test_orbitize_criteria.py
+  hunk_header: "@@ -21 +24 @@ def _provenance_module():"
+  class: validates_changed
+  hunk_sha256: a252de164b4f560b42e366b68edae4eef91826e24c7e7c973b1eeea243ee9193
+  reason: "VR-1 V08e: hunk of the guard file tests/test_orbitize_criteria.py, which this PR adds. Review fixes only: guard roots relabelled statistics to self-consistency, provenance guard rewritten to hash independently, stronger key-set asserts (min_ess, full_run). Strengthens guards; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 11a4edf4e6404d41d648d454db91b354cbc22149
+  file: tests/test_orbitize_criteria.py
+  hunk_header: "@@ -26 +29,3 @@ def test_criteria_file_is_consistent():"
+  class: function_removed
+  hunk_sha256: 823a163722175ff0b0c85b667fd127b123a71c4da1f89b97a8d7ef8add5f93e8
+  reason: "VR-1 V08e: hunk of the guard file tests/test_orbitize_criteria.py, which this PR adds. Review fixes only: guard roots relabelled statistics to self-consistency, provenance guard rewritten to hash independently, stronger key-set asserts (min_ess, full_run). Strengthens guards; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 2ae1333530205868e0d86b058f92dde4854859c0
+  file: tests/test_orbitize_criteria.py
+  hunk_header: "@@ -29,2 +34,4 @@ def test_criteria_file_is_consistent():"
+  class: function_removed
+  hunk_sha256: 4bc839aa88e941db5c2ea16f4e6ada83570c5f6e82fa74c8e9b2aacce948e69c
+  reason: "VR-1 V08e: hunk of the guard file tests/test_orbitize_criteria.py, which this PR adds. Review fixes only: guard roots relabelled statistics to self-consistency, provenance guard rewritten to hash independently, stronger key-set asserts (min_ess, full_run). Strengthens guards; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: c92f94fe55d5fe436a9deae453502fb1559e49d2
+  file: tests/test_orbitize_criteria.py
+  hunk_header: "@@ -31,0 +39,9 @@ def test_provenance_digests_follow_the_files(tmp_path):"
+  class: function_removed
+  hunk_sha256: a68dfefcc45bf5a76701e95bbf104c76688a6792edcc1bf080d39230b5bf2e8e
+  reason: "VR-1 V08e: hunk of the guard file tests/test_orbitize_criteria.py, which this PR adds. Review fixes only: guard roots relabelled statistics to self-consistency, provenance guard rewritten to hash independently, stronger key-set asserts (min_ess, full_run). Strengthens guards; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: c92f94fe55d5fe436a9deae453502fb1559e49d2
+  file: tests/test_orbitize_criteria.py
+  hunk_header: "@@ -33,2 +49,6 @@ def test_provenance_digests_follow_the_files(tmp_path):"
+  class: function_removed
+  hunk_sha256: 72c870a201b504fe90a52b97f570e11bde0a81443525ba54ca1898103279f701
+  reason: "VR-1 V08e: hunk of the guard file tests/test_orbitize_criteria.py, which this PR adds. Review fixes only: guard roots relabelled statistics to self-consistency, provenance guard rewritten to hash independently, stronger key-set asserts (min_ess, full_run). Strengthens guards; no acceptance value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
 - commit: cd5002368f60f074045f0b4092b59194ff73be86
   file: tests/test_alma_optim_certify.py
   hunk_header: "@@ -7,0 +8,2 @@ gate does (vv ``alma_lambda.py`` ``fit_point``): our ``kkt_w`` is virgil's.\"\"\""
@@ -269,3 +383,99 @@
   reason: "VR-1 V03: registers the new pytest plugin evidence.shard (--shard K/N, --shard-manifest) as a pytest11 entry point, one added line beside evidence = evidence.plugin. No pytest option, marker, addopts or collection rule changes: without --shard the plugin does nothing (it writes a manifest only when --shard-manifest is given)."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/_newton_cg_guard.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "5d3df62038804454040ea961a0ed8d62fd7eb229127ecfe767e1d06bbe330715"
+  reason: "New helper tests/_newton_cg_guard.py: the pytest skipif marker needs_newton_cg (no virgil.newton_cg in v0.4.2). Revised after review comments on #360: the skip fires only when the installed virgil is the tag (git commit 1ef68e7; for a local or editable install with no vcs_info, evidence.meta.virgil_source() must give that commit on a clean tree; or 0.4.2 from an index), so a missing or moved newton_cg at PIN or main fails instead of skipping; needs_newton_cg_for raises TypeError at decoration for a parameter name the test lacks. Also used by benchmarks/paper_performance/alma/test_imlup.py (outside the protected surface). Adds no assertion and changes no existing test; classed skip_added because it creates a skipif. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -6,0 +7 @@ import pytest"
+  class: code_changed
+  hunk_sha256: "22e1b884c5e6f6cee97b74f77801ee8a339da555b394b68ff18b834b39864c11"
+  reason: "The import line of needs_newton_cg (and needs_newton_cg_for in test_alma_optim_certify.py) from tests/_newton_cg_guard.py. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_cg_device.py
+  hunk_header: "@@ -23,0 +25 @@ def problem():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_chi2_toeplitz.py
+  hunk_header: "@@ -63 +63,2 @@ def test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gra"
+  class: code_changed
+  hunk_sha256: "30fb204c7bba42c0038d4d27c058dcbdc3b895f70304d9133ccb2fbacc2d9cb7"
+  reason: "Expected engine label 'direct' changed to 'auto' for the default request (first hunk: the full chi2_info dict is still compared, with its note; second hunk: result.json chi2_engine; args.chi2 stays 'direct', the CLI name for the default request, see ledger K1 note_cli_name), which virgil_bridge.alma has named 'auto' since vv d1d3b1b6 (docs and result.json updated then, these two tests not). Reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s before; the loss and gradient comparison (1e-10) is untouched. Criterion change after a failure under N3: the old assertion's failure stays in the record (TAG run 47889085500 and PIN run 47889107394). K1."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K1
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_chi2_toeplitz.py
+  hunk_header: "@@ -115 +116 @@ def test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compar"
+  class: code_changed
+  hunk_sha256: "abed5334b24fb10bdcbf3a684c92ed641e3185fc4e1894e729f2f8ec2a48634d"
+  reason: "Expected engine label 'direct' changed to 'auto' for the default request (first hunk: the full chi2_info dict is still compared, with its note; second hunk: result.json chi2_engine; args.chi2 stays 'direct', the CLI name for the default request, see ledger K1 note_cli_name), which virgil_bridge.alma has named 'auto' since vv d1d3b1b6 (docs and result.json updated then, these two tests not). Reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s before; the loss and gradient comparison (1e-10) is untouched. Criterion change after a failure under N3: the old assertion's failure stays in the record (TAG run 47889085500 and PIN run 47889107394). K1."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K1
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -9,0 +12 @@ import pytest"
+  class: code_changed
+  hunk_sha256: "dc5e0f5579fe28a769782b133abbfac1cd3e98b44c65c1e771617a41ebe5e416"
+  reason: "The import line of needs_newton_cg (and needs_newton_cg_for in test_alma_optim_certify.py) from tests/_newton_cg_guard.py. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -99 +102 @@ def test_the_optimum_certifies_and_a_perturbed_start_does_not(problem):"
+  class: code_changed
+  hunk_sha256: "7d396a9adb9ca6e6d3b56fd3a8bb6432aecf552b4f66fec3b481a050e263ca08"
+  reason: "FAST: the newton_cg and lbfgsb_newton params carry needs_newton_cg (not-in-TAG); skilling_bryan, which passes at TAG, stays unguarded. The parametrize call is unchanged and the ids are unchanged. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -125,0 +129 @@ def test_every_other_method_descends_and_snapshots(problem, name, tmp_path):"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -414,0 +423 @@ def test_the_softmax_control_has_a_free_flux(problem):"
+  class: code_changed
+  hunk_sha256: "fef47f315626c98d2367160bee7de963b6706980bd7ef91de2ae00f505c9063a"
+  reason: "The one-line `@needs_newton_cg_for(name=\"lbfgsb_newton\")` decorator on test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (skip category not-in-TAG, listed in trust/expected_skips.yml): it skips only the lbfgsb_newton param, which fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN; the adam and fista params still run at TAG. The parametrize call, the body and every tolerance are unchanged. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -13,0 +14 @@ import pytest"
+  class: code_changed
+  hunk_sha256: "22e1b884c5e6f6cee97b74f77801ee8a339da555b394b68ff18b834b39864c11"
+  reason: "The import line of needs_newton_cg (and needs_newton_cg_for in test_alma_optim_certify.py) from tests/_newton_cg_guard.py. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -285,0 +287 @@ def test_the_engines_agree_on_a_tiny_problem_at_the_pinned_virgil():"
+  class: code_changed
+  hunk_sha256: "943e1a2596d575e4c41efe381960d6cd67fbf87e05db2fb9e2d58d73bf484d36"
+  reason: "The needs_newton_cg skip guard (this row covers every identical one-line `@needs_newton_cg` hunk of the file) (skip category not-in-TAG, listed in trust/expected_skips.yml) on a check that fails with ModuleNotFoundError: virgil.newton_cg at TAG (run 47889085500) and passes at PIN. The body and every tolerance are unchanged. K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2
+- commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
+  file: trust/expected_skips.yml
+  hunk_header: "@@ -23,0 +24,132 @@"
+  class: skip_list_changed
+  hunk_sha256: "5d55b2a4f1cb48fc43b9aad5a8fd457e6cd4f683fa945d8f8b691bba00c5e94e"
+  reason: "33 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: K2

@@ -4,6 +4,7 @@ term against the fixed tolerance (same MAP, certified, fewer CG iterations), the
 import jax
 import numpy as np
 import pytest
+from _newton_cg_guard import needs_newton_cg
 
 import virgil_bridge.alma_certify as ac
 import virgil_bridge.alma_optim as ao
@@ -21,6 +22,7 @@ def problem():
     return obj, f_ref, ac.Evaluator(obj, reference=f_ref)
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 @pytest.mark.parametrize("gain", [None, 1.3])
 def test_the_device_cg_matches_the_numpy_cg(gain):
@@ -34,6 +36,7 @@ def test_the_device_cg_matches_the_numpy_cg(gain):
     assert np.max(np.abs(d_host - d_dev)) / np.max(np.abs(d_host)) < 1e-10
 
 
+@needs_newton_cg
 def test_the_device_cg_reports_a_missed_tolerance():
     obj, _ = toy()
     f = obj.flat()
@@ -41,6 +44,7 @@ def test_the_device_cg_reports_a_missed_tolerance():
     assert k == 2 and not ok and rel > 1e-14
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_the_forcing_term_is_loose_early_and_floored_late():
     ft = ao.ForcingTerm("ew", floor=1e-3)
@@ -61,6 +65,7 @@ def _run(obj, steps, **opts):
     return ao.run("newton_cg", obj, obj.flat(), budget_s=60.0, max_steps=steps, **opts)
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_iterations(problem):
     obj, f_ref, ev = problem
@@ -75,11 +80,13 @@ def test_the_adaptive_run_reaches_the_same_map_and_certifies_with_fewer_cg_itera
     print(f"CG iterations over {steps} Newton steps: fixed {old.hvps}, adaptive {new.hvps}")
 
 
+@needs_newton_cg
 def test_the_old_cg_device_option_is_still_accepted(problem):
     obj, _, _ = problem
     assert _run(obj, 1, cg_device=False).steps == 1  # accepted and ignored (the CG is virgil's, on the device); no agreement is claimed
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_a_fixed_tolerance_run_follows_the_host_polish_step_for_step(problem):
     obj, _, _ = problem
@@ -88,6 +95,7 @@ def test_a_fixed_tolerance_run_follows_the_host_polish_step_for_step(problem):
     assert np.max(np.abs(run.f - f_host) / f_host) < 1e-4
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_virgils_certificate_agrees_with_the_host_newton_decrement(problem):
     import jax.numpy as jnp
@@ -103,6 +111,7 @@ def test_virgils_certificate_agrees_with_the_host_newton_decrement(problem):
     assert cert["decrement"] == pytest.approx(D, rel=1e-6) and cert["grad_inf"] == pytest.approx(np.max(np.abs(g)), rel=1e-10)
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 @pytest.mark.parametrize("opts", [dict(line_search="quadratic"), dict(cg_precision="float32"), dict(line_search="quadratic", cg_precision="float32")])
 def test_the_virgil_speed_ups_reach_the_same_map_and_certify(problem, opts):
@@ -112,6 +121,7 @@ def test_the_virgil_speed_ups_reach_the_same_map_and_certify(problem, opts):
     assert ev.evaluate(res.f)["certified"]
 
 
+@needs_newton_cg
 @pytest.mark.parametrize("refresh", [5, 3])
 def test_the_quadratic_line_search_spends_a_value_and_gradient_call_only_per_refresh(problem, refresh):
     obj, _, _ = problem
@@ -120,6 +130,7 @@ def test_the_quadratic_line_search_spends_a_value_and_gradient_call_only_per_ref
     assert exact.grads > quad.grads
 
 
+@needs_newton_cg
 def test_the_meter_counts_the_solvers_products_and_snapshots(problem, tmp_path):
     obj, _, _ = problem
     res = ao.run("newton_cg", obj, obj.flat(), budget_s=60.0, max_steps=6, out=tmp_path, snap_every=0.0)
@@ -130,6 +141,7 @@ def test_the_meter_counts_the_solvers_products_and_snapshots(problem, tmp_path):
         assert z["geq"] == z["grads"] + 2 * z["hvps"] and z["geq"] <= res.geq
 
 
+@needs_newton_cg
 def test_float32_cg_needs_a_low_precision_product():
     obj, _ = toy()
 
@@ -151,6 +163,7 @@ class _Negative(ao.CirculantObjective):
         return -super().hvp_jax(v, theta)
 
 
+@needs_newton_cg
 def test_non_positive_curvature_fails_the_solve_on_both_paths():
     base, _ = toy()
     obj = _Negative(base.shape, base.spectrum, base.r, base.flux, base.weight)
@@ -177,6 +190,7 @@ def test_an_objective_without_hvp_jax_uses_the_host_path():
     assert ao.newton_cg_solve(plain, f, g, 1e-8, 200, device=True)[2]
 
 
+@needs_newton_cg
 @pytest.mark.validates("virgil.newton_cg", roots=["mathematics"], kind="check")
 def test_the_device_cg_follows_a_changed_weight(problem):
     obj, _, _ = problem
@@ -200,6 +214,7 @@ def test_optimiser_options_are_laid_over_the_tuned_settings():
         ac.tuned_options("newton_cg", "[1]")
 
 
+@needs_newton_cg
 def test_joint_slices_share_one_compile_and_one_forcing_history():
     traces = []
 
