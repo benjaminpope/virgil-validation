@@ -277,6 +277,14 @@
   reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 7479b07969ba1c8b7a0349905410d26f484c2813
+  file: tests/test_coldstart_pull.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "6a2fb9036ca6b64fbeec1ac95c42fc65bdac1cc5289c4c310faded503ccbc356"
+  reason: "New test module (V08d, vv PR #354) whose only skip is skipif(not SUMMARY.exists()) on trust/campaigns/coldstart_pull.json, i.e. the cold-start campaign has not run. A skip is not a pass (N10); once the summary exists a dirty, smoke or incomplete one fails in check_summary instead of skipping."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
 - commit: 4db81b2f46979c5be0f6b921dfbe640d1bf18f22
   file: design/orbitize_posterior.yml
   hunk_header: "@@ -15,0 +16 @@ quantities: [a_mas, e, i, Omega, omega, P]   # Omega folded to [0,\
