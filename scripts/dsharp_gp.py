@@ -35,8 +35,8 @@ Output format (read by WP8, virgil-paper ``make.py --gp KEY=DIR``). Every mode w
 (mode, disc, arm, gates, provenance, arguments). Fitting modes write, in ``OUT``:
 
 * ``image.fits``: the MAP image in Jy/arcsec^2 on the 1028^2 x 5 mas grid at the phase centre of ``--info`` (``crosscheck.alma_maxent.write_fits``: row 0 North
-  in the array, as ``dsharp_fit.py``'s ``image.fits``); always written, with header keyword ``CERTIFIED`` (T/F: the certificate passed), so a fit that misses the
-  gate keeps its image for inspection. ``pilot`` and ``production`` only.
+  in the array, as ``dsharp_fit.py``'s ``image.fits``); always written, with header keywords ``CERTIFIED`` (T/F: the certificate passed; 9 characters, so a HIERARCH card) and ``RESTARTS`` (T/F: every perturbed restart agrees; the other half of gates GC and GE), so a fit that misses the
+  gate keeps its image for inspection. A consumer must require both. ``pilot`` and ``production`` only.
 * ``posterior.npz``: Laplace posterior bands of the deprojected profile at beam-half spacing. ``levels`` (2.5, 16, 50, 84, 97.5 percent), ``radii_mas`` (n_r),
   ``profile_map`` (n_r), ``profile_bands`` (5, n_r), Jy/arcsec^2, the azimuthal mean over the disc plane of the (unsmoothed) image about the disc centre in
   ``stage``'s geometry; ``harmonic_amp_map`` (n_r, m_max) and ``harmonic_amp_bands`` (5, n_r, m_max): ``2 |c_m| / c_0``, m = 1..m_max. ``n_samples`` draws
@@ -480,7 +480,7 @@ def write_products(ctx, obj, z, ev, lap, cert, out, args, *, image=True):
         if args.info:
             pc = json.loads(pathlib.Path(args.info).read_text())["phase_centre"]
             ra, dec = pc["ra_deg"], pc["dec_deg"]
-        cx.write_fits(out / "image.fits", ctx.to_jy_arcsec2(obj.render(z)), ctx.pixel_mas, ra, dec, OBJECT=ds.target(args.disc)["name"], CERTIFIED=bool(cert["certified"]), ORIGIN=f"virgil GP multipole {args.mode} m_max {ctx.m_max}")
+        cx.write_fits(out / "image.fits", ctx.to_jy_arcsec2(obj.render(z)), ctx.pixel_mas, ra, dec, OBJECT=ds.target(args.disc)["name"], CERTIFIED=bool(cert["certified"]), RESTARTS=bool(cert.get("restarts")) and all(r["agree"] for r in cert["restarts"]), ORIGIN=f"virgil GP multipole {args.mode} m_max {ctx.m_max}")
     if args.n_samples > 0:
         np.savez(out / "posterior.npz", **posterior_products(ctx, obj, z.ravel(), lap, args))
 
