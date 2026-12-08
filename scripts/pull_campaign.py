@@ -39,6 +39,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import crosscheck.preregistration as prereg  # noqa: E402
+from evidence import fields  # noqa: E402
 from crosscheck import precision as P  # noqa: E402
 
 CRITERIA_FILE = ROOT / "design" / "pull_campaign.yml"
@@ -70,26 +71,24 @@ def file_sha256(path):
 
 
 def virgil_tree_sha256():
-    """N1: SHA-256 over the ``.py`` files (relative path, then bytes, in sorted order) of the virgil package this
-    process actually imported. It is informational: recorded and compared between tasks, but tied to no expected value
-    here (the readout compares it with ``git ls-tree`` of TAG, N1), so on its own it does not prove which virgil ran. It is required in every task and the summary; ``virgil_commit`` is
-    recorded when known and is null otherwise (never a reason to crash). The readout (V11) compares every campaign's
-    digest with ``git ls-tree`` of TAG, by design: nothing here does."""
-    import virgil
-
-    base = pathlib.Path(virgil.__file__).resolve().parent
-    h = hashlib.sha256()
-    for f in sorted(base.rglob("*.py"), key=lambda f: f.relative_to(base).as_posix()):  # git ls-tree order, as V08a
-        h.update(f.relative_to(base).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
-    return h.hexdigest()
+    """N1: SHA-256 over the ``.py`` files of the virgil package this process imported, by the one recipe of
+    ``evidence.fields.tree_digest`` (path, length, bytes per file) that V04 also records, so every campaign and the
+    pytest header agree. Recorded and compared between tasks, tied to no expected value here: the readout (V11)
+    compares it with TAG. ``virgil_commit`` is recorded when known and null otherwise."""
+    return fields.tree_digest(fields.virgil_package_dir())
 
 
-def lock_hash():
-    """(file name, SHA-256) of the first lock file present in the repository, or (None, None) before V12 adds one."""
+def env_hash():
+    """The installed-environment hash of ``evidence.fields.lock_hash`` (the V04 meaning of "lock hash")."""
+    return fields.lock_hash()
+
+
+def lock_file_hash():
+    """SHA-256 of the committed lock file, or None while the repository has none (V12 adds one)."""
     for name in LOCK_FILES:
-        if (ROOT / name).exists():
-            return name, file_sha256(ROOT / name)
-    return None, None
+        if (ROOT / name).is_file():
+            return file_sha256(ROOT / name)
+    return None
 
 
 def git_criteria_commit(path):
@@ -110,18 +109,17 @@ def provenance():
     the virgil tree digest, the lock hash. Refuses uncommitted criteria."""
     import subprocess
 
-    lock_name, lock_sha = lock_hash()
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True)
     head, status = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", "src", "scripts", "design", "tests")
-    in_git = head.returncode == 0 and status.returncode == 0
+    in_git = head.returncode == 0 and status.returncode == 0  # HEAD resolves but status fails: dirty (True), not unknown
     # fail closed: a checkout is clean only if git says so (untracked files under the code directories count);
     # a git-archive snapshot is unknown (None), and the readout checks it against the freeze manifest
     return {"vv_commit": head.stdout.strip() if head.returncode == 0 else None,
-            "vv_dirty": (bool(status.stdout.strip()) if in_git else None),
+            "vv_dirty": (bool(status.stdout.strip()) if in_git else True if head.returncode == 0 else None),
             "criteria_commit": git_criteria_commit(CRITERIA_FILE),
             "precision_criteria_commit": git_criteria_commit(PRECISION_FILE),
             "criteria_sha256": file_sha256(CRITERIA_FILE), "precision_criteria_sha256": file_sha256(PRECISION_FILE),
-            "virgil_tree_sha256": virgil_tree_sha256(), "lock_file": lock_name, "lock_sha256": lock_sha}
+            "virgil_tree_sha256": virgil_tree_sha256(), "env_hash": env_hash(), "lock_file_hash": lock_file_hash()}
 
 
 def sky_source_without_arcs():
@@ -449,10 +447,10 @@ def aggregate(args):
             raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
         if seen != {None} and seen != {prov[key]}:
             raise SystemExit(f"the runs used {key} {sorted(map(str, seen))}, this checkout has {prov[key]}: rerun")
-    for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "lock_file", "lock_sha256",
+    for key in ("criteria_sha256", "precision_criteria_sha256", "virgil_tree_sha256", "seed_base", "env_hash", "lock_file_hash",
                 "vv_commit", "vv_dirty"):
         seen = {r.get(key) for r in runs}
-        if len(seen) != 1 or (key in prov and seen != {prov[key]} and key not in ("virgil_tree_sha256", "vv_commit", "vv_dirty")):
+        if len(seen) != 1 or (key in prov and seen != {prov[key]} and key not in ("virgil_tree_sha256", "env_hash", "vv_commit", "vv_dirty")):
             raise SystemExit(f"{key} differs between the tasks or from this checkout: {sorted(map(str, seen))}; rerun")
     if designs != {design_hash()}:
         raise SystemExit(f"the experiment changed since the runs (design {designs} vs {design_hash()})")
@@ -464,10 +462,11 @@ def aggregate(args):
     summary = {"version": 2, "virgil_dirty": any(r.get("virgil_dirty") is not False for r in runs), "virgil_commit": commits.pop(),
                "criteria_file": CRITERIA_FILE.relative_to(ROOT).as_posix(),
                "precision_criteria_file": PRECISION_FILE.relative_to(ROOT).as_posix(),
-               **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"], "seed_base": runs[0]["seed_base"],
+               **prov, "virgil_tree_sha256": runs[0]["virgil_tree_sha256"],
+               "env_hash": runs[0].get("env_hash"), "seed_base": runs[0]["seed_base"],
                # what produced the draws (None for a git-archive snapshot: unknown, checked against the freeze manifest by
                # the readout); the aggregating checkout is recorded apart, and fails closed
-               "vv_commit": runs[0]["vv_commit"], "vv_dirty": any(r["vv_dirty"] is True for r in runs),
+               "vv_commit": runs[0]["vv_commit"], "vv_dirty": (None if all(r["vv_dirty"] is None for r in runs) else any(r["vv_dirty"] is not False for r in runs)),
                "aggregate_vv_commit": prov["vv_commit"], "aggregate_vv_dirty": prov["vv_dirty"] is not False,
                "design_hash": design_hash(), "tasks": len(files), "incomplete_tasks": partial, "criteria": s,
                "precision_criteria": p, **analyse(cells, s, p)}
