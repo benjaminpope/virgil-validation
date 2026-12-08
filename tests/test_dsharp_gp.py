@@ -453,3 +453,25 @@ def test_a_fit_that_fails_the_certificate_still_writes_its_image_marked_not_cert
     assert (out / "image.fits").exists() and fits.getheader(out / "image.fits")["CERTIFIED"] is False
     _, cout = _run(toy, "cells", "cells_fail", "--sigma0-grid", "1", "--length-grid", "1")
     assert json.loads((cout / "cells.json").read_text())["pick_converged"] is False
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_the_stage_floor_defaults_to_the_image_noise_and_can_be_overridden():
+    """``build_stage(floor=)`` replaces the envelope fit's 0.1 x pixel-rms floor and records it; ``parse_floors`` reads ``DISC=VALUE`` and refuses an unknown disc, a non-number and a non-positive floor."""
+    img, _ = _toy_disc(dra=-60.0, ddec=120.0)
+    from crosscheck.alma_maxent import phase_centre_cell
+
+    args = ("imlup", img, 5.0, phase_centre_cell(801), TOY_BEAM)
+    base = dgs.build_stage(*args, geometry=(TOY_INC, TOY_PA), source="toy")
+    assert base["envelope"]["fit_floor_source"] == "0.1 x pixel rms" and base["envelope"]["fit_floor"] > 0
+    big = dgs.build_stage(*args, geometry=(TOY_INC, TOY_PA), source="toy", floor=20.0 * base["envelope"]["fit_floor"])
+    assert big["envelope"]["fit_floor"] == pytest.approx(20.0 * base["envelope"]["fit_floor"]) and big["envelope"]["fit_floor_source"] == "given"
+    assert big["envelope"]["peak"] != base["envelope"]["peak"] or big["envelope"]["r_c_mas"] != base["envelope"]["r_c_mas"]  # the fit used it
+    assert dgs.parse_floors(["hd163296=0.000405", "as209=5e-4"], dgs.CLEAN_IMAGES) == {"hd163296": 0.000405, "as209": 5e-4} and dgs.parse_floors(None, dgs.CLEAN_IMAGES) == {}
+    for bad in ("nodisc=1e-3", "hd163296", "hd163296=abc", "hd163296=0", "hd163296=-1e-3", "hd163296=inf", "hd163296=nan"):
+        with pytest.raises(SystemExit):
+            dgs.parse_floors([bad], dgs.CLEAN_IMAGES)
+    with pytest.raises(SystemExit, match="twice"):
+        dgs.parse_floors(["as209=1e-3", "as209=5e-4"], dgs.CLEAN_IMAGES)
+    with pytest.raises(SystemExit, match="not in --disc"):  # a floor for a disc that is not being regenerated is an error, not silently dropped
+        dgs.main(["--out", "/nonexistent", "--disc", "as209", "--floor", "rulup=1e-3"])

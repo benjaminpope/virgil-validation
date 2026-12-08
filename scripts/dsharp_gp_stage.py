@@ -13,7 +13,7 @@ of our fits:
 * ``edge_mas``: the radius (about the disc centre) where the deprojected, azimuthally averaged profile falls to 3 x *its own* noise rms (``dsharp_gp.disc_edge``);
   ``r_max_mas`` = 1.2 x that, the radius at which the polar nodes end.
 * ``envelope``: ``alma_gp.envelope`` fitted to the same deprojected profile out to ``r_max_mas``, in the field's own model ``log(envelope + floor)`` with the floor 0.1 x the
-  image noise (``dsharp_gp.fit_envelope``, peak in Jy/arcsec^2). Fitting only inside the edge leaves a mean that runs on past it: the 20% of nodes between the edge and
+  image noise, or ``--floor DISC=VALUE`` (recorded as ``fit_floor`` / ``fit_floor_source``) (``dsharp_gp.fit_envelope``, peak in Jy/arcsec^2). Fitting only inside the edge leaves a mean that runs on past it: the 20% of nodes between the edge and
   ``r_max`` are then pinned at -2 sigma and below (tested on a toy disc); seeing the cliff and the floor beyond it, the fit does not.
 * ``flux_jy`` is left out (the driver takes it from the shortest baselines of the data; ``--clean-flux`` writes the CLEAN image's flux inside the edge instead, a rougher number); the
   CLEAN flux is recorded as ``clean_flux_jy`` either way.
@@ -21,6 +21,7 @@ of our fits:
 
 import argparse
 import json
+import math
 import pathlib
 import sys
 
@@ -79,8 +80,9 @@ def disc_centre_offset(image, pixel_mas, centre, r_mas=CENTRE_R_MAS, frac=CENTRE
     return (c0 - col) * pixel_mas, (r0 - row) * pixel_mas  # columns run West, rows South
 
 
-def build_stage(key, image, pixel_mas, centre, beam_mas, beam_pa_deg=0.0, *, geometry=None, source=None, clean_flux=False):
-    """The disc's stage dict from its CLEAN ``image`` (see the module docstring). ``geometry`` is ``(inc_deg, pa_deg)``, default ``GEOMETRY[key]``."""
+def build_stage(key, image, pixel_mas, centre, beam_mas, beam_pa_deg=0.0, *, geometry=None, source=None, clean_flux=False, floor=None):
+    """The disc's stage dict from its CLEAN ``image`` (see the module docstring). ``geometry`` is ``(inc_deg, pa_deg)``, default ``GEOMETRY[key]``. ``floor`` (Jy/arcsec^2,
+    default None: 0.1 x the image noise) overrides the envelope fit's floor, e.g. the field's own measured floor."""
     from virgil_bridge import alma_gp as vg
 
     g = GEOMETRY.get(key, {})
@@ -88,12 +90,13 @@ def build_stage(key, image, pixel_mas, centre, beam_mas, beam_pa_deg=0.0, *, geo
     dra, ddec = disc_centre_offset(image, pixel_mas, centre)
     edge, noise = dg.disc_edge(image, pixel_mas, inc, pa, beam_mas, dra_mas=dra, ddec_mas=ddec, centre=centre)
     r_max = dg.EDGE_FACTOR * edge
-    floor = vg.FOURIER["floor_noise"] * dg.pixel_rms(image, pixel_mas, centre)  # 0.1 x the image noise, in the units of the profile: the driver's floor from the data's weights is of this order
+    floor_source = "given" if floor is not None else "0.1 x pixel rms"
+    floor = float(floor) if floor is not None else vg.FOURIER["floor_noise"] * dg.pixel_rms(image, pixel_mas, centre)  # 0.1 x the image noise, in the units of the profile: the driver's floor from the data's weights is of this order
     peak, r_c, gamma = dg.fit_envelope(image, pixel_mas, inc, pa, beam_mas, r_max_mas=r_max, dra_mas=dra, ddec_mas=ddec, centre=centre, floor=floor)
     r_deproj = dg.disc_frame(image.shape[0], pixel_mas, inc, pa, dra, ddec, centre)[0]
     flux = float(np.nansum(np.where(r_deproj <= edge, image, 0.0)) * (pixel_mas / 1e3) ** 2)
     st = dict(disc=key, inc_deg=float(inc), pa_deg=float(pa), dra_mas=float(dra), ddec_mas=float(ddec), beam_pa_deg=float(beam_pa_deg),
-              edge_mas=edge, r_max_mas=r_max, envelope=dict(peak=peak, r_c_mas=r_c, gamma=gamma, fit_r_max_mas=r_max, fit_floor=floor, fitted_to="released CLEAN image profile"),
+              edge_mas=edge, r_max_mas=r_max, envelope=dict(peak=peak, r_c_mas=r_c, gamma=gamma, fit_r_max_mas=r_max, fit_floor=floor, fit_floor_source=floor_source, fitted_to="released CLEAN image profile"),
               clean_flux_jy=flux, profile_noise_jy_arcsec2=noise, beam_mas=[float(beam_mas[0]), float(beam_mas[1])], geometry_source=source or g.get("source", "given"),
               provenance=dict(edge_sigma=dg.EDGE_SIGMA, edge_factor=dg.EDGE_FACTOR, centre_rule=f"centroid above {CENTRE_FRAC} of the peak within {CENTRE_R_MAS:g} mas",
                               offset_convention="dra East, ddec North of the phase centre; the field evaluates at pixel offset - dra"))
@@ -152,18 +155,40 @@ def sign_check(stage, image, pixel_mas, centre, *, render_pixel_mas=5.0, npix=51
     return dict(correlation=out, offset_mas=offset, decisive_axes=dict(dra=decisive[0], ddec=decisive[1]), ok=ok)
 
 
+def parse_floors(items, discs):
+    """``{disc: floor}`` from ``--floor DISC=VALUE`` items (Jy/arcsec^2, positive); an unknown disc or a bad value is an error."""
+    out = {}
+    for item in items or []:
+        key, sep, val = item.partition("=")
+        if not sep or key not in discs:
+            raise SystemExit(f"--floor wants DISC=VALUE with DISC one of {', '.join(sorted(discs))}: got {item!r}")
+        if key in out:
+            raise SystemExit(f"--floor given twice for {key}")
+        try:
+            out[key] = float(val)
+        except ValueError:
+            raise SystemExit(f"--floor {item!r}: {val!r} is not a number") from None
+        if not (math.isfinite(out[key]) and out[key] > 0.0):
+            raise SystemExit(f"--floor {item!r}: the floor must be positive and finite")
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--out", required=True)
     p.add_argument("--disc", nargs="+", default=list(CLEAN_IMAGES), choices=sorted(CLEAN_IMAGES))
     p.add_argument("--ref-root", default=str(pathlib.Path.home() / "data/dsharp/ref"))
     p.add_argument("--clean-flux", action="store_true", help="write the CLEAN flux inside the edge as flux_jy")
+    p.add_argument("--floor", nargs="+", default=[], metavar="DISC=VALUE", help="override the envelope fit's floor for a disc, in Jy/arcsec^2 (default 0.1 x the image noise), e.g. --floor hd163296=0.000405 as209=0.000533")
     p.add_argument("--check-sign", action="store_true", help="render the z = 0 field for four sign choices and record which matches the CLEAN image")
     args = p.parse_args(argv)
     out = pathlib.Path(args.out)
+    floors = parse_floors(args.floor, CLEAN_IMAGES)
+    if unused := set(floors) - set(args.disc):
+        raise SystemExit(f"--floor given for {sorted(unused)}, not in --disc")
     for key in args.disc:
         image, px, centre, beam, bpa = read_clean(pathlib.Path(args.ref_root) / CLEAN_IMAGES[key])
-        st = build_stage(key, image, px, centre, beam, bpa, clean_flux=args.clean_flux)
+        st = build_stage(key, image, px, centre, beam, bpa, clean_flux=args.clean_flux, floor=floors.get(key))
         if args.check_sign:
             st["sign_check"] = sign_check(st, image, px, centre)
         (out / key).mkdir(parents=True, exist_ok=True)
