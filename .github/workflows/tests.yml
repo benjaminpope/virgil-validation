@@ -134,7 +134,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           # memory logger (one line a minute: used/free/available MB, biggest python RSS MB)
-          ( while true; do echo "$(date +%T) $(free -m | sed -n 2p) pyRSS_MB=$(ps -C python -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')"; sleep 60; done ) > mem.log 2>&1 &
+          ( while true; do echo "$(date +%T) $(free -m | sed -n 2p) pyRSS_MB=$(ps -C python -o rss= | sort -n | tail -1 | awk '{print int($1/1024)}')"; ps -eo pid,pcpu,rss,etime,args --sort=-pcpu | sed -n 2,4p | cut -c1-160 | sed "s/^/    /"; sleep 60; done ) > mem.log 2>&1 &
           memlog=$!
           trap 'kill $memlog 2>/dev/null || true' EXIT
           args=()
@@ -146,7 +146,7 @@ jobs:
           # modules that errored at collection leave no evidence record: they are listed for the summaries
           rc=0
           set -o pipefail
-          .venv/bin/python -m pytest "${test_files[@]}" "${args[@]}" -v --durations=0 \
+          .venv/bin/python -m pytest "${test_files[@]}" "${args[@]}" -v --durations=0 -o faulthandler_timeout=1200 \
             --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log || rc=$?
           sed -nE 's/^_+ ERROR collecting (.*) _+$/\1/p' pytest.log | sort -u > collection_errors.txt || true
           exit $rc
@@ -162,7 +162,7 @@ jobs:
         run: |
           [ -f mem.log ] || exit 0
           cat mem.log
-          awk '{split($NF,a,"="); if (a[2]+0>r) r=a[2]+0; if (min==""||$8+0<min) min=$8+0} END {print "PEAK python RSS MB:", r, "  MIN available MB:", min}' mem.log
+          awk '/Mem:/ {split($NF,a,"="); if (a[2]+0>r) r=a[2]+0; if (min==""||$8+0<min) min=$8+0} END {print "PEAK python RSS MB:", r, "  MIN available MB:", min}' mem.log
       - name: upload shard evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -111,7 +111,7 @@ jobs:
         run: |
           rc=0
           set -o pipefail
-          .venv/bin/python -m pytest --continue-on-collection-errors --shard ${{ matrix.shard }}/$SHARDS -v --durations=0 \
+          .venv/bin/python -m pytest --continue-on-collection-errors --shard ${{ matrix.shard }}/$SHARDS -v --durations=0 -o faulthandler_timeout=1200 \
             --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log || rc=$?
           sed -nE 's/^_+ ERROR collecting (.*) _+$/\1/p' pytest.log | sort -u > collection_errors.txt || true
           echo "seconds in this shard: $(sed -nE 's/.* in ([0-9.]+)s.*/\1/p' pytest.log | tail -n 1)" >> "$GITHUB_STEP_SUMMARY"
