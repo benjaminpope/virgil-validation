@@ -21,6 +21,7 @@ of our fits:
 
 import argparse
 import json
+import math
 import pathlib
 import sys
 
@@ -161,12 +162,14 @@ def parse_floors(items, discs):
         key, sep, val = item.partition("=")
         if not sep or key not in discs:
             raise SystemExit(f"--floor wants DISC=VALUE with DISC one of {', '.join(sorted(discs))}: got {item!r}")
+        if key in out:
+            raise SystemExit(f"--floor given twice for {key}")
         try:
             out[key] = float(val)
         except ValueError:
             raise SystemExit(f"--floor {item!r}: {val!r} is not a number") from None
-        if not out[key] > 0.0:
-            raise SystemExit(f"--floor {item!r}: the floor must be positive")
+        if not (math.isfinite(out[key]) and out[key] > 0.0):
+            raise SystemExit(f"--floor {item!r}: the floor must be positive and finite")
     return out
 
 
@@ -181,6 +184,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     out = pathlib.Path(args.out)
     floors = parse_floors(args.floor, CLEAN_IMAGES)
+    if unused := set(floors) - set(args.disc):
+        raise SystemExit(f"--floor given for {sorted(unused)}, not in --disc")
     for key in args.disc:
         image, px, centre, beam, bpa = read_clean(pathlib.Path(args.ref_root) / CLEAN_IMAGES[key])
         st = build_stage(key, image, px, centre, beam, bpa, clean_flux=args.clean_flux, floor=floors.get(key))
