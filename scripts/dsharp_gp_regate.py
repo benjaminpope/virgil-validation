@@ -6,7 +6,7 @@
 A new certificate has ``grad_scaled`` (``g_s = max_i |g_i| / sqrt(G_ii)``) and is read as is. An old one has no ``g`` or ``G``, so ``g_s`` is bounded by
 Cauchy-Schwarz, ``g_s <= sqrt(2 * decrement)`` (``decrement = 1/2 g' G^-1 g``): the run passes if the bound is below the threshold, which is sufficient, not
 necessary. The other certificate tests (decrement, Hessian PD, nuisance) are read from the file; restart agreement (``restarts[*].agree``) is reported alongside.
-Prints one row per certificate and a summary. Pure numpy and json: no JAX, runs in well under a second."""
+Prints one row per certificate and a summary; exits 1 unless every certificate passes the full new rule (gradient, the other tests, restarts). Pure numpy and json: no JAX, runs in well under a second."""
 
 import argparse
 import csv
@@ -30,7 +30,7 @@ def regate(cert, threshold=THRESHOLD):
     rs = cert.get("restarts") or []
     restarts = bool(rs) and all(r.get("agree") for r in rs) if rs else None
     gradient = g_s < threshold
-    return dict(g_s=g_s, source=source, gradient=gradient, others=bool(others), restarts=restarts, new_certified=bool(gradient and others),
+    return dict(g_s=g_s, source=source, gradient=gradient, others=bool(others), restarts=restarts, new_certified=bool(gradient and others and restarts is not False),
                 old_gradient=bool(t.get("gradient")), grad_inf=cert.get("grad_inf"), decrement=cert.get("decrement"))
 
 
@@ -55,13 +55,14 @@ def main(argv=None):
     print(f"\n{n} certificates: gradient test passes {ng}/{n} under g_s < {args.threshold:g} (old absolute test passed {sum(r['old_gradient'] for r in rows)}/{n}); "
           f"largest g_s {max(r['g_s'] for r in rows):.3e} ({sum(r['source'] == 'bound' for r in rows)} bounded from the decrement, "
           f"{sum(r['source'] == 'measured' for r in rows)} measured); the other tests pass {sum(r['others'] for r in rows)}/{n}; "
-          f"new rule certifies {sum(r['new_certified'] for r in rows)}/{n}")
+          f"restarts agree {sum(r['restarts'] is not False for r in rows)}/{n} (no restart record counts as agreeing); "
+          f"full new rule (gradient, other tests, restarts) certifies {sum(r['new_certified'] for r in rows)}/{n}")
     if args.csv:
         with args.csv.open("w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0]))
             w.writeheader()
             w.writerows(rows)
-    return 0 if ng == n else 1
+    return 0 if all(r["new_certified"] for r in rows) else 1
 
 
 if __name__ == "__main__":
