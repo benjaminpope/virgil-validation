@@ -413,3 +413,21 @@ def test_disc_edge_refuses_a_noise_free_or_tiny_image():
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_a_pick_outside_a_custom_grid_is_at_its_edge():
     assert dg.edge_axes(([2.0, 4.0], [0.5, 1.0, 2.0]), (1.0, 1.0)) == ["sigma0"]
+
+
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_the_stage_floor_defaults_to_the_image_noise_and_can_be_overridden():
+    """``build_stage(floor=)`` replaces the envelope fit's 0.1 x pixel-rms floor and records it; ``parse_floors`` reads ``DISC=VALUE`` and refuses an unknown disc, a non-number and a non-positive floor."""
+    img, _ = _toy_disc(dra=-60.0, ddec=120.0)
+    from crosscheck.alma_maxent import phase_centre_cell
+
+    args = ("imlup", img, 5.0, phase_centre_cell(801), TOY_BEAM)
+    base = dgs.build_stage(*args, geometry=(TOY_INC, TOY_PA), source="toy")
+    assert base["envelope"]["fit_floor_source"] == "0.1 x pixel rms" and base["envelope"]["fit_floor"] > 0
+    big = dgs.build_stage(*args, geometry=(TOY_INC, TOY_PA), source="toy", floor=20.0 * base["envelope"]["fit_floor"])
+    assert big["envelope"]["fit_floor"] == pytest.approx(20.0 * base["envelope"]["fit_floor"]) and big["envelope"]["fit_floor_source"] == "given"
+    assert big["envelope"]["peak"] != base["envelope"]["peak"] or big["envelope"]["r_c_mas"] != base["envelope"]["r_c_mas"]  # the fit used it
+    assert dgs.parse_floors(["hd163296=0.000405", "as209=5e-4"], dgs.CLEAN_IMAGES) == {"hd163296": 0.000405, "as209": 5e-4} and dgs.parse_floors(None, dgs.CLEAN_IMAGES) == {}
+    for bad in ("nodisc=1e-3", "hd163296", "hd163296=abc", "hd163296=0", "hd163296=-1e-3"):
+        with pytest.raises(SystemExit):
+            dgs.parse_floors([bad], dgs.CLEAN_IMAGES)
