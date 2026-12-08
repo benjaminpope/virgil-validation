@@ -1140,3 +1140,27 @@ def test_edge_writer_adds_only_depends_in_each_layout():
         gc.verify_edges(text, new.replace("n.a: {layer: x", "n.a: {layer: y", 1), edges)
     with pytest.raises(AssertionError):
         gc.verify_edges(text, new, edges[:-1])
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_the_evidence_pin_of_the_resolution_table_is_the_ci_virgil_ref():
+    """``trust/node_resolution.yml`` describes virgil at ``graph_completeness.PIN``; CI tests pull requests against
+    ``VIRGIL_REF`` in .github/workflows/tests.yml. When the pin moves, the table must be regenerated
+    (``scripts/graph_completeness.py --snapshot``) and PIN updated with it."""
+    import re
+
+    gc = _graph_completeness()
+    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text()
+    ref = re.search(r"^\s*VIRGIL_REF:\s*([0-9a-f]{40})", workflow, re.M)
+    assert ref is not None and ref.group(1) == gc.PIN, (ref and ref.group(1), gc.PIN)
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_bridge_pairs_left_out_of_the_graph_come_from_references():
+    """The one rule for bridge edges (trust/edges_not_added.yml header): a listed ``virgil_bridge*`` pair starts at a
+    references-layer node and ends at a virgil node."""
+    gc = _graph_completeness()
+    for row in gc.load_not_added():
+        if row["from"].startswith("virgil_bridge"):
+            assert (GRAPH["nodes"][row["from"]] or {}).get("layer") == "references", row
+            assert row["to"].startswith("virgil."), row

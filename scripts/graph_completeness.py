@@ -132,11 +132,13 @@ class Resolver:
         self._bind = {m: _bindings(t) for m, t in self.mods.items()}
         for m, tree in self.mods.items():  # PEP 562 lazy names and __all__ entries bind a name too
             for n in tree.body:
-                if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("_LAZY", "__all__") for t in n.targets):
-                    keys = n.value.keys if isinstance(n.value, ast.Dict) else getattr(n.value, "elts", [])
-                    for k in keys:
-                        if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                            self._bind[m].setdefault(k.value, n)
+                if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_LAZY" for t in n.targets):
+                    # PEP 562: ``_LAZY = {name: ".module"}``; the name counts only if that module defines it
+                    for k, v in zip(getattr(n.value, "keys", []), getattr(n.value, "values", [])):
+                        if isinstance(k, ast.Constant) and isinstance(v, ast.Constant) and isinstance(v.value, str):
+                            target = ".".join([*m.split("."), v.value.lstrip(".")]) if v.value.startswith(".") else v.value
+                            if target in self.mods and k.value in _bindings(self.mods[target]):
+                                self._bind[m].setdefault(k.value, n)
 
     def _members(self, mod: str, cls: ast.ClassDef, seen: frozenset = frozenset()) -> set[str]:
         """Members of a class including those of base classes defined in the same module."""
@@ -163,8 +165,9 @@ class Resolver:
                 return True
             if isinstance(bound, ast.ClassDef):
                 return rest[1] in self._members(mod, bound) and len(rest) == 2
-            # a re-exported class or a lazy alias: the name exists, members are not checked statically
-            return True
+            if isinstance(bound, ast.ImportFrom) and bound.module is not None and bound.level == 0:
+                return self.resolves(".".join([bound.module, *(a.name for a in bound.names if (a.asname or a.name) == rest[0]), *rest[1:]]))
+            return False  # any other binding has no members we can see: a dotted tail is not a name
         return False
 
 
@@ -260,22 +263,33 @@ def bridge_neighbours(nodes: dict, src: pathlib.Path) -> dict[str, set[str]]:
     expanded, canonical, _ = _reachability(src)
     out: dict[str, set[str]] = {}
     for path in sorted((ROOT / "src" / "virgil_bridge").glob("*.py")):
-        mod = f"virgil_bridge.{path.stem}"
+        mod = "virgil_bridge" if path.stem == "__init__" else f"virgil_bridge.{path.stem}"
         if mod not in nodes:
             continue
-        hits = set()
-        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        hits: set[str] = set()
+        alias: dict[str, str] = {}  # local name of an imported virgil module -> dotted module
+
+        def note(cand: str) -> None:
+            for c in {cand, canonical(cand)}:
+                if c in nodes:
+                    hits.add(c)
+
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for n in ast.walk(tree):
             if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module and n.module.split(".")[0] == "virgil":
                 for a in n.names:
-                    for cand in {f"{n.module}.{a.name}", canonical(f"{n.module}.{a.name}")}:
-                        if cand in nodes:
-                            hits.add(cand)
-                if n.module in nodes:
-                    hits.add(n.module)
+                    note(f"{n.module}.{a.name}")
+                    alias[a.asname or a.name] = f"{n.module}.{a.name}"
+                note(n.module)
             elif isinstance(n, ast.Import):
                 for a in n.names:
-                    if a.name in nodes and a.name.startswith("virgil."):
-                        hits.add(a.name)
+                    if a.name.split(".")[0] == "virgil":
+                        note(a.name)
+                        if a.asname:
+                            alias[a.asname] = a.name
+        for n in ast.walk(tree):  # ``vm.UniformDisk`` after ``import virgil.models as vm``
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in alias:
+                note(f"{alias[n.value.id]}.{n.attr}")
         out[mod] = hits
     return out
 
@@ -545,7 +559,10 @@ def main(argv=None) -> int:
         missing = [(a, b) for a, b in rep["missing_edges"] if not (args.skip_bridges and a.startswith("virgil_bridge"))]
         add, skipped = choose_edges(load_graph(), missing)
         path = ROOT / "trust" / "graph.yml"
-        path.write_text(apply_edges(path.read_text(), add))
+        old = path.read_text()
+        new = apply_edges(old, add)
+        verify_edges(old, new, add)
+        path.write_text(new)
         print(f"added {len(add)} edges; left out {len(skipped)}:")
         for item in skipped:
             print("   ", item)
