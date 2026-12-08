@@ -89,6 +89,9 @@ class Refusal(str, enum.Enum):
     EXCLUDED_STALE = "excluded-stale"                        # S3: excluded.yml differs from V10's script output
     FREEZE_DIFF_NONZERO = "freeze-diff-nonzero"              # S7: freeze_diff.py BASE vr1-freeze --strict did not exit 0
     COLLECTION_ERRORS = "collection-errors"                  # a test module that could not be imported
+    CRITERIA_COMMIT_MISMATCH = "criteria-commit-mismatch"    # the summary's criteria_commit is not the commit of the criteria file at vr1-freeze
+    VIRGIL_DIRTY = "virgil-dirty"                            # a campaign summary whose virgil checkout was not explicitly clean
+    MISSING_CHECK_UNATTRIBUTED = "missing-check-unattributed"  # a frozen test id with no record, belonging to no node the freeze evidence names
     INPUT_ABSENT = "input-absent"                            # a core input (V05 sweep, V06 coverage, V12 wheel, V20 kinds) is missing; --rehearsal lists it instead
 
 
@@ -452,8 +455,8 @@ def check_records(col, fz, scope, name, records, allowlist_rows, expect_virgil, 
         col.refuse(Refusal.UNLISTED_SKIP, scope, r["test"], f"skipped outside the allow-list: {check_skips.skip_reason(r)[:120]!r}")
     for r in records:
         if r.get("outcome") == "xfailed" and r.get("kind", "check") == "check":
-            if not any(row["_pattern"].fullmatch(r["test"]) for row in allowlist_rows):
-                col.refuse(Refusal.UNLISTED_XFAIL, scope, r["test"], "an xfailed check not on the allow-list")
+            if not any(check_skips.covers(row, r) for row in allowlist_rows):  # the skip rule: the id and the recorded reason
+                col.refuse(Refusal.UNLISTED_XFAIL, scope, r["test"], "an xfailed check not covered by an allow-list row (id and reason)")
         sc = r.get("virgil_commit")
         if sc and sc != expect_virgil:
             col.refuse(Refusal.MIXED_SHAS, scope, r["test"], f"stamped with virgil {sc[:12]}, expected {expect_virgil[:12]}")
@@ -514,11 +517,12 @@ def check_suite_file(col, fz, scope, ref, found, virgil_repo, vv_sha, seed_sourc
 
 
 def recompute_labels(summary):
-    """S5: the three-way labels of a pull summary's ``equivalence`` block recomputed with the frozen script's
-    ``interval_verdict``; returns (rows, mismatches). Rows: {id, outcome, statistic, interval}."""
-    eq = summary.get("equivalence")
-    if not isinstance(eq, dict):
-        return [], []
+    """S5: the three-way labels of a pull summary's ``precision`` block (where ``pull_campaign.equivalence``
+    writes it) recomputed with the frozen script's ``interval_verdict``; returns (rows, mismatches). Rows: {id, outcome,
+    statistic, interval}. A summary without the block cannot be checked: that is a mismatch, never a pass."""
+    eq = summary.get("precision")
+    if not isinstance(eq, dict) or "cells" not in eq:
+        return [], ["the summary has no `precision` block: its three-way labels cannot be recomputed"]
     import pull_campaign  # the frozen script's own function, not a copy
     m, (slo, shi) = eq["mean_margin"], eq["sd_interval"]
     rows, bad = [], []
@@ -534,7 +538,7 @@ def recompute_labels(summary):
     return rows, bad
 
 
-def check_campaigns(col, fz, repo, results_sha, results_ref, tierc, seed_source):
+def check_campaigns(col, fz, repo, results_sha, results_ref, tierc, seed_source, archive_commits=frozenset()):
     """B5, S5, B6: one row per registered campaign. ``tierc`` is {test id: record} from the tier C evidence."""
     rows = []
     for c in fz.campaigns:
@@ -560,15 +564,22 @@ def check_campaigns(col, fz, repo, results_sha, results_ref, tierc, seed_source)
             row["criteria_commits"] = [x for x in [s.get("criteria_commit")] if x]
             row["seed_base"] = s.get("seed_base")
             crit = show(repo, fz.sha, c["criteria"])
-            if crit is None or s.get("criteria_hash") != sha256(crit):
-                col.refuse(Refusal.CRITERIA_DIGEST_MISMATCH, scope, c["criteria"], f"summary {str(s.get('criteria_hash'))[:12]}, file at freeze {sha256(crit or b'')[:12]}")
+            if crit is None or s.get("criteria_sha256") != sha256(crit):
+                col.refuse(Refusal.CRITERIA_DIGEST_MISMATCH, scope, c["criteria"], f"summary {str(s.get('criteria_sha256'))[:12]}, file at freeze {sha256(crit or b'')[:12]}")
+            crit_commit = git(repo, "log", "-n1", "--format=%H", fz.sha, "--", c["criteria"]).decode().strip()
+            if s.get("criteria_commit") != crit_commit:
+                col.refuse(Refusal.CRITERIA_COMMIT_MISMATCH, scope, c["criteria"], f"summary criteria_commit {str(s.get('criteria_commit'))[:12]}, commit of the file at the freeze {crit_commit[:12]}")
+            if s.get("virgil_dirty") is not False:
+                col.refuse(Refusal.VIRGIL_DIRTY, scope, name, f"virgil_dirty={s.get('virgil_dirty')!r}: only an explicit false passes")
             if s.get("virgil_commit") != fz.tag:
                 col.refuse(Refusal.MIXED_SHAS, scope, name, f"summary virgil_commit {s.get('virgil_commit')!r}, expected {fz.tag}")
-            if not s.get("vv_commit"):
-                col.refuse(Refusal.VV_COMMIT_MISSING, scope, name, "the summary does not say which vv commit made it")
-            elif s["vv_commit"] != fz.sha:
+            # a git-archive (OzSTAR) run has no vv_commit and a null vv_dirty: the OzSTAR job record's archive commit stands in
+            archive = not s.get("vv_commit") and fz.sha in archive_commits
+            if not s.get("vv_commit") and not archive:
+                col.refuse(Refusal.VV_COMMIT_MISSING, scope, name, "the summary does not say which vv commit made it, and no ozstar-*.json archive_commit is the freeze")
+            elif s.get("vv_commit") and s["vv_commit"] != fz.sha:
                 col.refuse(Refusal.MIXED_SHAS, scope, name, f"summary vv_commit {s['vv_commit']!r}, expected {fz.sha}")
-            if s.get("vv_dirty") is not False:
+            if s.get("vv_dirty") is not False and not (archive and s.get("vv_dirty") is None):
                 col.refuse(Refusal.VV_DIRTY, scope, name, f"vv_dirty={s.get('vv_dirty')!r}: only an explicit false passes")
             if s.get("incomplete_tasks"):
                 col.refuse(Refusal.TASK_MISSING, scope, name, f"incomplete_tasks={s['incomplete_tasks']!r}")
@@ -716,7 +727,8 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
             stages.append("tierc")
     else:
         col.note_absent("tierc-evidence", "no tier C evidence: every registered campaign is `not run`")
-    out["campaigns"] = check_campaigns(col, fz, repo, results_sha, results_ref, tierc, seed_source)
+    archive_commits = {json.loads(p.read_text()).get("archive_commit") for p in found.get("ozstar", [])}
+    out["campaigns"] = check_campaigns(col, fz, repo, results_sha, results_ref, tierc, seed_source, archive_commits)
     # the lock file (B2)
     lock = fz.cfg.get("lock") or {}
     if lock.get("file"):
@@ -725,7 +737,11 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
             col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", lock["file"], "the lock file at vr1-freeze is not the one frozen in freeze.yml")
     else:
         col.note_absent("lock-file", "freeze.yml names no lock file (V12 not merged)")
+    if rehearsal:
+        col.note_absent("run-records", "rehearsal: the `gh api` run records of the stages were not required (run-unfetchable not checked)")
     out["runs"], out["reruns"], out["ozstar"], out["virgil_ci"] = check_runs(col, fz, found, results_sha, set(stages) if not rehearsal else set())
+    for t in attribute_missing(fz, ((tests.get("tag") or {}).get("missing") or []))[1]:
+        col.refuse(Refusal.MISSING_CHECK_UNATTRIBUTED, "tests", t, "no record, and the evidence at the freeze names no node for it: a node may be Verified without it")
     out["freeze_diff"] = run_freeze_diff(repo, fz, col)
     check_generated(col, fz, found)
     wc = found.get("wheel_check")
@@ -769,10 +785,11 @@ SEEN_ROOT_ALIAS = {"frap": "frank"}
 EVIDENCE_KIND_OF = {"structure": "structure", "transform": "from the definition", "formula": "cited formula", "procedure": "procedure"}
 REASONS = {
     "verified": lambda n, c: "",
-    "rests on a known bug": lambda n, c: "relies on " + ", ".join(sorted(b["id"] for b in n["because"] if b["status"] != "ok")),
-    "rests on an unverified part": lambda n, c: "relies on " + ", ".join(sorted(b["id"] for b in n["because"] if b["status"] != "ok")),
+    "relies": lambda n, c: "relies on " + ", ".join(sorted(b["id"] for b in n["because"] if b["status"] != "ok")),
+    "relies-unverified": lambda n, c: "relies on " + ", ".join(sorted(b["id"] for b in n["because"] if b["status"] != "ok")),
+    "bug": lambda n, c: "known bug: " + ", ".join(sorted(n["findings"])),
     "partly": lambda n, c: f"needs {n['need']} independent roots, has {len(n['strong'])}",
-    "convention from virgil's documentation, unconfirmed": lambda n, c: "unconfirmed: " + ", ".join(n["unconfirmed"]),
+    "convention": lambda n, c: "unconfirmed: " + ", ".join(n["unconfirmed"]),
     "failing": lambda n, c: "failing checks: " + ", ".join(sorted(k["test"] for k in n["checks"] if k["outcome"] in trust.BAD)),
     "unchecked": lambda n, c: "no independent check",
 }
@@ -837,7 +854,7 @@ def node_row(n, by_test, kinds, ledger_by_id, missing_ids, evidence_commit, chan
     row = {
         "id": n["id"], "layer": n["layer"], "state": state, "roots_declared": roots_declared, "roots_seen": roots_seen,
         "roots_unseen": unseen, "skipped_checks": len(skipped), "xfailed_checks": len(xfailed), "missing_checks": sorted(missing_ids),
-        "reasons": REASONS.get(STATE[n["verdict"]], lambda n, c: "")(n, checks) + (f"; {len(unlisted_skip)} check(s) skipped outside the allow-list" if unlisted_skip else "")
+        "reasons": REASONS.get(n["verdict"], lambda n, c: "")(n, checks) + (f"; {len(unlisted_skip)} check(s) skipped outside the allow-list" if unlisted_skip else "")
         + (f"; {len(missing_ids)} check(s) not collected" if missing_ids else ""),
         "kind": evidence_kind(is_corr, sorted_as) if state == STATE["verified"] else None,
         "corroboration_lost": lost,
@@ -850,6 +867,24 @@ def node_row(n, by_test, kinds, ledger_by_id, missing_ids, evidence_commit, chan
 
 def resolve_state_counts(rows):
     return dict(sorted(collections.Counter(r["state"] for r in rows if r["evidence_commit"] == "TAG").items()))
+
+
+def attribute_missing(fz, missing):
+    """Which node a missing check belonged to, from the committed evidence at the freeze. Returns ({node: [ids]}, [unattributed ids])."""
+    objects_of = {}
+    for line in (fz.raw.get("trust/evidence/latest.jsonl") or b"").decode().splitlines():
+        if line.strip():
+            rec = json.loads(line)
+            if rec.get("record") == "test":
+                objects_of[rec["test"]] = rec.get("objects", [])
+    by_node, unattributed = collections.defaultdict(list), []
+    for t in missing:
+        objs = objects_of.get(t)
+        if not objs:
+            unattributed.append(t)
+        for o in objs or []:
+            by_node[o].append(t)
+    return by_node, unattributed
 
 
 def build_record(collected, loaded, repo, virgil_repo):
@@ -873,21 +908,8 @@ def build_record(collected, loaded, repo, virgil_repo):
     ledger_by_id = {e["id"]: e for e in ledger}
     kinds_blob = json.loads(fz.raw["trust/node_kinds.json"]) if "trust/node_kinds.json" in fz.raw else {"nodes": {}}
     kinds = kinds_blob.get("nodes", {})
-    # which node a missing check belonged to: the committed evidence at the freeze (best effort, listed when unattributed)
-    objects_of = {}
-    for line in (fz.raw.get("trust/evidence/latest.jsonl") or b"").decode().splitlines():
-        if line.strip():
-            rec = json.loads(line)
-            if rec.get("record") == "test":
-                objects_of[rec["test"]] = rec.get("objects", [])
     missing = ((collected.get("tests") or {}).get("tag") or {}).get("missing", [])
-    missing_by_node, unattributed = collections.defaultdict(list), []
-    for t in missing:
-        objs = objects_of.get(t)
-        if not objs:
-            unattributed.append(t)
-        for o in objs or []:
-            missing_by_node[o].append(t)
+    missing_by_node, unattributed = attribute_missing(fz, missing)  # unattributed ids were refused in collect (MISSING_CHECK_UNATTRIBUTED)
     rows = [node_row(model["nodes"][k], by_test, kinds, ledger_by_id, missing_by_node.get(k, []), "TAG", True) for k in sorted(model["nodes"])]
     # S10: a PIN row only for a node whose source is absent at TAG (node_resolution), computed from the PIN evidence
     resolution = fz.yaml("trust/node_resolution.yml") or {}

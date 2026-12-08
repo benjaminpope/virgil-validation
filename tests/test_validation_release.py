@@ -71,11 +71,11 @@ def sha256(data):
 
 
 def summary(freeze, seed_source, **over):
-    """A pull-style campaign summary with an equivalence block whose labels are right."""
+    """A pull-style campaign summary with the keys scripts/pull_campaign.py writes (``precision`` block, ``criteria_sha256``)."""
     ci = [-0.1, 0.1]
-    s = {"version": 1, "virgil_commit": None, "criteria_hash": None, "criteria_commit": "abc1234", "design_hash": "0123456789abcdef",
+    s = {"version": 1, "virgil_commit": None, "criteria_sha256": None, "criteria_commit": None, "virgil_dirty": False, "design_hash": "0123456789abcdef",
          "vv_commit": freeze, "vv_dirty": False, "tasks": 4, "incomplete_tasks": 0, "seed_base": vr.derive_seed(seed_source, "campaign:pull"),
-         "equivalence": {"mean_margin": 0.2, "sd_interval": [0.8, 1.2],
+         "precision": {"mean_margin": 0.2, "sd_interval": [0.8, 1.2],
                          "cells": {"c1": {"params": {"p": {"bias": 0.0, "bias_ci": ci, "bias_verdict": "equivalent",
                                                            "width": 1.0, "width_ci": [0.9, 1.1], "width_verdict": "equivalent"}}}}}}
     s.update(over)
@@ -229,19 +229,26 @@ def build_world(tmp_path, defects=()):
     # --- the results commit
     sm = summary(freeze, freeze)
     sm["virgil_commit"] = w["tag"]
-    sm["criteria_hash"] = sha256((vv / "campaigns/pull.yml").read_bytes())
+    sm["criteria_sha256"] = sha256((vv / "campaigns/pull.yml").read_bytes())
+    sm["criteria_commit"] = sh(vv, "git", "log", "-n1", "--format=%H", "--", "campaigns/pull.yml").strip()
     if "criteria_mismatch" in d:
-        sm["criteria_hash"] = "0" * 64
+        sm["criteria_sha256"] = "0" * 64
     if "bad_seed" in d:
         sm["seed_base"] = 7
     if "task_missing" in d:
         sm["incomplete_tasks"] = 3
     if "vv_dirty" in d:
         sm["vv_dirty"] = None
-    if "vv_commit_missing" in d:
-        sm["vv_commit"] = None
+    if "vv_commit_missing" in d or "archive_run" in d:
+        sm["vv_commit"], sm["vv_dirty"] = None, None  # a git-archive run: the ozstar record's archive_commit stands in
+    if "criteria_commit_wrong" in d:
+        sm["criteria_commit"] = "0" * 40
+    if "virgil_dirty" in d:
+        sm["virgil_dirty"] = True
+    if "no_precision" in d:
+        del sm["precision"]
     if "label_mismatch" in d:
-        sm["equivalence"]["cells"]["c1"]["params"]["p"]["bias_verdict"] = "different"
+        sm["precision"]["cells"]["c1"]["params"]["p"]["bias_verdict"] = "different"
     if "mixed_summary" in d:
         sm["virgil_commit"] = w["pin"]
     write(vv, "trust/campaigns/pull.json", sm)
@@ -265,7 +272,9 @@ def build_world(tmp_path, defects=()):
                "manifest_sha256": "a" * 64}
         write(art, f"runs/run-{stage}.json", run)
     write(art, "ci/virgil-ci-tag.json", {"ref": "tag", "run": 55, "conclusion": "success"})
-    if "ozstar_archive" in d:
+    if "vv_commit_missing" in d:
+        pass  # no OzSTAR record: nothing says which vv commit made the summary
+    elif "ozstar_archive" in d:
         write(art, "ozstar/ozstar-1.json", {"job_id": 1, "sacct_state": "COMPLETED", "archive_commit": "0" * 40})
     elif "ozstar_state" in d:
         write(art, "ozstar/ozstar-1.json", {"job_id": 1, "sacct_state": "TIMEOUT", "archive_commit": freeze})
@@ -331,6 +340,9 @@ DEFECTS = {
     vr.Refusal.FREEZE_DIFF_NONZERO: "freeze_diff",
     vr.Refusal.COLLECTION_ERRORS: "collection_errors",
     vr.Refusal.INPUT_ABSENT: "sweep_absent",
+    vr.Refusal.CRITERIA_COMMIT_MISMATCH: "criteria_commit_wrong",
+    vr.Refusal.VIRGIL_DIRTY: "virgil_dirty",
+    vr.Refusal.MISSING_CHECK_UNATTRIBUTED: "missing_check",
 }
 
 
@@ -525,14 +537,39 @@ def test_core_inputs_are_refused_in_release_mode_and_listed_under_rehearsal(tmp_
     assert reh["rehearsal"] is True
 
 
-def test_a_missing_check_makes_its_node_not_run_and_a_rerun_is_a_row(tmp_path):
+def test_a_missing_check_that_no_node_claims_is_refused_and_a_rerun_is_a_row(tmp_path):
     w = build_world(tmp_path, ["missing_check", "rerun"])
-    assert readout(w, tmp_path / "o") == 0  # a missing id and a rerun are findings, not refusals
-    rec_ = record_of(tmp_path / "o")
+    assert readout(w, tmp_path / "o") == 1  # the id has no record and the freeze evidence names no node for it
+    rec_ = record_of(tmp_path / "o")  # a narrow scope: the record is written, and says it is incomplete
+    assert rec_["meta"]["complete"] is False
+    assert [r["code"] for r in rec_["honesty"]["refused_artefacts"] if r["code"] == "missing-check-unattributed"] == ["missing-check-unattributed"]
     assert rec_["honesty"]["reruns"][0]["run_attempt"] == 2
     tests = rec_["meta"]["tests"]["tag"]
-    assert tests["missing"] == [TESTS_TAG[0]]
-    assert TESTS_TAG[0] in tests["unattributed"]  # the synthetic world has no latest.jsonl to attribute it to a node
+    assert tests["missing"] == [TESTS_TAG[0]] and tests["unattributed"] == [TESTS_TAG[0]]
+
+
+def test_a_summary_without_the_precision_block_is_refused(tmp_path):
+    w = build_world(tmp_path, ["no_precision"])
+    collected, _ = run_collect(w)
+    assert "campaign-label-mismatch" in codes(collected)
+
+
+def test_a_git_archive_campaign_run_is_checked_against_the_ozstar_archive_commit(tmp_path):
+    w = build_world(tmp_path, ["archive_run"])
+    collected, _ = run_collect(w)
+    assert collected["refusals"] == [] and collected["campaigns"][0]["state"] == "run"
+
+
+def test_a_failing_node_says_which_check_fails_and_every_verdict_has_a_reason_rule():
+    assert set(vr.REASONS) <= set(vr.trust.VERDICTS)
+    n = {"id": "x", "verdict": "failing", "checks": [{"test": "t::a", "outcome": "failed"}, {"test": "t::b", "outcome": "passed"}], "findings": [], "because": [], "strong": [], "need": 2, "unconfirmed": []}
+    assert vr.REASONS["failing"](n, n["checks"]) == "failing checks: t::a"
+
+
+def test_an_xfailed_check_needs_an_allow_list_row_matching_its_reason(tmp_path):
+    w = build_world(tmp_path, ["unlisted_xfail"])
+    collected, _ = run_collect(w)
+    assert "unlisted-xfail" in codes(collected)
 
 
 def test_a_refusal_at_tag_scope_writes_nothing(tmp_path):

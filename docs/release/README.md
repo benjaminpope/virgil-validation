@@ -13,7 +13,7 @@ readout after the batch; they are not committed with this package.
 | `readout DIR... --virgil-repo V [--out-dir .] [--rehearsal]` | Runs `collect`, builds the verdicts with `scripts/trust.py`, writes the record, the page and the numbers. It never reads `triage.json`. |
 | `triage-overlay --page vr1.md --triage triage.json` | Writes the rulings of `triage.json` into the two marked regions of the page (`triage:count`, `triage:section`), naming the blob used. `record.json` and `trust_numbers.tex` are untouched (B7). |
 
-`--rehearsal` uses the literal seed source `rehearsal` (stage `rehearsal`, `PLAN.md` RH). It also downgrades `input-absent` (a required V05/V06/V12/V20 artefact that is missing) from a refusal to an entry in `meta.absent`, and records `meta.readout.rehearsal: true`. A release run has no such downgrade. Run the commands as
+`--rehearsal` uses the literal seed source `rehearsal` (stage `rehearsal`, `PLAN.md` RH). It also downgrades `input-absent` (a required V05/V06/V12/V20 artefact that is missing) from a refusal to an entry in `meta.absent`, and records `meta.readout.rehearsal: true`. It also stops requiring the `gh api` run records (`run-unfetchable` is not checked; `meta.absent` lists `run-records`). A release run has neither downgrade. Run the commands as
 `~/.claude/bin/pyslot .venv/bin/python scripts/validation_release.py ...` (the readout of the real batch takes
 about a minute: it recomputes the tree digests from `git cat-file`).
 
@@ -55,7 +55,12 @@ and the readout recomputes every value from `git rev-parse vr1-freeze`.
 Every refusal is a member of `Refusal` and appears in `honesty.refused_artefacts` with its scope. Scope `global` or `tag`
 stops the record (nothing is written, exit 1). Scope `pin` drops the PIN rows, `tierc` drops the tier C evidence, and
 `campaign:<name>` sets that campaign's `state` to `refused` and removes its tier C test from the verdicts; the record is
-then written with `meta.complete: false`. Each member has a synthetic defect in `tests/test_validation_release.py`.
+then written with `meta.complete: false`. Scope `tests` (`missing-check-unattributed`: a frozen test id with no record that
+`trust/evidence/latest.jsonl` at the freeze does not tie to a node) also writes the record incomplete. Campaign summaries
+are read with the keys `scripts/pull_campaign.py` writes: the `precision` block (labels recomputed), `criteria_sha256`,
+`criteria_commit` (compared with the last commit of the criteria file at `vr1-freeze`), `virgil_dirty`, `vv_commit`,
+`vv_dirty`; a git-archive (OzSTAR) run, with `vv_commit` null, is checked against `ozstar-*.json` `archive_commit`.
+Each member has a synthetic defect in `tests/test_validation_release.py`.
 
 ## Record (`record.json`, version 1)
 
