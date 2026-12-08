@@ -47,7 +47,7 @@ Output format (read by WP8, virgil-paper ``make.py --gp KEY=DIR``). Every mode w
 * ``evidence.json``: ``alma_gp_fit.laplace``'s ``log_z``, ``chi2``, ``z2``, ``logdet``, ``n_eff`` at the fit's cell, and the cell (``sigma0``, ``sigma_az``, ``length_r_mas``,
   ``length_r_beams``).
 * ``values.npz``: ``z`` (n_r, 2 m_max + 1), ``sigma0``, ``sigma_az``, ``length_r``, ``radial_mean``, ``r_max_mas``, ``flux_jy``, ``inc``, ``pa``, ``dra_mas``, ``ddec_mas``, ``edge_mas``.
-* ``cells.json`` (``cells``): ``cells`` (a row per cell: ``sigma0``, ``length_r_beams``, ``log_z``, ``chi2``, ``n_eff``, ``latent_rms``, ``t_g_s``, ``grad_inf``, optional
+* ``cells.json`` (``cells``): ``cells`` (a row per cell: ``sigma0``, ``length_r_beams``, ``log_z``, ``chi2``, ``n_eff``, ``latent_rms``, ``t_g_s``, ``grad_inf``, ``grad_scaled`` (the certificate's scaled gradient, from the G of the cell's evidence), optional
   ``heldout_chi2`` summed over tuning folds), ``pick`` (index of the largest finite ``log_z``), ``pick_status``, ``pick_converged``, ``central_index``, ``fallback_cell``, ``pick_cell``, ``at_grid_edge`` (axes on which the pick is an extreme: report "bound by
   prior"), ``heldout_pick``; ``cells_z.npz`` holds each cell's MAP latents as ``z_<index>``.
 * ``probe.json`` (``probe``): ``peak_bytes`` and seconds at each block size, the dense build's time, the Gauss-Newton product's time, and gate ``GB``
@@ -575,9 +575,11 @@ def central_fit_cells(ctx, grid, args, tm, mask=None, data=None):
         obj.set_hyper(**ctx.hyper(s0, lb))
         with tm.stage(f"cell{i}"):
             z, info = fit_cell(obj, np.zeros(obj.n), args)
-            ev, _ = evaluate(obj, z)
+            ev, lap = evaluate(obj, z)
         _, g = obj.value_grad(z)
-        rows.append(dict(index=i, sigma0=s0, length_r_beams=lb, latent_rms=float(np.sqrt(np.mean(z**2))), grad_inf=float(np.max(np.abs(g))), t_g_s=info["t_g_s"], stop=info["stop"], **ev,
+        g_scaled = float(np.max(np.abs(g) / np.sqrt(np.sum(lap["chol"] ** 2, axis=1))))  # alma_gp_fit.certify's g_s, from the G the evidence just built
+        del lap
+        rows.append(dict(index=i, sigma0=s0, length_r_beams=lb, latent_rms=float(np.sqrt(np.mean(z**2))), grad_inf=float(np.max(np.abs(g))), grad_scaled=g_scaled, t_g_s=info["t_g_s"], stop=info["stop"], **ev,
                          **latent_blocks(ctx, z, ev)))
         zs.append(z)
         say(f"  cell {i} (sigma0 {s0:g}, l_r {lb:g} beam): log Z {ev['log_z']:.2f}, chi2 {ev['chi2']:.1f}, {info['t_g_s']:.0f} s")
@@ -633,10 +635,10 @@ def heldout_scores(ctx, grid, args, tm):
 def run_cells(ctx, out, tm):
     from virgil_bridge import alma_gp_fit as gf
 
-    grid = grid_of(ctx.args)  # pick_converged: the certificate's own gradient test (strict <), a report not a gate
+    grid = grid_of(ctx.args)  # pick_converged: the certificate's own (scaled) gradient test, strict <, a report not a gate
     rows, zs, obj = central_fit_cells(ctx, grid, ctx.args, tm)
     pick, status = choose_pick(rows, grid)
-    res = dict(cells=rows, pick=pick, pick_status=status, pick_converged=bool(rows[pick]["grad_inf"] < gf.GP_CERT["grad_inf"]), pick_cell=dict(sigma0=grid[pick][0], length_r_beams=grid[pick][1]),
+    res = dict(cells=rows, pick=pick, pick_status=status, pick_converged=bool(rows[pick]["grad_scaled"] < gf.GP_CERT["grad_scaled"]), pick_cell=dict(sigma0=grid[pick][0], length_r_beams=grid[pick][1]),
                central_index=grid.index(CENTRE), fallback_cell=dict(sigma0=CENTRE[0], length_r_beams=CENTRE[1]),
                grid=dict(sigma0=list(ctx.args.sigma0_grid), length_r_beams=list(ctx.args.length_grid)),
                at_grid_edge=edge_axes((list(ctx.args.sigma0_grid), list(ctx.args.length_grid)), grid[pick]), n_compiles=ctx.n_compiles, sigma_az=ctx.args.sigma_az)
