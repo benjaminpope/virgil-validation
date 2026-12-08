@@ -508,22 +508,30 @@
   hunk_header: "@@ -284 +284,5 @@ def test_pilot_and_production_write_the_documented_files(toy):"
   class: validates_changed
   hunk_sha256: "4a5fa7968bcfebe340ca3e0c24e242a58c790eb9573acd87d44b58a740406656"
-  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED (so a gate miss keeps its image, virgil-paper reports/alma-final-run-postmortem.md sections 1 and 5; Ben, chat 2026-12-08) and saves g and diag_G in values.npz. The old assertion 'image.fits exists iff certified' is replaced by 'header CERTIFIED equals certified' (rows 1, 2; the safety property moves to consumers, see PR body) and the new test checks pick_converged follows grad_scaled (row 3). No tolerance loosened."
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS (so a gate miss keeps its image, virgil-paper reports/alma-final-run-postmortem.md sections 1 and 5; Ben, chat 2026-12-08) and saves g and diag_G in values.npz. The old assertion 'image.fits exists iff certified' is replaced by 'header CERTIFIED equals certified' (rows 1 to 3; the safety property moves to consumers, see PR body) and new tests check the cells grad_scaled and the forced-failure image (row 4). No tolerance loosened."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
-- commit: 73bd51cbe8e1d2976f9667b08c476bceb119be05
+- commit: ccc69aed524a93bb457879fcccb2c19bd42fdd88
   file: tests/test_dsharp_gp.py
-  hunk_header: "@@ -376 +380 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_"
+  hunk_header: "@@ -376,4 +380 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_"
   class: validates_changed
-  hunk_sha256: "21e24ad0eb028e63df6acca97f7aa2390336ab40d4d695d39ee18ce77ad47630"
-  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED (so a gate miss keeps its image, virgil-paper reports/alma-final-run-postmortem.md sections 1 and 5; Ben, chat 2026-12-08) and saves g and diag_G in values.npz. The old assertion 'image.fits exists iff certified' is replaced by 'header CERTIFIED equals certified' (rows 1, 2; the safety property moves to consumers, see PR body) and the new test checks pick_converged follows grad_scaled (row 3). No tolerance loosened."
+  hunk_sha256: "db7641b52d33e4eb21aa7a51fcf9d4bd32ee2f371bf6b37f3b68bf0354772e2a"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
-- commit: 73bd51cbe8e1d2976f9667b08c476bceb119be05
+- commit: ccc69aed524a93bb457879fcccb2c19bd42fdd88
   file: tests/test_dsharp_gp.py
-  hunk_header: "@@ -415,0 +420,12 @@ def test_a_pick_outside_a_custom_grid_is_at_its_edge():"
+  hunk_header: "@@ -381 +382,3 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_"
   class: validates_changed
-  hunk_sha256: "32530e96136149b16178af0f140261536ca469d379399453c7357e95b255399c"
-  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED (so a gate miss keeps its image, virgil-paper reports/alma-final-run-postmortem.md sections 1 and 5; Ben, chat 2026-12-08) and saves g and diag_G in values.npz. The old assertion 'image.fits exists iff certified' is replaced by 'header CERTIFIED equals certified' (rows 1, 2; the safety property moves to consumers, see PR body) and the new test checks pick_converged follows grad_scaled (row 3). No tolerance loosened."
+  hunk_sha256: "72d3eaf4349b176de6a772e764942a95fa35968a35eb8046acf35efbacca8582"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: ccc69aed524a93bb457879fcccb2c19bd42fdd88
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -415,0 +419,37 @@ def test_a_pick_outside_a_custom_grid_is_at_its_edge():"
+  class: validates_changed
+  hunk_sha256: "37a8089a8f58d3383f8bab7c568186a5d8fa9549a00137f2f2bfc8e0a2c3bf5f"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
