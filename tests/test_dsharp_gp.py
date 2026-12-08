@@ -267,18 +267,6 @@ def test_cells_compiles_once_for_the_grid_and_records_the_pick_and_the_edge(toy)
 
 @needs_virgil
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
-def test_pick_converged_follows_the_scaled_gradient_of_the_pick(toy):
-    """``cells.json``'s ``pick_converged`` is the certificate's own test, ``grad_scaled < GP_CERT['grad_scaled']`` at the pick, not the retired absolute ``grad_inf`` test."""
-    from virgil_bridge import alma_gp_fit as gf
-
-    _, out = _run(toy, "cells", "cells_pc", "--sigma0-grid", "1", "--length-grid", "1")
-    c = json.loads((out / "cells.json").read_text())
-    row = c["cells"][c["pick"]]
-    assert row["grad_scaled"] > 0 and c["pick_converged"] == bool(row["grad_scaled"] < gf.GP_CERT["grad_scaled"])
-
-
-@needs_virgil
-@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_cells_with_heldout_adds_fold_scores(toy):
     _, out = _run(toy, "cells", "cells_ho", "--sigma0-grid", "1", "--length-grid", "1", "2", "--heldout")
     c = json.loads((out / "cells.json").read_text())
@@ -429,3 +417,15 @@ def test_disc_edge_refuses_a_noise_free_or_tiny_image():
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_a_pick_outside_a_custom_grid_is_at_its_edge():
     assert dg.edge_axes(([2.0, 4.0], [0.5, 1.0, 2.0]), (1.0, 1.0)) == ["sigma0"]
+
+
+@needs_virgil
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_pick_converged_follows_the_scaled_gradient_of_the_pick(toy):
+    """``cells.json``'s ``pick_converged`` is the certificate's own test, ``grad_scaled < GP_CERT['grad_scaled']`` at the pick, not the retired absolute ``grad_inf`` test."""
+    from virgil_bridge import alma_gp_fit as gf
+
+    _, out = _run(toy, "cells", "cells_pc", "--sigma0-grid", "1", "--length-grid", "1")
+    c = json.loads((out / "cells.json").read_text())
+    row = c["cells"][c["pick"]]
+    assert row["grad_scaled"] > 0 and c["pick_converged"] == bool(row["grad_scaled"] < gf.GP_CERT["grad_scaled"])
