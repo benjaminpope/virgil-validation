@@ -223,8 +223,8 @@ def test_the_scaled_gradient_does_not_move_when_sigma0_scales_the_curvature_and_
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
 def test_a_fit_one_percent_of_a_posterior_sigma_off_along_one_latent_fails_the_gradient_test():
-    """The test must still reject: 0.01 posterior sigma along one latent leaves ``g_s >= 0.01 > 2e-3`` (at that latent ``g_i / sqrt(G_ii) = 0.01 sqrt(G_ii Ginv_ii) >= 0.01``);
-    0.0005 sigma passes; both at sigma0 scales 1 and 8."""
+    """0.01 posterior sigma along one latent leaves ``g_s >= 0.01 > 2e-3`` (at that latent ``g_i / sqrt(G_ii) = 0.01 sqrt(G_ii Ginv_ii) >= 0.01``) and fails the certificate;
+    0.0005 sigma passes; both at sigma0 scales 1 and 8. (The decrement test also fails the 0.01 fit; the next test isolates the gradient test.)"""
     for scale in (1.0, 64.0):
         G = scale * _spd(6)
         z0 = np.zeros(6)
@@ -236,6 +236,22 @@ def test_a_fit_one_percent_of_a_posterior_sigma_off_along_one_latent_fails_the_g
             good = gf.certify(_Quadratic(G, z0), 0.0005 * sig[k] * e)
             assert bad["grad_scaled"] >= 0.01 and not bad["tests"]["gradient"] and not bad["certified"], bad
             assert good["tests"]["gradient"], good
+
+
+@pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
+def test_the_gradient_test_alone_fails_a_fit_in_the_window_where_the_decrement_passes_and_pins_the_threshold():
+    """Diagonal ``G``, one latent offset by ``3e-3 / sqrt(G_kk)``: ``g_s = 3e-3`` and ``dec = 4.5e-6``, so the decrement test passes (< 1e-5) and only the gradient test (g_s < 2e-3)
+    rejects. An offset of ``1e-3 / sqrt(G_kk)`` (``g_s = 1e-3``) passes. Both at two curvature scales; a threshold of 5e-3 or the wrong comparison direction fails this."""
+    for scale in (1.0, 64.0):
+        G = np.diag(scale * np.array([1.0, 3.0, 10.0, 40.0]))
+        for k in (0, 3):
+            e = np.zeros(4)
+            e[k] = 1.0
+            out = gf.certify(_Quadratic(G, np.zeros(4)), 3e-3 / np.sqrt(G[k, k]) * e)
+            ok = gf.certify(_Quadratic(G, np.zeros(4)), 1e-3 / np.sqrt(G[k, k]) * e)
+            assert out["grad_scaled"] == pytest.approx(3e-3, rel=1e-12) and out["decrement"] == pytest.approx(4.5e-6, rel=1e-9)
+            assert out["tests"]["decrement"] and not out["tests"]["gradient"] and not out["certified"], out
+            assert ok["tests"]["gradient"] and ok["certified"], ok
 
 
 @pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
