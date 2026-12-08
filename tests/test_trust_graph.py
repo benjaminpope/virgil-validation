@@ -873,14 +873,11 @@ def test_virgil_likelihood_and_fit_callers_depend_on_whitened_residuals():
     assert _ast_bfs("virgil.ensemble.draw_groups", expanded, canonical, fit_sinks, parsed_mods=parsed_mods) is not None
     assert _ast_bfs("virgil.ensemble.draw_groups", expanded, canonical, optical_sinks, parsed_mods=parsed_mods, stop_at=fit_sinks) is None
     assert _ast_bfs("virgil.models.UniformDisk", expanded, canonical, optical_sinks | fit_sinks, parsed_mods=parsed_mods) is None
+    # the mutated copy drops every edge into virgil.fitting.fit, so no path from draw_groups survives
+    # (V10 added a second path through envelope_fwhm; dropping only the direct edge no longer cuts the graph)
     mutated_nodes = {
-        **nodes,
-        "virgil.ensemble.draw_groups": {
-            **(nodes["virgil.ensemble.draw_groups"] or {}),
-            "depends": [
-                d for d in (nodes["virgil.ensemble.draw_groups"] or {}).get("depends", []) if d != "virgil.fitting.fit"
-            ],
-        },
+        name: {**(node or {}), "depends": [d for d in (node or {}).get("depends", []) if d != "virgil.fitting.fit"]}
+        for name, node in nodes.items()
     }
     assert not graph_reaches("virgil.ensemble.draw_groups", "virgil.fitting.fit", mutated_nodes)
 
@@ -1156,11 +1153,17 @@ def test_the_evidence_pin_of_the_resolution_table_is_the_ci_virgil_ref():
 
 
 @pytest.mark.validates("evidence", roots=["standards"], kind="guard")
-def test_bridge_pairs_left_out_of_the_graph_come_from_references():
-    """The one rule for bridge edges (trust/edges_not_added.yml header): a listed ``virgil_bridge*`` pair starts at a
-    references-layer node and ends at a virgil node."""
-    gc = _graph_completeness()
-    for row in gc.load_not_added():
+def test_bridge_pairs_left_out_of_the_graph_are_of_bridges_no_test_names_in_via():
+    """The one rule for bridge edges (trust/edges_not_added.yml header): a bridge -> virgil pair is an edge when some
+    test names the bridge in its ``via``; only a bridge no test names may be listed, with that reason."""
+    from evidence import plugin
+
+    named = set()
+    for path in sorted(pathlib.Path(__file__).parent.glob("*.py")):
+        named |= {v for v in plugin._module_via(str(path.resolve())) if v.startswith("virgil_bridge")}
+    for row in _graph_completeness().load_not_added():
         if row["from"].startswith("virgil_bridge"):
             assert (GRAPH["nodes"][row["from"]] or {}).get("layer") == "references", row
             assert row["to"].startswith("virgil."), row
+            assert row["from"] not in named, f"{row['from']} is named in a via: carry the edge"
+            assert row["why"] == "bridge not named in any via", row
