@@ -182,6 +182,72 @@ def test_the_certificate_fails_a_saddle_and_a_failing_nuisance_decrement_but_onl
     assert not bad["tests"]["nuisance"] and not bad["certified"]
 
 
+class _Quadratic:
+    """Stand-in objective ``J = 1/2 (z - z0)' G (z - z0)``: gradient ``G (z - z0)``, exact Gauss-Newton matrix ``G``."""
+
+    def __init__(self, G, z0):
+        self.G, self.z0 = G, z0
+
+    def value_grad(self, z):
+        d = z - self.z0
+        return 0.5 * float(d @ self.G @ d), self.G @ d
+
+    def chi2(self, z):
+        return 0.0
+
+    def dense_gn(self, z, block=None):
+        return self.G
+
+    def dense_hessian(self, z, block=None):
+        return self.G
+
+
+def _spd(n, seed=3):
+    A = np.random.default_rng(seed).normal(size=(n, n))
+    return np.eye(n) + A @ A.T
+
+
+@pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
+def test_the_scaled_gradient_does_not_move_when_sigma0_scales_the_curvature_and_the_absolute_gradient_does():
+    """Scaling sigma0 by 8 multiplies the data curvature by 64 and shrinks a fixed-sigma offset of the latents by 8: the scaled gradient ``g_s`` of the same
+    offset in posterior sigmas is unchanged to rounding, while ``grad_inf`` (the retired test) grows by 8."""
+    G = _spd(6)
+    z0 = np.arange(6.0)
+    d = 1e-3 * np.random.default_rng(4).normal(size=6) / np.sqrt(np.diag(np.linalg.inv(G)))  # an offset of order 1e-3 posterior sigma in every latent
+    base = gf.certify(_Quadratic(G, z0), z0 + d)
+    big = gf.certify(_Quadratic(64.0 * G, z0), z0 + d / 8.0)
+    assert big["grad_scaled"] == pytest.approx(base["grad_scaled"], rel=1e-12)
+    assert big["grad_inf"] == pytest.approx(8.0 * base["grad_inf"], rel=1e-12)
+    assert base["grad_scaled"] <= np.sqrt(2.0 * base["decrement"]) * (1 + 1e-12)  # Cauchy-Schwarz, the bound the regate script uses
+
+
+@pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
+def test_a_fit_one_percent_of_a_posterior_sigma_off_along_one_latent_fails_the_gradient_test():
+    """The test must still reject: 0.01 posterior sigma along one latent leaves ``g_s >= 0.01 > 2e-3`` (at that latent ``g_i / sqrt(G_ii) = 0.01 sqrt(G_ii Ginv_ii) >= 0.01``);
+    0.0005 sigma passes; both at sigma0 scales 1 and 8."""
+    for scale in (1.0, 64.0):
+        G = scale * _spd(6)
+        z0 = np.zeros(6)
+        sig = np.sqrt(np.diag(np.linalg.inv(G)))
+        for k in (0, 5):
+            e = np.zeros(6)
+            e[k] = 1.0
+            bad = gf.certify(_Quadratic(G, z0), 0.01 * sig[k] * e)
+            good = gf.certify(_Quadratic(G, z0), 0.0005 * sig[k] * e)
+            assert bad["grad_scaled"] >= 0.01 and not bad["tests"]["gradient"] and not bad["certified"], bad
+            assert good["tests"]["gradient"], good
+
+
+@pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
+def test_the_converged_tiny_fit_passes_the_scaled_gradient_test_and_reports_both_gradients(direct, fitted):
+    """The converged toy has ``g_s`` below the threshold and within the decrement's Cauchy-Schwarz bound; the record keeps ``grad_inf`` too."""
+    _, z = fitted
+    with va.ft_eps(1e-12):
+        rec = gf.certify(direct, z)
+    assert rec["tests"]["gradient"] and rec["grad_scaled"] < gf.GP_CERT["grad_scaled"], rec
+    assert rec["grad_scaled"] <= np.sqrt(2.0 * rec["decrement"]) * (1 + 1e-9) and rec["grad_inf"] > 0.0
+
+
 @pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard", headline="gp_evidence_abs_diff_vs_log_evidence_algorithm")
 def test_ga_the_dense_laplace_evidence_equals_log_evidence_on_virgils_direct_radio_residuals(data, direct, fitted):
     """Gate GA (evidence): at the toy's MAP, ``laplace`` (Cholesky of the blocked dense ``G``, built through the pixel image) equals the Laplace evidence of
