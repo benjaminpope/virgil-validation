@@ -286,7 +286,7 @@ def test_pilot_and_production_write_the_documented_files(toy):
     assert fits.getheader(out / "image.fits")["CERTIFIED"] == bool(cert["certified"])  # the image is written either way; the header says whether the fit passed
     v0 = np.load(out / "values.npz")  # g and diag G, so the gate re-evaluates offline
     assert np.max(np.abs(v0["g"]) / np.sqrt(v0["diag_G"])) == pytest.approx(cert["grad_scaled"], rel=1e-6) and np.all(v0["diag_G"] >= 1.0)
-    ev =json.loads((out / "evidence.json").read_text())
+    ev = json.loads((out / "evidence.json").read_text())
     assert ev["length_r_beams"] == pytest.approx(1.0) and np.isfinite(ev["log_z"])
     post = np.load(out / "posterior.npz")
     n_r = len(post["radii_mas"])
