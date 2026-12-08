@@ -397,7 +397,7 @@
   class: code_changed
   hunk_sha256: "04e4e0333de9967991e8bc14c738f9fcd170c159fc4f0dbf116cd2f5b4855952"
   reason: "Bound for any worker hang (VR-1 rule N5: a hang is a result but must not eat the 60-min job cap): new DEFAULT_TIMEOUT = 3600 (the old default, unchanged) and WORKER_TIMEOUT = {ehtim: 1200}. Serial ehtim setups take 133-254 s on a runner; 1200 s separates a spin from slow and lies well below the cap. Callers that pass timeout= (basis, candid, orbitize bridges) are unaffected; other workers keep 3600 s."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: c9b0173f6210088c5bdf57fa44062fbc3b337e54
   file: src/external_bridge/_subprocess.py
@@ -413,5 +413,5 @@
   class: code_changed
   hunk_sha256: "19f7d7548bef1db3409390b559dfb859310b88c0600a6e7baf446f9e5d5b0ed4"
   reason: "Same bound: subprocess.TimeoutExpired is re-raised as RuntimeError naming the worker, task and timeout ('timed out after N s and was killed'), so the test errors with a clear message, never a skip (rule N10). Covered by tests/test_worker_timeout.py (new file)."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
