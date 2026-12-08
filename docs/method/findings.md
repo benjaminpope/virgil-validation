@@ -102,6 +102,9 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="C2">C2</span> | `crosscheck.oifits_writer` | Our OIFITS writer wrote DATE_OBS (a Python keyword argument) instead of the DATE-OBS keyword OIFITS v2 requires, with a fixed date | fixed |
 | <span id="C3">C3</span> | `radio_clean.clean` | the independent CLEAN beam fit (crosscheck.alma_clean.fit_beam) fits the lobe's pixels only, as virgil 0.4.1 does, and gives CASA's restoring beam to within 2 % on the major axis | documented |
 | <span id="C4">C4</span> | `detection.gaussian_null`, `detection.detection_statistics` | Version 2 of the detection campaign reported a tail excess (288 exceedances of virgil's 1e-2 threshold against 240, rate ratio 1.20, CI [1.05, 1.37], Fisher p = 0.006) that is not a difference between our simulator and virgil's gaussian_null; the campaign design could not tell | open |
+| <span id="K1">K1</span> | `virgil_bridge.alma` | The Toeplitz-against-direct guard tests asserted the engine label 'direct' for a request that vv's own bridge has named 'auto' since d1d3b1b6 (reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s; the loss and gradient comparison itself passes) | fixed |
+| <span id="K2">K2</span> | `virgil_bridge.alma_optim`, `newton_cg` | 32 guarded tests or params (the 39 failed ids at TAG, with their parameters) of alma_optim, the device CG and the DSHARP driver need virgil.newton_cg, which is not in virgil v0.4.2 (TAG 1ef68e71): ModuleNotFoundError at TAG, pass at PIN | documented |
+| <span id="K3">K3</span> | `newton_cg` | tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil is red at TAG: the node virgil.newton_cg names src/virgil/newton_cg.py, which v0.4.2 does not have (TAG run 47889085500; green at PIN) | open |
 
 ## Definition changes in virgil
 
