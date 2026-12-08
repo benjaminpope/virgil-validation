@@ -1013,3 +1013,130 @@ def test_virgil_ast_reachability_synthetic_controls(tmp_path, monkeypatch):
     assert _ast_bfs("fakepkg.orbits.astrometric_score", expanded, canonical, opt_sinks, parsed_mods=parsed_mods, stop_at=fit_sinks, mod_prefix="fakepkg") is None
     assert _ast_bfs("fakepkg.pipelines.radio_staged", expanded, canonical, opt_sinks, parsed_mods=parsed_mods, stop_at=fit_sinks, mod_prefix="fakepkg") is None
     assert _ast_bfs("fakepkg.pipelines.radio_staged", expanded, canonical, fit_sinks, parsed_mods=parsed_mods, mod_prefix="fakepkg") is not None
+
+
+# ---------------------------------------------------------------------------------------------------
+# Completeness of the graph (rule N12, package V10): scripts/graph_completeness.py reads virgil at the
+# release tag (TAG) and at the evidence pin (PIN); CI installs one of them, so the tests read the offline
+# snapshots the script writes (trust/public_callables_tag.txt, trust/node_resolution.yml), and the edge
+# guard reads the installed virgil.
+
+
+def _graph_completeness():
+    import importlib.util
+    import sys
+
+    name = "_vv_graph_completeness"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "graph_completeness.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_every_public_virgil_callable_at_tag_is_a_node_or_excluded():
+    """N12: each public callable of virgil v0.4.2 is a node or a named row of trust/excluded.yml with one of
+    five reasons; the exclusions are names (no patterns), real, unique, and not also nodes."""
+    gc = _graph_completeness()
+    public = (ROOT / "trust" / "public_callables_tag.txt").read_text().split()
+    assert len(public) == len(set(public)) and len(public) > 300
+    problems = gc.completeness(public, GRAPH["nodes"], gc.load_excluded())
+    assert not any(problems.values()), {k: v for k, v in problems.items() if v}
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_completeness_guard_flags_each_kind_of_gap():
+    """Controls for the guard above: an unlisted callable, a pattern, a duplicate, a made-up reason, a name
+    that is also a node, a name that is not public, and a re-export of something that is not a node."""
+    gc = _graph_completeness()
+    nodes = {"virgil.a.f": {}, "virgil.a.g": {}}
+    public = ["virgil.a.f", "virgil.a.g", "virgil.a.h", "virgil.a.p", "virgil.a.q"]
+    rows = [
+        {"name": "virgil.a.p", "reason": "plotting"},
+        {"name": "virgil.a.p", "reason": "plotting"},
+        {"name": "virgil.a.*", "reason": "plotting"},
+        {"name": "virgil.a.f", "reason": "cli"},
+        {"name": "virgil.a.q", "reason": "because"},
+        {"name": "virgil.a.z", "reason": "legacy-shim"},
+        {"name": "virgil.a.y", "reason": "re-export-of virgil.a.nothing"},
+    ]
+    got = gc.completeness(public, nodes, rows)
+    assert got["unlisted"] == ["virgil.a.h"]
+    assert got["duplicate"] == ["virgil.a.p"]
+    assert got["pattern"] == ["virgil.a.*"]
+    assert got["also_node"] == ["virgil.a.f"]
+    assert sorted(r["name"] for r in got["bad_reason"]) == ["virgil.a.q", "virgil.a.y"]
+    assert got["not_public"] == ["virgil.a.*", "virgil.a.y", "virgil.a.z"]
+    clean = gc.completeness(["virgil.a.f", "virgil.a.p"], nodes, [{"name": "virgil.a.p", "reason": "plotting"}])
+    assert not any(clean.values())
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_every_virgil_node_resolves_at_tag_or_pin_except_the_reported_one():
+    """N12 converse: every ``virgil.*`` node names something in virgil at TAG or PIN. The table is the script's
+    reading of both trees (``scripts/graph_completeness.py --snapshot``); a node added without regenerating it
+    fails here. The nodes that resolve at neither are pinned, so a new one fails and a fixed one asks for an update."""
+    table = yaml.safe_load((ROOT / "trust" / "node_resolution.yml").read_text())
+    virgil_nodes = {n for n in GRAPH["nodes"] if n.startswith("virgil.")}
+    assert set(table) == virgil_nodes, (sorted(virgil_nodes - set(table)), sorted(set(table) - virgil_nodes))
+    assert set(table.values()) <= {"both", "tag", "pin", "none"}
+    neither = sorted(n for n, where in table.items() if where == "none")
+    # virgil.metrics.ring_features is in virgil's unmerged branch claude/ring-features-e9d560 only (virgil#715)
+    assert neither == ["virgil.metrics.ring_features"], neither
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_node_pairs_found_by_imports_have_an_edge_or_a_listed_reason():
+    """N12: when the code of node A reaches node B (through private modules and helpers, which are not nodes),
+    or a bridge imports B, there is a path from A to B in ``depends``, or the pair is a row of
+    trust/edges_not_added.yml with a reason. Read from the installed virgil."""
+    import importlib.util
+
+    gc = _graph_completeness()
+    spec = importlib.util.find_spec("virgil")
+    package = pathlib.Path(next(iter(spec.submodule_search_locations)))
+    missing, listed = gc.missing_edges(GRAPH["nodes"], package.parent)
+    assert not missing, missing
+    reasons = gc.load_not_added()
+    assert all(r.get("why") for r in reasons)
+    assert all(r["from"] in GRAPH["nodes"] and r["to"] in GRAPH["nodes"] for r in reasons)
+    assert not [r for r in reasons if r["to"] in gc.depends_closure(GRAPH["nodes"], r["from"])], "listed but an edge exists"
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_edge_writer_adds_only_depends_in_each_layout():
+    """The text edit behind ``--write-edges`` handles a one-line mapping (with and without a trailing comment and
+    ``depends``), a flow list over two lines, a dash list, and a node with no ``depends``; ``verify_edges`` rejects a
+    change to anything else."""
+    gc = _graph_completeness()
+    text = (
+        "nodes:\n"
+        "  n.a: {layer: x, source: [s.py]}  # note\n"
+        "  n.b: {layer: x, depends: [n.a], doc: d.md}\n"
+        "  n.c:\n"
+        "    layer: x\n"
+        "    depends: [n.a,\n"
+        "              n.b]\n"
+        "    doc: d.md\n"
+        "  n.d:\n"
+        "    layer: x\n"
+        "    depends:\n"
+        "      - n.a\n"
+        "      - n.b\n"
+        "  n.e:\n"
+        "    layer: x\n"
+        "    doc: d.md\n"
+        "  n.f: {layer: x}\n"
+        "pipelines: {}\n"
+    )
+    edges = [("n.a", "n.f"), ("n.b", "n.f"), ("n.c", "n.f"), ("n.d", "n.f"), ("n.e", "n.f"), ("n.e", "n.a")]
+    new = gc.apply_edges(text, edges)
+    gc.verify_edges(text, new, edges)
+    assert yaml.safe_load(new)["nodes"]["n.a"]["depends"] == ["n.f"]
+    assert "# note" in new
+    with pytest.raises(AssertionError):
+        gc.verify_edges(text, new.replace("n.a: {layer: x", "n.a: {layer: y", 1), edges)
+    with pytest.raises(AssertionError):
+        gc.verify_edges(text, new, edges[:-1])
