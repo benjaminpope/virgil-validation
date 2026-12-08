@@ -40,7 +40,7 @@ import pytest
 
 from crosscheck import identities as I  # noqa: E741
 
-vm = pytest.importorskip("virgil.models")
+import virgil.models as vm  # a hard dependency of vv: no skip
 
 pytestmark = pytest.mark.x64
 
