@@ -83,9 +83,10 @@ def version(name, distribution=None):
     return out.stdout.strip() if out.returncode == 0 else None
 
 
-# Seconds a worker may run when the caller names no timeout. eht-imaging's convergence loop takes 130-260 s on a
-# GitHub runner; a spin (VR-1 shard 5, three times) ran until the 60-minute job cap, so an ehtim worker that has not
-# finished in 20 minutes is a failure with a message, never a hang and never a skip.
+# Seconds a worker may run when the caller names no timeout. eht-imaging's convergence loop takes 58-117 s
+# per call on a GitHub runner with one BLAS thread (130-260 s in the earlier unpinned serial runs); unpinned, it ran
+# until the 60-minute job cap (VR-1 shard 5, three times), so an ehtim worker that has not finished in 20 minutes is a
+# failure with a message, never a hang and never a skip.
 DEFAULT_TIMEOUT = 3600
 WORKER_TIMEOUT = {"ehtim": 1200}
 
@@ -111,7 +112,7 @@ def run(name, worker, task, timeout=None):
         except subprocess.TimeoutExpired as e:
             raise RuntimeError(
                 f"{name} worker {worker} (task {task.get('task')!r}) timed out after {timeout} s and was killed: "
-                "a spin, not a slow run (serial runs take minutes)"
+                "(pinned runner runs take about 1-2 min per call; see WORKER_TIMEOUT)"
             ) from e
         if out.returncode != 0:
             raise RuntimeError(f"{name} worker failed:\n{out.stdout[-3000:]}\n{out.stderr[-3000:]}")
