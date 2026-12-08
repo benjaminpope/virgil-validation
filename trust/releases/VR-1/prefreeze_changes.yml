@@ -375,3 +375,43 @@
   reason: "Deflake of test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget (failed on main run 47889072712 at 3.0039 s against a 3 ms real-clock slack: the meter ends a run a few clock reads past the budget). Every clock read of the run (the meter, and time.perf_counter, which the Newton-CG phase and virgil newton_cg read) is now one fake 1 ms clock, so the overshoot is a count of ticks (measured at a 3 s budget: 4, 6, 5 for lbfgsb_newton, adam, fista). The budget is raised from 3 s to 10 s so that those ticks stay inside the UNCHANGED 0.1% bound (budget*(1+1e-3), as certify_series allows); snap_every 0.3 to 1.0 with it. Added: import time, and a whole-ticks assertion on every snapshot t. The calls >= 3 and theta[0] != 1.0 assertions are unchanged. No src change. The fake clock is deterministic apart from other perf_counter readers during the run; the margin of about 4 ticks covers those."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -18,0 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]"
+  class: code_changed
+  hunk_sha256: "bc5d30edcfa6be6731fa456b3fe912365c2f855672cf6f7e51af95a5432ae046"
+  reason: "Fix for the VR-1 shard-5 hang (tests.yml run 47954961608, test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1], three times, killed at the 60-min cap). Measured on GitHub runners (diagnosis run 47978379017): the ehtim worker, unpinned, uses numpy's bundled 4-thread OpenBLAS and did not finish in 900 s in the serial file, shard-a and shard-b variants; with OMP/OPENBLAS/MKL_NUM_THREADS=1 it takes 114-117 s per weight. Fix run 47980952836 (unpinned environment, code pin only): 85 s / 58 s per weight, all three variants pass. New constant SINGLE_THREAD = {ehtim}, the workers pinned to one thread. Nothing in any test, tolerance, restart count or stop criterion changes."
+  second_reader: null
+  ledger: null
+- commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -50,0 +58,3 @@ def _env(name):"
+  class: code_changed
+  hunk_sha256: "43fd4ca610f683c83b9eee55907c6932908a036d8b57d0cd221a6ca274fe76e7"
+  reason: "Same fix (shard-5 ehtim hang): _env sets OMP_NUM_THREADS, OPENBLAS_NUM_THREADS and MKL_NUM_THREADS to 1 for the workers in SINGLE_THREAD (ehtim only), with setdefault so an environment that sets them still wins. Other workers (mpol, alma, candid, ...) are unchanged."
+  second_reader: null
+  ledger: null
+- commit: c9b0173f6210088c5bdf57fa44062fbc3b337e54
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -76 +86,8 @@ def version(name, distribution=None):"
+  class: code_changed
+  hunk_sha256: "550bfa98df053fe13d4bcc72b82f266ed62795902985a8d3548e79d9e6f0ebad"
+  reason: "Bound for any worker hang (VR-1 rule N5: a hang is a result but must not eat the 60-min job cap): new DEFAULT_TIMEOUT = 3600 (the old default, unchanged) and WORKER_TIMEOUT = {ehtim: 1200}. Serial ehtim setups take 133-254 s on a runner; 1200 s separates a spin from slow and lies well below the cap. Callers that pass timeout= (basis, candid, orbitize bridges) are unaffected; other workers keep 3600 s."
+  second_reader: null
+  ledger: null
+- commit: c9b0173f6210088c5bdf57fa44062fbc3b337e54
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -79 +96,5 @@ def run(name, worker, task, timeout=3600):"
+  class: code_changed
+  hunk_sha256: "f0b4e979b4d03e7cd2e1fa91603d803c64d2dbbbde014dea5f9f4d8bd92d1f48"
+  reason: "Same bound: run(..., timeout=None) now takes its default from WORKER_TIMEOUT.get(name, DEFAULT_TIMEOUT) (the signature and docstring change; an explicit timeout= is used as before). subprocess.run kills the child on expiry."
+  second_reader: null
+  ledger: null
+- commit: c9b0173f6210088c5bdf57fa44062fbc3b337e54
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -85,4 +106,10 @@ def run(name, worker, task, timeout=3600):"
+  class: code_changed
+  hunk_sha256: "172410ea0594e305e3afea9ab2369696cdd8c589c398e0adb08297ac6979ce96"
+  reason: "Same bound: subprocess.TimeoutExpired is re-raised as RuntimeError naming the worker, task and timeout ('timed out after N s and was killed'), so the test errors with a clear message, never a skip (rule N10). Covered by tests/test_worker_timeout.py (new file)."
+  second_reader: null
+  ledger: null
