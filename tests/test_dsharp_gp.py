@@ -267,6 +267,18 @@ def test_cells_compiles_once_for_the_grid_and_records_the_pick_and_the_edge(toy)
 
 @needs_virgil
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_pick_converged_follows_the_scaled_gradient_of_the_pick(toy):
+    """``cells.json``'s ``pick_converged`` is the certificate's own test, ``grad_scaled < GP_CERT['grad_scaled']`` at the pick, not the retired absolute ``grad_inf`` test."""
+    from virgil_bridge import alma_gp_fit as gf
+
+    _, out = _run(toy, "cells", "cells_pc", "--sigma0-grid", "1", "--length-grid", "1")
+    c = json.loads((out / "cells.json").read_text())
+    row = c["cells"][c["pick"]]
+    assert row["grad_scaled"] > 0 and c["pick_converged"] == bool(row["grad_scaled"] < gf.GP_CERT["grad_scaled"])
+
+
+@needs_virgil
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_cells_with_heldout_adds_fold_scores(toy):
     _, out = _run(toy, "cells", "cells_ho", "--sigma0-grid", "1", "--length-grid", "1", "2", "--heldout")
     c = json.loads((out / "cells.json").read_text())
@@ -281,8 +293,12 @@ def test_pilot_and_production_write_the_documented_files(toy):
     assert set(res["gate"]) == {"certificate", "restarts", "t_g", "GC"} and len(cert["restarts"]) == 1 and "latent_rms" in cert
     ld = cert["latent_diagnostics"]
     assert len(ld["harmonics"]) == np.load(out / "values.npz")["z"].shape[1] // 2 and ld["z2_over_n_eff"] > 0
-    assert (out / "image.fits").exists() == bool(cert["certified"])  # a failed fit shows no image
-    ev = json.loads((out / "evidence.json").read_text())
+    from astropy.io import fits
+
+    assert fits.getheader(out / "image.fits")["CERTIFIED"] == bool(cert["certified"])  # the image is written either way; the header says whether the fit passed
+    v0 = np.load(out / "values.npz")  # g and diag G, so the gate re-evaluates offline
+    assert np.max(np.abs(v0["g"]) / np.sqrt(v0["diag_G"])) == pytest.approx(cert["grad_scaled"], rel=1e-6) and np.all(v0["diag_G"] >= 1.0)
+    ev =json.loads((out / "evidence.json").read_text())
     assert ev["length_r_beams"] == pytest.approx(1.0) and np.isfinite(ev["log_z"])
     post = np.load(out / "posterior.npz")
     n_r = len(post["radii_mas"])
@@ -373,7 +389,7 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_
     assert ld["c0_z2_inside_edge"] == pytest.approx(float(np.sum(v["z"][~outside, 0] ** 2)))
     assert ld["z2_by_block"]["c0"] == pytest.approx(ld["c0_z2_inside_edge"] + ld["c0_z2_outside_edge"])
     cert = json.loads((out / "certificate.json").read_text())
-    assert (out / "image.fits").exists() == bool(cert["certified"]) and "GC" in res["gate"]  # written exactly when the certificate passes
+    assert (out / "image.fits").exists() and "GC" in res["gate"]  # written whether or not the certificate passes (CERTIFIED in the header)
     assert json.loads((out / "stage.json").read_text())["r_max_mas"] == pytest.approx(v["r_max_mas"]) and len(np.load(out / "posterior.npz")["radii_mas"]) > 3
     if cert["certified"]:
         from astropy.io import fits
