@@ -31,3 +31,14 @@ def test_a_named_timeout_wins_and_a_timeout_is_an_error_not_a_skip(monkeypatch):
     with pytest.raises(RuntimeError, match=r"ehtim worker ehtim_worker.py .*'reconstruct'.* timed out after 7 s"):
         sp.run("ehtim", "ehtim_worker.py", {"task": "reconstruct"}, timeout=7)
     assert seen == [7]
+
+
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
+def test_ehtim_worker_runs_single_threaded_unless_told_otherwise(monkeypatch):
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        monkeypatch.delenv(var, raising=False)
+    env = sp._env("ehtim")
+    assert [env[v] for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")] == ["1"] * 3
+    assert "OPENBLAS_NUM_THREADS" not in sp._env("mpol")
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "4")
+    assert sp._env("ehtim")["OPENBLAS_NUM_THREADS"] == "4"

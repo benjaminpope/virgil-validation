@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [serial, shard-a, shard-b, shard-1thread, serial-1thread]
+        variant: [serial, shard-a, shard-b]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

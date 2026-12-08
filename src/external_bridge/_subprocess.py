@@ -16,6 +16,13 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
+# Workers run with one BLAS/OpenMP thread (unless the caller's environment sets the variable). eht-imaging's L-BFGS loop
+# makes many small matrix products; on a 4-vCPU GitHub runner, numpy's bundled 4-thread OpenBLAS ran it for over 15
+# minutes where one thread takes 115 s (VR-1 runs of 2026-12-08: serial, shard-a and shard-b all timed out at 900 s
+# unpinned, all passed in 4-7 min pinned, with identical costs in every run).
+SINGLE_THREAD = {"ehtim"}
+
+
 def venv_root(name):
     """Checkout holding ``.venv-<name>`` and ``.external``: ``ROOT`` directly,
     or the parent repository when ``ROOT`` is a git worktree without its own
@@ -48,6 +55,9 @@ def _env(name):
     """Environment for ``name``'s interpreter: CASA reads its measures data
     from the venv's own casasiteconfig.py (scripts/setup_external.sh)."""
     env = {**os.environ, "MPLBACKEND": "Agg"}
+    if name in SINGLE_THREAD:
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            env.setdefault(var, "1")
     site = venv_root(name) / f".venv-{name}" / "casasiteconfig.py"
     if site.exists():
         env.setdefault("CASASITECONFIG", str(site))
