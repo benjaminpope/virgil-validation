@@ -39,6 +39,7 @@ import numpy as np
 import pytest
 
 from crosscheck import identities as I  # noqa: E741
+from evidence.plugin import record
 
 import virgil.models as vm  # a hard dependency of vv: no skip
 
@@ -88,6 +89,8 @@ class Case:
     qmax: float = 0.25  # cycles per mas
     rotate: Callable = None  # custom (params, θ) -> params
     scale: Callable = None  # custom (params, s) -> params
+    also: tuple = ()  # graph nodes the case exercises that are not in node_kinds.json (claimed in the evidence marker only)
+    exact_sum: bool = False  # the brightness is a finite sum of documented cells (bright ignores n): no convergence to test
     circular: bool = False  # rotation does nothing to a circular model, so the rotation control cannot bite
     na: dict = field(default_factory=dict)  # check -> reason it does not apply
 
@@ -327,7 +330,7 @@ CASES = [
         "cvis_binary", (M + "cvis_binary",),
         {"dra": 7.0, "ddec": -4.5, "flux": 0.3},
         lambda p: _vis_fn(lambda qu, qv: vm.cvis_binary(qu, qv, p["dra"], p["ddec"], p["flux"])),
-        rotate=_binary_rotate, scale=lambda p, s: {**p, "dra": p["dra"] * s, "ddec": p["ddec"] * s}, n_quad=1,
+        rotate=_binary_rotate, scale=lambda p, s: {**p, "dra": p["dra"] * s, "ddec": p["ddec"] * s}, n_quad=1, exact_sum=True,
         bright=lambda p, n: (np.array([0.0, p["dra"]]), np.array([0.0, p["ddec"]]), np.array([1.0, p["flux"]])),
         na={"shift": "the primary is fixed at the origin: there is no centre to move (separation scaling and rotation of the "
                      "separation are exercised instead)"},
@@ -438,7 +441,7 @@ CASES = [
             sigma_theta=p["sigma_theta"], radius=p["radius"], fwhm=p["fwhm"], inc=p["inc"], pa=p["pa"], npix=96,
             pixel_scale_mas=p["pixel_scale_mas"], skew=p["skew"], aspect=p["aspect"], rotation_deg=p["rotation_deg"],
             dra=p["dra"], ddec=p["ddec"], ft="dft")),
-        sizes=("radius", "fwhm", "pixel_scale_mas"), angles=("pa", "rotation_deg"), qmax=0.02,
+        sizes=("radius", "fwhm", "pixel_scale_mas"), angles=("pa", "rotation_deg"), qmax=0.02, also=(M + "FlaredDiskGaussian",),
         na={"quadrature": "an empirical brightness on a pixel grid (Blakely et al. 2024): quadrature of it would be a second "
                           "implementation of the model, which this harness avoids"},
     ),
@@ -502,14 +505,14 @@ CASES += [
         "LinearImage", (M + "LinearImage",), dict(_IMG_BASE),
         lambda p: _vis_of(vm.LinearImage(
             _PIX, pixel_scale_mas=p["pixel_scale_mas"], dra=p["dra"], ddec=p["ddec"], rotation_deg=p["rotation_deg"], ft="dft")),
-        sizes=("pixel_scale_mas",), angles=("rotation_deg",), n_quad=1, qmax=0.1,
+        sizes=("pixel_scale_mas",), angles=("rotation_deg",), n_quad=1, exact_sum=True, qmax=0.1,
         bright=lambda p, n: _pixel_cells(p, _PIX, p["rotation_deg"]),
     ),
     Case(
         "Image.from_model", (M + "Image.from_model",), dict(_FM_BASE),
         lambda p: _vis_of(vm.Image.from_model(
             vm.GaussianDisk(sigma=p["sigma"]), 24, p["pixel_scale_mas"], dra=p["dra"], ddec=p["ddec"], ft="dft", floor=_FLOOR)),
-        sizes=("sigma", "pixel_scale_mas"), n_quad=1, qmax=0.1, circular=True, bright=_from_model_cells,
+        sizes=("sigma", "pixel_scale_mas"), n_quad=1, exact_sum=True, qmax=0.1, circular=True, bright=_from_model_cells,
         na={"rotation": "the source is circular and sampled on a grid, so rotating the grid changes the sampling error: the "
                         "identity would hold only to the pixelisation error, which is not a bound this harness can state"},
     ),
@@ -524,11 +527,26 @@ LISTED_NODES = {
     M + "Image.model_on_grid": "the lattice path needs an OIData uv grid from the data layer, and off the lattice it is the plain model, "
                                "whose Fourier sum is checked in the Image.from_model case",
 }
-_NOT_VIS = ("a statistic, estimator, spectrum or image generator, not a component or visibility function: no Fourier identity "
-            "applies")
+_NOT_VIS = ("not a component or a visibility function ({what}): no Fourier identity applies")
+# The `formula` nodes of trust/node_kinds.json, frozen by name: a node added later fails the guard until someone classifies it here.
+LISTED_FORMULA = {
+    **{n: _NOT_VIS.format(what="a statistic or estimator") for n in (
+        "virgil.crossval.fold_masks", "virgil.detection.local_nsigma", "virgil.epochs.PrimaryDiameter",
+        "virgil.epochs.estimate_primary_diameter", "virgil.grid_fit.Gaussian", "virgil.grid_fit.linear_flux_grid",
+        "virgil.inference.fisher", "virgil.inference.hessian_matrix", "virgil.inference.laplace_covariance",
+        "virgil.inference.objective_laplace_covariance", "virgil.inference.observed_information",
+        "virgil.likelihood.group_outlier_mixture", "virgil.limits.delta_mag_to_flux", "virgil.limits.flux_to_delta_mag",
+        "virgil.limits.ruffio_upperlimit", "virgil.metrics.align", "virgil.metrics.ncc", "virgil.metrics.rms_convolved",
+        "virgil.mode_search.logmeanexp", "virgil.orbit_cells.position_leg", "virgil.orbit_cells.search_cell")},
+    **{n: _NOT_VIS.format(what="a spectrum") for n in (
+        "virgil.spectra.BlackBody", "virgil.spectra.GaussianLine", "virgil.spectra.LorentzianLine")},
+    **{n: _NOT_VIS.format(what="an image or image-prior generator with no visibility function of its own") for n in (
+        "virgil.fields.GaussianField", "virgil.scenes.gaussian_blob", "virgil.scenes.ring", "virgil.imaging.clean",
+        "virgil.imaging.convolve_beam")},
+}
 
 
-def _formula_nodes():
+def _kinds():
     data = json.loads(KIND_FILE.read_text())["nodes"]
     return {n: v["kind"] for n, v in data.items() if v["kind"] in ("transform", "formula")}
 
@@ -539,29 +557,37 @@ def _claimed():
 
 @pytest.mark.validates("crosscheck.identities", roots=["self-consistency"], kind="guard")
 def test_every_node_is_exercised_or_listed():
-    """Every transform or formula node of trust/node_kinds.json is claimed by a case or listed with a reason."""
-    nodes = _formula_nodes()
-    assert len(nodes) >= 50, "node_kinds.json is not the V20 output"
-    listed = {**LISTED_NODES, **{n: _NOT_VIS for n, k in nodes.items() if k == "formula"}}
-    missing = sorted(n for n in nodes if n not in _claimed() and n not in listed)
+    """Every transform node of trust/node_kinds.json is claimed by a case or listed with a reason, and the formula nodes are the
+    frozen set LISTED_FORMULA (a new formula node, or one that disappears, fails here until classified)."""
+    kinds = _kinds()
+    assert len(kinds) >= 50, "node_kinds.json is not the V20 output"
+    transform = {n for n, k in kinds.items() if k == "transform"}
+    formula = {n for n, k in kinds.items() if k == "formula"}
+    assert formula == set(LISTED_FORMULA), (sorted(formula - set(LISTED_FORMULA)), sorted(set(LISTED_FORMULA) - formula))
+    missing = sorted(n for n in transform if n not in _claimed() and n not in LISTED_NODES)
     assert not missing, f"neither exercised nor listed: {missing}"
-    assert all(r for r in listed.values())
-    assert _claimed() | set(LISTED_NODES) <= set(nodes), sorted((_claimed() | set(LISTED_NODES)) - set(nodes))
+    assert _claimed() | set(LISTED_NODES) <= set(kinds), sorted((_claimed() | set(LISTED_NODES)) - set(kinds))
+    assert all(len(r) > 20 for r in {**LISTED_NODES, **LISTED_FORMULA}.values())
 
 
 # --- the identities, one test per (check, case) that applies ----------------------------------------------------------------
 
 CHECKS = ("zero_spacing", "hermitian", "shift", "similarity", "rotation", "quadrature")
+# Zero spacing, Hermitian symmetry and similarity hold under either Fourier sign and either axis assignment, so only
+# mathematics is exercised; the shift phase (OIFITS sign, u East, v North), the rotation sense (North through East) and the
+# quadrature of a documented brightness in sky coordinates also use the standards.
+CHECK_ROOTS = {"zero_spacing": ["mathematics"], "hermitian": ["mathematics"], "similarity": ["mathematics"],
+               "shift": ROOTS, "rotation": ROOTS, "quadrature": ROOTS}
+# The five relational identities compare a model with a transform of itself: they catch a broken transform, not a consistently
+# wrong absolute brightness. Only the quadrature check ties a model to its documented brightness.
 
 
 def _pairs(check):
     out = []
     for c in CASES:
-        if check == "quadrature" and c.bright is None:
-            assert "quadrature" in c.na, c.id
         if check in c.na or (check == "quadrature" and c.bright is None):
             continue
-        out.append(pytest.param(c, id=c.id, marks=pytest.mark.validates(*c.nodes, roots=ROOTS)))
+        out.append(pytest.param(c, id=c.id, marks=pytest.mark.validates(*c.nodes, *c.also, roots=CHECK_ROOTS[check])))
     return out
 
 
@@ -575,40 +601,46 @@ def test_inapplicable_checks_are_listed_with_a_reason():
 
 @pytest.mark.parametrize("case", _pairs("zero_spacing"))
 def test_zero_spacing_is_total_flux(case):
-    assert I.zero_spacing(case.make(case.params)) < TOL_EXACT
+    assert record("residual", I.zero_spacing(case.make(case.params))) < TOL_EXACT
 
 
 @pytest.mark.parametrize("case", _pairs("hermitian"))
 def test_hermitian_symmetry(case):
     qu, qv = case.q()
-    assert I.hermitian(case.make(case.params), qu, qv) < TOL_EXACT
+    assert record("residual", I.hermitian(case.make(case.params), qu, qv)) < TOL_EXACT
 
 
 @pytest.mark.parametrize("case", _pairs("shift"))
 def test_shift_theorem(case):
     qu, qv = case.q()
     res = I.shift(case.make(case.params), case.make(case.shifted(*SHIFT)), qu, qv, *SHIFT)
-    assert res < TOL_EXACT
+    assert record("residual", res) < TOL_EXACT
 
 
 @pytest.mark.parametrize("case", _pairs("similarity"))
 def test_similarity_theorem(case):
     qu, qv = case.q()
     s = S_FACTOR
-    assert I.similarity(case.make(case.params), case.make(case.scaled(s)), qu, qv, s) < TOL_EXACT
+    assert record("residual", I.similarity(case.make(case.params), case.make(case.scaled(s)), qu, qv, s)) < TOL_EXACT
 
 
 @pytest.mark.parametrize("case", _pairs("rotation"))
 def test_rotation_theorem(case):
     qu, qv = case.q()
-    assert I.rotation(case.make(case.params), case.make(case.rotated(THETA)), qu, qv, THETA) < TOL_EXACT
+    assert record("residual", I.rotation(case.make(case.params), case.make(case.rotated(THETA)), qu, qv, THETA)) < TOL_EXACT
 
 
 @pytest.mark.parametrize("case", _pairs("quadrature"))
 def test_matches_direct_quadrature_of_the_documented_brightness(case):
     qu, qv = case.q()
     err, bound = I.quadrature_agreement(lambda n: case.bright(case.params, n), case.make(case.params), qu, qv, case.n_quad)
-    assert bound < QUAD_BOUND, f"the quadrature itself has not converged: {bound:.2e}"
+    record("quad_err", err)
+    record("quad_bound", bound)
+    record("quad_tol", case.quad_tol)
+    if case.exact_sum:  # a finite sum of documented cells (pixels, point sources): the rule does not depend on n, so there is no
+        assert bound == 0.0  # convergence to test; the agreement below is the whole check
+    else:
+        assert bound < QUAD_BOUND, f"the quadrature itself has not converged: {bound:.2e}"
     assert err < case.quad_tol
 
 
@@ -645,5 +677,50 @@ def test_a_wrong_convention_fails_the_harness(name):
               "degrees for radians": ["rotation"]}[name]
     for chk in checks:
         assert fails[chk], chk
+        record(f"min_residual_{chk}", min(r for _, r in fails[chk]))
         bad = [(i, r) for i, r in fails[chk] if r < 100 * TOL_EXACT]
         assert not bad, f"{name} slipped through the {chk} check on: {bad}"
+
+
+# Quadrature controls: a mirrored or sign-flipped brightness must disagree with virgil by far more than quad_tol. The documented
+# brightness is changed after it is built (x -> -x, or the sky mirrored about the major axis, which flips the azimuth sense and
+# the sign of a height), and the Fourier sign of the quadrature itself is flipped.
+
+
+def _mirror_x(x, y, w, p):
+    return -x, y, w
+
+
+def _mirror_major(x, y, w, p):
+    ex, ey = I.unit_vector(p["pa"])
+    fx, fy = I.unit_vector(p["pa"] + 90.0)
+    a, b = x * ex + y * ey, x * fx + y * fy
+    return a * ex - b * fx, a * ey - b * fy, w
+
+
+QUAD_CONTROLS = {
+    "VonMises harmonics, azimuth sense flipped": ("VonMises harmonics", _mirror_major, -1),
+    "Cone, height sign flipped": ("Cone height", _mirror_major, -1),
+    "PowerLawHeight, height sign flipped": ("PowerLawHeight", _mirror_major, -1),
+    "multipole_disk_cvis, azimuth and height flipped": ("multipole_disk_cvis", _mirror_major, -1),
+    "EllipticalLimbDarkenedDisk, East-West mirrored": ("EllipticalLimbDarkenedDisk", _mirror_x, -1),
+    "LinearImage, East-West mirrored": ("LinearImage", _mirror_x, -1),
+    "cvis_binary, Fourier sign flipped": ("cvis_binary", None, +1),
+    "multipole_disk_cvis, Fourier sign flipped": ("multipole_disk_cvis", None, +1),
+}
+
+
+@pytest.mark.validates("crosscheck.identities", roots=ROOTS, kind="control")
+@pytest.mark.parametrize("name", list(QUAD_CONTROLS))
+def test_a_wrong_brightness_fails_the_quadrature_check(name):
+    cid, tweak, sign = QUAD_CONTROLS[name]
+    c = next(c for c in CASES if c.id == cid)
+    qu, qv = c.q()
+
+    def build(n):
+        cells = c.bright(c.params, n)
+        return cells if tweak is None else tweak(*cells, c.params)
+
+    err, _ = I.quadrature_agreement(build, c.make(c.params), qu, qv, c.n_quad, sign=sign)
+    record("control_err", err)
+    assert err > 1000 * c.quad_tol, f"{name}: the quadrature check did not notice (err {err:.2e})"

@@ -130,22 +130,22 @@ def periodic_nodes(n):
     return np.arange(n) * (2 * np.pi / n), np.full(n, 2 * np.pi / n)
 
 
-def quadrature_vis(x, y, w, qu, qv):
+def quadrature_vis(x, y, w, qu, qv, sign=-1):
     """Σ w exp(-2πi q·x) / Σ w for sky positions (x East, y North, mas) and weights w (flux in each cell); x, y, w broadcast to one shape."""
     x, y, w = (np.ravel(a) for a in np.broadcast_arrays(x, y, w))
     qu = np.asarray(qu, float)[..., None]
     qv = np.asarray(qv, float)[..., None]
-    phase = np.exp(-2j * np.pi * (qu * x * MAS + qv * y * MAS))
+    phase = np.exp(sign * 2j * np.pi * (qu * x * MAS + qv * y * MAS))
     return (phase * w).sum(axis=-1) / w.sum()
 
 
-def quadrature_agreement(build, vis, qu, qv, n):
+def quadrature_agreement(build, vis, qu, qv, n, sign=-1):
     """Largest |V(q) - quadrature| over the draws, and the quadrature's own convergence bound.
 
     ``build(n)`` returns ``(x, y, w)`` for a rule of size n. The bound is the largest change between size n and size 2n, which
     for the spectrally convergent rules used here overestimates the error of the size-2n rule, so the quadrature is trusted
     to the second number and the first is judged against it plus the model's own documented accuracy.
     """
-    q_n = quadrature_vis(*build(n), qu, qv)
-    q_2n = quadrature_vis(*build(2 * n), qu, qv)
+    q_n = quadrature_vis(*build(n), qu, qv, sign)
+    q_2n = quadrature_vis(*build(2 * n), qu, qv, sign)
     return _max(np.asarray(vis(qu, qv)) - q_2n), _max(q_2n - q_n)
