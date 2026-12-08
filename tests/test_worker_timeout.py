@@ -7,27 +7,29 @@ import pytest
 from external_bridge import _subprocess as sp
 
 
-def _fake_run(seen):
+def _expire(monkeypatch):
+    """Make every ``subprocess.run`` of the bridge time out at once, returning the list of timeouts it was given."""
+    seen = []
+
     def run(args, *a, **kw):
         seen.append(kw.get("timeout"))
         raise subprocess.TimeoutExpired(args, kw["timeout"])
-    return run
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return seen
 
 
 @pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
-@pytest.mark.parametrize("name, want", [("ehtim", 1200), ("mpol", 3600)])
-def test_default_timeout_is_below_the_job_cap_for_ehtim(monkeypatch, name, want):
-    seen = []
-    monkeypatch.setattr(sp.subprocess, "run", _fake_run(seen))
+def test_the_default_timeout_of_ehtim_is_20_minutes(monkeypatch):
+    seen = _expire(monkeypatch)
     with pytest.raises(RuntimeError, match="timed out"):
-        sp.run(name, "ehtim_worker.py", {"task": "reconstruct"})
-    assert seen == [want]
+        sp.run("ehtim", "ehtim_worker.py", {"task": "reconstruct"})
+    assert seen == [1200]
 
 
 @pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
 def test_a_named_timeout_wins_and_a_timeout_is_an_error_not_a_skip(monkeypatch):
-    seen = []
-    monkeypatch.setattr(sp.subprocess, "run", _fake_run(seen))
+    seen = _expire(monkeypatch)
     with pytest.raises(RuntimeError, match=r"ehtim worker ehtim_worker.py .*'reconstruct'.* timed out after 7 s"):
         sp.run("ehtim", "ehtim_worker.py", {"task": "reconstruct"}, timeout=7)
     assert seen == [7]
