@@ -76,3 +76,10 @@ runs:
       run: |
         .venv/bin/python scripts/orbit_gallery.py render --out build/orbit_gallery.md --json docs/assets/orbits.json
         .venv/bin/python scripts/build_orbits_page.py
+    - name: environment lock_hash (what the readout compares with lock.env)
+      if: inputs.lock == 'true'
+      shell: bash
+      run: |
+        h=$(PYTHONPATH=src .venv/bin/python -c 'from evidence.fields import lock_hash; print(lock_hash())')
+        echo "environment lock_hash \`$h\` (installed, after setup)" >> "$GITHUB_STEP_SUMMARY"
+        echo "$h" > env_lock_hash.txt

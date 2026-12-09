@@ -128,6 +128,7 @@ jobs:
             pytest.log
             collection_errors.txt
             vr1_lock.sha256
+            env_lock_hash.txt
           if-no-files-found: ignore
 
   wheel:
@@ -182,7 +183,8 @@ jobs:
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
-          lock: "true"
+          # the lock is the Linux closure (e.g. no Darwin-only appnope): the macOS case resolves as before
+          lock: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
       - name: tests
         env:
           VV_REQUIRE_VLTI: "1"
