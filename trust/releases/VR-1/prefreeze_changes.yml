@@ -560,3 +560,11 @@
   reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 57637f7378cfbcaac7efb0672d77507673204614
+  file: tests/test_sbc_v2.py
+  hunk_header: "@@ -106 +106 @@ def _write(path, regime, task, reps, commit=\"a\" * 40, **over):"
+  class: code_changed
+  hunk_sha256: "e8d03f265bb1f95dbe46b28d9179849e57f695d364c27d7ba2a32dc76bed4eeb"
+  reason: "VR-1 V12 (vv PR #370) adds requirements-vr1.txt, so sbc_v2's LOCK_FILES hashing now gives the aggregating checkout a lock_file_hash and the aggregate refuses fixture records that lack it (CI shard validate (7): test_sbc_v2_aggregate_refuses_mixed_runs, assert 1 == 0 at the first, valid aggregate). The _write fixture now writes the real hash, s.lock_file_hash(). Test fixture only; the guard in scripts/sbc_v2.py is unchanged and still refuses a record whose hash differs."
+  second_reader: null
+  ledger: null
