@@ -537,9 +537,9 @@
   ledger: null
 - commit: ccc69aed524a93bb457879fcccb2c19bd42fdd88
   file: tests/test_dsharp_gp.py
-  hunk_header: "@@ -415,0 +419,37 @@ def test_a_pick_outside_a_custom_grid_is_at_its_edge():"
+  hunk_header: "@@ -415,0 +419,59 @@ def test_a_pick_outside_a_custom_grid_is_at_its_edge():"
   class: validates_changed
-  hunk_sha256: "37a8089a8f58d3383f8bab7c568186a5d8fa9549a00137f2f2bfc8e0a2c3bf5f"
-  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
+  hunk_sha256: "bff8e8b0570a0709af4e2955a4a87443b763222d7c98c32d76e7a3ddc64bb5c3"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (after merging main the hunk is 59 lines: these 37 plus the 22 of #366's test_the_stage_floor_defaults_to_the_image_noise_and_can_be_overridden, already ledgered via #366, adjacent so one hunk; VR-1 coordinator re-read the merged hunk 2026-12-09; cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
