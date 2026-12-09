@@ -1,0 +1,170 @@
+# VR-1 package V22 (core track): virgil's `formula` nodes against code other people wrote.
+#
+# `rules` is step 1, the committed table of regular expressions. scripts/match_external.py matches
+# "<name tokens> | <first docstring line>" (case-insensitively; `name_only` rows against the name tokens
+# alone) of every formula node V20 sorted (trust/node_kinds.json) against it, and writes every match and every
+# unmatched node to trust/external_candidates.json. `packages` lists the public callables a match is to be
+# compared with: `module:attr` is checked to resolve in an installed package; a bare name is a pointer only.
+# A candidate is not a result. `nodes` is step 2: one disposition per formula node, read by
+# tests/test_external_equivalents.py, which also holds the comparisons and their wrong-mapping controls.
+# Conventions pinned from each package's documentation: docs/method/external_equivalents.md.
+#
+# Core track: visibility models and spectra (virgil.models, virgil.spectra). Extended track: inference,
+# imaging, metrics and the rest; listed, not attempted.
+
+version: 1
+
+dispositions:
+  matched: "compared numerically with the package, conventions pinned, wrong-mapping control fails"
+  cited: "no installed package computes it; the reference's docstring carries a `Source:` line"
+  neither: "no installed package and no outside source found for this node; listed so that nobody assumes it is corroborated"
+  "extended, not attempted": "inference, imaging or metrics helper: the extended track of V22"
+
+rules:
+  - {id: uniform-disk, pattern: 'uniform.*disk|\bud\b|\btophat\b',
+     packages: {oimodeler: [oimodeler.oimUD], pmoired: ["ud (VmodelOI parameter)"], ehtim: ["ehtim.model:Model.add_disk"], scipy: ["scipy.special:j1"]}}
+  - {id: limb-darkened, pattern: 'limb\s*dark',
+     packages: {oimodeler: [oimodeler.oimLDD], harmonix: [harmonix]}}
+  - {id: ring, pattern: '\b(thin\s+)?ring\b|\bmring\b',
+     packages: {ehtim: ["ehtim.model:Model.add_ring", "ehtim.model:Model.add_thick_ring", "ehtim.model:Model.add_mring"],
+                pmoired: ["ring (diam, thick) in VmodelOI"], oimodeler: [oimodeler.oimRing], visr: [vis-r]}}
+  - {id: power-law-annulus, pattern: 'power\s*law',
+     packages: {pmoired: ["ring with a `$R**p` profile in VmodelOI"], visr: [vis-r], frank: [frank]}}
+  - {id: azimuthal-harmonics, pattern: 'modulat|azimuth|multipole',
+     packages: {pmoired: ["az ampN / az projangN in VmodelOI"], ehtim: ["ehtim.model:Model.add_mring"], oimodeler: [oimodeler.oimRing]}}
+  - {id: binary, pattern: '\bbinary\b',
+     packages: {pmoired: ["two point components in VmodelOI"], candid: [candid]}}
+  - {id: gap, pattern: '\bgap\b',
+     packages: {visr: [vis-r], frank: [frank]}}
+  - {id: flared-disk, pattern: 'flar|scattered|\bcone\b|conical',
+     packages: {oimodeler: [oimodeler], visr: [vis-r]}}
+  - {id: black-body, pattern: 'black\s*body|\bplanck\b',
+     packages: {astropy: ["astropy.modeling.models:BlackBody"], scipy: ["scipy.constants:h"]}}
+  - {id: lorentz, pattern: '\blorentz',
+     packages: {astropy: ["astropy.modeling.models:Lorentz1D"], scipy: ["scipy.stats:cauchy"]}}
+  - {id: gaussian, pattern: '\bgaussian\b', name_only: true,
+     packages: {astropy: ["astropy.modeling.models:Gaussian1D", "astropy.modeling.models:Gaussian2D"], scipy: ["scipy.stats:norm"]}}
+  - {id: logmeanexp, pattern: 'log\s*mean\s*exp|logsumexp',
+     packages: {scipy: ["scipy.special:logsumexp"]}}
+  - {id: fold, pattern: '\bfold\b', name_only: true,
+     packages: {sklearn: ["sklearn.model_selection:KFold"]}}
+  - {id: ncc, pattern: '\bncc\b|normali[sz]ed cross.correlation',
+     packages: {skimage: ["skimage.feature:match_template"]}}
+  - {id: delta-mag, pattern: 'delta\s*mag|flux to mag',
+     packages: {astropy: ["astropy.units:mag"]}}
+  - {id: hessian, pattern: '\bhessian\b',
+     packages: {skimage: ["skimage.feature:hessian_matrix"], scipy: [scipy.differentiate]}}
+  - {id: convolve, pattern: '\bconvolv|\bbeam\b',
+     packages: {astropy: ["astropy.convolution:convolve_fft"], scipy: ["scipy.signal:fftconvolve"]}}
+
+# Step 2. `package`, `conventions`, `tests` for a matched node; `reason` for cited and neither.
+# A matched node's `tests` include at least one `*_control` test.
+nodes:
+  virgil.models.cvis_uniform_disk:
+    track: core
+    disposition: matched
+    package: [ehtim, pmoired]
+    conventions: "ehtim add_disk: d is the diameter in radians; PMOIRED `ud`: diameter in mas; both V = 2 J1(x)/x, x = pi d q"
+    tests: [test_uniform_disk_vs_ehtim_disk, test_uniform_disk_vs_ehtim_disk_control, test_uniform_disk_vs_pmoired_ud, test_uniform_disk_vs_pmoired_ud_control]
+  virgil.models.cvis_binary:
+    track: core
+    disposition: matched
+    package: [pmoired]
+    conventions: "PMOIRED point components `ud=0` with `f`, `x` (East), `y` (North) in mas; V normalised by the total flux"
+    tests: [test_binary_vs_pmoired_points, test_binary_vs_pmoired_points_control]
+  virgil.models.ThinRing:
+    track: core
+    disposition: matched
+    package: [ehtim, pmoired]
+    conventions: "ehtim add_ring: d the diameter in radians (add_thick_ring: alpha the FWHM of the Gaussian that blurs it); PMOIRED ring: `diam` with `thick` = 1e-5, its thinnest; virgil's radius is half the diameter"
+    tests: [test_thin_ring_vs_ehtim_ring, test_thin_ring_vs_ehtim_ring_control, test_thin_ring_vs_pmoired_thin_ring, test_thin_ring_vs_pmoired_thin_ring_control]
+  virgil.models.RadialPowerLaw:
+    track: core
+    disposition: matched
+    package: [pmoired]
+    conventions: "PMOIRED ring from `diamin` to `diamout` (diameters, mas) with `profile` the formula `$R**p` (R the radius in mas) and `Nr` radial nodes"
+    tests: [test_radial_power_law_vs_pmoired_annulus, test_radial_power_law_vs_pmoired_annulus_control]
+  virgil.models.cvis_radial_dirac_delta_modulated:
+    track: core
+    disposition: matched
+    package: [pmoired]
+    conventions: "PMOIRED `az ampN` and `az projangN` (degrees) on the thinnest ring: the same harmonic, phase in the same sense as virgil's (North through East); closure phases decide the sense"
+    tests: [test_modulated_ring_vs_pmoired_az_harmonics, test_modulated_ring_vs_pmoired_az_harmonics_control]
+  virgil.spectra.BlackBody:
+    track: core
+    disposition: matched
+    package: [astropy]
+    conventions: "astropy BlackBody returns B_nu; B_lambda = B_nu c / lambda^2 through `spectral_density`; virgil's ratio is the F_lambda ratio to wavel0"
+    tests: [test_blackbody_vs_astropy, test_blackbody_vs_astropy_control]
+  virgil.spectra.GaussianLine:
+    track: core
+    disposition: matched
+    package: [astropy]
+    conventions: "astropy Gaussian1D takes the standard deviation, stddev = fwhm / (2 sqrt(2 ln 2))"
+    tests: [test_gaussian_line_vs_astropy_gaussian1d, test_gaussian_line_vs_astropy_gaussian1d_control]
+  virgil.spectra.LorentzianLine:
+    track: core
+    disposition: matched
+    package: [astropy]
+    conventions: "astropy Lorentz1D takes the full width at half maximum, `fwhm`"
+    tests: [test_lorentzian_line_vs_astropy_lorentz1d, test_lorentzian_line_vs_astropy_lorentz1d_control]
+  virgil.models.cvis_limb_darkened_disk:
+    track: core
+    disposition: cited
+    reference: crosscheck.limb.vis_hankel
+    reason: "oimodeler (oimLDD) is the candidate; it is in the `polar-disk` extra but is not installed in the V22 environment, and its conventions could not be pinned from here. Source lines (Bracewell, Hanbury Brown et al. 1974) are in the reference's docstrings (crosscheck.limb), which tests/test_limb_darkening.py compares against."
+  virgil.models.LimbDarkenedDisk:
+    track: core
+    disposition: cited
+    reference: crosscheck.limb.vis_linear_closed_form
+    reason: "as for cvis_limb_darkened_disk: the linear law's closed form is Hanbury Brown et al. (1974), cited in the reference's docstring"
+  virgil.models.EllipticalLimbDarkenedDisk:
+    track: core
+    disposition: neither
+    reason: "an affine stretch of the circular law; no installed package has an elliptical limb-darkened disk and no outside source gives the formula"
+  virgil.models.GaussianRing:
+    track: core
+    disposition: neither
+    reason: "a radial Gaussian profile through a Hankel transform. Candidate packages (astropy Gaussian1D, ehtim thick_ring) are a different function (thick_ring is a thin ring convolved with a Gaussian, not a Gaussian in r); vis-r has one, in its own environment, and a comparison with it exists in the frozen tests/test_polar_disk_vs_codes.py, not here"
+  virgil.models.Gap:
+    track: core
+    disposition: neither
+    reason: "a Gaussian gap cut in a radial profile (Kennedy 2025, vis-r): no installed package; the frozen tests/test_polar_disk_vs_codes.py has the vis-r reference"
+  virgil.models.multipole_disk_cvis:
+    track: core
+    disposition: neither
+    reason: "its docstring's Source line says 'ideas only'. Compared with frank, FRAP, PMOIRED and oimodeler in the frozen tests/test_polar_disk_vs_codes.py (MultipoleDisk); no new comparison here"
+  virgil.models.Cone:
+    track: core
+    disposition: neither
+    reason: "a height law (conical surface) with no counterpart in an installed package and no outside source"
+  virgil.models.FlaredDisk:
+    track: core
+    disposition: neither
+    reason: "Blakely et al. (2024) is cited in virgil's docstring; no installed package implements it and its formulae are not in this repository's references"
+  virgil.crossval.fold_masks: {track: extended, disposition: "extended, not attempted", candidate: "sklearn.model_selection.KFold"}
+  virgil.detection.local_nsigma: {track: extended, disposition: "extended, not attempted"}
+  virgil.epochs.PrimaryDiameter: {track: extended, disposition: "extended, not attempted"}
+  virgil.epochs.estimate_primary_diameter: {track: extended, disposition: "extended, not attempted"}
+  virgil.fields.GaussianField: {track: extended, disposition: "extended, not attempted"}
+  virgil.grid_fit.Gaussian: {track: extended, disposition: "extended, not attempted"}
+  virgil.grid_fit.linear_flux_grid: {track: extended, disposition: "extended, not attempted"}
+  virgil.imaging.clean: {track: extended, disposition: "extended, not attempted"}
+  virgil.imaging.convolve_beam: {track: extended, disposition: "extended, not attempted", candidate: "astropy.convolution; scipy.signal"}
+  virgil.inference.fisher: {track: extended, disposition: "extended, not attempted"}
+  virgil.inference.hessian_matrix: {track: extended, disposition: "extended, not attempted", candidate: "skimage.feature.hessian_matrix"}
+  virgil.inference.laplace_covariance: {track: extended, disposition: "extended, not attempted"}
+  virgil.inference.objective_laplace_covariance: {track: extended, disposition: "extended, not attempted"}
+  virgil.inference.observed_information: {track: extended, disposition: "extended, not attempted"}
+  virgil.likelihood.group_outlier_mixture: {track: extended, disposition: "extended, not attempted"}
+  virgil.limits.delta_mag_to_flux: {track: extended, disposition: "extended, not attempted", candidate: "astropy magnitudes"}
+  virgil.limits.flux_to_delta_mag: {track: extended, disposition: "extended, not attempted", candidate: "astropy magnitudes"}
+  virgil.limits.ruffio_upperlimit: {track: extended, disposition: "extended, not attempted"}
+  virgil.metrics.align: {track: extended, disposition: "extended, not attempted"}
+  virgil.metrics.ncc: {track: extended, disposition: "extended, not attempted", candidate: "skimage.feature.match_template"}
+  virgil.metrics.rms_convolved: {track: extended, disposition: "extended, not attempted"}
+  virgil.mode_search.logmeanexp: {track: extended, disposition: "extended, not attempted", candidate: "scipy.special.logsumexp"}
+  virgil.orbit_cells.position_leg: {track: extended, disposition: "extended, not attempted"}
+  virgil.orbit_cells.search_cell: {track: extended, disposition: "extended, not attempted"}
+  virgil.scenes.gaussian_blob: {track: extended, disposition: "extended, not attempted"}
+  virgil.scenes.ring: {track: extended, disposition: "extended, not attempted"}

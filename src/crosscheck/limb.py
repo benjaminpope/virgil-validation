@@ -121,7 +121,10 @@ def disk(diam, profile, dra=0.0, ddec=0.0, n_t=96, n_theta=256):
 
 
 def vis_hankel(u, v, wavel, diam, profile, dra=0.0, ddec=0.0):
-    """Visibility by adaptive quadrature of the Hankel transform."""
+    """Visibility by adaptive quadrature of the Hankel transform.
+
+    Source: Bracewell, *The Fourier Transform and its Applications*, ch. 12 (the Hankel transform of a
+    circularly symmetric brightness)."""
     u, v, wavel = np.broadcast_arrays(
         np.asarray(u, float), np.asarray(v, float), np.asarray(wavel, float)
     )
@@ -145,6 +148,8 @@ def vis_linear_closed_form(u, v, wavel, diam, coeff, dra=0.0, ddec=0.0):
 
     V(x) = [(1 - a) J1(x) / x + a sqrt(pi / 2) J_{3/2}(x) / x^{3/2}]
            / [(1 - a) / 2 + a / 3],   x = pi diam q.
+
+    Source: Hanbury Brown, Davis, Lake & Thompson (1974), MNRAS 167, 475.
     """
     q = np.hypot(np.asarray(u, float), np.asarray(v, float)) / wavel * MAS
     x = np.pi * diam * q
