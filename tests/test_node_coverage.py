@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-pytest.importorskip("coverage")
+import coverage  # noqa: E402,F401  (a dependency of vv: pyproject.toml)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
@@ -58,7 +58,7 @@ def ctx(name):
 ctx("t.py::check_default"); toy.scale(1); toy.Box().get()
 ctx("t.py::guard_b"); toy.scale(1, mode="b"); toy.Box().get(flag=True)
 ctx("t.py::failed_c"); toy.scale(1, mode="c")
-ctx("t.py::other_node"); toy.other()
+ctx("t.py::other_node"); toy.other(); toy.scale(1, mode="b")
 cov.stop(); cov.save()
 '''
 
@@ -129,3 +129,12 @@ def test_cli_writes_summary_and_prints_caveat(run, capsys):
     assert "both branches of a `cond`" in printed and "toyvirgil.scale" in printed and "unexecuted: 4-6" in printed
     loaded = json.loads(out.read_text())
     assert loaded["schema"] == "node_coverage/1" and loaded["nodes"]["toyvirgil.scale"]["fraction"] == pytest.approx(0.4)
+    assert loaded["shards_read"] == 1
+
+
+def test_partial_shard_set_is_refused(run):
+    tmp, data, ev, graph = run
+    with pytest.raises(SystemExit, match="1 coverage shards given, 8 expected"):
+        node_coverage.main(["--data", str(data), "--evidence", str(ev), "--package", str(tmp / "toyvirgil"),
+                            "--graph", str(graph), "--out", str(tmp / "o.json"), "--expect-shards", "8"])
+    assert not (tmp / "o.json").exists()

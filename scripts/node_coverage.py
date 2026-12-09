@@ -31,8 +31,13 @@ first line of the last one in a run of consecutive unexecuted statements. A node
 (``tests`` 0), which is a statement about its checks, not about the node.
 
 Caveat, printed with the numbers: under JAX tracing both branches of a ``cond`` (and every branch of a ``switch``) are
-traced, so their lines count as executed even if one branch never ran on data; a fraction is an upper bound for jitted
-code. Lines run in a subprocess are not seen at all.
+traced, so their lines count as executed even if one branch never ran on data. Conversely JAX caches a trace per process,
+so the Python lines of a jitted function are credited to the first test that traced it; a node whose check ran after
+another test traced the function reads too low. For jitted code a fraction is neither an upper bound nor independent of
+test order and shard layout. Lines run in a subprocess are not seen at all.
+
+``shards_read`` and ``shards_expected`` are in the summary; ``--expect-shards N`` refuses to write a summary from any other
+number of ``--data`` files, so a missing shard cannot pass for a full run.
 """
 from __future__ import annotations
 
@@ -45,8 +50,11 @@ import sys
 import yaml
 
 SCHEMA = "node_coverage/1"
-CAVEAT = ("Under JAX tracing both branches of a `cond` (and every branch of a `switch`) count as executed, so for jitted "
-          "code these fractions are upper bounds. Code run in a subprocess is not measured. Import-time lines "
+CAVEAT = ("Under JAX tracing both branches of a `cond` (and every branch of a `switch`) count as executed, which pushes "
+          "fractions of jitted code up. JAX caches a trace for the whole process, so the Python lines of a jitted function "
+          "go to the first test that traced it (per shape and static arguments), which can push a node's fraction down when "
+          "an earlier test, guard or other node's check traced it first. For jitted code a fraction is therefore neither a "
+          "bound nor independent of test order and shard layout. Code run in a subprocess is not measured. Import-time lines "
           "(def/class headers, decorators, class-body statements) are excluded. No threshold and no verdict.")
 
 
@@ -194,7 +202,7 @@ def ranges(missing, statements):
     return out
 
 
-def compute(pkg, data_paths, evidence_paths, graph, prefix=None):
+def compute(pkg, data_paths, evidence_paths, graph, prefix=None, expected_shards=None):
     pkg = pathlib.Path(pkg)
     prefix = prefix or pkg.name
     tests = qualifying_tests(evidence_paths)
@@ -216,6 +224,7 @@ def compute(pkg, data_paths, evidence_paths, graph, prefix=None):
                       "fraction": (len(stmts) - len(missing)) / len(stmts) if stmts else None,
                       "unexecuted_ranges": ranges(missing, stmts), "tests": len(mine)}
     return {"schema": SCHEMA, "caveat": CAVEAT, "package": str(pkg),
+            "shards_read": len(data_paths), "shards_expected": expected_shards,
             "counts": {"nodes": len(nodes) + len(unresolved), "resolved": len(nodes), "unresolved": len(unresolved)},
             "unresolved": sorted(unresolved), "nodes": dict(sorted(nodes.items()))}
 
@@ -238,8 +247,11 @@ def main(argv=None):
     ap.add_argument("--package", required=True, help="the virgil package directory (src/virgil) of the measured commit")
     ap.add_argument("--graph", default=str(pathlib.Path(__file__).resolve().parents[1] / "trust" / "graph.yml"))
     ap.add_argument("--out", default="coverage_summary.json")
+    ap.add_argument("--expect-shards", type=int, default=None, help="refuse unless exactly this many --data files are given")
     a = ap.parse_args(argv)
-    summary = compute(a.package, a.data, a.evidence, a.graph)
+    if a.expect_shards is not None and len(a.data) != a.expect_shards:
+        sys.exit(f"node_coverage: {len(a.data)} coverage shards given, {a.expect_shards} expected: refusing a partial summary")
+    summary = compute(a.package, a.data, a.evidence, a.graph, expected_shards=a.expect_shards)
     pathlib.Path(a.out).write_text(json.dumps(summary, indent=1) + "\n")
     print(render(summary))
     return 0

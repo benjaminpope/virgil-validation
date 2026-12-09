@@ -285,12 +285,13 @@ jobs:
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python pyyaml coverage
           args=""
-          for d in parts/coverage-shard-*; do
-            [ -f "$d/coverage-data" ] && [ -f "$d/evidence.jsonl" ] || { echo "missing data in $d" >> "$GITHUB_STEP_SUMMARY"; continue; }
+          for k in $(seq 1 $SHARDS); do
+            d=parts/coverage-shard-$k
+            [ -f "$d/coverage-data" ] && [ -f "$d/evidence.jsonl" ] || { echo "coverage shard $k is missing: no summary" | tee -a "$GITHUB_STEP_SUMMARY"; continue; }
             args="$args --data $d/coverage-data --evidence $d/evidence.jsonl"
           done
-          [ -n "$args" ] || { echo "no coverage shards"; exit 1; }
-          .venv/bin/python scripts/node_coverage.py $args --package virgil-tag/src/virgil --out coverage_summary.json > coverage_report.txt
+          # a partial set is refused: a missing shard would read as untested checks
+          .venv/bin/python scripts/node_coverage.py $args --expect-shards $SHARDS --package virgil-tag/src/virgil --out coverage_summary.json > coverage_report.txt
           { echo "## per-node coverage by own checks"; head -n 1 coverage_report.txt; tail -n 1 coverage_report.txt; } >> "$GITHUB_STEP_SUMMARY"
           tail -n 1 coverage_report.txt
       - uses: actions/upload-artifact@v4
