@@ -485,6 +485,8 @@
   class: validates_changed
   hunk_sha256: "6d77f784a2b2f08bd103b8d94e5d7842cf9478d9324e5ba6bef6389c6615cb69"
   reason: "V10 (vv PR #363, coordinator ruling): the graph now carries the real edge draw_groups -> envelope_fwhm (envelope_fwhm reaches fit), so the mutation control that dropped only draw_groups' direct edge to virgil.fitting.fit no longer cut every path. The control now drops every edge into virgil.fitting.fit in the mutated copy and asserts draw_groups no longer reaches it. It still proves graph_reaches sees a missing path; no other assertion changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
 - commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
   file: src/virgil_bridge/alma_gp_fit.py
   hunk_header: "@@ -41 +41,4 @@ from . import alma_gp as vg"
