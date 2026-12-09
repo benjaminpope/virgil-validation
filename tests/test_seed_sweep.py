@@ -222,10 +222,10 @@ def test_judge_rules():
     assert not sweep.judge(o(3), "statistical", 0.2, DESIGN)["flagged"]
 
 
-def _fake(tmp_path, k, ids, failing=(), skip=()):
+def _fake(tmp_path, k, ids, failing=(), omit=()):
     lines = [json.dumps({"seedsweep": 1, "source": "s", "offset": k, "ids": ids})]
     for i in ids:
-        out = "failed" if i in failing else ("skipped" if i in skip else "passed")
+        out = "failed" if i in failing else ("skipped" if i in omit else "passed")
         lines.append(json.dumps({"id": i, "outcome": out, "replaced": 1, "alpha": None}))
     p = tmp_path / f"f{k}.jsonl"
     p.write_text("\n".join(lines) + "\n")
