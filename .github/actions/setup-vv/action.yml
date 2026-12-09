@@ -10,6 +10,10 @@ inputs:
   vlti_ref:
     description: virgil-vlti ref to install
     required: true
+  lock:
+    description: "'true': install the third-party closure from requirements-vr1.txt (V12) and record its sha256; otherwise resolve as before"
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -19,6 +23,7 @@ runs:
       env:
         VIRGIL_REF_IN: ${{ inputs.virgil_ref }}
         VLTI_REF_IN: ${{ inputs.vlti_ref }}
+        LOCK_IN: ${{ inputs.lock }}
       run: |
         if [ "$(uname)" = Linux ]; then
           sudo apt-get update -qq
@@ -26,9 +31,13 @@ runs:
         fi
         uv venv --python 3.12 .venv
         echo "Testing virgil at $VIRGIL_REF_IN, virgil-vlti at $VLTI_REF_IN"
-        uv pip install --python .venv/bin/python -e ".[external,polar-disk]" \
-          "virgil-astro[orbits,radio,pipeline] @ git+https://github.com/benjaminpope/virgil@$VIRGIL_REF_IN" \
-          "virgil-vlti @ git+https://github.com/benjaminpope/virgil-vlti@$VLTI_REF_IN"
+        if [ "$LOCK_IN" = true ]; then
+          bash scripts/vr1_lock.sh .venv/bin/python "$VIRGIL_REF_IN" "$VLTI_REF_IN"
+        else
+          uv pip install --python .venv/bin/python -e ".[external,polar-disk]" \
+            "virgil-astro[orbits,radio,pipeline] @ git+https://github.com/benjaminpope/virgil@$VIRGIL_REF_IN" \
+            "virgil-vlti @ git+https://github.com/benjaminpope/virgil-vlti@$VLTI_REF_IN"
+        fi
         if [ "$(uname)" = Linux ] && [ "$(uname -m)" = x86_64 ]; then
           # casatools' manylinux_2_34 wheel links Rocky 9's libssl.so.3 (requiring Red Hat's
           # OPENSSL_3.0.1 symbol version) against Ubuntu's system libcrypto.so.3; manylinux_2_28
