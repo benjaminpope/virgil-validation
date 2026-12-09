@@ -59,6 +59,8 @@ nodes:
       - virgil.oidata.closure_phases
       - virgil.models.smeared_model
       - virgil.observables.in_ranges
+      - virgil.gains.offsets_noise
+      - virgil.observables.continuum_operator
   virgil.oidata.find_uv_grid:
     layer: data
     source: [src/virgil/_geometry.py]
@@ -95,75 +97,75 @@ nodes:
   virgil.observables.in_ranges: {layer: data, source: [src/virgil/observables.py], doc: data/oifits_observables.md}
 
   # -------------------------------------------------------------- models
-  virgil.models.PointSource: {layer: models, source: [src/virgil/models.py]}
-  virgil.models.GaussianDisk: {layer: models, source: [src/virgil/models.py]}
-  virgil.models.EllipticalGaussian: {layer: models, source: [src/virgil/models.py]}
-  virgil.models.UniformDisk: {layer: models, source: [src/virgil/models.py]}
+  virgil.models.PointSource: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
+  virgil.models.GaussianDisk: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
+  virgil.models.EllipticalGaussian: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
+  virgil.models.UniformDisk: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Component, virgil.models.SourceModel.render, virgil.models.cvis_uniform_disk, virgil.spectra.flux_at]}
   virgil.models.ModulatedGaussianRim:
     layer: models
     source: [src/virgil/models.py, src/virgil/harmonics.py]
-    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.harmonics.rim_coefficients]
+    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.harmonics.rim_coefficients, virgil.models.SourceModel.render]
     roots: 2
     properties: {profile: 2, modulation_sense: 1}  # PMOIRED's rim is modulated differently (D-code control)
     convention: [modulation_sense]
   virgil.models.GaussianArc:
     layer: models
     source: [src/virgil/models.py]
-    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.models.VonMises]
+    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.models.VonMises, virgil.harmonics.auto_von_mises_degree, virgil.models.SourceModel.render]
     convention: [orientation]
-  virgil.models.BinaryModelCartesian: {layer: models, source: [src/virgil/models.py], roots: 2}
-  virgil.models.BinaryModelAngular: {layer: models, source: [src/virgil/models.py]}
-  virgil.models.Image: {layer: models, source: [src/virgil/models.py]}
+  virgil.models.BinaryModelCartesian: {layer: models, source: [src/virgil/models.py], roots: 2, depends: [virgil.models.PointSource, virgil.models.SourceModel, virgil.models.SourceModel.render, virgil.models.System, virgil.models.cvis_binary]}
+  virgil.models.BinaryModelAngular: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.BinaryModelCartesian, virgil.models.SourceModel, virgil.models.SourceModel.render, virgil.models.cvis_binary]}
+  virgil.models.Image: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
   virgil.models.Image.model_on_grid: {layer: models, source: [src/virgil/models.py, src/virgil/_geometry.py], depends: [virgil.models.Image]}
   virgil.models.Image.from_model: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Image]}
-  virgil.models.LinearImage: {layer: models, source: [src/virgil/models.py, src/virgil/_geometry.py], doc: models/visibilities.md#pixel-images}
+  virgil.models.LinearImage: {layer: models, source: [src/virgil/models.py, src/virgil/_geometry.py], doc: models/visibilities.md#pixel-images, depends: [virgil.models.Image, virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
   virgil.models.SourceModel.render: {layer: models, source: [src/virgil/models.py]}
-  virgil.models.Resolved: {layer: models, source: [src/virgil/models.py]}
-  virgil.models.Rotated: {layer: models, source: [src/virgil/models.py], convention: [rotation_sense]}
+  virgil.models.Resolved: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.SourceModel, virgil.spectra.flux_at]}
+  virgil.models.Rotated: {layer: models, source: [src/virgil/models.py], convention: [rotation_sense], depends: [virgil.models.SourceModel, virgil.models.SourceModel.render]}
   virgil.models.System:
     layer: models
     source: [src/virgil/models.py]
-    depends: [virgil.models.PointSource, virgil.models.GaussianDisk, virgil.models.UniformDisk]
+    depends: [virgil.models.PointSource, virgil.models.GaussianDisk, virgil.models.UniformDisk, virgil.models.SourceModel, virgil.models.SourceModel.render, virgil.spectra.flux_at]
   virgil.models.GravityDarkenedStar:
     layer: models
     source: [src/virgil/models.py, src/virgil/_elr.py]
-    depends: [virgil._elr]
+    depends: [virgil._elr, virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]
     convention: [pole_pa]  # the pole's position angle on the sky
   virgil.models.cvis_limb_darkened_disk: {layer: models, source: [src/virgil/models.py]}
   virgil.models.LimbDarkenedDisk:
     layer: models
     source: [src/virgil/models.py]
-    depends: [virgil.models.cvis_limb_darkened_disk]
+    depends: [virgil.models.cvis_limb_darkened_disk, virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]
   virgil.models.QuadraticLimbDarkenedDisk:
     layer: models
     source: [src/virgil/models.py]
-    depends: [virgil.models.cvis_limb_darkened_disk]
+    depends: [virgil.models.cvis_limb_darkened_disk, virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]
   virgil.models.SquareRootLimbDarkenedDisk:
     layer: models
     source: [src/virgil/models.py]
-    depends: [virgil.models.cvis_limb_darkened_disk]
-  virgil.models.FlaredDiskGaussian: {layer: models, source: [src/virgil/models.py], convention: [near_side]}
-  virgil.models.FlaredDiskHG: {layer: models, source: [src/virgil/models.py], convention: [near_side]}
-  virgil.models.FlaredDiskPowerLaw: {layer: models, source: [src/virgil/models.py], convention: [near_side]}
-  virgil.models.HarmonixModel: {layer: models, source: [src/virgil/models.py], doc: models/flared_disks.md#the-harmonix-wrapper}
-  virgil.models.FlaredDisk: {layer: models, source: [src/virgil/models.py], doc: models/flared_disks.md}
+    depends: [virgil.models.cvis_limb_darkened_disk, virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]
+  virgil.models.FlaredDiskGaussian: {layer: models, source: [src/virgil/models.py], convention: [near_side], depends: [virgil.models.FlaredDisk, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
+  virgil.models.FlaredDiskHG: {layer: models, source: [src/virgil/models.py], convention: [near_side], depends: [virgil.models.FlaredDisk, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
+  virgil.models.FlaredDiskPowerLaw: {layer: models, source: [src/virgil/models.py], convention: [near_side], depends: [virgil.models.FlaredDisk, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
+  virgil.models.HarmonixModel: {layer: models, source: [src/virgil/models.py], doc: models/flared_disks.md#the-harmonix-wrapper, depends: [virgil.models.SourceModel, virgil.models.SourceModel.render]}
+  virgil.models.FlaredDisk: {layer: models, source: [src/virgil/models.py], doc: models/flared_disks.md, depends: [virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]}
   virgil.models.cvis_uniform_disk: {layer: models, source: [src/virgil/models.py], doc: models/visibilities.md#closed-form-helpers}
   virgil.models.cvis_binary: {layer: models, source: [src/virgil/models.py], doc: models/visibilities.md#closed-form-helpers}
   virgil.models.EllipticalLimbDarkenedDisk:
     layer: models
     source: [src/virgil/models.py]
-    depends: [virgil.models.cvis_limb_darkened_disk]
+    depends: [virgil.models.cvis_limb_darkened_disk, virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at]
     doc: models/limb_darkening.md#elliptical-disks
   virgil.spectra.Spectrum: {layer: models, source: [src/virgil/spectra.py], doc: models/spectra.md#the-spectrum-interface}
   virgil.spectra.flux_at: {layer: models, source: [src/virgil/spectra.py], doc: models/spectra.md#the-spectrum-interface}
-  virgil.spectra.Scaled: {layer: models, source: [src/virgil/spectra.py], doc: models/spectra.md#the-spectrum-interface}
+  virgil.spectra.Scaled: {layer: models, source: [src/virgil/spectra.py], doc: models/spectra.md#the-spectrum-interface, depends: [virgil.spectra.Spectrum]}
   virgil.spectra.reference_flux: {layer: models, source: [src/virgil/spectra.py], doc: models/spectra.md#the-spectrum-interface}
-  virgil.spectra.PowerLaw: {layer: models, source: [src/virgil/spectra.py]}
-  virgil.spectra.BlackBody: {layer: models, source: [src/virgil/spectra.py]}
+  virgil.spectra.PowerLaw: {layer: models, source: [src/virgil/spectra.py], depends: [virgil.spectra.Spectrum]}
+  virgil.spectra.BlackBody: {layer: models, source: [src/virgil/spectra.py], depends: [virgil.spectra.Spectrum]}
   virgil.models.Component:
     layer: models
     source: [src/virgil/models.py]
-    depends: [virgil.models.SourceModel, virgil.spectra.flux_at]
+    depends: [virgil.models.SourceModel, virgil.spectra.flux_at, virgil.models.SourceModel.render]
     doc: models/cones_fields.md
   virgil.models.ArchimedeanSpiral:
     layer: models
@@ -176,7 +178,7 @@ nodes:
     # result confirms it (as FlaredDisk near_side, D24).
     properties: {blur_projection: 2, plume_geometry: 1, render_fourier: 1}
     convention: [winding_sense]
-    depends: [virgil.models.Component]
+    depends: [virgil.models.Component, virgil.models.SourceModel.render]
     doc: models/cones_fields.md
   virgil.models.smeared_model:
     layer: models
@@ -204,7 +206,7 @@ nodes:
     depends: [virgil.radio.ComplexVisData]
     properties: {conjugation: 1}  # DATA is conj(V) at u = +UVW[0] nu / c: CASA's own prediction
     doc: alma_conventions.md
-  virgil.radio.ComplexVisData.dirty_image: {layer: imaging, source: [src/virgil/radio.py], depends: [virgil.radio.ComplexVisData], doc: alma_conventions.md}
+  virgil.radio.ComplexVisData.dirty_image: {layer: imaging, source: [src/virgil/radio.py], depends: [virgil.radio.ComplexVisData.term, virgil.radio.ComplexVisData], doc: alma_conventions.md}
   virgil.radio.ComplexVisData.dirty_beam: {layer: imaging, source: [src/virgil/radio.py], depends: [virgil.radio.ComplexVisData], doc: alma_conventions.md}
   virgil.radio_clean.fit_beam: {layer: imaging, source: [src/virgil/radio_clean.py], doc: alma_conventions.md}
   virgil.radio_clean.restore: {layer: imaging, source: [src/virgil/radio_clean.py], doc: alma_conventions.md}
@@ -219,9 +221,9 @@ nodes:
   virgil.radio.ComplexVisData.term:
     layer: likelihood
     source: [src/virgil/radio.py]
-    depends: [virgil.radio.ComplexVisData.model]
+    depends: [virgil.radio.ComplexVisData.model, virgil._antenna_gains.marginal]
     doc: alma_conventions.md
-  virgil.radio.ComplexVisData.chi2_by_ddid: {layer: likelihood, source: [src/virgil/radio.py], depends: [virgil.radio.ComplexVisData.model], doc: alma_conventions.md}
+  virgil.radio.ComplexVisData.chi2_by_ddid: {layer: likelihood, source: [src/virgil/radio.py], depends: [virgil.radio.ComplexVisData.term, virgil.radio.ComplexVisData.model], doc: alma_conventions.md}
   virgil.radio.primary_beam: {layer: imaging, source: [src/virgil/radio.py], depends: [virgil.models.Image], doc: alma_conventions.md}
   virgil.radio.dartboard_folds: {layer: likelihood, source: [src/virgil/radio.py], depends: [virgil.radio.ComplexVisData], doc: alma_conventions.md}
   virgil.radio.SigmaScale: {layer: likelihood, source: [src/virgil/radio.py], depends: [virgil.radio.ComplexVisData], doc: alma_conventions.md}
@@ -245,7 +247,7 @@ nodes:
   # tests/test_radio_trust_numpy.py (tier A, numpy references) and tests/test_radio_trust_casa.py (tier B, real casatools and
   # casatasks in .venv-alma) add: from_arrays, dirty_image/dirty_beam, the joint default nuisance fit (F2), gauss_newton_diag
   # against finite differences, the antenna-gain Laplace marginal, read_ms against raw columns, fit_beam and clean against tclean.
-  virgil.fitting.gauss_newton_diag: {layer: imaging, source: [src/virgil/fitting.py], depends: [virgil.fitting.fit, virgil.imaging.MaxEntropy, virgil.radio.ComplexVisData.term], doc: alma_conventions.md}
+  virgil.fitting.gauss_newton_diag: {layer: imaging, source: [src/virgil/fitting.py], depends: [virgil.likelihood.build_model, virgil.likelihood.inflated_errors, virgil.likelihood.is_tied, virgil.likelihood.noise_for, virgil.likelihood.noise_sites, virgil.likelihood.tied_log_prior, virgil.fitting.fit, virgil.imaging.MaxEntropy, virgil.radio.ComplexVisData.term], doc: alma_conventions.md}
   virgil.newton_cg: {layer: imaging, source: [src/virgil/newton_cg.py], depends: [virgil.imaging.MaxEntropy], doc: alma_conventions.md}  # truncated Newton-CG for the entropy-regularised image fit (virgil#812); alma_optim runs on it
   virgil.radio_toeplitz.ToeplitzVisData: {layer: likelihood, source: [src/virgil/radio_toeplitz.py, src/virgil/_nufft_spread.py], depends: [virgil.radio.ComplexVisData.term], doc: alma_conventions.md}
   crosscheck.radio_trust: {layer: references, doc: alma_conventions.md}  # numpy dirty image/beam sums, Briggs weights, gain-marginal quadrature (virgil#533)
@@ -268,17 +270,17 @@ nodes:
   virgil.likelihood.whitened_residuals:
     layer: likelihood
     source: [src/virgil/likelihood.py, src/virgil/_closure.py]
-    depends: [virgil.oidata.OIData, virgil.oidata.OIData.cp_noise]
+    depends: [virgil.oidata.OIData, virgil.oidata.OIData.cp_noise, virgil.likelihood.inflated_errors]
     doc: likelihood/closure_phases.md
   virgil.likelihood.model_loglike:
     layer: likelihood
     source: [src/virgil/likelihood.py]
-    depends: [virgil.likelihood.whitened_residuals]
+    depends: [virgil.likelihood.whitened_residuals, virgil.likelihood.inflated_errors]
     doc: likelihood/linear_marginals.md
   virgil.fitting.fit:
     layer: likelihood
     source: [src/virgil/fitting.py, src/virgil/_precision.py]
-    depends: [virgil.likelihood.model_loglike, virgil.angles.is_angle_vector, virgil.angles.vector_angle, virgil.angles.vector_site]
+    depends: [virgil.likelihood.model_loglike, virgil.angles.is_angle_vector, virgil.angles.vector_angle, virgil.angles.vector_site, virgil.likelihood.build_model, virgil.likelihood.inflated_errors, virgil.likelihood.is_tied, virgil.likelihood.noise_for, virgil.likelihood.noise_sites, virgil.likelihood.tied_log_prior, virgil.models.Image]
     doc: data/long_baseline.md
   virgil.tempering.block_dof: {layer: likelihood, source: [src/virgil/tempering.py], doc: likelihood/spectra_phases.md}
   virgil.tempering.ChannelFactors:
@@ -326,24 +328,24 @@ nodes:
   virgil.inference.laplace_cov:
     layer: inference
     source: [src/virgil/inference.py]
-    depends: [virgil.likelihood.model_loglike]
+    depends: [virgil.likelihood.model_loglike, virgil.inference.hessian_matrix, virgil.inference.regularized_inverse, virgil.likelihood.loglike]
   virgil.grid_fit.likelihood_grid:
     layer: inference
     roots: 2  # mathematics and CANDID
     source: [src/virgil/grid_fit.py, src/virgil/_grid.py]
-    depends: [virgil.likelihood.model_loglike]
+    depends: [virgil.likelihood.model_loglike, virgil.likelihood.loglike]
   virgil.grid_fit.optimized_flux_grid:
     layer: inference
     source: [src/virgil/grid_fit.py, src/virgil/_grid.py]
-    depends: [virgil.likelihood.model_loglike]
+    depends: [virgil.likelihood.model_loglike, virgil.likelihood.build_model, virgil.likelihood.loglike]
   virgil.grid_fit.laplace_flux_uncertainty_grid:
     layer: inference
     source: [src/virgil/grid_fit.py, src/virgil/_grid.py, src/virgil/inference.py]
-    depends: [virgil.likelihood.model_loglike]
+    depends: [virgil.likelihood.model_loglike, virgil.grid_fit.optimized_flux_grid, virgil.inference.laplace_parameter_uncertainty]
   virgil.grid_fit.linear_flux_grid:
     layer: inference
     source: [src/virgil/grid_fit.py, src/virgil/_grid.py, src/virgil/_marginal.py]
-    depends: [virgil.likelihood.whitened_residuals, virgil.grid_fit.Gaussian, virgil.grid_fit.LogUniform]
+    depends: [virgil.likelihood.whitened_residuals, virgil.grid_fit.Gaussian, virgil.grid_fit.LogUniform, virgil.likelihood.build_model]
   virgil.grid_fit.Gaussian: {layer: inference, source: [src/virgil/grid_fit.py], doc: inference/grid_limits.md}
   virgil.grid_fit.LogUniform: {layer: inference, source: [src/virgil/grid_fit.py, src/virgil/_marginal.py], doc: inference/grid_limits.md}
   virgil.grid_fit.LinearFluxGrid:
@@ -354,7 +356,7 @@ nodes:
   virgil.grid_fit.optimized_likelihood_grid:
     layer: inference
     source: [src/virgil/grid_fit.py, src/virgil/_grid.py, src/virgil/_gauss_newton.py]
-    depends: [virgil.likelihood.model_loglike]
+    depends: [virgil.likelihood.model_loglike, virgil.likelihood.build_model, virgil.likelihood.loglike]
     doc: inference/grid_limits.md
   virgil.smc.SMCResult: {layer: inference, source: [src/virgil/smc.py], doc: inference/sampling.md}
   virgil.smc.tempered_smc:
@@ -429,7 +431,7 @@ nodes:
   virgil.fitting.gauss_newton_mass:
     layer: inference
     source: [src/virgil/fitting.py, src/virgil/_flat.py, src/virgil/_precision.py]
-    depends: [virgil.likelihood.whitened_residuals]
+    depends: [virgil.likelihood.whitened_residuals, virgil.angles.is_angle_vector, virgil.angles.vector_angle, virgil.angles.vector_site, virgil.likelihood.build_model, virgil.likelihood.inflated_errors, virgil.likelihood.is_tied, virgil.likelihood.noise_for, virgil.likelihood.noise_sites, virgil.likelihood.tied_log_prior]
     doc: inference/sampling.md
   virgil.fitting.GaussNewtonMass:
     layer: inference
@@ -444,7 +446,7 @@ nodes:
   virgil.svi.variational:
     layer: inference
     source: [src/virgil/svi.py, src/virgil/_precision.py]
-    depends: [virgil.likelihood.numpyro_model, virgil.fitting.FitResult, virgil.fitting.gauss_newton_mass]
+    depends: [virgil.likelihood.numpyro_model, virgil.fitting.FitResult, virgil.fitting.gauss_newton_mass, virgil.likelihood.is_tied, virgil.likelihood.noise_sites]
     doc: inference/sampling.md
   virgil.svi.VariationalResult:
     layer: inference
@@ -470,19 +472,19 @@ nodes:
     layer: likelihood
     source: [src/virgil/observables.py]
     depends: [virgil.oidata.OIData]
-  virgil.spectra.Nodes: {layer: models, source: [src/virgil/spectra.py]}
-  virgil.spectra.GaussianLine: {layer: models, source: [src/virgil/spectra.py]}
-  virgil.spectra.LorentzianLine: {layer: models, source: [src/virgil/spectra.py]}
-  virgil.spectra.Sum: {layer: models, source: [src/virgil/spectra.py]}
+  virgil.spectra.Nodes: {layer: models, source: [src/virgil/spectra.py], depends: [virgil.spectra.Spectrum]}
+  virgil.spectra.GaussianLine: {layer: models, source: [src/virgil/spectra.py], depends: [virgil.spectra.Spectrum]}
+  virgil.spectra.LorentzianLine: {layer: models, source: [src/virgil/spectra.py], depends: [virgil.spectra.Spectrum]}
+  virgil.spectra.Sum: {layer: models, source: [src/virgil/spectra.py], depends: [virgil.spectra.Spectrum]}
   virgil.orbits.starting_orbits:
     layer: orbits
     source: [src/virgil/orbits.py]
-    depends: [virgil.orbits.PositionData]
+    depends: [virgil.orbits.PositionData, virgil.orbits.ThieleInnesOrbit]
   # ----------------------------------------------- multi-epoch orbits (epochs)
   virgil.models.OrbitalBinary:
     layer: models
     source: [src/virgil/models.py, src/virgil/orbits.py]
-    depends: [virgil.orbits.KeplerOrbit, virgil.models.BinaryModelCartesian]
+    depends: [virgil.orbits.KeplerOrbit, virgil.models.BinaryModelCartesian, virgil.models.SourceModel, virgil.models.SourceModel.render]
     doc: orbits/epochs.md
   virgil.epochs.Epochs:
     layer: orbits
@@ -492,22 +494,22 @@ nodes:
   virgil.epochs.marginal_loglike:
     layer: likelihood
     source: [src/virgil/epochs.py]
-    depends: [virgil.likelihood.whitened_residuals]
+    depends: [virgil.likelihood.whitened_residuals, virgil.likelihood.inflated_errors]
     doc: orbits/epochs.md
   virgil.epochs.epoch_positions:
     layer: orbits
     source: [src/virgil/epochs.py]
-    depends: [virgil.epochs.Epochs, virgil.epochs.marginal_loglike, virgil.models.BinaryModelCartesian]
+    depends: [virgil.epochs.Epochs, virgil.epochs.marginal_loglike, virgil.models.BinaryModelCartesian, virgil.epochs.EpochPeaks, virgil.epochs.NightFlag, virgil.epochs.default_memory_budget, virgil.likelihood.inflated_errors]
     doc: orbits/epochs.md
   virgil.epochs.EpochPositions:
     layer: orbits
     source: [src/virgil/epochs.py]
-    depends: [virgil.epochs.epoch_positions, virgil.epochs.EpochPeaks, virgil.epochs.NightFlag]
+    depends: [virgil.epochs.epoch_positions, virgil.epochs.EpochPeaks, virgil.epochs.NightFlag, virgil.orbits.PositionData]
     doc: orbits/epochs.md
   virgil.epochs.rank_orbits:
     layer: orbits
     source: [src/virgil/epochs.py]
-    depends: [virgil.epochs.Epochs, virgil.epochs.marginal_loglike, virgil.models.OrbitalBinary]
+    depends: [virgil.epochs.Epochs, virgil.epochs.marginal_loglike, virgil.models.OrbitalBinary, virgil.epochs.RankedOrbits, virgil.likelihood.inflated_errors, virgil.orbit_search.rank_scores]
     doc: orbits/epochs.md
   virgil.epochs.RankedOrbits:
     layer: orbits
@@ -523,7 +525,7 @@ nodes:
     layer: orbits
     source: [src/virgil/epochs.py]
     depends: [virgil.epochs.epoch_positions, virgil.orbits.starting_orbits, virgil.epochs.rank_orbits,
-              virgil.epochs.chain_starts, virgil.fitting.fit]
+              virgil.epochs.chain_starts, virgil.fitting.fit, virgil.likelihood.inflated_errors, virgil.orbit_search.rank_scores]
     doc: orbits/epochs.md
   virgil.aliases.fit_orbit_aliases:
     layer: orbits
@@ -531,7 +533,7 @@ nodes:
     depends: [virgil.fitting.fit, virgil.aliases.AliasResult, virgil.aliases.alias_bands,
               virgil.aliases.period_window, virgil.aliases.period_cut, virgil.aliases.position_profile,
               virgil.arcs.night_motion, virgil.arcs.unwrap_cycles, virgil.arcs.arc_profile,
-              virgil.epochs.broad_loglike, virgil.epochs.estimate_primary_diameter, virgil.epochs.sidelobe_flags]
+              virgil.epochs.broad_loglike, virgil.epochs.estimate_primary_diameter, virgil.epochs.sidelobe_flags, virgil.epochs.default_memory_budget, virgil.likelihood.group_outlier_mixture, virgil.likelihood.group_outlier_probabilities, virgil.likelihood.inflated_errors, virgil.models.SourceModel.render, virgil.tempering.ChannelFactors, virgil.tempering.adjacent_channels, virgil.tempering.channel_chains, virgil.tempering.estimate_factors, virgil.tempering.out_of_range]
     doc: orbits/index.md#period-aliases
   virgil.epochs.OrbitStart:
     layer: orbits
@@ -553,13 +555,13 @@ nodes:
   virgil.epochs.broad_loglike:
     layer: likelihood
     source: [src/virgil/epochs.py]
-    depends: [virgil.epochs.marginal_loglike]
+    depends: [virgil.epochs.marginal_loglike, virgil.epochs.default_memory_budget, virgil.likelihood.inflated_errors, virgil.models.BinaryModelCartesian]
     doc: orbits/epochs.md
   virgil.epochs.estimate_primary_diameter:
     layer: orbits
     source: [src/virgil/epochs.py, src/virgil/_gauss_newton.py]
     depends: [virgil.epochs.Epochs, virgil.epochs.EpochPositions, virgil.epochs.PrimaryDiameter,
-              virgil.epochs.marginal_loglike, virgil.models.UniformDisk]
+              virgil.epochs.marginal_loglike, virgil.models.UniformDisk, virgil.likelihood.inflated_errors]
     doc: orbits/epochs.md
   virgil.epochs.sidelobe_flags:
     layer: orbits
@@ -592,12 +594,12 @@ nodes:
   virgil.aliases.AliasBandResult:
     layer: orbits
     source: [src/virgil/aliases.py]
-    depends: [virgil.models.OrbitalBinary, virgil.orbits.KeplerOrbit, virgil.likelihood.whitened_residuals]
+    depends: [virgil.models.OrbitalBinary, virgil.orbits.KeplerOrbit, virgil.likelihood.whitened_residuals, virgil.likelihood.inflated_errors, virgil.models.SourceModel.render]
     doc: orbits/epochs.md
   virgil.aliases.AliasResult:
     layer: orbits
     source: [src/virgil/aliases.py]
-    depends: [virgil.aliases.AliasBandResult]
+    depends: [virgil.aliases.AliasBandResult, virgil.tempering.block_dof, virgil.tempering.flat_signature, virgil.tempering.out_of_range]
     doc: orbits/epochs.md
   virgil.arcs.CycleCounts:
     layer: orbits
@@ -623,7 +625,7 @@ nodes:
     source: [src/virgil/arcs.py, src/virgil/epochs.py, src/virgil/_gauss_newton.py]
     depends: [virgil.arcs.NightMotion, virgil.epochs.Epochs, virgil.epochs.EpochPositions,
               virgil.epochs.marginal_loglike, virgil.likelihood.whitened_residuals,
-              virgil.models.BinaryModelCartesian, virgil.models.System, virgil.models.UniformDisk]
+              virgil.models.BinaryModelCartesian, virgil.models.System, virgil.models.UniformDisk, virgil.likelihood.inflated_errors]
     doc: orbits/epochs.md
   virgil.night_summaries.NightPeak:
     layer: orbits
@@ -643,7 +645,7 @@ nodes:
     layer: orbits
     source: [src/virgil/night_summaries.py, src/virgil/epochs.py, src/virgil/aliases.py, src/virgil/_gauss_newton.py]
     depends: [virgil.night_summaries.NightSummary, virgil.epochs.Epochs, virgil.epochs.EpochPositions,
-              virgil.epochs.marginal_loglike, virgil.likelihood.whitened_residuals, virgil.models.OrbitalBinary]
+              virgil.epochs.marginal_loglike, virgil.likelihood.whitened_residuals, virgil.models.OrbitalBinary, virgil.likelihood.inflated_errors, virgil.models.SourceModel.render]
     doc: orbits/epochs.md
   virgil.orbit_search.SharedFlux:
     layer: orbits
@@ -662,7 +664,7 @@ nodes:
     layer: orbits
     source: [src/virgil/orbit_search.py, src/virgil/_marginal.py]
     depends: [virgil.orbit_search.OrbitScores, virgil.orbit_search.SharedFlux, virgil.epochs.Epochs,
-              virgil.epochs.marginal_loglike, virgil.likelihood.whitened_residuals]
+              virgil.epochs.marginal_loglike, virgil.likelihood.whitened_residuals, virgil.likelihood.inflated_errors, virgil.models.SourceModel.render]
     doc: orbits/epochs.md
   virgil.orbit_cells.PeriodDomain:
     layer: orbits
@@ -726,14 +728,14 @@ nodes:
     layer: orbits
     source: [src/virgil/orbit_cells.py, src/virgil/_orbit_coordinates.py, src/virgil/mode_search.py,
              src/virgil/smc.py, src/virgil/night_summaries.py, src/virgil/orbits.py]
-    depends: [virgil.orbit_cells.search_plan, virgil.night_summaries.NightSummary, virgil.orbits.KeplerOrbit]
+    depends: [virgil.orbit_cells.search_plan, virgil.night_summaries.NightSummary, virgil.orbits.KeplerOrbit, virgil.mode_search.Mode, virgil.mode_search.distinct_modes]
     doc: orbits/epochs.md
   virgil.orbit_cells.position_leg:
     layer: orbits
     source: [src/virgil/orbit_cells.py, src/virgil/_orbit_coordinates.py, src/virgil/mode_search.py,
              src/virgil/smc.py, src/virgil/night_summaries.py, src/virgil/orbits.py]
     depends: [virgil.orbit_cells.CellFit, virgil.orbit_cells.search_plan, virgil.orbit_cells.search_cell,
-              virgil.night_summaries.NightSummary, virgil.orbits.KeplerOrbit]
+              virgil.night_summaries.NightSummary, virgil.orbits.KeplerOrbit, virgil.mode_search.DefensiveMixture, virgil.mode_search.importance_evidence, virgil.mode_search.laplace_log_evidence, virgil.mode_search.resample_move]
     doc: orbits/epochs.md
   virgil.orbit_cells.reference_jitter:
     layer: orbits
@@ -745,7 +747,7 @@ nodes:
     source: [src/virgil/orbit_cells.py, src/virgil/_orbit_coordinates.py, src/virgil/mode_search.py, src/virgil/smc.py]
     depends: [virgil.orbit_cells.CellsResult, virgil.orbit_cells.choose_anchors, virgil.orbit_cells.reference_jitter,
               virgil.orbit_cells.make_cells, virgil.orbit_cells.outlier_log_density, virgil.orbit_cells.outlier_prior,
-              virgil.orbit_cells.position_leg]
+              virgil.orbit_cells.position_leg, virgil.mode_search.DefensiveMixture, virgil.mode_search.Mode, virgil.mode_search.importance_evidence, virgil.mode_search.laplace_log_evidence, virgil.mode_search.resample_move, virgil.orbit_cells.jitter_draws, virgil.orbit_cells.jitter_quantile]
     doc: orbits/epochs.md
   virgil.pipeline.Check:
     layer: inference
@@ -762,12 +764,12 @@ nodes:
   virgil.pipeline.Result:
     layer: inference
     source: [src/virgil/pipeline/__init__.py, src/virgil/pipeline/_io.py]
-    depends: [virgil.pipeline.Check, virgil.pipeline.SkyImage, virgil.aliases.AliasResult, virgil.oidata.OIData]
+    depends: [virgil.pipeline.Check, virgil.pipeline.SkyImage, virgil.aliases.AliasResult, virgil.oidata.OIData, virgil.fitting.FitResult]
     doc: inference/pipelines.md
   virgil.pipeline.load:
     layer: inference
     source: [src/virgil/pipeline/__init__.py, src/virgil/pipeline/_io.py]
-    depends: [virgil.pipeline.Result]
+    depends: [virgil.pipeline.Result, virgil.fitting.FitResult]
     doc: inference/pipelines.md
   virgil.pipeline.BinaryPipeline:
     layer: inference
@@ -820,7 +822,7 @@ nodes:
               virgil.fitting.fit, virgil.likelihood.numpyro_model]
     doc: inference/pipelines.md
   virgil.orbits.AxialVonMises: {layer: orbits, source: [src/virgil/orbits.py]}
-  virgil.orbits.orientation_priors: {layer: orbits, source: [src/virgil/orbits.py], depends: [virgil.angles.AngleVector]}
+  virgil.orbits.orientation_priors: {layer: orbits, source: [src/virgil/orbits.py], depends: [virgil.priors.IsotropicInclination, virgil.angles.AngleVector]}
   virgil.orbits.orientation_from_varpi: {layer: orbits, source: [src/virgil/orbits.py]}
   virgil.orbits.position_angle_log_jacobian: {layer: orbits, source: [src/virgil/orbits.py]}
   virgil.orbits.position_angle_prior:
@@ -831,15 +833,15 @@ nodes:
   virgil.models.Attached:
     layer: models
     source: [src/virgil/models.py, src/virgil/orbits.py]
-    depends: [virgil.orbits.KeplerOrbit]
+    depends: [virgil.orbits.KeplerOrbit, virgil.models.SourceModel, virgil.models.SourceModel.render]
   virgil.limits.injection_limits:
     layer: inference
     source: [src/virgil/limits.py, src/virgil/_grid.py]
-    depends: [virgil.likelihood.model_loglike, virgil.limits.nsigma]
+    depends: [virgil.likelihood.model_loglike, virgil.limits.nsigma, virgil.likelihood.build_model, virgil.likelihood.inflated_errors]
   virgil.detection.detection_statistics:
     layer: inference
     source: [src/virgil/detection.py, src/virgil/grid_fit.py, src/virgil/_grid.py]
-    depends: [virgil.likelihood.model_loglike]
+    depends: [virgil.likelihood.model_loglike, virgil.inference.laplace_parameter_uncertainty, virgil.likelihood.build_model, virgil.likelihood.loglike]
     doc: inference/detection.md
   virgil.detection.local_nsigma: {layer: inference, source: [src/virgil/detection.py], depends: [virgil.limits.nsigma]}
   virgil.detection.gaussian_null:
@@ -851,12 +853,12 @@ nodes:
     layer: inference
     source: [src/virgil/detection.py]
     depends: [virgil.detection.detection_statistics, virgil.detection.gaussian_null, virgil.detection.bootstrap_null,
-              virgil.detection.DetectionMC]
+              virgil.detection.DetectionMC, virgil.inference.laplace_parameter_uncertainty, virgil.likelihood.build_model, virgil.likelihood.loglike]
     properties: {statistics_only_path: 1}  # uncertainty=False, the path BinaryPipeline's null searches use
     doc: inference/grid_limits.md#false-alarm-and-contrast-calibration-campaign
   virgil.detection.DetectionMC: {layer: inference, source: [src/virgil/detection.py]}
   virgil.limits.flux_to_contrast: {layer: inference, source: [src/virgil/limits.py]}
-  virgil.limits.flux_to_delta_mag: {layer: inference, source: [src/virgil/limits.py]}
+  virgil.limits.flux_to_delta_mag: {layer: inference, source: [src/virgil/limits.py], depends: [virgil.limits.flux_to_contrast]}
   virgil.limits.delta_mag_to_flux: {layer: inference, source: [src/virgil/limits.py], doc: inference/grid_limits.md#limit-helpers}
   virgil.limits.contrast_to_flux: {layer: inference, source: [src/virgil/limits.py], doc: inference/grid_limits.md#limit-helpers}
   virgil.limits.chi2ppf: {layer: inference, source: [src/virgil/limits.py], doc: inference/grid_limits.md#limit-helpers}
@@ -865,7 +867,7 @@ nodes:
   virgil.models.MultipoleDisk:
     layer: models
     source: [src/virgil/models.py, src/virgil/harmonics.py]
-    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.models.RadialGPFunction]
+    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.models.RadialGPFunction, virgil.models.MultipoleKernel, virgil.models.SourceModel.render, virgil.models.Cone, virgil.models.ExpTail, virgil.models.Gap, virgil.models.GaussianRing, virgil.models.Harmonics, virgil.models.PowerLawHeight, virgil.models.RadialGP, virgil.models.RadialLinear, virgil.models.RadialPower, virgil.models.RadialPowerLaw, virgil.models.RadialSum, virgil.models.ThinRing, virgil.models.VonMises]
     doc: models/polar_disk.md
   virgil.models.ThinRing: {layer: models, source: [src/virgil/models.py], doc: models/polar_disk.md}
   virgil.models.GaussianRing: {layer: models, source: [src/virgil/models.py], doc: models/polar_disk.md}
@@ -881,20 +883,21 @@ nodes:
     source: [src/virgil/models.py, src/virgil/harmonics.py]
     doc: models/polar_disk.md
     roots: 2
-  virgil.models.VonMises: {layer: models, source: [src/virgil/models.py, src/virgil/harmonics.py], doc: models/polar_disk.md}
+    depends: [virgil.harmonics.image_from_linear, virgil.harmonics.image_harmonics_from_h, virgil.harmonics.linear_from_image, virgil.harmonics.reflection_coefficients, virgil.harmonics.step_up]
+  virgil.models.VonMises: {layer: models, source: [src/virgil/models.py, src/virgil/harmonics.py], doc: models/polar_disk.md, depends: [virgil.harmonics.auto_von_mises_degree, virgil.harmonics.from_image_harmonics, virgil.harmonics.image_from_linear, virgil.harmonics.linear_from_image, virgil.harmonics.von_mises_image_harmonics]}
   virgil.models.Cone: {layer: models, source: [src/virgil/models.py], doc: models/polar_disk.md}
   virgil.models.PowerLawHeight: {layer: models, source: [src/virgil/models.py], doc: models/polar_disk.md}
   virgil.models.ExpTail: {layer: models, source: [src/virgil/models.py], doc: models/polar_disk.md}  # accuracy beyond the 150-node cap: F19
   virgil.harmonics.to_image_harmonics: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
-  virgil.harmonics.from_image_harmonics: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
-  virgil.harmonics.from_legacy: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
-  virgil.harmonics.to_legacy: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.from_image_harmonics: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md, depends: [virgil.harmonics.latents_from_reflection, virgil.harmonics.spectral_factor, virgil.harmonics.step_down, virgil.models.Harmonics]}
+  virgil.harmonics.from_legacy: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md, depends: [virgil.harmonics.cone_coefficients, virgil.harmonics.rim_coefficients, virgil.models.Harmonics]}
+  virgil.harmonics.to_legacy: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md, depends: [virgil.harmonics.to_image_harmonics]}
   virgil.harmonics.rim_coefficients: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
   virgil.harmonics.cone_coefficients: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
   virgil.models.TruncatedCone:  # tilt's sign: not observable (optically thin)
     layer: models
     source: [src/virgil/models.py, src/virgil/harmonics.py]
-    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.models.Cone, virgil.models.ExpTail, virgil.harmonics.cone_coefficients]
+    depends: [virgil.models.Component, virgil.models.multipole_disk_cvis, virgil.models.Cone, virgil.models.ExpTail, virgil.harmonics.cone_coefficients, virgil.models.SourceModel.render]
   virgil.models.SourceModel: {layer: models, source: [src/virgil/models.py]}
   virgil.fields.field_spectrum: {layer: priors, source: [src/virgil/fields.py]}
   virgil.fields.GaussianField:
@@ -956,12 +959,12 @@ nodes:
   virgil.gains.gain_modes:  # analytic marginalisation of calibration gains
     layer: likelihood
     source: [src/virgil/gains.py, src/virgil/likelihood.py]
-    depends: [virgil.oidata.OIData, virgil._linear]
+    depends: [virgil.oidata.OIData, virgil._linear, virgil.gains.GainModes]
     doc: likelihood/linear_marginals.md
   virgil.gains.closure_offsets:  # analytic marginalisation of closure-phase offsets
     layer: likelihood
     source: [src/virgil/gains.py, src/virgil/likelihood.py]
-    depends: [virgil.oidata.OIData, virgil.oidata.OIData.cp_noise, virgil._linear]
+    depends: [virgil.oidata.OIData, virgil.oidata.OIData.cp_noise, virgil._linear, virgil.gains.ClosureOffsets, virgil.gains.offsets_noise]
     doc: likelihood/linear_marginals.md
   virgil.gains.GainModes: {layer: likelihood, source: [src/virgil/gains.py], doc: likelihood/linear_marginals.md#the-mode-objects}
   virgil.gains.ClosureOffsets: {layer: likelihood, source: [src/virgil/gains.py], doc: likelihood/linear_marginals.md#the-mode-objects}
@@ -973,7 +976,7 @@ nodes:
     layer: inference
     roots: 2  # mathematics and CANDID
     source: [src/virgil/limits.py, src/virgil/_grid.py]
-    depends: [virgil.likelihood.model_loglike, virgil.limits.nsigma]
+    depends: [virgil.likelihood.model_loglike, virgil.limits.nsigma, virgil.likelihood.build_model]
   virgil.limits.ruffio_upperlimit:
     layer: inference
     source: [src/virgil/limits.py]
@@ -981,7 +984,7 @@ nodes:
   virgil.likelihood.numpyro_model:
     layer: inference
     source: [src/virgil/likelihood.py, src/virgil/_flat.py]
-    depends: [virgil.likelihood.model_loglike, virgil.angles.is_angle_vector, virgil.angles.vector_angle, virgil.angles.vector_site]
+    depends: [virgil.likelihood.model_loglike, virgil.angles.is_angle_vector, virgil.angles.vector_angle, virgil.angles.vector_site, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for, virgil.likelihood.noise_sites, virgil.likelihood.tied_log_prior]
   virgil.inference.hessian_matrix: {layer: inference, source: [src/virgil/inference.py], doc: inference/helpers.md}
   virgil.inference.regularized_inverse: {layer: inference, source: [src/virgil/inference.py], doc: inference/helpers.md}
   virgil.inference.laplace_covariance:
@@ -989,7 +992,7 @@ nodes:
     source: [src/virgil/inference.py]
     depends: [virgil.inference.hessian_matrix, virgil.inference.regularized_inverse]
     doc: inference/helpers.md
-  virgil.inference.gaussian_fisher: {layer: inference, source: [src/virgil/inference.py], doc: inference/helpers.md}
+  virgil.inference.gaussian_fisher: {layer: inference, source: [src/virgil/inference.py], doc: inference/helpers.md, depends: [virgil.inference.expected_fisher]}
   virgil.inference.fisher_projection: {layer: inference, source: [src/virgil/inference.py], doc: inference/helpers.md}
   virgil.inference.expected_fisher: {layer: inference, source: [src/virgil/inference.py], depends: [], doc: inference/helpers.md}
   virgil.inference.objective_laplace_covariance:
@@ -1000,7 +1003,7 @@ nodes:
   virgil.inference.observed_information:
     layer: inference
     source: [src/virgil/inference.py]
-    depends: [virgil.likelihood.model_loglike, virgil.likelihood.build_model]
+    depends: [virgil.likelihood.model_loglike, virgil.likelihood.build_model, virgil.inference.hessian_matrix, virgil.likelihood.loglike]
     doc: inference/helpers.md
   virgil.inference.laplace_parameter_uncertainty:
     layer: inference
@@ -1019,7 +1022,7 @@ nodes:
     source: [src/virgil/likelihood.py]
     depends: [virgil.likelihood.model_loglike]
     doc: inference/helpers.md
-  virgil.likelihood.noise_sites: {layer: likelihood, source: [src/virgil/likelihood.py], doc: inference/helpers.md}
+  virgil.likelihood.noise_sites: {layer: likelihood, source: [src/virgil/likelihood.py], doc: inference/helpers.md, depends: [virgil.likelihood.is_tied]}
   virgil.likelihood.noise_for:
     layer: likelihood
     source: [src/virgil/likelihood.py]
@@ -1051,7 +1054,7 @@ nodes:
   virgil.fitting.kkt_report:
     layer: inference
     source: [src/virgil/fitting.py]
-    depends: [virgil.fitting.fit, virgil.likelihood.model_loglike, virgil.models.Image, virgil.models.LinearImage, virgil.imaging.MaxEntropy]
+    depends: [virgil.fitting.fit, virgil.likelihood.model_loglike, virgil.models.Image, virgil.models.LinearImage, virgil.imaging.MaxEntropy, virgil.likelihood.build_model, virgil.likelihood.inflated_errors, virgil.likelihood.is_tied, virgil.likelihood.noise_for, virgil.likelihood.noise_sites, virgil.likelihood.tied_log_prior]
     doc: imaging/machinery.md#kkt-optimality-certificates
   virgil.scenes.ring: {layer: imaging, source: [src/virgil/scenes.py], doc: imaging/machinery.md#synthetic-scenes-and-field-sizing}
   virgil.scenes.spiral:
@@ -1061,7 +1064,7 @@ nodes:
     doc: imaging/machinery.md#synthetic-scenes-and-field-sizing
   virgil.scenes.gaussian_blob: {layer: imaging, source: [src/virgil/scenes.py], doc: imaging/machinery.md#synthetic-scenes-and-field-sizing}
   virgil.imaging.dirty_image: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.oidata.OIData]}
-  virgil.imaging.beam: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.oidata.OIData]}
+  virgil.imaging.beam: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.imaging.Beam, virgil.oidata.OIData]}
   virgil.imaging.Beam: {layer: imaging, source: [src/virgil/imaging.py], doc: imaging/machinery.md#synthetic-scenes-and-field-sizing}
   virgil.imaging.nyquist_pixel_scale: {layer: imaging, source: [src/virgil/imaging.py]}
   virgil.imaging.field_of_view: {layer: imaging, source: [src/virgil/imaging.py]}
@@ -1080,12 +1083,12 @@ nodes:
   virgil.imaging.envelope_fwhm:
     layer: imaging
     source: [src/virgil/imaging.py]
-    depends: [virgil.fitting.fit, virgil.imaging.second_moment_fwhm]
+    depends: [virgil.fitting.fit, virgil.imaging.second_moment_fwhm, virgil.imaging.beam, virgil.imaging.field_of_view]
     doc: imaging/machinery.md#synthetic-scenes-and-field-sizing
   virgil.imaging.starting_image:
     layer: imaging
     source: [src/virgil/imaging.py]
-    depends: [virgil.fitting.fit, virgil.imaging.envelope_fwhm, virgil.imaging.image_field, virgil.imaging.dirty_image, virgil.models.Image]
+    depends: [virgil.fitting.fit, virgil.imaging.envelope_fwhm, virgil.imaging.image_field, virgil.imaging.dirty_image, virgil.models.Image, virgil.imaging.beam, virgil.models.Image.from_model, virgil.models.circular_support]
     doc: imaging/machinery.md#synthetic-scenes-and-field-sizing
   virgil.imaging.image_priors:
     layer: imaging
@@ -1101,7 +1104,7 @@ nodes:
   virgil.metrics.ncc: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics}
   virgil.metrics.l1_score: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics}
   virgil.metrics.lawson_sigma_over_peak: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics}
-  virgil.metrics.rms_convolved: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics}
+  virgil.metrics.rms_convolved: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics, depends: [virgil.imaging.convolve_beam]}
   virgil.metrics.resample: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics}
   virgil.metrics.align:
     layer: imaging
@@ -1120,7 +1123,7 @@ nodes:
   virgil.ensemble.draw_groups:
     layer: imaging
     source: [src/virgil/ensemble.py, src/virgil/imaging.py]
-    depends: [virgil.ensemble.EnsembleSpec, virgil.imaging.image_field, virgil.imaging.nyquist_pixel_scale, virgil.imaging.field_of_view, virgil.fitting.fit]
+    depends: [virgil.ensemble.EnsembleSpec, virgil.imaging.image_field, virgil.imaging.nyquist_pixel_scale, virgil.imaging.field_of_view, virgil.fitting.fit, virgil.ensemble.Draw, virgil.imaging.envelope_fwhm]
     doc: imaging/metrics_ensembles.md#ensembles
   virgil.ensemble.Group:
     layer: imaging
@@ -1157,7 +1160,7 @@ nodes:
     source: [src/virgil/ensemble.py]
     depends: [virgil.fitting.fit, virgil.imaging.log_evidence, virgil.imaging.image_priors,
               virgil.imaging.Centroid, virgil.fields.GaussianField, virgil.ensemble.EvidenceGrid,
-              virgil.ensemble.reference_starts]
+              virgil.ensemble.reference_starts, virgil.ensemble.EnsembleSpec, virgil.imaging.beam, virgil.metrics.resample, virgil.models.EllipticalGaussian]
     doc: imaging/metrics_ensembles.md#ensembles
   virgil.ensemble.gp_members:
     layer: imaging
@@ -1168,13 +1171,13 @@ nodes:
     layer: imaging
     source: [src/virgil/ensemble.py]
     depends: [virgil.imaging.l_curve, virgil.ensemble.gp_members, virgil.ensemble.reference_starts,
-              virgil.imaging.image_priors, virgil.imaging.Centroid, virgil.ensemble.Group]
+              virgil.imaging.image_priors, virgil.imaging.Centroid, virgil.ensemble.Group, virgil.metrics.resample]
     doc: imaging/metrics_ensembles.md#ensembles
   virgil.ensemble.combine:
     layer: imaging
     source: [src/virgil/ensemble.py]
     depends: [virgil.likelihood.whitened_residuals, virgil.ensemble.Ensemble, virgil.ensemble.Member,
-              virgil.ensemble.Group, virgil.ensemble.EnsembleSpec, virgil.imaging.beam, virgil.metrics.align]
+              virgil.ensemble.Group, virgil.ensemble.EnsembleSpec, virgil.imaging.beam, virgil.metrics.align, virgil.metrics.resample]
     doc: imaging/metrics_ensembles.md#ensembles
   virgil.ensemble.ensemble:
     layer: imaging
@@ -1183,7 +1186,7 @@ nodes:
               virgil.ensemble.reference_starts, virgil.ensemble.EnsembleSpec]
     doc: imaging/metrics_ensembles.md#ensembles
   # regularised imaging: natural roots are eht-imaging and MPoL
-  virgil.imaging.clean: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.likelihood.whitened_residuals, virgil.fitting.fit], doc: imaging/machinery.md#clean}
+  virgil.imaging.clean: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.imaging.image_priors, virgil.models.Image, virgil.models.SourceModel.render, virgil.spectra.flux_at, virgil.likelihood.whitened_residuals, virgil.fitting.fit], doc: imaging/machinery.md#clean}
   virgil.imaging.CleanResult:
     layer: imaging
     source: [src/virgil/imaging.py]
@@ -1214,7 +1217,7 @@ nodes:
   virgil.imaging.log_evidence:
     layer: inference
     source: [src/virgil/imaging.py]
-    depends: [virgil.likelihood.whitened_residuals, virgil.fields.GaussianField]
+    depends: [virgil.likelihood.whitened_residuals, virgil.fields.GaussianField, virgil.angles.is_angle_vector, virgil.likelihood.inflated_errors]
     doc: imaging/machinery.md#laplace-gp-evidence-and-imaging-diagnostics
   virgil.imaging.laplace_samples:
     layer: inference
@@ -1224,7 +1227,7 @@ nodes:
   virgil.imaging.error_scale:
     layer: inference
     source: [src/virgil/imaging.py]
-    depends: [virgil.likelihood.whitened_residuals]
+    depends: [virgil.likelihood.whitened_residuals, virgil.imaging.unscalable_nuisances]
     doc: imaging/machinery.md#laplace-gp-evidence-and-imaging-diagnostics
   virgil.imaging.chi2_by_observable:
     layer: imaging
@@ -1239,7 +1242,7 @@ nodes:
   virgil.imaging.residual_image:
     layer: imaging
     source: [src/virgil/imaging.py]
-    depends: [virgil.likelihood.whitened_residuals, virgil.imaging.dirty_image, virgil.models.Image, virgil.models.LinearImage]
+    depends: [virgil.likelihood.whitened_residuals, virgil.imaging.dirty_image, virgil.models.Image, virgil.models.LinearImage, virgil.models.SourceModel.render]
     doc: imaging/machinery.md#clean
   virgil.imaging.diagnose:
     layer: imaging
@@ -1261,6 +1264,7 @@ nodes:
     source: [src/virgil/orbits.py]
     roots: 2  # conventions (omega, Omega, sense of rotation, dz): orbitize! and mathematics
     properties: {sky_position: 2}
+    depends: [virgil.orbits.orientation_from_varpi]
   virgil.orbits.ThieleInnesOrbit:
     layer: orbits
     source: [src/virgil/orbits.py]
@@ -1318,8 +1322,8 @@ nodes:
   crosscheck.image_metrics: {layer: references}
   crosscheck.ring_extraction: {layer: references, doc: m87_conventions.md}  # Lai et al. 2026 eqs 4-9 (EHT Paper IV REX); design/m87_replication.md
   external_bridge.m87_worker: {layer: references, doc: m87_conventions.md}  # Lai et al.'s own RingFit (GenDIReCT archive), in .venv-basis
-  virgil_bridge.m87: {layer: references, doc: m87_conventions.md}  # virgil.metrics.ring_features on the published images; provenance of the installed virgil
-  virgil_bridge.m87_fit: {layer: references, depends: [crosscheck.ring_extraction, virgil_bridge.alma, virgil_bridge.m87], doc: m87_conventions.md}  # M87* stages 3-5: JAX closure invariants (N^2-3N+1 per scan), xsringauss-equivalent System, full-covariance CI likelihood, native models, RML/CLEAN runners
+  virgil_bridge.m87: {layer: references, doc: m87_conventions.md, depends: [virgil.metrics.ring_features]}  # virgil.metrics.ring_features on the published images; provenance of the installed virgil
+  virgil_bridge.m87_fit: {layer: references, depends: [virgil.fitting.fit, virgil.imaging.MaxEntropy, virgil.imaging.TV, virgil.models.Blurred, virgil.models.Crescent, virgil.models.EllipticalGaussian, virgil.models.GaussianDisk, virgil.models.GaussianRing, virgil.models.Harmonics, virgil.models.Image, virgil.models.MultipoleDisk, virgil.models.Rotated, virgil.models.System, virgil.radio.CalibrationNuisance, virgil.radio.ComplexVisData, virgil.radio.ComplexVisData.read_ms, virgil.radio_clean.clean, virgil.smc.tempered_smc, crosscheck.ring_extraction, virgil_bridge.alma, virgil_bridge.m87], doc: m87_conventions.md}  # M87* stages 3-5: JAX closure invariants (N^2-3N+1 per scan), xsringauss-equivalent System, full-covariance CI likelihood, native models, RML/CLEAN runners
   external_bridge.basis_worker: {layer: references, doc: m87_conventions.md}  # Lai et al.'s BASIS (xsringauss + gauss + gauss, closure-invariant likelihood, bilby) in .venv-basis
   external_bridge.basis_bridge: {layer: references, depends: [external_bridge.basis_worker], doc: m87_conventions.md}
   external_bridge.m87_casa_worker: {layer: references, doc: m87_conventions.md}  # casatools importuvfits of the EHT UVFITS, in .venv-alma
@@ -1332,18 +1336,18 @@ nodes:
   external_bridge.npz_compare: {layer: references, doc: alma_conventions.md}  # channel-rank matched visibility comparison between visread NPZ and virgil read_ms
   external_bridge.cv_folds: {layer: references, depends: [external_bridge.npz_compare], doc: alma_conventions.md}  # asdf points matched to virgil's dartboard fold file (numpy only); tallies and the profiled score of both codes (tests/test_alma_mpol_cv.py, conventions Part 6)
   external_bridge.cv_compare: {layer: references, depends: [external_bridge.cv_folds], doc: alma_conventions.md}  # MPoL's held-out scores beside virgil's, per fold and annulus (numpy only; `alma_imlup_maxent.py cv-compare`)
-  virgil_bridge: {layer: references, depends: [crosscheck.limb, crosscheck.sky], doc: method/index.md}  # scene definitions pairing crosscheck.{sky,limb} truth with virgil models and MAP/Laplace fitting helpers
-  virgil_bridge.mpol: {layer: references, doc: alma_conventions.md}  # virgil.radio in MPoL's parametrisation (the map)
-  virgil_bridge.alma: {layer: references, depends: [crosscheck.alma, crosscheck.alma_maxent], doc: alma_conventions.md}  # IM Lup P3: R objective (MPoL's entropy term), folds, scoring
+  virgil_bridge: {layer: references, depends: [virgil.fitting.fit, virgil.inference.laplace_cov, virgil.models.BinaryModelCartesian, virgil.models.EllipticalGaussian, virgil.models.ModulatedGaussianRim, virgil.models.PointSource, virgil.models.QuadraticLimbDarkenedDisk, virgil.models.System, virgil.models.UniformDisk, virgil.oidata.OIData, crosscheck.limb, crosscheck.sky], doc: method/index.md}  # scene definitions pairing crosscheck.{sky,limb} truth with virgil models and MAP/Laplace fitting helpers
+  virgil_bridge.mpol: {layer: references, doc: alma_conventions.md, depends: [virgil.models.Image]}  # virgil.radio in MPoL's parametrisation (the map)
+  virgil_bridge.alma: {layer: references, depends: [virgil.fitting.fit, virgil.imaging.MaxEntropy, virgil.imaging.TSV, virgil.models.Image, virgil.models.PointSource, virgil.models.System, virgil.radio.CalibrationNuisance, virgil.radio.ComplexVisData, virgil.radio.dartboard_folds, virgil.radio.primary_beam, crosscheck.alma, crosscheck.alma_maxent], doc: alma_conventions.md}  # IM Lup P3: R objective (MPoL's entropy term), folds, scoring
   virgil_bridge.alma_start: {layer: references, depends: [crosscheck.alma_maxent, crosscheck.preregistration, virgil_bridge.alma], doc: alma_conventions.md}  # IM Lup MaxEnt cold starts: our CLEAN model regridded to the fit grid, the image-fixed stage's gain check
-  virgil_bridge.alma_gp: {layer: references, depends: [crosscheck.alma_maxent, virgil_bridge.alma, virgil_bridge.alma_start], doc: alma_conventions.md}  # IM Lup GP image: Image(MultipoleField) with config R's nuisances through the Toeplitz chi^2; stage 1 holds the nuisances (`alma_imlup_gp.py`)
-  virgil_bridge.alma_gp_fit: {layer: references, depends: [virgil_bridge.alma, virgil_bridge.alma_gp], doc: alma_conventions.md}  # DSHARP GP multipole: GPObjective (held nuisances, blocked dense Gauss-Newton and exact Hessian), certificate, dense Laplace evidence, posterior draws and bands
+  virgil_bridge.alma_gp: {layer: references, depends: [virgil.fields.MultipoleField, virgil.fields.multipole_field_priors, virgil.models.Image, virgil.radio.CalibrationNuisance, crosscheck.alma_maxent, virgil_bridge.alma, virgil_bridge.alma_start], doc: alma_conventions.md}  # IM Lup GP image: Image(MultipoleField) with config R's nuisances through the Toeplitz chi^2; stage 1 holds the nuisances (`alma_imlup_gp.py`)
+  virgil_bridge.alma_gp_fit: {layer: references, depends: [virgil.models.Image, virgil.models.LinearImage, virgil.radio.CalibrationNuisance, virgil_bridge.alma, virgil_bridge.alma_gp], doc: alma_conventions.md}  # DSHARP GP multipole: GPObjective (held nuisances, blocked dense Gauss-Newton and exact Hessian), certificate, dense Laplace evidence, posterior draws and bands
   virgil_bridge.alma_synth: {layer: references, depends: [crosscheck.alma_maxent, virgil_bridge.alma, virgil_bridge.alma_start], doc: alma_conventions.md}  # IM Lup synthetic truth: smooth disk, real uv and weights, dots/NRMSE scoring (`alma_imlup_synth.py`); DSHARP GP injection truths and polar-frame scores (plan section 5)
   virgil_bridge.alma_replica: {layer: references, depends: [virgil_bridge.alma, virgil_bridge.alma_gp, virgil_bridge.alma_start], doc: alma_conventions.md}  # MPoL replica: softplus pixels, in-model blur, AdamW, MPoL step counts; replica-vs-MPoL bands (`alma_imlup_maxent.py fit --workflow mpol-replica`)
-  virgil_bridge.alma_lambda: {layer: references, depends: [virgil_bridge.alma_start, virgil_bridge.alma_synth], doc: alma_conventions.md}  # the registered IM Lup lambda rule: scatter s^2 (sigma, D4), MEM on sqrt pixels over the D1 grid, dof-corrected discrepancy root, staged nuisances (`alma_imlup_maxent.py lambda-rule`)
+  virgil_bridge.alma_lambda: {layer: references, depends: [virgil.fitting.fit, virgil.fitting.kkt_report, virgil.imaging.LCurve, virgil.imaging.MaxEntropy, virgil.models.LinearImage, virgil.radio.CalibrationNuisance, virgil.radio.fit_staged_nuisances, virgil_bridge.alma_start, virgil_bridge.alma_synth], doc: alma_conventions.md}  # the registered IM Lup lambda rule: scatter s^2 (sigma, D4), MEM on sqrt pixels over the D1 grid, dof-corrected discrepancy root, staged nuisances (`alma_imlup_maxent.py lambda-rule`)
   virgil_bridge.alma_lambda_report: {layer: references, depends: [crosscheck.alma_maxent, virgil_bridge.alma_lambda, virgil_bridge.alma_start], doc: alma_conventions.md}  # IM Lup lambda-rule report: Gaussian beam FFT blur, sky moments/PA, WCS regrid, pre-registered check evaluation (`alma_imlup_maxent.py lambda-report`)
-  virgil_bridge.alma_optim: {layer: references, doc: alma_conventions.md}  # S2 optimiser candidates on one flux-coordinate max-entropy objective, each with its own stop disabled (`alma_optim_s2.py`)
-  virgil_bridge.alma_certify: {layer: references, depends: [virgil_bridge.alma, virgil_bridge.alma_lambda, virgil_bridge.alma_optim], doc: alma_conventions.md}  # the external convergence evaluator (kkt_w, class residuals, Newton decrement) and the virgil adapter for S2
+  virgil_bridge.alma_optim: {layer: references, doc: alma_conventions.md, depends: [virgil.newton_cg]}  # S2 optimiser candidates on one flux-coordinate max-entropy objective, each with its own stop disabled (`alma_optim_s2.py`)
+  virgil_bridge.alma_certify: {layer: references, depends: [virgil.fitting.FitResult, virgil.fitting.kkt_report, virgil.models.LinearImage, virgil.radio.CalibrationNuisance, virgil_bridge.alma, virgil_bridge.alma_lambda, virgil_bridge.alma_optim], doc: alma_conventions.md}  # the external convergence evaluator (kkt_w, class residuals, Newton decrement) and the virgil adapter for S2
   crosscheck.alma_clean: {layer: references, doc: alma_conventions.md}  # numpy multi-scale minor cycles, beam fit, restore, uv taper for the IM Lup CLEAN
   crosscheck.alma_maxent: {layer: references, doc: alma_conventions.md}  # numpy taper, S_M, WCS and FITS for the MaxEnt comparison
   crosscheck.dsharp: {layer: references, doc: imaging/dsharp.md, depends: [crosscheck.alma_maxent]}  # DSHARP / HL Tau campaign: targets, checksummed public-data fetch, ALMA-image comparison (beam convolution, regrid, difference stats)
@@ -1372,6 +1376,42 @@ nodes:
   visr: {layer: references, doc: models/polar_disk.md}  # vis-r (its ggap profile: P10)
   frap: {layer: references, doc: models/polar_disk.md}
   oimodeler: {layer: references, doc: models/polar_disk.md}  # the external package itself (problem P9)
+
+  # ---------------------------------------------------------------- V10: public callables that had no node (rule N12)
+  # Added from `scripts/graph_completeness.py`; each arrives unchecked, with its edges from the same report.
+  virgil.epochs.default_memory_budget: {layer: orbits, source: [src/virgil/epochs.py], doc: orbits/epochs.md}
+  virgil.gains.offsets_noise: {layer: likelihood, source: [src/virgil/gains.py], doc: likelihood/linear_marginals.md#the-mode-objects}
+  virgil.harmonics.reflection_coefficients: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.step_up: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.image_harmonics_from_h: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.linear_from_image: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.image_from_linear: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.von_mises_image_harmonics: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.auto_von_mises_degree: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.step_down: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.latents_from_reflection: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.harmonics.spectral_factor: {layer: models, source: [src/virgil/harmonics.py], doc: models/polar_disk.md}
+  virgil.imaging.unscalable_nuisances: {layer: imaging, source: [src/virgil/imaging.py], doc: imaging/machinery.md#regularisers}
+  virgil.models.Crescent: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Component, virgil.models.SourceModel.render, virgil.spectra.flux_at], doc: models/visibilities.md}
+  virgil.models.Blurred: {layer: models, source: [src/virgil/models.py], depends: [virgil.models.Image, virgil.models.LinearImage, virgil.models.SourceModel, virgil.models.SourceModel.render], doc: models/visibilities.md}
+  virgil.noise_spec.validate_noise_spec: {layer: data, source: [src/virgil/noise_spec.py], doc: data/long_baseline.md}
+  virgil.noise_spec.load_noise_spec: {layer: data, source: [src/virgil/noise_spec.py], depends: [virgil.noise_spec.validate_noise_spec], doc: data/long_baseline.md}
+  virgil.noise_spec.instrument_match: {layer: data, source: [src/virgil/noise_spec.py], doc: data/long_baseline.md}
+  virgil.noise_spec.apply_noise_spec: {layer: data, source: [src/virgil/noise_spec.py], depends: [virgil.noise_spec.instrument_match, virgil.noise_spec.validate_noise_spec], doc: data/long_baseline.md}
+  virgil.orbit_cells.fit_chi2: {layer: orbits, source: [src/virgil/orbit_cells.py], depends: [virgil.mode_search.laplace_log_evidence], doc: orbits/epochs.md}
+  virgil.orbit_cells.jitter_draws: {layer: orbits, source: [src/virgil/orbit_cells.py], doc: orbits/epochs.md}
+  virgil.orbit_cells.jitter_quantile: {layer: orbits, source: [src/virgil/orbit_cells.py], doc: orbits/epochs.md}
+  virgil.orbit_cells.truth_chart: {layer: orbits, source: [src/virgil/orbit_cells.py], doc: orbits/epochs.md}
+  virgil.orbit_cells.truth_distance2: {layer: orbits, source: [src/virgil/orbit_cells.py], doc: orbits/epochs.md}
+  virgil.orbit_cells.oracle_evidence: {layer: orbits, source: [src/virgil/orbit_cells.py], depends: [virgil.mode_search.DefensiveMixture, virgil.mode_search.Mode, virgil.mode_search.importance_evidence, virgil.mode_search.laplace_log_evidence], doc: orbits/epochs.md}
+  virgil.orbit_cells.block_variance: {layer: orbits, source: [src/virgil/orbit_cells.py], depends: [virgil.mode_search.DefensiveMixture], doc: orbits/epochs.md}
+  virgil.orbit_cells.persist_arrays: {layer: orbits, source: [src/virgil/orbit_cells.py], doc: orbits/epochs.md}
+  virgil.orbits.GaiaEpochAstrometry: {layer: orbits, source: [src/virgil/orbits.py], doc: orbits/kepler.md}
+  virgil.pipeline.disk.DiskModel: {layer: inference, source: [src/virgil/pipeline/disk.py], doc: inference/pipelines.md}
+  virgil.pipeline.disk.models: {layer: inference, source: [src/virgil/pipeline/disk.py], depends: [virgil.angles.AngleVector, virgil.angles.is_angle_vector, virgil.fitting.fit, virgil.grid_fit.likelihood_grid, virgil.imaging.convolve_beam, virgil.imaging.error_scale, virgil.imaging.log_evidence, virgil.imaging.nyquist_pixel_scale, virgil.inference.observed_information, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.loglike, virgil.likelihood.model_loglike, virgil.likelihood.whitened_residuals, virgil.models.GaussianRing, virgil.models.Harmonics, virgil.models.Image, virgil.models.MultipoleDisk, virgil.models.MultipoleKernel, virgil.models.PointSource, virgil.models.RadialGP, virgil.models.RadialGPFunction, virgil.models.System, virgil.models.UniformDisk, virgil.models.gp_priors, virgil.pipeline.disk.DiskModel, virgil.priors.IsotropicInclination, virgil.spectra.BlackBody, virgil.spectra.PowerLaw], doc: inference/pipelines.md}
+  virgil.pipeline.star.StarModel: {layer: inference, source: [src/virgil/pipeline/star.py], doc: inference/pipelines.md}
+  virgil.pipeline.star.models: {layer: inference, source: [src/virgil/pipeline/star.py], depends: [virgil.models.QuadraticLimbDarkenedDisk, virgil.models.UniformDisk, virgil.pipeline.star.StarModel], doc: inference/pipelines.md}
+  virgil.pipeline.star.LobeFit: {layer: inference, source: [src/virgil/pipeline/star.py], doc: inference/pipelines.md}
 
 pipelines:
   synthetic-vlti-fit:
