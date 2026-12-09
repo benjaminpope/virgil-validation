@@ -65,11 +65,14 @@ def test_cited_nodes_carry_a_source_line():
     """A cited node's reference (``reference`` in the table, a function in ``crosscheck``) has a `Source:`
     line in its docstring; no outside source, no citation."""
 
+    from crosscheck import limb
+
     for node, row in TABLE["nodes"].items():
         if row["disposition"] != "cited":
             continue
         mod, func = row["reference"].rsplit(".", 1)
-        doc = getattr(importlib.import_module(mod), func).__doc__ or ""
+        assert mod == "crosscheck.limb", f"{node}: cited references live in crosscheck.limb"
+        doc = getattr(limb, func).__doc__ or ""
         assert "Source:" in doc, f"{node}: the docstring of {row['reference']} has no Source: line"
 
 

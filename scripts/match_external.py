@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import argparse
 import ast
-import importlib
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
 import yaml
@@ -65,19 +65,35 @@ def candidates(root=ROOT):
     return out
 
 
-def callable_status(spec):
-    """'present' if ``module:attr.path`` imports here, 'absent' if the module imports but not the attribute,
-    'not importable here' otherwise (a package in its own environment, or not installed)."""
+_PROBE = """
+import importlib, json, sys
+out = {}
+for spec in json.load(sys.stdin):
     mod, _, attr = spec.partition(":")
     try:
         obj = importlib.import_module(mod)
-    except Exception:  # noqa: BLE001 - any import failure means "not here"
-        return "not importable here"
+    except Exception:
+        out[spec] = "not importable here"
+        continue
     for part in filter(None, attr.split(".")):
         if not hasattr(obj, part):
-            return "absent"
+            out[spec] = "absent"
+            break
         obj = getattr(obj, part)
-    return "present"
+    else:
+        out[spec] = "present"
+print(json.dumps(out))
+"""
+
+
+def callable_statuses(specs):
+    """spec -> 'present' if ``module:attr.path`` imports here, 'absent' if the module imports but not the
+    attribute, 'not importable here' otherwise (a package in its own environment, or not installed). The
+    imports run in a child process: this module is imported by tests, and a dynamic import here would be an
+    unresolved one in the test's import graph."""
+    done = subprocess.run([sys.executable, "-c", _PROBE], input=json.dumps(sorted(set(specs))),
+                          capture_output=True, text=True, check=True)
+    return json.loads(done.stdout.strip().splitlines()[-1])
 
 
 def doc_facts(virgil_repo):
@@ -104,11 +120,12 @@ def main(argv=None):
     table = yaml.safe_load(TABLE.read_text())
     facts = doc_facts(args.virgil)
     nodes, unmatched = {}, []
+    status = callable_statuses(c for r in table["rules"] for cs in r["packages"].values() for c in cs if ":" in c)
     for i, (first, has_source) in sorted(facts.items()):
         hits = match_rules(table["rules"], i, first)
         nodes[i] = {
             "doc_first": first, "has_source_line": has_source,
-            "rules": [{"id": r["id"], "packages": {p: {c: callable_status(c) if ":" in c else "named, not resolved"
+            "rules": [{"id": r["id"], "packages": {p: {c: status[c] if ":" in c else "named, not resolved"
                                                        for c in cs} for p, cs in r["packages"].items()}}
                       for r in hits],
         }

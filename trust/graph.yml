@@ -1362,6 +1362,7 @@ nodes:
   external_bridge.fouriever_worker: {layer: references}
   fouriever: {layer: references}  # the external package itself (problem P5)
   external_bridge.ehtim_worker: {layer: references, doc: method/ehtim.md}
+  external_bridge.ehtim_models_worker: {layer: references, doc: method/external_equivalents.md}
   ehtim: {layer: references}  # the external package itself (problem P6)
   external_bridge.safe_load: {layer: references, doc: method/index.md}
   crosscheck.radial: {layer: references, doc: models/polar_disk.md}

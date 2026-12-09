@@ -49,6 +49,7 @@ WORKER_ROOTS = {
     "m87_casa_worker.py": "casa",
     "candid_worker.py": "candid",
     "ehtim_worker.py": "ehtim",
+    "ehtim_models_worker.py": "ehtim",
     "basis_worker.py": "basis",
     "m87_worker.py": "basis",
     "fouriever_worker.py": "fouriever",
