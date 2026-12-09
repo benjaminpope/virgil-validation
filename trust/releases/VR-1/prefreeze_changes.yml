@@ -584,3 +584,11 @@
   reason: "Registers the new V22 worker external_bridge/ehtim_models_worker.py under the ehtim root (WORKER_ROOTS, one dict entry); test_every_external_bridge_worker_has_a_root requires an entry for every *_worker.py. Review fix of PR #369 (validate job); no behaviour change to existing entries."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09"
   ledger: null
+- commit: 57637f7378cfbcaac7efb0672d77507673204614
+  file: tests/test_sbc_v2.py
+  hunk_header: "@@ -106 +106 @@ def _write(path, regime, task, reps, commit=\"a\" * 40, **over):"
+  class: code_changed
+  hunk_sha256: "e8d03f265bb1f95dbe46b28d9179849e57f695d364c27d7ba2a32dc76bed4eeb"
+  reason: "VR-1 V12 (vv PR #370) adds requirements-vr1.txt, so sbc_v2's LOCK_FILES hashing now gives the aggregating checkout a lock_file_hash and the aggregate refuses fixture records that lack it (CI shard validate (7): test_sbc_v2_aggregate_refuses_mixed_runs, assert 1 == 0 at the first, valid aggregate). The _write fixture now writes the real hash, s.lock_file_hash(). Test fixture only; the guard in scripts/sbc_v2.py is unchanged and still refuses a record whose hash differs."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09"
+  ledger: null
