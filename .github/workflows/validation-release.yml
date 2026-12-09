@@ -218,6 +218,91 @@ jobs:
             pytest.log
           if-no-files-found: ignore
 
+  coverage:
+    # V06: the suite at TAG under coverage.py with one dynamic context per test (pytest-cov `--cov-context=test`), in the same
+    # 8 shards as `suite`. Each shard uploads its coverage data and its own evidence; `coverage-report` joins them.
+    needs: plan
+    if: needs.plan.outputs.suite == 'true'
+    name: coverage-${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ needs.plan.outputs.tag }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - name: tests under coverage
+        env:
+          VV_REQUIRE_VLTI: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+          PYTHONUNBUFFERED: "1"
+          COVERAGE_FILE: coverage-data
+        run: |
+          uv pip install --python .venv/bin/python coverage pytest-cov
+          rc=0
+          set -o pipefail
+          .venv/bin/python -m pytest --continue-on-collection-errors --shard ${{ matrix.shard }}/$SHARDS -q -o faulthandler_timeout=1200 \
+            --cov=virgil --cov-context=test --cov-report= --evidence evidence.jsonl 2>&1 | tee pytest.log | tail -n 30 || rc=$?
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: |
+            coverage-data
+            evidence.jsonl
+            pytest.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  coverage-report:
+    # scripts/node_coverage.py over the shards: per node, the fraction of its source span executed by its own passing checks,
+    # and the unexecuted ranges. Uploads coverage_summary.json (the format is in the docstring of the script); prints the caveat
+    # and the first lines only.
+    needs: [plan, coverage]
+    if: always() && needs.plan.outputs.suite == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v4
+        with:
+          repository: benjaminpope/virgil
+          ref: ${{ needs.plan.outputs.tag }}
+          path: virgil-tag
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-shard-*
+          path: parts
+      - name: report
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python pyyaml coverage
+          args=""
+          for k in $(seq 1 $SHARDS); do
+            d=parts/coverage-shard-$k
+            [ -f "$d/coverage-data" ] && [ -f "$d/evidence.jsonl" ] || { echo "coverage shard $k is missing: no summary" | tee -a "$GITHUB_STEP_SUMMARY"; continue; }
+            args="$args --data $d/coverage-data --evidence $d/evidence.jsonl"
+          done
+          # a partial set is refused: a missing shard would read as untested checks
+          .venv/bin/python scripts/node_coverage.py $args --expect-shards $SHARDS --package virgil-tag/src/virgil --out coverage_summary.json > coverage_report.txt
+          { echo "## per-node coverage by own checks"; head -n 1 coverage_report.txt; tail -n 1 coverage_report.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -n 1 coverage_report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-summary
+          path: |
+            coverage_summary.json
+            coverage_report.txt
+          if-no-files-found: ignore
+
   merge:
     # Merge each suite's shards against its manifest (scripts/merge_evidence.py refuses a missing shard, a duplicated test id,
     # differing virgil or vv shas and an id set that differs from the manifest), then list what N10 cares about. Uploads; prints
