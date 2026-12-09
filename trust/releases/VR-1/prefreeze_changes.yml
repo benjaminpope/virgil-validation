@@ -277,6 +277,14 @@
   reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 7479b07969ba1c8b7a0349905410d26f484c2813
+  file: tests/test_coldstart_pull.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "6a2fb9036ca6b64fbeec1ac95c42fc65bdac1cc5289c4c310faded503ccbc356"
+  reason: "New test module (V08d, vv PR #354) whose only skip is skipif(not SUMMARY.exists()) on trust/campaigns/coldstart_pull.json, i.e. the cold-start campaign has not run. A skip is not a pass (N10); once the summary exists a dirty, smoke or incomplete one fails in check_summary instead of skipping."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
 - commit: 4db81b2f46979c5be0f6b921dfbe640d1bf18f22
   file: design/orbitize_posterior.yml
   hunk_header: "@@ -15,0 +16 @@ quantities: [a_mas, e, i, Omega, omega, P]   # Omega folded to [0,\
@@ -477,5 +485,35 @@
   class: validates_changed
   hunk_sha256: "6d77f784a2b2f08bd103b8d94e5d7842cf9478d9324e5ba6bef6389c6615cb69"
   reason: "V10 (vv PR #363, coordinator ruling): the graph now carries the real edge draw_groups -> envelope_fwhm (envelope_fwhm reaches fit), so the mutation control that dropped only draw_groups' direct edge to virgil.fitting.fit no longer cut every path. The control now drops every edge into virgil.fitting.fit in the mutated copy and asserts draw_groups no longer reaches it. It still proves graph_reaches sees a missing path; no other assertion changes."
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -41 +41,4 @@ from . import alma_gp as vg"
+  class: code_changed
+  hunk_sha256: "457fdc784446cdcc83b4011ffc5cf44fb123703e86b015d12504569d28b0dc50"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -255,0 +259 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):"
+  class: code_changed
+  hunk_sha256: "823b18087338c0d2e6dcd3952aa19daf907301ac3a9d8d31af32e97aa500561c"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -258 +262 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):"
+  class: code_changed
+  hunk_sha256: "bcc3428a1440041cd0288797b12ec6da5905e58b5c32a9e1f56ac313245d0d2e"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -261 +265 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):"
+  class: code_changed
+  hunk_sha256: "06f7f26163a34188d1eb910cf8211cfd580672ca318f08cac8789b822c67964b"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
