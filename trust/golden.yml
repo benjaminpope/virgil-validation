@@ -11,5 +11,5 @@ visread:
   used_in: tests/test_alma_conventions.py::test_our_reader_agrees_with_visread, a tier-B comparison on the synthetic MS, so it arrives through this repo's own CI evidence
 astropy:
   what: BlackBody (B_nu), Gaussian1D and Lorentz1D profiles, as astropy.modeling evaluates them
-  produced_by: astropy 8.0.1 (astropy.modeling.models), run in this environment
+  produced_by: astropy.modeling.models, at the version installed in this repo's environment (8.0.1 when written); the tests record astropy.__version__ in their evidence
   used_in: tests/test_external_equivalents.py (tier A comparisons of virgil.spectra.BlackBody, GaussianLine and LorentzianLine), so they arrive through this repo's own CI evidence

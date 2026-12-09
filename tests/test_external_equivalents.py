@@ -391,6 +391,17 @@ def test_modulated_ring_vs_pmoired_az_harmonics_control(carrier, m, amp, phi):
 WL = np.linspace(1.2e-6, 4.6e-6, 400)
 
 
+def _record_astropy_version():
+    """astropy is not pinned in this repository, so the version that produced the reference values goes into
+    the evidence: recorded as major + minor / 100 (8.01 for 8.1), the patch level is dropped."""
+    from evidence.plugin import record
+
+    import astropy
+
+    major, minor = (int(x) for x in astropy.__version__.split(".")[:2])
+    return record("astropy_version", major + minor / 100)
+
+
 @pytest.mark.x64
 @pytest.mark.validates("virgil.spectra.BlackBody", roots=["golden:astropy"], headline="max_rel_diff")
 @pytest.mark.parametrize("T,wavel0", [(1500.0, 1.65e-6), (5800.0, 2.2e-6), (400.0, 3.8e-6)])
@@ -398,6 +409,8 @@ def test_blackbody_vs_astropy(T, wavel0):
     """virgil: ``ratio * B_lambda(T, lambda) / B_lambda(T, wavel0)``. astropy's BlackBody returns B_nu;
     B_lambda follows from ``spectral_density`` (B_lambda = B_nu c / lambda^2)."""
     from evidence.plugin import record
+
+    _record_astropy_version()
 
     u = importlib.import_module("astropy.units")
     models = importlib.import_module("astropy.modeling.models")
@@ -435,6 +448,8 @@ def test_gaussian_line_vs_astropy_gaussian1d():
     """virgil's FWHM against astropy ``Gaussian1D(amplitude, mean, stddev)``, stddev = fwhm / 2.3548."""
     from evidence.plugin import record
 
+    _record_astropy_version()
+
     models = importlib.import_module("astropy.modeling.models")
     line, fwhm = 2.1661e-6, 3.0e-8
     w = np.linspace(line - 5 * fwhm, line + 5 * fwhm, 501)
@@ -459,6 +474,8 @@ def test_gaussian_line_vs_astropy_gaussian1d_control():
 def test_lorentzian_line_vs_astropy_lorentz1d():
     """virgil's FWHM against astropy ``Lorentz1D(amplitude, x_0, fwhm)``."""
     from evidence.plugin import record
+
+    _record_astropy_version()
 
     models = importlib.import_module("astropy.modeling.models")
     line, fwhm = 2.1661e-6, 1.0e-8
