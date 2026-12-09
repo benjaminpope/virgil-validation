@@ -277,6 +277,14 @@
   reason: "V04 (#343) added fields.header_fields() to the evidence header (virgil_tree_digest, vlti_sha, lock_hash, deselected), so the exact-equality assertion on the whole header failed; main never ran it because the old freeze step skipped the suite. The assertion is split: the original record and invocation keys are still compared exactly, and the header must carry exactly those plus V04's four keys. Nothing is weakened; the test's subject (provenance taken before the evidence file exists, seen == [False]) is untouched."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 7479b07969ba1c8b7a0349905410d26f484c2813
+  file: tests/test_coldstart_pull.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "6a2fb9036ca6b64fbeec1ac95c42fc65bdac1cc5289c4c310faded503ccbc356"
+  reason: "New test module (V08d, vv PR #354) whose only skip is skipif(not SUMMARY.exists()) on trust/campaigns/coldstart_pull.json, i.e. the cold-start campaign has not run. A skip is not a pass (N10); once the summary exists a dirty, smoke or incomplete one fails in check_summary instead of skipping."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
 - commit: 4db81b2f46979c5be0f6b921dfbe640d1bf18f22
   file: design/orbitize_posterior.yml
   hunk_header: "@@ -15,0 +16 @@ quantities: [a_mas, e, i, Omega, omega, P]   # Omega folded to [0,\
@@ -383,6 +391,47 @@
   reason: "VR-1 V03: registers the new pytest plugin evidence.shard (--shard K/N, --shard-manifest) as a pytest11 entry point, one added line beside evidence = evidence.plugin. No pytest option, marker, addopts or collection rule changes: without --shard the plugin does nothing (it writes a manifest only when --shard-manifest is given)."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -18,0 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]"
+  class: code_changed
+  hunk_sha256: "bc5d30edcfa6be6731fa456b3fe912365c2f855672cf6f7e51af95a5432ae046"
+  reason: "Fix for the VR-1 shard-5 hang (tests.yml run 47954961608, test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1], three times, killed at the 60-min cap). Measured on GitHub runners (diagnosis run 47978379017): the ehtim worker, unpinned, uses numpy's bundled 4-thread OpenBLAS and did not finish in 900 s in the serial file, shard-a and shard-b variants; with OMP/OPENBLAS/MKL_NUM_THREADS=1 it takes 114-117 s per weight. Fix run 47980952836 (unpinned environment, code pin only): 85 s / 58 s per weight, all three variants pass. New constant SINGLE_THREAD = {ehtim}, the workers pinned to one thread. Nothing in any test, tolerance, restart count or stop criterion changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -50,0 +58,3 @@ def _env(name):"
+  class: code_changed
+  hunk_sha256: "43fd4ca610f683c83b9eee55907c6932908a036d8b57d0cd221a6ca274fe76e7"
+  reason: "Same fix (shard-5 ehtim hang): _env sets OMP_NUM_THREADS, OPENBLAS_NUM_THREADS and MKL_NUM_THREADS to 1 for the workers in SINGLE_THREAD (ehtim only), with setdefault so an environment that sets them still wins. Other workers (mpol, alma, candid, ...) are unchanged."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: c9b0173f6210088c5bdf57fa44062fbc3b337e54
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -76 +86,9 @@ def version(name, distribution=None):"
+  class: code_changed
+  hunk_sha256: "04e4e0333de9967991e8bc14c738f9fcd170c159fc4f0dbf116cd2f5b4855952"
+  reason: "Bound for any worker hang (VR-1 rule N5: a hang is a result but must not eat the 60-min job cap): new DEFAULT_TIMEOUT = 3600 (the old default, unchanged) and WORKER_TIMEOUT = {ehtim: 1200}. Serial ehtim setups take 133-254 s on a runner; 1200 s separates a spin from slow and lies well below the cap. Callers that pass timeout= (basis, candid, orbitize bridges) are unaffected; other workers keep 3600 s."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: c9b0173f6210088c5bdf57fa44062fbc3b337e54
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -79 +96,5 @@ def run(name, worker, task, timeout=3600):"
+  class: code_changed
+  hunk_sha256: "f0b4e979b4d03e7cd2e1fa91603d803c64d2dbbbde014dea5f9f4d8bd92d1f48"
+  reason: "Same bound: run(..., timeout=None) now takes its default from WORKER_TIMEOUT.get(name, DEFAULT_TIMEOUT) (the signature and docstring change; an explicit timeout= is used as before). subprocess.run kills the child on expiry."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: c9b0173f6210088c5bdf57fa44062fbc3b337e54
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -85,4 +107,10 @@ def run(name, worker, task, timeout=3600):"
+  class: code_changed
+  hunk_sha256: "19f7d7548bef1db3409390b559dfb859310b88c0600a6e7baf446f9e5d5b0ed4"
+  reason: "Same bound: subprocess.TimeoutExpired is re-raised as RuntimeError naming the worker, task and timeout ('timed out after N s and was killed'), so the test errors with a clear message, never a skip (rule N10). Covered by tests/test_worker_timeout.py (new file)."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/_newton_cg_guard.py
   hunk_header: "(file added)"
@@ -479,3 +528,35 @@
   reason: "33 rows for the not-in-TAG guards, one per guarded check (V04 allow-list format; message 'virgil.newton_cg' must appear in the recorded skip reason). K2."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: K2
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -41 +41,4 @@ from . import alma_gp as vg"
+  class: code_changed
+  hunk_sha256: "457fdc784446cdcc83b4011ffc5cf44fb123703e86b015d12504569d28b0dc50"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -255,0 +259 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):"
+  class: code_changed
+  hunk_sha256: "823b18087338c0d2e6dcd3952aa19daf907301ac3a9d8d31af32e97aa500561c"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -258 +262 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):"
+  class: code_changed
+  hunk_sha256: "bcc3428a1440041cd0288797b12ec6da5905e58b5c32a9e1f56ac313245d0d2e"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 4f5aa2d0ef8d1b1c5737aa4d50418d6a5d2dc68b
+  file: src/virgil_bridge/alma_gp_fit.py
+  hunk_header: "@@ -261 +265 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):"
+  class: code_changed
+  hunk_sha256: "06f7f26163a34188d1eb910cf8211cfd580672ca318f08cac8789b822c67964b"
+  reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
