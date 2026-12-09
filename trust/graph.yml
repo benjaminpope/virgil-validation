@@ -1316,6 +1316,7 @@ nodes:
   crosscheck.skyplane: {layer: references, depends: [crosscheck.orbits], doc: orbits/epochs.md}
   crosscheck.orbit_cells_ref: {layer: references, depends: [crosscheck.orbits], doc: orbits/epochs.md}
   crosscheck.disks: {layer: references}
+  crosscheck.identities: {layer: references, doc: method/index.md}  # V25: Fourier identities and quadrature of a documented brightness
   crosscheck.elr: {layer: references, depends: [crosscheck.sky]}
   crosscheck.nrm: {layer: references, depends: [crosscheck.sky]}
   crosscheck.image_metrics: {layer: references}
