@@ -552,3 +552,107 @@
   reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: design/external_equivalents.yml
+  hunk_header: '@@ -80 +80 @@ nodes:'
+  class: criteria_changed
+  hunk_sha256: cb12355c3fd8f32a29ba71fae8987cb8bfe61bf103b20306ebdf094bea489081
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); design/external_equivalents.yml is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -84,0 +85,3 @@ def test_regex_table_matches_the_candidates_it_documents():'
+  class: validates_changed
+  hunk_sha256: 3d708924b3f7b7359d0fb1048788dfce8f5bb71e86529c371fd31439b54b4cac
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -347 +374 @@ def test_modulated_ring_vs_pmoired_az_harmonics(carrier, m, amp, phi):'
+  class: validates_changed
+  hunk_sha256: f755bfc1a6548df8663c9f15bc0b3bfc30bfbc44bf71744af3d37881f0e7af6c
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -368 +406 @@ WL = np.linspace(1.2e-6, 4.6e-6, 400)'
+  class: validates_changed
+  hunk_sha256: 93c9a71f2e82b5763a8cabed24a61afa1229bd7b1e229de3e8f032c91fc33af9
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: 19b6e9d3bf9e1ef6e6fb672582e015817f845d2f
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -374,0 +413,2 @@ def test_blackbody_vs_astropy(T, wavel0):'
+  class: validates_changed
+  hunk_sha256: 183d40917f6144970af0c2cb57236f08a79ce16c59f10b0d528671e374c55b70
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -390 +430 @@ def test_blackbody_vs_astropy(T, wavel0):'
+  class: validates_changed
+  hunk_sha256: 90cd8ad35a1f84e0b83990bb0a2b761961e3272b81a8de881c75abfc9ca5800b
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -406 +446 @@ _FWHM_TO_SIGMA = 1.0 / (2.0 * np.sqrt(2.0 * np.log(2.0)))'
+  class: validates_changed
+  hunk_sha256: ad272c32b26890c31ce9950b4955b93606ae008b202937ef52edfd4b961d1caa
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: 19b6e9d3bf9e1ef6e6fb672582e015817f845d2f
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -410,0 +451,2 @@ def test_gaussian_line_vs_astropy_gaussian1d():'
+  class: validates_changed
+  hunk_sha256: 183d40917f6144970af0c2cb57236f08a79ce16c59f10b0d528671e374c55b70
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -420 +462 @@ def test_gaussian_line_vs_astropy_gaussian1d():'
+  class: validates_changed
+  hunk_sha256: b4fe9a38590b4ca86bd36825e7acb400833f077ee8e7bedf293dc4ba8938f5ed
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -431 +473 @@ def test_gaussian_line_vs_astropy_gaussian1d_control():'
+  class: validates_changed
+  hunk_sha256: 97995053d8a6b37b1450e92a2c2f1661321e7bf2487dc7111985d970b672ce8a
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: 19b6e9d3bf9e1ef6e6fb672582e015817f845d2f
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -435,0 +478,2 @@ def test_lorentzian_line_vs_astropy_lorentz1d():'
+  class: validates_changed
+  hunk_sha256: 183d40917f6144970af0c2cb57236f08a79ce16c59f10b0d528671e374c55b70
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: b71a9893bed8d36abf4891d87dd4bdbe26224f62
+  file: tests/test_external_equivalents.py
+  hunk_header: '@@ -445 +489 @@ def test_lorentzian_line_vs_astropy_lorentz1d():'
+  class: validates_changed
+  hunk_sha256: 64e1d38aaca91423c1182f29c585f857441ef9b47c45fd2a16c4e7fcf83531aa
+  reason: 'Follow-up to the new V22 file in 2354bac (review fix of PR #369: golden:astropy roots, thick_ring control, m=2 sensitivity guard, astropy version in evidence); tests/test_external_equivalents.py is new in this PR.'
+  second_reader: null
+  ledger: null
+- commit: 19b6e9d3bf9e1ef6e6fb672582e015817f845d2f
+  file: trust/golden.yml
+  hunk_header: '@@ -11,0 +12,4 @@ visread:'
+  class: golden_changed
+  hunk_sha256: ec32ec0ec3a38ad24e9697efda2330a116ddae5ffc9511f35930631d00872269
+  reason: 'New golden source `astropy` for the V22 astropy.modeling comparisons (vv PR #369): the astropy tests use roots golden:astropy, not mathematics (review fix); produced_by names no pinned version because vv does not pin astropy, and the tests record astropy.__version__.'
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09
+  ledger: null
