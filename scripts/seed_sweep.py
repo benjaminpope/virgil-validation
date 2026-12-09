@@ -349,6 +349,26 @@ def check_runs(runs, design):
         raise SystemExit("seed sweep refused:\n  " + "\n  ".join(problems))
 
 
+def check_stage2(runs, stage2, design):
+    """Refuse unless stage 2 ran completely: when ``stage2.json`` lists tests, every offset 20 .. 59 is present, and each
+    stage-2 file ran every one of those tests."""
+    if not stage2["tests"]:
+        return
+    first, last = design["offsets"], design["offsets"] + design["extra_offsets"]
+    have = {h["offset"]: set(records) for h, records, _ in runs if h["offset"] >= first}
+    problems = []
+    missing = sorted(set(range(first, last)) - set(have))
+    if missing:
+        problems.append(f"stage 2 offsets missing: {missing}")
+    wanted = set(stage2["tests"])
+    for k, ids in sorted(have.items()):
+        lacking = {t for t in wanted if not any(i == t or i.startswith(t + "[") for i in ids)}
+        if lacking:
+            problems.append(f"offset {k} did not run {sorted(lacking)[:3]}")
+    if problems:
+        raise SystemExit("seed sweep refused (stage 2 incomplete):\n  " + "\n  ".join(problems))
+
+
 def tally(runs, design):
     """``{test id: {offset: outcome}}`` and ``{test id: replaced counts}``."""
     out, replaced, alpha = {}, {}, {}
@@ -364,7 +384,7 @@ def tally(runs, design):
 def judge(outcomes, kind, alpha, design):
     """One test's row. ``outcomes`` maps offset to passed / failed / skipped."""
     level = design["ci_level"]
-    stage1 = [o for k, o in outcomes.items() if k < design["offsets"] and o != "skipped"]
+    stage1 = [o for k, o in outcomes.items() if k < design["offsets"] and o != "skipped"]  # xfailed counts as run and not failed
     all_ = [o for o in outcomes.values() if o != "skipped"]
     x1, n1 = stage1.count("failed"), len(stage1)
     x, n = all_.count("failed"), len(all_)
@@ -447,8 +467,10 @@ def cmd_analyse(args):
     design, cls = _classification(args.classification)
     runs = read_results(args.results)
     check_runs(runs, design)
+    if args.stage2:
+        check_stage2(runs, json.loads(pathlib.Path(args.stage2).read_text()), design)
     outcomes, replaced, alpha_seen = tally(runs, design)
-    rows, unclassified = [], []
+    rows, unclassified, unreached = [], [], []
     for tid in sorted(outcomes):
         key = _function_key(tid)
         meta = cls.get(key)
@@ -464,7 +486,10 @@ def cmd_analyse(args):
         if kind == "statistical" and alpha is None:
             alpha = alpha_seen.get(tid)
         row.update(judge(outcomes[tid], kind, alpha, design))
-        rows.append(row)
+        if row["unreached"]:
+            unreached.append(row)  # its seed never changed at any offset: listed, not counted as swept
+        else:
+            rows.append(row)
     ran = [r for r in rows if r["n"]]
     locked = sorted(k for k, v in cls.items() if v["class"] == "locked")
     worst = min(ran, key=lambda r: r["pass_fraction"]) if ran else None
@@ -472,15 +497,17 @@ def cmd_analyse(args):
         "tests": len(ran), "locked": len(locked), "flagged": sum(r["flagged"] for r in ran),
         "worst_pass_fraction": worst["pass_fraction"] if worst else None, "ci": worst["ci"] if worst else None,
         "worst_test": worst["id"] if worst else None,
-        "unreached": sum(r["unreached"] for r in ran), "all_skipped": sum(not r["n"] for r in rows),
+        "unreached": len(unreached), "all_skipped": sum(not r["n"] for r in rows),
         "stage2_tests": sum(r["n"] > r["stage1"]["n"] for r in ran), "unclassified": len(unclassified),
         "offsets": sorted(h["offset"] for h, _, _ in runs), "source": runs[0][0]["source"],
     }
     pathlib.Path(args.out).write_text(json.dumps({"summary": summary, "tests": rows, "locked": locked,
-                                                  "unclassified": unclassified}, indent=1, sort_keys=True))
+                                                  "unreached": unreached, "unclassified": unclassified}, indent=1, sort_keys=True))
     lines = [f"seed sweep: {summary['tests']} tests run, {summary['locked']} locked, {summary['flagged']} flagged, "
              f"worst pass fraction {summary['worst_pass_fraction']} (95% CI {summary['ci']}); "
-             f"{summary['unreached']} saw no seed replaced, {summary['all_skipped']} skipped throughout, "
+             f"{summary['unreached']} more saw no seed replaced at any offset and are listed apart, not counted "
+             f"(a seed built at import, or reached through a module- or session-scoped fixture whose seed was replaced "
+             f"inside another test's run); {summary['all_skipped']} skipped throughout, "
              f"{summary['stage2_tests']} got stage 2"]
     lines += [f"FLAGGED {r['id']}: {'; '.join(r['reasons'])}" for r in ran if r["flagged"]][:40]
     text = "\n".join(lines)
@@ -508,6 +535,7 @@ def main(argv=None):
     a.add_argument("--classification", required=True)
     a.add_argument("--results", nargs="+", required=True)
     a.add_argument("--out", required=True)
+    a.add_argument("--stage2", help="stage2.json of second-stage: its tests must have run at every offset 20 .. 59")
     a.add_argument("--md")
     args = ap.parse_args(argv)
     return {"classify": cmd_classify, "second-stage": cmd_second_stage, "analyse": cmd_analyse}[args.cmd](args)

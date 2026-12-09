@@ -40,7 +40,9 @@ import os
 import numpy as np
 import pytest
 import otherpkg
-from helpers import draw
+from helpers import draw, gen_state_via_int
+
+MODULE_RNG = np.random.default_rng(9)  # built at import: never swept
 
 def log(name, value):
     with open(os.environ["TOY_LOG"], "a") as fh:
@@ -64,6 +66,20 @@ def test_keyword_and_helper():
     log("entropy", np.random.SeedSequence(11).entropy)
     assert True
 
+@pytest.mark.validates("toy.int", roots=["mathematics"])
+def test_int_of_a_swept_keyword():
+    log("viaint", gen_state_via_int(seed=5))
+
+@pytest.mark.validates("toy.module", roots=["mathematics"])
+def test_module_level_seed():
+    assert MODULE_RNG.random() >= 0
+
+@pytest.mark.validates("toy.xfail", roots=["mathematics"], kind="finding")
+@pytest.mark.xfail(strict=True, raises=AssertionError)
+def test_expected_failure():
+    np.random.default_rng(2)
+    assert False
+
 @pytest.mark.validates("toy.locked", roots=["mathematics"])
 def test_reads_golden():
     assert open("trust/golden.yml").read() and np.random.default_rng(3).random() >= 0
@@ -77,7 +93,7 @@ def test_no_random():
 def test_param(n):
     assert np.random.default_rng(n).random() >= 0
 ''',
-    "tests/helpers.py": "def draw(seed):\n    return seed\n",
+    "tests/helpers.py": "import numpy as np\n\ndef draw(seed):\n    return seed\n\ndef gen_state_via_int(seed):\n    return np.random.default_rng(int(seed)).bit_generator.state['state']['state']\n",
     "otherpkg.py": "import numpy as np\n\ndef outside_seed():\n    return np.random.default_rng(5).bit_generator.state['state']['state']\n",
     "pytest.ini": "[pytest]\nmarkers =\n    validates: x\n",
     "trust/golden.yml": "a: 1\n",
@@ -137,7 +153,8 @@ def test_classification_by_script(classification, project):
     kinds = {k.split("::")[-1]: v["class"] for k, v in tests.items()}
     assert kinds == {"test_committed_seed_only": "deterministic", "test_banded": "statistical",
                      "test_keyword_and_helper": "deterministic", "test_reads_golden": "locked",
-                     "test_param": "deterministic"}  # test_no_random constructs no generator: not swept
+                     "test_param": "deterministic", "test_int_of_a_swept_keyword": "deterministic",
+                     "test_module_level_seed": "deterministic", "test_expected_failure": "deterministic"}  # test_no_random constructs no generator: not swept
     assert tests["tests/test_toy.py::test_banded"]["alpha"] == 0.01
     assert not tests["tests/test_toy.py::test_reads_golden"]["swept"]
     assert "test_reads_golden" not in (project / "args.txt").read_text()
@@ -150,7 +167,7 @@ def test_flags_and_collected_ids(swept, classification, project):
     sweep.check_runs(runs, DESIGN)  # refuses unless every offset is there and the id sets agree
     ids = [tuple(h["ids"]) for h, _, _ in runs]
     assert ids[0] == ids[1] == ids[2] and len(set(ids)) == 1
-    assert len(ids[0]) == 6 + 1  # seven tests: six functions, one parametrized twice
+    assert len(ids[0]) == 10  # ten tests: nine functions, one parametrized twice
     result = project / "sweep.json"
     rc = sweep.main(["analyse", "--classification", str(classification), "--results", *[str(o) for _, o, _ in swept.values()],
                      "--out", str(result)])
@@ -162,7 +179,12 @@ def test_flags_and_collected_ids(swept, classification, project):
     assert not banded["flagged"] and banded["failures"] <= 2 and banded["class"] == "statistical", banded
     assert not rows["test_keyword_and_helper"]["flagged"] and not rows["test_param[1]"]["flagged"]
     assert "test_reads_golden" not in rows and data["summary"]["locked"] == 1
-    assert data["summary"]["flagged"] == 1 and data["summary"]["unreached"] == 0
+    assert data["summary"]["flagged"] == 1
+    # a seed built at import is never replaced: listed apart, not counted among the swept tests
+    assert [r["id"].split("::")[-1] for r in data["unreached"]] == ["test_module_level_seed"] and "test_module_level_seed" not in rows
+    assert data["summary"]["unreached"] == 1 and data["summary"]["tests"] == len(data["tests"])
+    # an expected failure is exercised, not skipped
+    assert rows["test_expected_failure"]["n"] == 20 and rows["test_expected_failure"]["failures"] == 0
 
 
 def test_hook_scope(swept):
@@ -175,6 +197,9 @@ def test_hook_scope(swept):
         assert int(seen["keyword"]) == 5 ^ seedsweep.seed_mask(SOURCE, k)
         assert int(seen["outside"]) == outside
         assert int(seen["entropy"]) == 11 ^ seedsweep.seed_mask(SOURCE, k)
+        # int(seed) of a swept keyword is not swept a second time (that would restore the committed seed)
+        want = np.random.Generator(np.random.PCG64(5 ^ seedsweep.seed_mask(SOURCE, k))).bit_generator.state["state"]["state"]
+        assert int(seen["viaint"]) == want
 
 
 def test_inert_without_a_source_and_ids_unchanged(project):
@@ -197,7 +222,7 @@ def test_collect_only_ids_are_the_same_at_offsets_0_1_2(project):
         proc, out, _ = _run(project, k, "--collect-only")
         header = json.loads(out.read_text().splitlines()[0])
         sets.append(header["ids"])
-    assert sets[0] == sets[1] == sets[2] and len(sets[0]) == 7
+    assert sets[0] == sets[1] == sets[2] and len(sets[0]) == 10
 
 
 # ------------------------------------------------------------------------------------------------ statistics and stages
@@ -249,6 +274,14 @@ def test_second_stage_and_refusals(tmp_path):
     # a missing offset and a differing id set are refused
     with pytest.raises(SystemExit, match="missing"):
         sweep.check_runs(sweep.read_results(files[:19]), DESIGN)
+    # stage 2 must be complete when it was asked for: a missing offset, or a file that lacks a wanted test, is refused
+    stage2 = {"tests": ["tests/t.py::a"]}
+    extra = [_fake(tmp_path, k, ids[:1]) for k in range(20, 60)]
+    sweep.check_stage2(sweep.read_results(files + extra), stage2, DESIGN)
+    with pytest.raises(SystemExit, match="offsets missing"):
+        sweep.check_stage2(sweep.read_results(files + extra[:-1]), stage2, DESIGN)
+    with pytest.raises(SystemExit, match="did not run"):
+        sweep.check_stage2(sweep.read_results(files + extra[:-1] + [_fake(tmp_path, 59, ids[1:])]), stage2, DESIGN)
     bad = files[:19] + [_fake(tmp_path, 19, ids[:2])]
     with pytest.raises(SystemExit, match="id set differs"):
         sweep.check_runs(sweep.read_results(bad), DESIGN)

@@ -369,7 +369,7 @@ jobs:
           uv pip install --python .venv/bin/python pyyaml
           .venv/bin/python scripts/seed_sweep.py analyse --classification parts/sweep-classification/classification.json \
             --results parts/sweep-offset-*/sweep-*.jsonl $(ls parts/sweep-more-*/sweep-*.jsonl 2>/dev/null) \
-            --out sweep.json --md sweep.md
+            --stage2 parts/sweep-stage2-plan/stage2.json --out sweep.json --md sweep.md
           cat sweep.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()

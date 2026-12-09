@@ -15,7 +15,7 @@ built at import time of a test module is therefore not swept; the per-test ``rep
 tests were reached, and ``scripts/seed_sweep.py`` lists a selected test that saw no replacement.
 
 ``--seed-sweep-out PATH`` writes a JSON-lines file: a header (source, offset, every collected id) and one record per
-test run (``id``, ``outcome`` of passed / failed / skipped, ``replaced``, ``alpha`` from the ``validates`` marker).
+test run (``id``, ``outcome`` of passed / failed / xfailed / skipped, ``replaced``, ``alpha`` from the ``validates`` marker).
 Without ``VV_SEED_SOURCE`` the plugin does nothing.
 """
 
@@ -52,11 +52,6 @@ def swept_seed(seed, source, k):
     return int(seed) ^ seed_mask(source, k)
 
 
-class SweptInt(int):
-    """A seed the ``seed=`` rewrite has already replaced. The generator wrappers pass it through as a plain int, so a
-    seed handed on from a keyword to ``default_rng`` is replaced once, not twice (XOR twice would restore it)."""
-
-
 class _State:
     source = None
     offset = 0
@@ -67,6 +62,7 @@ class _State:
     tests_dir = None
     installed = False
     undo = []
+    swept = set()  # the replacement values handed out; a value in it is never replaced again (XOR twice restores the seed)
 
 
 STATE = _State()
@@ -82,11 +78,15 @@ def _is_int(x):
 
 
 def _swap(x):
-    if isinstance(x, SweptInt):
-        return int(x)
+    """The replacement for an integer seed. A value that is itself one of our replacements (a keyword seed on its way to
+    ``default_rng``, even after ``int(seed)``, ``seed % 2**32`` or ``np.int64(seed)``) is passed on unchanged, by value."""
     if _is_int(x):
+        if int(x) in STATE.swept:
+            return int(x)
         STATE.count += 1
-        return int(x) ^ STATE.mask
+        new = int(x) ^ STATE.mask
+        STATE.swept.add(new)
+        return new
     return x
 
 
@@ -111,10 +111,7 @@ def _wrap_generator(orig, argname):
 
 def _swap_keyword(x):
     """The wrapper that the ``seed=`` rewrite puts around the value of every ``seed=`` keyword in a test module."""
-    if STATE.active and _is_int(x) and not isinstance(x, SweptInt):
-        STATE.count += 1
-        return SweptInt(int(x) ^ STATE.mask)
-    return x
+    return _swap(x) if STATE.active else x
 
 
 class _SeedKeywords(ast.NodeTransformer):
@@ -134,6 +131,7 @@ def install(source, offset, rootdir, rewrite_module=None):
         return
     root = os.path.realpath(rootdir)
     STATE.source, STATE.offset, STATE.mask = source, offset, seed_mask(source, offset)
+    STATE.swept = set()
     STATE.tests_dir = os.path.join(root, "tests")
     STATE.scopes = (STATE.tests_dir, os.path.join(root, "src", "crosscheck"))
     undo = []
@@ -245,6 +243,8 @@ def pytest_runtest_protocol(item, nextitem):
     phases = list(reports)
     if any(r.failed for r in phases):
         outcome = "failed"
+    elif any(r.skipped and hasattr(r, "wasxfail") for r in phases):
+        outcome = "xfailed"  # an expected failure that failed: the test behaved as committed
     elif any(r.skipped for r in phases) or not phases:
         outcome = "skipped"
     else:
