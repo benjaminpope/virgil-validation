@@ -582,5 +582,5 @@
   class: code_changed
   hunk_sha256: "b5333ccb814ae4466260cc202054e4c6d708c84053e85ecbfdc35c1a3829b282"
   reason: "Registers the new V22 worker external_bridge/ehtim_models_worker.py under the ehtim root (WORKER_ROOTS, one dict entry); test_every_external_bridge_worker_has_a_root requires an entry for every *_worker.py. Review fix of PR #369 (validate job); no behaviour change to existing entries."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09"
   ledger: null
