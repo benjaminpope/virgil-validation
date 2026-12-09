@@ -12,7 +12,7 @@ comparison has a wrong-mapping control that must fail:
 * eht-imaging ``disk``, ``ring``, ``thick_ring``: sizes are diameters in radians (``ehtim_models_worker``).
 * PMOIRED ``ud``, point components, ``ring`` with a radial ``profile`` formula and ``az ampN`` /
   ``az projangN`` harmonics: observables on a carrier OIFITS file (``external_bridge.pmoired_models``).
-* ``astropy.modeling.models`` (root mathematics: the registry has no astropy root) ``BlackBody`` (B_nu, converted to B_lambda), ``Gaussian1D`` (standard
+* ``astropy.modeling.models`` (root ``golden:astropy``, listed in trust/golden.yml: values from astropy, the registry has no astropy root) ``BlackBody`` (B_nu, converted to B_lambda), ``Gaussian1D`` (standard
   deviation, not FWHM) and ``Lorentz1D`` (FWHM).
 """
 
@@ -79,9 +79,12 @@ def test_regex_table_matches_the_candidates_it_documents():
     for node, row in TABLE["nodes"].items():
         if row["disposition"] == "matched":
             assert cands[node]["rules"], f"{node} is matched but no regex row of the table finds it"
-    # a name that no row should match stays unmatched
+    # a name a row targets is matched; unrelated names and near misses are not
     assert me.match_rules(TABLE["rules"], "logmeanexp", "")[0]["id"] == "logmeanexp"
     assert me.match_rules(TABLE["rules"], "frobnicate", "Does nothing in particular.") == []
+    # near misses: a name-only row ignores the docstring line; `ring` is a word, not a substring
+    assert not [r for r in me.match_rules(TABLE["rules"], "smooth_field", "A gaussian field.") if r["id"] == "gaussian"]
+    assert not me.match_rules(TABLE["rules"], "stringify", "Formatting helper.")
 
 
 # --------------------------------------------------------------------------------- shared grids
@@ -151,6 +154,20 @@ def test_thin_ring_vs_ehtim_ring(radius, blur):
     else:
         ref = _ehtim("thick_ring", U, V, F0=1.0, d=2 * radius * MAS, alpha=blur * MAS)
     assert record("max_abs_dV", np.max(np.abs(got - ref))) < 1e-9
+
+
+@pytest.mark.x64
+@pytest.mark.external
+@pytest.mark.validates("virgil.models.ThinRing", roots=["ehtim"], kind="control")
+def test_thin_ring_vs_ehtim_thick_ring_control():
+    """``alpha`` is a FWHM: virgil's ``blur_fwhm`` read as a standard deviation (times 2.3548, or divided by it)
+    must disagree with ehtim's ``thick_ring``."""
+    vm = _vm()
+    radius, blur = 4.5, 2.0
+    ref = _ehtim("thick_ring", U, V, F0=1.0, d=2 * radius * MAS, alpha=blur * MAS)
+    for wrong in (blur * 2.3548, blur / 2.3548):
+        got = np.asarray(vm.MultipoleDisk(vm.ThinRing(radius), blur_fwhm=wrong).model(U, V, 1.0))
+        assert np.max(np.abs(got - ref)) > 0.05
 
 
 @pytest.mark.x64
@@ -320,6 +337,16 @@ def test_thin_ring_vs_pmoired_thin_ring_control(carrier):
 _HARMONICS = [(1, 0.5, 40.0), (2, 0.4, 25.0), (3, 0.3, 10.0)]
 
 
+def _sensitive(m, amp, phi, s):
+    """The case can tell the sense of ``phi`` apart: closure phases are large (m = 1, 3), or V^2 differs
+    between +phi and -phi by more than 0.005 (m = 2, whose closure phases are 0 or 180 degrees)."""
+    if m != 2:
+        return np.max(np.abs(s["t3phi"])) > 100
+    v2_plus, _ = _vis_at(_modulated(m, amp, phi), s)
+    v2_minus, _ = _vis_at(_modulated(m, amp, -phi), s)
+    return np.max(np.abs(v2_plus - v2_minus)) > 0.005
+
+
 def _modulated(m, amp, phi):
     vm = _vm()
     amps, phis = np.zeros(m), np.zeros(m)
@@ -339,12 +366,12 @@ def _pm_modulated(m, amp, phi):
 def test_modulated_ring_vs_pmoired_az_harmonics(carrier, m, amp, phi):
     """The m-th harmonic of amplitude ``amp`` and phase ``phi`` (degrees, North through East) against
     PMOIRED's ``az amp<m>`` and ``az projang<m>`` on its thinnest ring. Closure phases are the test of
-    the sense of ``phi`` (V^2 alone cannot see the sign for m = 2)."""
+    the sense of ``phi`` for m = 1 and 3; for m = 2 V^2 also differs between +phi and -phi (guard below)."""
     from evidence.plugin import record
 
     s = _pmoired(carrier, _pm_modulated(m, amp, phi), {"Nr": 10})
     v2, cp = _vis_at(_modulated(m, amp, phi), s)
-    assert np.max(np.abs(s["t3phi"])) > 100 or m == 2
+    assert _sensitive(m, amp, phi, s)
     assert record("max_abs_dV2", np.max(np.abs(v2 - s["v2"]))) < 1e-5
     assert record("max_abs_dCP_deg", _dcp(cp, s)) < 0.05
 
@@ -365,7 +392,7 @@ WL = np.linspace(1.2e-6, 4.6e-6, 400)
 
 
 @pytest.mark.x64
-@pytest.mark.validates("virgil.spectra.BlackBody", roots=["mathematics"], headline="max_rel_diff")
+@pytest.mark.validates("virgil.spectra.BlackBody", roots=["golden:astropy"], headline="max_rel_diff")
 @pytest.mark.parametrize("T,wavel0", [(1500.0, 1.65e-6), (5800.0, 2.2e-6), (400.0, 3.8e-6)])
 def test_blackbody_vs_astropy(T, wavel0):
     """virgil: ``ratio * B_lambda(T, lambda) / B_lambda(T, wavel0)``. astropy's BlackBody returns B_nu;
@@ -387,7 +414,7 @@ def test_blackbody_vs_astropy(T, wavel0):
 
 
 @pytest.mark.x64
-@pytest.mark.validates("virgil.spectra.BlackBody", roots=["mathematics"], kind="control")
+@pytest.mark.validates("virgil.spectra.BlackBody", roots=["golden:astropy"], kind="control")
 def test_blackbody_vs_astropy_control():
     u = importlib.import_module("astropy.units")
     models = importlib.import_module("astropy.modeling.models")
@@ -403,7 +430,7 @@ _FWHM_TO_SIGMA = 1.0 / (2.0 * np.sqrt(2.0 * np.log(2.0)))
 
 
 @pytest.mark.x64
-@pytest.mark.validates("virgil.spectra.GaussianLine", roots=["mathematics"], headline="max_abs_diff")
+@pytest.mark.validates("virgil.spectra.GaussianLine", roots=["golden:astropy"], headline="max_abs_diff")
 def test_gaussian_line_vs_astropy_gaussian1d():
     """virgil's FWHM against astropy ``Gaussian1D(amplitude, mean, stddev)``, stddev = fwhm / 2.3548."""
     from evidence.plugin import record
@@ -417,7 +444,7 @@ def test_gaussian_line_vs_astropy_gaussian1d():
 
 
 @pytest.mark.x64
-@pytest.mark.validates("virgil.spectra.GaussianLine", roots=["mathematics"], kind="control")
+@pytest.mark.validates("virgil.spectra.GaussianLine", roots=["golden:astropy"], kind="control")
 def test_gaussian_line_vs_astropy_gaussian1d_control():
     models = importlib.import_module("astropy.modeling.models")
     line, fwhm = 2.1661e-6, 3.0e-8
@@ -428,7 +455,7 @@ def test_gaussian_line_vs_astropy_gaussian1d_control():
 
 
 @pytest.mark.x64
-@pytest.mark.validates("virgil.spectra.LorentzianLine", roots=["mathematics"], headline="max_abs_diff")
+@pytest.mark.validates("virgil.spectra.LorentzianLine", roots=["golden:astropy"], headline="max_abs_diff")
 def test_lorentzian_line_vs_astropy_lorentz1d():
     """virgil's FWHM against astropy ``Lorentz1D(amplitude, x_0, fwhm)``."""
     from evidence.plugin import record
@@ -442,7 +469,7 @@ def test_lorentzian_line_vs_astropy_lorentz1d():
 
 
 @pytest.mark.x64
-@pytest.mark.validates("virgil.spectra.LorentzianLine", roots=["mathematics"], kind="control")
+@pytest.mark.validates("virgil.spectra.LorentzianLine", roots=["golden:astropy"], kind="control")
 def test_lorentzian_line_vs_astropy_lorentz1d_control():
     models = importlib.import_module("astropy.modeling.models")
     line, fwhm = 2.1661e-6, 1.0e-8

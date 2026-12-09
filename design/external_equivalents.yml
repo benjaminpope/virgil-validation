@@ -77,7 +77,7 @@ nodes:
     disposition: matched
     package: [ehtim, pmoired]
     conventions: "ehtim add_ring: d the diameter in radians (add_thick_ring: alpha the FWHM of the Gaussian that blurs it); PMOIRED ring: `diam` with `thick` = 1e-5, its thinnest; virgil's radius is half the diameter"
-    tests: [test_thin_ring_vs_ehtim_ring, test_thin_ring_vs_ehtim_ring_control, test_thin_ring_vs_pmoired_thin_ring, test_thin_ring_vs_pmoired_thin_ring_control]
+    tests: [test_thin_ring_vs_ehtim_ring, test_thin_ring_vs_ehtim_ring_control, test_thin_ring_vs_ehtim_thick_ring_control, test_thin_ring_vs_pmoired_thin_ring, test_thin_ring_vs_pmoired_thin_ring_control]
   virgil.models.RadialPowerLaw:
     track: core
     disposition: matched

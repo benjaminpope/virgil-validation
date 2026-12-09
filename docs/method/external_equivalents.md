@@ -38,7 +38,7 @@ attempted) is in the `nodes` section of the table.
 | --- | --- |
 | `cvis_uniform_disk` vs eht-imaging and PMOIRED | the diameter halved or doubled (radius read as diameter) |
 | `cvis_binary` vs PMOIRED | East and North swapped; the offset sign flipped; the flux ratio inverted |
-| `ThinRing` vs eht-imaging and PMOIRED | the radius halved or doubled |
+| `ThinRing` vs eht-imaging and PMOIRED | the radius halved or doubled; `blur_fwhm` read as a standard deviation (against `thick_ring`) |
 | `RadialPowerLaw` vs PMOIRED | the sign of the index flipped; the index ignored |
 | `cvis_radial_dirac_delta_modulated` vs PMOIRED | the phase of the harmonic reversed in sense |
 | `BlackBody` vs astropy | B_ν used where F_λ is meant |
@@ -54,4 +54,4 @@ here (some have comparisons from earlier work: see the table's `reason` fields).
 imaging and metrics helpers are the extended track and are listed as such, not attempted.
 
 astropy is not a root of trust in the registry (`ROOTS`), so its tests are marked with the root
-`mathematics`; adding a root is a registry change outside this package.
+`golden:astropy` (listed in `trust/golden.yml`: values produced by astropy, counted with the other golden sources as one root); adding an astropy root would be a registry change outside this package.
