@@ -66,6 +66,7 @@ jobs:
         with:
           virgil_ref: ${{ matrix.ref == 'tag' && needs.plan.outputs.tag || needs.plan.outputs.pin }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+          lock: "true"
       - name: "collect only (every test, slow and external included)"
         env:
           VV_REQUIRE_VLTI: "1"
@@ -103,6 +104,7 @@ jobs:
         with:
           virgil_ref: ${{ matrix.ref == 'tag' && needs.plan.outputs.tag || needs.plan.outputs.pin }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+          lock: "true"
       - name: tests
         env:
           VV_REQUIRE_VLTI: "1"
@@ -125,11 +127,13 @@ jobs:
             junit.xml
             pytest.log
             collection_errors.txt
+            vr1_lock.sha256
+            env_lock_hash.txt
           if-no-files-found: ignore
 
   wheel:
-    # The PyPI wheel is the code of the tag: virgil-astro==0.4.2 against `git archive v0.4.2`, by the digest of N1 (every
-    # .py file under the package) and, when it differs, the names of the files that do.
+    # The PyPI wheel is the code of the tag: virgil-astro==0.4.2 against `git archive v0.4.2`, every file of the installed package
+    # (scripts/wheel_check.py): the digest of N1 and the list of differences, uploaded as `wheel-check`.
     needs: plan
     if: needs.plan.outputs.suite == 'true'
     runs-on: ubuntu-latest
@@ -146,28 +150,10 @@ jobs:
         run: |
           uv venv --python 3.12 .venv-wheel
           uv pip install --python .venv-wheel/bin/python pyyaml
-          mkdir wheel && uv pip install --python .venv-wheel/bin/python --no-deps --only-binary :all: --target wheel "virgil-astro==0.4.2"
-          git -C virgil-tag archive --prefix=archive/ "$TAG" | tar -x
+          mkdir wheel archive && uv pip install --python .venv-wheel/bin/python --no-deps --only-binary :all: --target wheel "virgil-astro==0.4.2"
+          git -C virgil-tag archive --format=tar "$TAG" src/virgil | tar -x -C archive
           rc=0
-          PYTHONPATH=src .venv-wheel/bin/python - > wheel_check.txt 2>&1 <<'PY' || rc=1
-          import pathlib, sys
-          from evidence.fields import tree_digest
-          def pkg(root):
-              found = sorted(p.parent for p in pathlib.Path(root).rglob("__init__.py") if p.parent.name == "virgil" and "tests" not in p.parts)
-              assert found, f"no virgil package under {root}"
-              return found[0]
-          wheel, archive = pkg("wheel"), pkg("archive")
-          a, b = tree_digest(wheel), tree_digest(archive)
-          print("wheel  ", wheel, a)
-          print("archive", archive, b)
-          if a != b:
-              names = lambda d: {p.relative_to(d).as_posix() for p in d.rglob("*.py")}
-              print("only in wheel:", sorted(names(wheel) - names(archive)))
-              print("only in archive:", sorted(names(archive) - names(wheel)))
-              print("differing:", sorted(n for n in names(wheel) & names(archive) if (wheel / n).read_bytes() != (archive / n).read_bytes()))
-              sys.exit(1)
-          print("identical")
-          PY
+          PYTHONPATH=src .venv-wheel/bin/python scripts/wheel_check.py wheel archive > wheel_check.txt 2>&1 || rc=1
           cat wheel_check.txt >> "$GITHUB_STEP_SUMMARY"
           cat wheel_check.txt
           exit $rc
@@ -197,6 +183,8 @@ jobs:
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+          # the lock is the Linux closure (e.g. no Darwin-only appnope): the macOS case resolves as before
+          lock: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
       - name: tests
         env:
           VV_REQUIRE_VLTI: "1"
@@ -527,6 +515,7 @@ jobs:
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+          lock: "true"
       - name: tier C readers
         env:
           VV_REQUIRE_VLTI: "1"

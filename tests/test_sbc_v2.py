@@ -103,7 +103,7 @@ def _write(path, regime, task, reps, commit="a" * 40, **over):
     s = script()
     record_ = {"regime": regime, "task": task, "virgil_commit": commit, "criteria_commit": criteria_commit(s.CRITERIA_FILE),
                "design_hash": s.design_hash(), "replicates_planned": len(reps), "override": None, "virgil": "x",
-               "complete": True, "replicates": reps, **over}
+               "complete": True, "replicates": reps, "lock_file_hash": s.lock_file_hash(), **over}
     (pathlib.Path(path) / f"task_{regime}_{task:04d}.json").write_text(json.dumps(record_))
 
 
