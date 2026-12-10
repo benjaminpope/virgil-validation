@@ -624,3 +624,19 @@
   reason: "VR-1 V12 (vv PR #370) adds requirements-vr1.txt, so sbc_v2's LOCK_FILES hashing now gives the aggregating checkout a lock_file_hash and the aggregate refuses fixture records that lack it (CI shard validate (7): test_sbc_v2_aggregate_refuses_mixed_runs, assert 1 == 0 at the first, valid aggregate). The _write fixture now writes the real hash, s.lock_file_hash(). Test fixture only; the guard in scripts/sbc_v2.py is unchanged and still refuses a record whose hash differs."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09"
   ledger: null
+- commit: 19b6e9d3bf9e1ef6e6fb672582e015817f845d2f
+  file: trust/golden.yml
+  hunk_header: '@@ -11,0 +12,4 @@ visread:'
+  class: golden_changed
+  hunk_sha256: ec32ec0ec3a38ad24e9697efda2330a116ddae5ffc9511f35930631d00872269
+  reason: 'New golden source `astropy` for the V22 astropy.modeling comparisons (vv PR #369): the astropy tests use roots golden:astropy, not mathematics (review fix); produced_by names no pinned version because vv does not pin astropy, and the tests record astropy.__version__.'
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09
+  ledger: null
+- commit: 061203cc5841bfef0326969e625526ac2a11f8f0
+  file: src/evidence/fields.py
+  hunk_header: '@@ -51,0 +52 @@ WORKER_ROOTS = {'
+  class: code_changed
+  hunk_sha256: b5333ccb814ae4466260cc202054e4c6d708c84053e85ecbfdc35c1a3829b282
+  reason: 'Registers the new V22 worker external_bridge/ehtim_models_worker.py under the ehtim root (WORKER_ROOTS, one dict entry); test_every_external_bridge_worker_has_a_root requires an entry for every *_worker.py. Review fix of PR #369 (validate job); no behaviour change to existing entries.'
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09
+  ledger: null

@@ -224,7 +224,7 @@ roots:
 
   - id: golden
     class: golden-values
-    what: "Numbers produced by other people's code and stored here (tests mark them `golden:<name>`). Listed in trust/golden.yml: dholakia (GravityDarkenedStar visibilities and ELR11 fluxes, from jax-interferometry commit 70689ed) and visread (MS reading as MPoL's reader sees it, visread 0.0.5). Engine constant `GOLDEN`; not in `ROOTS`."
+    what: "Numbers produced by other people's code and stored here (tests mark them `golden:<name>`). Listed in trust/golden.yml: dholakia (GravityDarkenedStar visibilities and ELR11 fluxes, from jax-interferometry commit 70689ed), visread (MS reading as MPoL's reader sees it, visread 0.0.5) and astropy (BlackBody, Gaussian1D and Lorentz1D as astropy.modeling evaluates them). Engine constant `GOLDEN`; not in `ROOTS`."
     why: "The numbers come from another person's implementation. A golden marker counts only if its source is listed in trust/golden.yml, and every source together counts as one root, because they are values and not an independent method."
     cannot_catch: "Only the stored cases are checked. A source can be wrong, and nothing is rerun on a new case."
     citation: ""
