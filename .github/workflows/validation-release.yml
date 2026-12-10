@@ -164,7 +164,9 @@ jobs:
           path: wheel_check.txt
 
   platform:
-    # Extended, report only (a red job here changes no verdict): the fast tier on macos-latest, and the tests marked float32.
+    # Extended, report only (V23; a red job here changes no verdict and `merge` does not need it): the fast tier on macos-latest;
+    # the tests marked float32 (already float32 in the suite); and the whole fast tier forced to float32 by
+    # scripts/vv_float32_plugin.py (no test edited). Each case uploads platform_record.json for the readout.
     needs: plan
     if: needs.plan.outputs.suite == 'true'
     name: platform-${{ matrix.case }}
@@ -177,6 +179,7 @@ jobs:
         include:
           - {case: macos, os: macos-latest, select: "not slow and not external and not campaign"}
           - {case: float32, os: ubuntu-latest, select: "float32 and not slow and not external and not campaign"}
+          - {case: float32-all, os: ubuntu-latest, select: "not slow and not external and not campaign", plugin: "-p vv_float32_plugin"}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-vv
@@ -193,14 +196,25 @@ jobs:
         run: |
           rc=0
           set -o pipefail
-          .venv/bin/python -m pytest -m "${{ matrix.select }}" --continue-on-collection-errors -q --durations=20 \
+          PYTHONPATH=scripts .venv/bin/python -m pytest ${{ matrix.plugin }} -m "${{ matrix.select }}" --continue-on-collection-errors -q --durations=20 \
             --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log | tail -n 30 || rc=$?
+          # the record the readout reads: what ran where, and the pytest summary line
+          .venv/bin/python - "${{ matrix.case }}" "${{ matrix.os }}" "$rc" <<'PY' || true
+          import json, platform, re, sys
+          import jax
+          summary = [l for l in open("pytest.log") if re.search(r"\d+ (passed|failed)", l)][-1:]
+          json.dump({"case": sys.argv[1], "os": sys.argv[2], "pytest_rc": int(sys.argv[3]), "machine": platform.platform(),
+                     "python": platform.python_version(), "jax": jax.__version__,
+                     "summary": summary[0].strip() if summary else None},
+                    open("platform_record.json", "w"), indent=1)
+          PY
           exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: platform-${{ matrix.case }}
           path: |
+            platform_record.json
             evidence.jsonl
             junit.xml
             pytest.log
