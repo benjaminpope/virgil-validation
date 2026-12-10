@@ -598,7 +598,7 @@
   class: code_changed
   hunk_sha256: "010f7bec13c73e04c80488a18f60e1903aef0f95ab5db4c6fd2b2c0a278f2c95"
   reason: "V11 V05/V06 fill-in: the synthetic world's run header takes its seed source from the world (a rehearsal world uses the literal rehearsal), so the sweep file can be checked against it; no existing assertion changes."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
 - commit: c4f00c79f67dafe95b635d89609c790f9c1abf1c
   file: tests/test_validation_release.py
@@ -606,7 +606,7 @@
   class: code_changed
   hunk_sha256: "a8bc5fc557c1f61a3fa6ac08a4cc7404dc881a5b25c562b5f2cc62c5dc3d242e"
   reason: "V11 V05/V06 fill-in: new helpers (make_sweep writes sweep.json with the real seed_sweep.py analyse; COVERAGE_FIXTURE in the exact node_coverage/1 format) added before build_world; additions only."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
 - commit: b4715a476739db7af4826ef878fe6fb8a9a6bc4a
   file: tests/test_validation_release.py
@@ -614,7 +614,7 @@
   class: code_changed
   hunk_sha256: "e229ca289b2d19176af21f015c7b8ad9798f92e3ed49e4d10b1edbff2aad3902"
   reason: "V11 V05/V06 fill-in: build_world records the rehearsal seed source when the rehearsal_seeds option is given; additions only."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
 - commit: b4715a476739db7af4826ef878fe6fb8a9a6bc4a
   file: tests/test_validation_release.py
@@ -622,7 +622,7 @@
   class: code_changed
   hunk_sha256: "c356cb8303e939886363fb1fdc793f2454efe5570df04565b93c9828740740f7"
   reason: "V11 V05/V06 fill-in: the synthetic world's campaign summary takes its seed source from the world (the literal rehearsal in a rehearsal world)."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
 - commit: b4715a476739db7af4826ef878fe6fb8a9a6bc4a
   file: tests/test_validation_release.py
@@ -630,7 +630,7 @@
   class: code_changed
   hunk_sha256: "54664bd1457049d1aaa85569cdf2262cb424f367159ad1f09bd90b2f7025c47e"
   reason: "V11 V05/V06 fill-in: the synthetic world's tier C run header takes its seed source from the world (the literal rehearsal in a rehearsal world)."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
 - commit: c4f00c79f67dafe95b635d89609c790f9c1abf1c
   file: tests/test_validation_release.py
@@ -638,7 +638,7 @@
   class: code_changed
   hunk_sha256: "6f4e2e96dfeb0d24640932b73c936d0c8c995da62e99b559e32112608cd9fb89"
   reason: "V11 V05/V06 fill-in: the placeholder sweep artefact is replaced by one written with the real seed_sweep.py analyse, whose seed source is the world's (the sweep's seed source is now checked); wrong-format and wrong-source options added."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
 - commit: b4715a476739db7af4826ef878fe6fb8a9a6bc4a
   file: tests/test_validation_release.py
@@ -646,7 +646,7 @@
   class: code_changed
   hunk_sha256: "75dd9259f910cc551c0c1249dbd106fd45f787601becc0084b3baf61d83f7898"
   reason: "V11 V05/V06 fill-in: the placeholder coverage artefact is replaced by the exact node_coverage/1 fixture."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
 - commit: b4715a476739db7af4826ef878fe6fb8a9a6bc4a
   file: tests/test_validation_release.py
@@ -654,5 +654,5 @@
   class: code_changed
   hunk_sha256: "85ff82bc8974a72caa703db196a224131142946a3398ac90353d8bda25262886"
   reason: "V11 V05/V06 fill-in: the V11 test of listed absences no longer expects sweep-per-node and coverage-per-node (the per-node formats are now read), and still expects external_equivalents and power."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-10"
   ledger: null
