@@ -29,6 +29,8 @@ Numbered by severity. "Rows" names the tests affected; the full evidence is in t
 9. **Duplicate parameters.** The gravity-darkened-star dLux test types parameters twice (the `elr.cloud` call and `_eval_virgil_on_nrm`) instead of sharing them; the archimedean-spiral dLux test types the flux ratio 0.45 separately for each side.
 10. **Roots that are not external.** Several tests carry an external root but compare virgil to a closed form or an input (see 3); the root is then at most partial support. Candidates for relabelling in VR-1.1.
 
+12. **Re-audit not run.** The second-family re-audit of the 32 selected rows did not happen (Gemini quota exhausted, 2026-12-10); every row, the sample included, is an unverified first-pass judgement. To be run when quota returns.
+
 11. **Rows added after review (the first enumerator missed them).** The eight `tests/test_alma_conventions.py` casa tests (found through `**VALIDATES`): five compare only our reader's own behaviour (selection raise, flag counts, stride counts, weight spectrum, uv from uvw) with nothing from CASA; the dirty-image test uses our own DFT rather than `tclean` and has its wrong-sign control in a separate test, with no half-pixel or PA control. Three `test_candid.py` tests (`test_chi2_map_matches_candid`, `test_absil_limits_match_candids_criterion`, `test_injection_limits_match_candids_criterion`, found through `pytest.param(marks=...)`) lack a failing East/North or percent-flux control, and the 3e-4 bound is not derived; CANDID is not in the lock (see 1). `test_pmoired_vs_virgil.py::test_limb_darkened_star_and_companion` has no wrong-coefficient control for the limb-darkening mapping.
 
 Strongest examples (no debts or only a partial tolerance basis): `test_mpol_log_likelihood_equals_virgil_with_s_equal_g_times_s_mpol` (independent closed-form referee and a failing control), the sky-sign and PA controls in `test_pmoired_conventions.py::test_azimuthal_modulation_convention`, and `test_read_ms_returns_the_conjugate_of_data_that_casa_predicted_for_known_point_sources` (tolerance well justified).
@@ -73,7 +75,9 @@ Rule: digest = `sha256('VR-1 fairness:' + BASE + ':' + test_id)` with BASE = `35
 | 31 | `tests/test_pmoired_vs_virgil.py::test_modulated_rim_definitions_differ` | `3369dd9240a84b23…` |
 | 32 | `tests/test_alma_radio.py::test_read_ms_agrees_with_our_reader_on_the_synthetic_ms` | `33d75cd7eaf52792…` |
 
-TO BE FILLED
+## Re-audit by another model family
+
+Re-audit by another model family: NOT RUN (Gemini quota exhausted, 2026-12-10). The 32 selected rows are listed above; this sample is unverified by a second family.
 
 
 ## Rows (160)
