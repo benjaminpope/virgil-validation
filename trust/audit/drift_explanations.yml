@@ -2,21 +2,22 @@
 # definition_changes.md line actually covers. `quote` must occur verbatim in the entry (the script checks it).
 # Anything not listed here is a debt in trust/audit/drift_0.4.2_to_base.md.
 - file: tests/test_042_lcurve_ensemble_radio.py
-  commit: 0d3c41f9
   header: "@@ -1404,10"
+  note: "the xfail was removed in 2f0af610 (git show 2f0af610); freeze_diff's commit column names 0d3c41f9 because a pure deletion cannot be blamed, so this row does not use the commit"
   entry: F29
   quote: "the strict xfail XPASSed, so it is flipped to a passing check"
 - file: tests/test_042_lcurve_ensemble_radio.py
-  commit: 0d3c41f9
   header: "@@ -1400 "
+  note: "kind=finding was removed in 2f0af610 (git show 2f0af610); the commit column is unreliable for a pure deletion, so this row does not use it"
   entry: F29
   quote: "the strict xfail XPASSed, so it is flipped to a passing check"
 - file: tests/test_042_lcurve_ensemble_radio.py
   commit: 2f0af610
+  header: "@@ -1459 "
   entry: F29
   quote: "grad_rel > 0 so a hardcoded zero fails"
 - file: tests/test_042_lcurve_ensemble_radio.py
   commit: 0d3c41f9
   header: "@@ -1367,0"
   entry: F29
-  quote: "matching the independent kkt_nuisance_grad_rel_ref"
+  quote: "1ef68e71, matching the independent kkt_nuisance_grad_rel_ref"

@@ -51,10 +51,30 @@ def test_unexplained_hunk_is_a_debt_and_counts_add_up(repo):
 
 
 def test_a_checked_quote_explains_it(repo):
-    _, _, results, text = _run(repo, "- {file: tests/test_x.py, entry: T1, quote: 'is loosened to two'}\n")
+    _, _, results, text = _run(repo, "- {file: tests/test_x.py, entry: T1, quote: 'the check is loosened to two'}\n")
     assert results[0][1] == ["T1"] and "0 debts" in text
 
 
 def test_a_quote_not_in_the_entry_is_refused(repo):
     with pytest.raises(SystemExit):
         _run(repo, "- {file: tests/test_x.py, entry: T1, quote: 'a guess'}\n")
+
+
+@pytest.mark.parametrize("quote", ["the", "is loosened", "tests/test_x.py is loosened to two", "two to loosened is the check"])
+def test_a_short_path_or_cross_field_quote_is_refused(repo, quote):
+    with pytest.raises(SystemExit):
+        _run(repo, f"- {{file: tests/test_x.py, entry: T1, quote: '{quote}'}}\n")
+
+
+def test_a_test_id_in_evidence_is_not_a_quote(repo):
+    (repo / "trust/ledger.yml").write_text("- id: T1\n  title: x\n  decision: 'the check is loosened to two'\n"
+                                           "  evidence: [tests/test_x.py::test_a_long_name_of_a_test_id]\n")
+    with pytest.raises(SystemExit):
+        _run(repo, "- {file: tests/test_x.py, entry: T1, quote: 'tests/test_x.py::test_a_long_name_of_a_test_id'}\n")
+    with pytest.raises(SystemExit):
+        _run(repo, "- {file: tests/test_y.py, entry: T1, quote: 'test_a_long_name_of_a_test_id'}\n")
+
+
+def test_a_row_matching_no_hunk_is_an_error(repo):
+    with pytest.raises(SystemExit, match="matches no listed hunk"):
+        _run(repo, "- {file: tests/test_x.py, header: '@@ -99', entry: T1, quote: 'the check is loosened to two'}\n")
