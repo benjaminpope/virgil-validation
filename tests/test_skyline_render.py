@@ -39,7 +39,7 @@ MODEL = {
 ROOTS = {
     "classes": {"mathematics": {"name": "Mathematics"}, "statistics": {"name": "Statistics"},
                 "standards": {"name": "Standards"}, "other-peoples-code": {"name": "Other people's code"},
-                "published-results": {"name": "Published results"}, "golden-values": {"name": "Golden values"},
+                "published-results": {"name": "Published results"}, "golden-values": {"name": "Recorded reference values"},
                 "self-consistency": {"name": "Self-consistency"}},
     "roots": [{"id": "mathematics", "class": "mathematics"}, {"id": "standards", "class": "standards"},
               {"id": "pmoired", "class": "other-peoples-code"}, {"id": "frank", "class": "other-peoples-code"},
@@ -144,7 +144,7 @@ def test_foundation_counts_are_drawn_and_weak_root_has_no_row():
     out, tree = render()
     tips = [t.text for t in tree.iter("title") if t.text and "counted check against" in t.text]
     assert "2 data parts with a counted check against standards" in tips
-    assert "1 imaging part with a counted check against golden values" in tips
+    assert "1 imaging part with a counted check against recorded reference values" in tips
     assert "Self-consistency" not in out and "Statistics" in out  # a class with no counts keeps its row
     assert len(tips) == sum(len(v) for v in sky.foundation_counts(MODEL, ROOTS, trust.ROOT_ALIAS).values())
 
@@ -211,6 +211,14 @@ def test_legend_counts_every_square_drawn_references_included():
     assert "6 parts of virgil and 1 reference nodes" in out
     words = {v: trust.VERDICTS[v][0] for v in ("verified", "unchecked", "relies-unverified", "bug")}
     assert sum(int(re.search(rf"{re.escape(w)} \((\d+)\)", out).group(1)) for w in words.values()) == len(squares(tree))
+
+
+def test_the_golden_root_is_named_in_words_on_the_trust_page():
+    # `golden` has no trust.ROOT_NAMES entry; the renderer falls back to the cone's default words
+    assert trust.trust_render._root_name("golden") == "recorded reference values"
+    assert trust.trust_render._root_name("mathematics") == trust.ROOT_NAMES["mathematics"]
+    n = {"id": "x", "verdict": "verified", "strong": ["golden"], "weak": [], "because": []}
+    assert "checked against recorded reference values" in trust.trust_render._tooltip(n)
 
 
 def test_render_alias_folds_into_the_foundation():

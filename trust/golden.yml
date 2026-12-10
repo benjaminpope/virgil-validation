@@ -1,5 +1,5 @@
-# Reference values from someone else's code ("golden:<name>" roots). A golden
-# root counts only if listed here, and all golden sources together count as
+# Recorded reference values from someone else's code ("golden:<name>" roots). A
+# `golden:` root counts only if listed here, and all sources together count as
 # one root: they are values, not an independent method.
 dholakia:
   what: GravityDarkenedStar visibilities and ELR11 fluxes

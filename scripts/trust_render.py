@@ -29,6 +29,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 GOOD = LAYER_ORDER = ROOT_ALIAS = ROOT_NAMES = UNFIXED = VERDICTS = doc_url = slugify = None
 
 
+def _root_name(r):
+    """The words for a root: ``ROOT_NAMES``, else ``trust_cone.DEFAULT_ROOT_NAMES`` (the ``golden`` root has no engine label)."""
+    import trust_cone  # scripts/ is on sys.path once trust.py is loaded
+
+    return ROOT_NAMES.get(r) or trust_cone.DEFAULT_ROOT_NAMES.get(r, r)
+
+
 def attach(namespace):
     """Take the constants and helpers of ``trust.py`` that rendering reads from its namespace."""
     for name in ("GOOD", "LAYER_ORDER", "ROOT_ALIAS", "ROOT_NAMES", "UNFIXED", "VERDICTS", "doc_url", "slugify"):
@@ -120,7 +127,7 @@ def _chain(p, nodes):
 def _tooltip(n):
     lines = [f'{n["id"]}: {VERDICTS[n["verdict"]][0]}']
     if n["strong"] or n["weak"]:
-        lines.append("checked against " + ", ".join(ROOT_NAMES.get(r, r) for r in n["strong"] + n["weak"]))
+        lines.append("checked against " + ", ".join(_root_name(r) for r in n["strong"] + n["weak"]))
     for b in n["because"]:
         lines.append(("relies on " if n["verdict"].startswith("relies") else "also relies on ")
                      + b["id"] + (" (" + ", ".join(b["findings"]) + ")" if b["findings"] else ""))
@@ -184,7 +191,7 @@ def _matrix(nodes):
     cols = [r for r in ("mathematics", "standards", "statistics", "literature") if r in roots]
     cols += sorted(r for r in roots if r not in cols and not r.startswith("golden:"))
     cols += sorted(r for r in roots if r.startswith("golden:"))
-    head = "".join(f'<th scope="col"><span>{e(ROOT_NAMES.get(c, c.replace("golden:", "reference code: ")))}</span></th>' for c in cols)
+    head = "".join(f'<th scope="col"><span>{e(_root_name(c) if c in ROOT_NAMES or c == "golden" else c.replace("golden:", "reference code: "))}</span></th>' for c in cols)
     body = []
     for layer in reversed(layers(nodes)):
         for n in (n for n in nodes.values() if n["layer"] == layer and (n["strong"] or n["weak"])):
@@ -384,7 +391,7 @@ def _tables(model):
     lines = ["| part | verdict | independent roots (needed) | virgil changed since | checks |", "| --- | --- | --- | --- | --- |"]
     for n in model["nodes"].values():
         changed = "unknown" if n["changed"] is None else (", ".join(f"`{f}`" for f in n["changed"]) or "no")
-        roots = ", ".join(ROOT_NAMES.get(r, r) for r in n["strong"]) or "—"
+        roots = ", ".join(_root_name(r) for r in n["strong"]) or "—"
         lines.append(f'| `{n["id"]}` | {VERDICTS[n["verdict"]][0]} | {roots} ({n["need"]}) | {changed} | {len(n["checks"])} |')
     return "\n".join(lines)
 

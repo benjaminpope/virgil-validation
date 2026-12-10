@@ -1,6 +1,6 @@
 """GravityDarkenedStar against our own ELR11 star (crosscheck.elr), written
 from Espinosa Lara & Rieutord (2011, A&A 533, A43) rather than from virgil
-or from Dholakia's code (whose golden values virgil's own tests use).
+or from Dholakia's code (whose recorded reference values virgil's own tests use).
 
 Our reference integrates the brightness over the Roche surface on a fine
 midpoint grid in colatitude and azimuth, each point weighted by the ELR11

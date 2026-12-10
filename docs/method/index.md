@@ -411,7 +411,7 @@ In dependency order, each with the root it would rest on:
 | --- | --- |
 | OIFITS reader on real files | PMOIRED's and CANDID's readers on ESO archive data (GRAVITY, PIONIER, MATISSE) |
 | Spectra, bandwidth smearing | mathematics (channel integrals of closed forms); PMOIRED's spectra |
-| `GravityDarkenedStar` | the non-rotating limit (a limb-darkened disk, closed form); Shashank Dholakia's original code (golden values already in virgil) |
+| `GravityDarkenedStar` | the non-rotating limit (a limb-darkened disk, closed form); Shashank Dholakia's original code (recorded reference values already in virgil) |
 | `HarmonixModel` | harmonix/starry spherical-harmonic maps against direct surface quadrature |
 | Flared disks | direct quadrature of the documented brightness distribution (done) |
 | Fits with other optimisers | statistics (pulls), PMOIRED's fits (plan Stage 2) |
