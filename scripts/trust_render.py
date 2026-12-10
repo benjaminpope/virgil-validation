@@ -170,6 +170,13 @@ def _skyline(model, base="", roots=ROOT / "trust" / "roots.yml"):
     return trust_skyline.skyline_html(model, yaml.safe_load(open(roots)), base, names=sys.modules[__name__])
 
 
+def _flow(model, base=""):
+    """Kinds of root → layers → pipelines, as counts of parts (scripts/trust_flow.py)."""
+    import trust_flow  # scripts/ is on sys.path once trust.py is loaded
+
+    return trust_flow.flow_html(model, yaml.safe_load(open(ROOT / "trust" / "roots.yml")), base, names=sys.modules[__name__])
+
+
 def _cone_panel():
     """The cone panel's frame; docs/assets/trust.js fills it. Without JavaScript only the note shows."""
     return ('<div class="vt-cone" id="vt-cone"><h3 id="vt-cone-h">What a part rests on</h3>'
@@ -535,6 +542,8 @@ def render(model, base=""):
         '<h2 id="ledger">What the checks found</h2>',
         _ledger(model["ledger"]),
         '<p class="vt-muted">Every finding, with its tests: <a href="' + base + 'method/findings/">Findings</a>.</p>',
+        '<h2 id="flow">From roots to pipelines</h2>',
+        _flow(model, base),
         '<h2 id="roots">Who checks what</h2>',
         '<details class="vt-fold"><summary>Independent roots behind each part: trust does not rest on one source.</summary>',
         _matrix(nodes),
