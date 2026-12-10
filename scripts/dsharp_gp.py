@@ -35,8 +35,8 @@ Output format (read by WP8, virgil-paper ``make.py --gp KEY=DIR``). Every mode w
 (mode, disc, arm, gates, provenance, arguments). Fitting modes write, in ``OUT``:
 
 * ``image.fits``: the MAP image in Jy/arcsec^2 on the 1028^2 x 5 mas grid at the phase centre of ``--info`` (``crosscheck.alma_maxent.write_fits``: row 0 North
-  in the array, as ``dsharp_fit.py``'s ``image.fits``); written only when the certificate passes (a failed fit shows no image; its ``values.npz`` and
-  ``certificate.json`` are still written). ``pilot`` and ``production`` only.
+  in the array, as ``dsharp_fit.py``'s ``image.fits``); always written, with header keywords ``CERTIFIED`` (T/F: the certificate passed; 9 characters, so a HIERARCH card) and ``RESTARTS`` (T/F: every perturbed restart agrees; the other half of gates GC and GE), so a fit that misses the
+  gate keeps its image for inspection. A consumer must require both. ``pilot`` and ``production`` only.
 * ``posterior.npz``: Laplace posterior bands of the deprojected profile at beam-half spacing. ``levels`` (2.5, 16, 50, 84, 97.5 percent), ``radii_mas`` (n_r),
   ``profile_map`` (n_r), ``profile_bands`` (5, n_r), Jy/arcsec^2, the azimuthal mean over the disc plane of the (unsmoothed) image about the disc centre in
   ``stage``'s geometry; ``harmonic_amp_map`` (n_r, m_max) and ``harmonic_amp_bands`` (5, n_r, m_max): ``2 |c_m| / c_0``, m = 1..m_max. ``n_samples`` draws
@@ -46,7 +46,7 @@ Output format (read by WP8, virgil-paper ``make.py --gp KEY=DIR``). Every mode w
   stage's ``edge_mas``, ``c0_z2_inside_edge`` / ``c0_z2_outside_edge``: all reported, none gated; the same blocks are in each ``cells.json`` row).
 * ``evidence.json``: ``alma_gp_fit.laplace``'s ``log_z``, ``chi2``, ``z2``, ``logdet``, ``n_eff`` at the fit's cell, and the cell (``sigma0``, ``sigma_az``, ``length_r_mas``,
   ``length_r_beams``).
-* ``values.npz``: ``z`` (n_r, 2 m_max + 1), ``sigma0``, ``sigma_az``, ``length_r``, ``radial_mean``, ``r_max_mas``, ``flux_jy``, ``inc``, ``pa``, ``dra_mas``, ``ddec_mas``, ``edge_mas``.
+* ``values.npz``: ``z`` (n_r, 2 m_max + 1), ``g`` (the gradient of the loss at ``z``, flat) and ``diag_G`` (diagonal of the Gauss-Newton ``G``), so the scaled gradient ``max |g| / sqrt(diag_G)`` can be re-evaluated offline, ``sigma0``, ``sigma_az``, ``length_r``, ``radial_mean``, ``r_max_mas``, ``flux_jy``, ``inc``, ``pa``, ``dra_mas``, ``ddec_mas``, ``edge_mas``.
 * ``cells.json`` (``cells``): ``cells`` (a row per cell: ``sigma0``, ``length_r_beams``, ``log_z``, ``chi2``, ``n_eff``, ``latent_rms``, ``t_g_s``, ``grad_inf``, ``grad_scaled`` (the certificate's scaled gradient, from the G of the cell's evidence), optional
   ``heldout_chi2`` summed over tuning folds), ``pick`` (index of the largest finite ``log_z``), ``pick_status``, ``pick_converged``, ``central_index``, ``fallback_cell``, ``pick_cell``, ``at_grid_edge`` (axes on which the pick is an extreme: report "bound by
   prior"), ``heldout_pick``; ``cells_z.npz`` holds each cell's MAP latents as ``z_<index>``.
@@ -464,21 +464,23 @@ def posterior_products(ctx, obj, z, lap, args):
 
 
 def write_products(ctx, obj, z, ev, lap, cert, out, args, *, image=True):
-    """The files of the module docstring for one fit. ``image.fits`` only when ``cert['certified']`` (and ``image``)."""
+    """The files of the module docstring for one fit. ``image.fits`` (with ``CERTIFIED`` = ``cert['certified']``) whenever ``image``, certified or not."""
     z = np.asarray(z, float).reshape(obj.shape)
     h = obj.hyper
-    np.savez(out / "values.npz", z=z, sigma0=float(h["sigma0"]), sigma_az=float(h["sigma_az"]), length_r=float(h["length_r"]), radial_mean=ctx.radial_mean, r_max_mas=ctx.r_max,
+    g = np.asarray(obj.value_grad(z.ravel())[1], float)
+    diag_G = np.sum(np.asarray(lap["chol"]) ** 2, axis=1)  # G = chol chol', so diag G is the row sums of squares
+    np.savez(out / "values.npz", z=z, g=g, diag_G=diag_G, sigma0=float(h["sigma0"]), sigma_az=float(h["sigma_az"]), length_r=float(h["length_r"]), radial_mean=ctx.radial_mean, r_max_mas=ctx.r_max,
              flux_jy=ctx.flux, inc=ctx.inc, pa=ctx.pa, dra_mas=ctx.stage["dra_mas"], ddec_mas=ctx.stage["ddec_mas"], edge_mas=ctx.edge_mas or np.nan)
     write_json(out / "evidence.json", dict(ev, sigma0=float(h["sigma0"]), sigma_az=float(h["sigma_az"]), length_r_mas=float(h["length_r"]), length_r_beams=float(h["length_r"]) / ctx.beam_mean))
     write_json(out / "certificate.json", cert)
-    if cert["certified"] and image:
+    if image:
         from crosscheck import alma_maxent as cx
 
         ra = dec = 0.0
         if args.info:
             pc = json.loads(pathlib.Path(args.info).read_text())["phase_centre"]
             ra, dec = pc["ra_deg"], pc["dec_deg"]
-        cx.write_fits(out / "image.fits", ctx.to_jy_arcsec2(obj.render(z)), ctx.pixel_mas, ra, dec, OBJECT=ds.target(args.disc)["name"], ORIGIN=f"virgil GP multipole {args.mode} m_max {ctx.m_max}")
+        cx.write_fits(out / "image.fits", ctx.to_jy_arcsec2(obj.render(z)), ctx.pixel_mas, ra, dec, OBJECT=ds.target(args.disc)["name"], CERTIFIED=bool(cert["certified"]), RESTARTS=bool(cert.get("restarts")) and all(r["agree"] for r in cert["restarts"]), ORIGIN=f"virgil GP multipole {args.mode} m_max {ctx.m_max}")
     if args.n_samples > 0:
         np.savez(out / "posterior.npz", **posterior_products(ctx, obj, z.ravel(), lap, args))
 
