@@ -87,7 +87,7 @@ def header(world, ref, **over):
          "virgil": {"version": None, "commit": world["tag"] if ref != "pin" else world["pin"], "dirty": False},
          "validation_commit": world["freeze"], "validation_dirty": False, "vlti_sha": None,
          "virgil_tree_digest": vr.tree_digest_at(world["virgil"], world["tag"] if ref != "pin" else world["pin"]),
-         "lock_hash": LOCK_ENV["suite-tag" if ref == "tag" else "suite-pin"], "deselected": 0, "seed_source": world["freeze"],
+         "lock_hash": LOCK_ENV["suite-tag" if ref == "tag" else "suite-pin"], "deselected": 0, "seed_source": world.get("seed_source", world["freeze"]),
          "invocation": {"argv": ARGV + ["--shard", "1/1", "--evidence", "e.jsonl"], "markexpr": "", "keyword": "", "deselected": 0}}
     h.update(over)
     return h
@@ -102,6 +102,45 @@ def rec(test, outcome="passed", kind="check", objects=("virgil.a",), roots=("mat
 
 def jsonl(lines):
     return "".join(json.dumps(x, sort_keys=True) + "\n" for x in lines)
+
+
+def make_sweep(work, stage2_for=()):
+    """A real ``sweep.json``, written by ``seed_sweep.py analyse`` from sweep files in its exact format (offsets 0..19, and 20..59 for the
+    tests in ``stage2_for``): a seed-only control (passes at offset 0 only), a banded alpha=0.01 control (one failure in 20), a locked test."""
+    import types
+    ss = importlib.util.spec_from_file_location("seed_sweep_for_vr", pathlib.Path(__file__).resolve().parents[1] / "scripts" / "seed_sweep.py")
+    sweep = importlib.util.module_from_spec(ss)
+    ss.loader.exec_module(sweep)
+    work.mkdir(parents=True, exist_ok=True)
+    design = sweep.load_design()
+    seedy, banded, locked = "tests/test_t.py::test_seed_only", "tests/test_t.py::test_banded", "tests/test_t.py::test_golden"
+    cls = {seedy: {"class": "deterministic", "alpha": None, "objects": ["virgil.a"], "swept": True},
+           banded: {"class": "statistical", "alpha": 0.01, "objects": ["virgil.a", "virgil.b"], "swept": True},
+           locked: {"class": "locked", "alpha": None, "objects": ["virgil.b"], "swept": False}}
+    (work / "classification.json").write_text(json.dumps({"design": design, "tests": cls}))
+    ids = [seedy, banded]
+    files = []
+    offsets = list(range(design["offsets"])) + (list(range(design["offsets"], design["offsets"] + design["extra_offsets"])) if stage2_for else [])
+    for k in offsets:
+        rows = [{"id": seedy, "outcome": "passed" if k == 0 else "failed", "replaced": 1, "alpha": None},
+                {"id": banded, "outcome": "failed" if k == 3 else "passed", "replaced": 1, "alpha": 0.01}]
+        if k >= design["offsets"]:
+            rows = [r for r in rows if r["id"] in stage2_for]
+        f = work / f"sweep-{k}.jsonl"
+        f.write_text(jsonl([{"seedsweep": 1, "source": "toy", "offset": k, "ids": [r["id"] for r in rows] if k >= design["offsets"] else ids}] + rows))
+        files.append(str(f))
+    (work / "stage2.json").write_text(json.dumps({"tests": sorted(stage2_for)}))
+    args = types.SimpleNamespace(classification=str(work / "classification.json"), results=files, out=str(work / "sweep.json"),
+                                 stage2=str(work / "stage2.json") if stage2_for else None, md=None)
+    sweep.cmd_analyse(args)
+    return json.loads((work / "sweep.json").read_text())
+
+
+COVERAGE_FIXTURE = {
+    "schema": "node_coverage/1", "caveat": "Under JAX tracing both branches of a `cond` count as executed (toy caveat).", "package": "virgil-tag/src/virgil",
+    "shards_read": 2, "shards_expected": 2, "counts": {"nodes": 3, "resolved": 2, "unresolved": 1}, "unresolved": ["virgil.gone"],
+    "nodes": {"virgil.a": {"file": "a.py", "span": [1, 8], "statements": 5, "executed": 2, "fraction": 0.4, "unexecuted_ranges": [[4, 6]], "tests": 1},
+              "virgil.b": {"file": "b.py", "span": [1, 2], "statements": 1, "executed": 1, "fraction": 1.0, "unexecuted_ranges": [], "tests": 2}}}
 
 
 def build_world(tmp_path, defects=()):
@@ -165,6 +204,8 @@ def build_world(tmp_path, defects=()):
     if "lock_file_changed" in d:
         write(vv, "uv.lock", "a different lock\n")
     w["freeze"] = commit(vv, "freeze", "vr1-freeze")
+    if "rehearsal_seeds" in d:
+        w["seed_source"] = "rehearsal"  # a rehearsal batch is run with the literal seed source
     freeze = w["freeze"]
     # --- the batch artefacts
     tag_shard = jsonl([header(w, "tag")] + [rec(TESTS_TAG[0]), rec(TESTS_TAG[1], "skipped", skip_reason="no pkg here"),
@@ -227,7 +268,7 @@ def build_world(tmp_path, defects=()):
     if "manifest_changed" in d:
         write(art, "merged-evidence/manifest-tag.json", {"ids": TESTS_TAG + ["tests/test_x.py::test_extra"]})
     # --- the results commit
-    sm = summary(freeze, freeze)
+    sm = summary(freeze, w.get("seed_source", freeze))
     sm["virgil_commit"] = w["tag"]
     sm["criteria_sha256"] = sha256((vv / "campaigns/pull.yml").read_bytes())
     sm["criteria_commit"] = sh(vv, "git", "log", "-n1", "--format=%H", "--", "campaigns/pull.yml").strip()
@@ -261,7 +302,7 @@ def build_world(tmp_path, defects=()):
     tierc_rec = rec(TIERC_TEST, objects=("virgil.a",), tier="C", roots=("mathematics",))
     if "summary_absent" in d:
         tierc_rec = rec(TIERC_TEST, "skipped", tier="C", skip_reason="summary absent")
-    th = header(w, "tag", validation_commit=w["results"], lock_hash=LOCK_ENV["tierc"], seed_source=w["freeze"],
+    th = header(w, "tag", validation_commit=w["results"], lock_hash=LOCK_ENV["tierc"], seed_source=w.get("seed_source", w["freeze"]),
                 invocation={"argv": ["tests/test_camp.py", "--evidence", "e.jsonl"], "markexpr": "", "keyword": "", "deselected": 0}, date="2026-12-12T00:00:00+00:00")
     write(art, "tierc/evidence.jsonl", jsonl([th, tierc_rec]))
     for stage, head in (("batch", freeze), ("tierc", w["results"])):
@@ -288,9 +329,9 @@ def build_world(tmp_path, defects=()):
     write(art, "gen/graph_report.json", {"public_callables": 2, "excluded": 2 if "excluded_stale" in d else len(ex["excluded"]), "unlisted": [],
                                           "stale_snapshots": [], "unresolved": [], "problems": {}})
     if "sweep_absent" not in d:
-        write(art, "v05/sweep_summary.json", {"sweep": "x"})
+        write(art, "v05/sweep.json", {"summary": {}, "tests": "x"} if "sweep_bad_format" in d else make_sweep(tmp_path / "sweepwork"))
     if "coverage_absent" not in d:
-        write(art, "v06/coverage_summary.json", {"coverage": "x"})
+        write(art, "v06/coverage_summary.json", {"coverage": "x"} if "coverage_bad_format" in d else COVERAGE_FIXTURE)
     w["vv"], w["art"] = vv, art
     return w
 
@@ -595,7 +636,8 @@ def test_the_summary_absent_skip_is_refused_and_the_campaign_says_refused(tmp_pa
 def test_absent_inputs_are_listed_not_defaulted(tmp_path):
     w = build_world(tmp_path)
     collected, _ = run_collect(w)
-    assert {"external_equivalents", "sweep-per-node", "coverage-per-node", "power"} <= {a["what"] for a in collected["absent"]}
+    assert {"external_equivalents", "power"} <= {a["what"] for a in collected["absent"]}
+    assert not {"sweep-per-node", "coverage-per-node"} & {a["what"] for a in collected["absent"]}
     assert set(collected["artefacts"]) == {"sweep", "coverage"}
     assert readout(w, tmp_path / "o") == 0
     assert record_of(tmp_path / "o")["meta"]["absent"] == collected["absent"]
@@ -635,3 +677,75 @@ def test_the_record_does_not_mutate_the_inputs_it_is_given(tmp_path):
     assert readout(w, tmp_path / "o") == 0
     assert before == {p: p.read_bytes() for p in sorted(w["art"].rglob("*")) if p.is_file()}
     assert copy.deepcopy(vr.STATE) == vr.STATE
+
+
+# ----------------------------------------------------------------------------------------- V05 sweep and V06 coverage
+
+
+def test_sweep_and_coverage_are_read_in_their_real_formats(tmp_path):
+    w = build_world(tmp_path)
+    assert readout(w, tmp_path / "o") == 0
+    rec_ = record_of(tmp_path / "o")
+    sw = {t["id"]: t for t in rec_["sweep"]["tests"]}
+    seedy, banded = sw["tests/test_t.py::test_seed_only"], sw["tests/test_t.py::test_banded"]
+    # the seed-only control passes at offset 0 only: flagged by the deterministic rule, stage 2 not run, locked counted
+    assert seedy["flagged"] and seedy["class"] == "deterministic" and seedy["stage1"] == {"offsets": 20, "failures": 19}
+    assert seedy["stage2"] == {"offsets": 0, "failures": 0} and seedy["pass_fraction"] == pytest.approx(0.05)
+    # the banded alpha=0.01 control fails once in 20: P(X >= 1 | 20, 0.01) = 0.18, not flagged
+    assert not banded["flagged"] and banded["alpha"] == 0.01 and banded["stage1"] == {"offsets": 20, "failures": 1} and banded["reasons"] == []
+    assert banded["ci"][0] < banded["pass_fraction"] == 0.95 < banded["ci"][1]
+    assert rec_["sweep"]["summary"]["flagged"] == 1 and rec_["sweep"]["summary"]["locked"] == 1 and rec_["sweep"]["locked"] == ["tests/test_t.py::test_golden"]
+    by = {n["id"]: n for n in rec_["nodes"]}
+    assert by["virgil.a"]["sweep"]["tests"] == 2 and by["virgil.a"]["sweep"]["flagged"] == 1
+    assert by["virgil.a"]["sweep"]["worst_pass_fraction"] == pytest.approx(0.05)
+    # virgil.b has no code at TAG (a PIN row): the sweep and coverage were run at TAG, so nothing is attached to it
+    assert by["virgil.b"]["sweep"] is None and by["virgil.b"]["coverage"] is None
+    # coverage: the fraction and the unexecuted range, no verdict; the unresolved node and the caveat are carried
+    assert by["virgil.a"]["coverage"] == {"lines": 5, "executed_by_own_checks": 2, "fraction": 0.4, "unexecuted_ranges": [[4, 6]], "checks": 1}
+    assert rec_["coverage"]["unresolved"] == ["virgil.gone"]
+    assert "verdict" not in json.dumps(rec_["coverage"]).lower() and rec_["nodes"][0]["state"] == by["virgil.a"]["state"]
+    page = (tmp_path / "o/docs/release/vr1.md").read_text()
+    assert "## Seed sweep" in page and "## Node coverage by own checks" in page
+    assert "| `tests/test_t.py::test_seed_only` | deterministic | 19 of 20 | not run | 5.0%" in page and "FLAGGED: deterministic: 19 failure(s) in 20 offsets" in page
+    assert "| `tests/test_t.py::test_banded` | statistical(0.01) | 1 of 20 | not run | 95.0%" in page and "| no |" in page
+    assert "| `virgil.a` | 40.0% | 2 of 5 | 1 | 4-6 |" in page and "`virgil.gone`" in page and "JAX tracing both branches" in page
+    assert "sweep-per-node" not in {a["what"] for a in rec_["meta"]["absent"]}
+
+
+def test_a_banded_control_with_a_second_stage_is_judged_on_all_sixty(tmp_path):
+    data = make_sweep(tmp_path / "s", stage2_for=("tests/test_t.py::test_banded",))
+    row = sweep_row = next(t for t in data["tests"] if t["id"].endswith("test_banded"))
+    assert (row["n"], row["failures"], row["stage1"]) == (60, 1, {"n": 20, "failures": 1})
+    assert not row["flagged"] and data["summary"]["stage2_tests"] == 1
+    r = vr.sweep_test_row(sweep_row)
+    assert r["stage1"] == {"offsets": 20, "failures": 1} and r["stage2"] == {"offsets": 40, "failures": 0}
+
+
+def test_a_file_of_another_shape_is_refused_unreadable_and_nothing_is_defaulted(tmp_path):
+    w = build_world(tmp_path, ["sweep_bad_format", "coverage_bad_format"])
+    collected, loaded = run_collect(w)
+    bad = [r for r in collected["refusals"] if r["code"] == "input-unreadable"]
+    assert sorted(r["subject"] for r in bad) == ["coverage", "sweep"]
+    assert loaded["sweep"] is None and loaded["coverage"] is None
+
+
+def test_a_partial_coverage_summary_is_refused(tmp_path):
+    w = build_world(tmp_path)
+    p = w["art"] / "v06/coverage_summary.json"
+    d = json.loads(p.read_text())
+    d["shards_read"] = 1
+    p.write_text(json.dumps(d))
+    collected, _ = run_collect(w)
+    assert any(r["code"] == "input-unreadable" and "1 shards" in r["detail"] for r in collected["refusals"])
+
+
+def test_a_rehearsal_readout_on_toy_inputs_fills_both_sections(tmp_path):
+    # The first version of this test injected wheel_absent into a release-mode world and failed on seed-mismatch: a rehearsal
+    # readout correctly demands the literal seed source `rehearsal`, which the batch of that world did not use. The readout was right.
+    w = build_world(tmp_path, ["rehearsal_seeds", "wheel_absent"])
+    assert readout(w, tmp_path / "o", "--rehearsal") == 0
+    rec_ = record_of(tmp_path / "o")
+    page = (tmp_path / "o/docs/release/vr1.md").read_text()
+    assert rec_["meta"]["readout"]["rehearsal"] is True and rec_["sweep"] and rec_["coverage"] and rec_["meta"]["seed_source"] == "rehearsal"
+    assert "wheel" in {a["what"] for a in rec_["meta"]["absent"]}  # INPUT_ABSENT is listed, not refused, under --rehearsal
+    assert "## Seed sweep" in page and "## Node coverage by own checks" in page and "FLAGGED" in page and "| `virgil.a` | 40.0%" in page
