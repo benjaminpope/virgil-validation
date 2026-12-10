@@ -114,6 +114,7 @@ nav:
           - fouriever: method/fouriever.md
           - orbitize!: method/orbitize.md
           - eht-imaging: method/ehtim.md
+          - External equivalents of formulas: method/external_equivalents.md
       - "ALMA measurement-set conventions": alma_conventions.md
       - "EHT M87* conventions": m87_conventions.md
       - "Evidence table": evidence.md

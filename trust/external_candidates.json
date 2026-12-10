@@ -1,0 +1,783 @@
+{
+ "count": 42,
+ "nodes": {
+  "virgil.crossval.fold_masks": {
+   "doc_first": "Training and held-out masks of fold ``k``: ``fold != k`` and ``fold == k``.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "fold",
+     "packages": {
+      "sklearn": {
+       "sklearn.model_selection:KFold": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.detection.local_nsigma": {
+   "doc_first": "Local significance of ``delta_chi2``, in Gaussian sigma.",
+   "has_source_line": true,
+   "rules": []
+  },
+  "virgil.epochs.PrimaryDiameter": {
+   "doc_first": "The primary's uniform-disk diameter, from",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "uniform-disk",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_disk": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimUD": "named, not resolved"
+      },
+      "pmoired": {
+       "ud (VmodelOI parameter)": "named, not resolved"
+      },
+      "scipy": {
+       "scipy.special:j1": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.epochs.estimate_primary_diameter": {
+   "doc_first": "Estimate a shared uniform-disk primary diameter and whether the data resolve it.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "uniform-disk",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_disk": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimUD": "named, not resolved"
+      },
+      "pmoired": {
+       "ud (VmodelOI parameter)": "named, not resolved"
+      },
+      "scipy": {
+       "scipy.special:j1": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.fields.GaussianField": {
+   "doc_first": "A Gaussian-process log-brightness for an [`Image`][virgil.models.Image].",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "gaussian",
+     "packages": {
+      "astropy": {
+       "astropy.modeling.models:Gaussian1D": "present",
+       "astropy.modeling.models:Gaussian2D": "present"
+      },
+      "scipy": {
+       "scipy.stats:norm": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.grid_fit.Gaussian": {
+   "doc_first": "Gaussian prior ``N(mean, sd**2)`` on the companion flux ratio.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "gaussian",
+     "packages": {
+      "astropy": {
+       "astropy.modeling.models:Gaussian1D": "present",
+       "astropy.modeling.models:Gaussian2D": "present"
+      },
+      "scipy": {
+       "scipy.stats:norm": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.grid_fit.linear_flux_grid": {
+   "doc_first": "Linearized best-fit companion flux at every grid position, in closed form.",
+   "has_source_line": true,
+   "rules": []
+  },
+  "virgil.imaging.clean": {
+   "doc_first": "Build an image from components, one at a time: gradient CLEAN.",
+   "has_source_line": true,
+   "rules": []
+  },
+  "virgil.imaging.convolve_beam": {
+   "doc_first": "An image convolved with a Gaussian beam: the image at the data's resolution.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "convolve",
+     "packages": {
+      "astropy": {
+       "astropy.convolution:convolve_fft": "present"
+      },
+      "scipy": {
+       "scipy.signal:fftconvolve": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.inference.fisher": {
+   "doc_first": "Observed information (Hessian of ``-log L``) at a parameter point.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "hessian",
+     "packages": {
+      "scipy": {
+       "scipy.differentiate": "named, not resolved"
+      },
+      "skimage": {
+       "skimage.feature:hessian_matrix": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.inference.hessian_matrix": {
+   "doc_first": "Return the Hessian matrix of ``objective`` evaluated at ``x``.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "hessian",
+     "packages": {
+      "scipy": {
+       "scipy.differentiate": "named, not resolved"
+      },
+      "skimage": {
+       "skimage.feature:hessian_matrix": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.inference.laplace_covariance": {
+   "doc_first": "Return the Laplace covariance, the inverse Hessian of ``objective``.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "hessian",
+     "packages": {
+      "scipy": {
+       "scipy.differentiate": "named, not resolved"
+      },
+      "skimage": {
+       "skimage.feature:hessian_matrix": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.inference.objective_laplace_covariance": {
+   "doc_first": "Return the Laplace covariance, the inverse Hessian of ``objective``.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "hessian",
+     "packages": {
+      "scipy": {
+       "scipy.differentiate": "named, not resolved"
+      },
+      "skimage": {
+       "skimage.feature:hessian_matrix": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.inference.observed_information": {
+   "doc_first": "Observed information (Hessian of ``-log L``) at a parameter point.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "hessian",
+     "packages": {
+      "scipy": {
+       "scipy.differentiate": "named, not resolved"
+      },
+      "skimage": {
+       "skimage.feature:hessian_matrix": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.likelihood.group_outlier_mixture": {
+   "doc_first": "Log likelihood of groups that may each be outliers, the outlier rate",
+   "has_source_line": true,
+   "rules": []
+  },
+  "virgil.limits.delta_mag_to_flux": {
+   "doc_first": "Companion/primary flux ratio of a magnitude difference.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "delta-mag",
+     "packages": {
+      "astropy": {
+       "astropy.units:mag": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.limits.flux_to_delta_mag": {
+   "doc_first": "Magnitude difference ``2.5 log10(primary/companion)`` of a flux ratio.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "delta-mag",
+     "packages": {
+      "astropy": {
+       "astropy.units:mag": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.limits.ruffio_upperlimit": {
+   "doc_first": "Percentile of a flux posterior truncated to non-negative values.",
+   "has_source_line": true,
+   "rules": []
+  },
+  "virgil.metrics.align": {
+   "doc_first": "Shift an image to best match the truth, by maximizing the NCC.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "ncc",
+     "packages": {
+      "skimage": {
+       "skimage.feature:match_template": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.metrics.ncc": {
+   "doc_first": "Normalized cross-correlation of two images at zero shift.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "ncc",
+     "packages": {
+      "skimage": {
+       "skimage.feature:match_template": "not importable here"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.metrics.rms_convolved": {
+   "doc_first": "The rms difference of two images, after convolving with a beam.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "convolve",
+     "packages": {
+      "astropy": {
+       "astropy.convolution:convolve_fft": "present"
+      },
+      "scipy": {
+       "scipy.signal:fftconvolve": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.mode_search.logmeanexp": {
+   "doc_first": "``ln mean exp a`` (``-inf`` if every entry is).",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "logmeanexp",
+     "packages": {
+      "scipy": {
+       "scipy.special:logsumexp": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.Cone": {
+   "doc_first": "A conical surface: the ring at radius $r$ lies at the height",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "ring",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here",
+       "ehtim.model:Model.add_ring": "not importable here",
+       "ehtim.model:Model.add_thick_ring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "ring (diam, thick) in VmodelOI": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    },
+    {
+     "id": "flared-disk",
+     "packages": {
+      "oimodeler": {
+       "oimodeler": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.EllipticalLimbDarkenedDisk": {
+   "doc_first": "Limb-darkened disk with an elliptical outline, e.g. an oblate star.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "limb-darkened",
+     "packages": {
+      "harmonix": {
+       "harmonix": "named, not resolved"
+      },
+      "oimodeler": {
+       "oimodeler.oimLDD": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.FlaredDisk": {
+   "doc_first": "Flared, inclined scattered-light disk: a skewed Gaussian ring.",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "ring",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here",
+       "ehtim.model:Model.add_ring": "not importable here",
+       "ehtim.model:Model.add_thick_ring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "ring (diam, thick) in VmodelOI": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    },
+    {
+     "id": "flared-disk",
+     "packages": {
+      "oimodeler": {
+       "oimodeler": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.Gap": {
+   "doc_first": "A Gaussian gap cut in another profile.",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "gap",
+     "packages": {
+      "frank": {
+       "frank": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.GaussianRing": {
+   "doc_first": "Gaussian ring, $I \\propto \\exp[-(r - r_0)^2 / 2\\sigma^2]$, with",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "ring",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here",
+       "ehtim.model:Model.add_ring": "not importable here",
+       "ehtim.model:Model.add_thick_ring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "ring (diam, thick) in VmodelOI": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    },
+    {
+     "id": "gaussian",
+     "packages": {
+      "astropy": {
+       "astropy.modeling.models:Gaussian1D": "present",
+       "astropy.modeling.models:Gaussian2D": "present"
+      },
+      "scipy": {
+       "scipy.stats:norm": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.LimbDarkenedDisk": {
+   "doc_first": "Circular disk with polynomial limb darkening of order up to 22.",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "limb-darkened",
+     "packages": {
+      "harmonix": {
+       "harmonix": "named, not resolved"
+      },
+      "oimodeler": {
+       "oimodeler.oimLDD": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.RadialPowerLaw": {
+   "doc_first": "Power law $I \\propto r^{\\rm index}$ between ``r_in`` and ``r_out``.",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "power-law-annulus",
+     "packages": {
+      "frank": {
+       "frank": "named, not resolved"
+      },
+      "pmoired": {
+       "ring with a `$R**p` profile in VmodelOI": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.ThinRing": {
+   "doc_first": "Infinitely thin ring of radius ``radius``,",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "ring",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here",
+       "ehtim.model:Model.add_ring": "not importable here",
+       "ehtim.model:Model.add_thick_ring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "ring (diam, thick) in VmodelOI": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.cvis_binary": {
+   "doc_first": "Compute complex visibilities for a Cartesian-parameterized binary model.",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "binary",
+     "packages": {
+      "candid": {
+       "candid": "named, not resolved"
+      },
+      "pmoired": {
+       "two point components in VmodelOI": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.cvis_limb_darkened_disk": {
+   "doc_first": "Visibilities of a disk whose brightness is a sum of powers of $\\mu$.",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "limb-darkened",
+     "packages": {
+      "harmonix": {
+       "harmonix": "named, not resolved"
+      },
+      "oimodeler": {
+       "oimodeler.oimLDD": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.cvis_radial_dirac_delta_modulated": {
+   "doc_first": "Complex visibility of an azimuthally modulated radial Dirac-delta ring.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "ring",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here",
+       "ehtim.model:Model.add_ring": "not importable here",
+       "ehtim.model:Model.add_thick_ring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "ring (diam, thick) in VmodelOI": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    },
+    {
+     "id": "azimuthal-harmonics",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "az ampN / az projangN in VmodelOI": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.cvis_uniform_disk": {
+   "doc_first": "Compute complex visibilities for a uniform (tophat) disk.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "uniform-disk",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_disk": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimUD": "named, not resolved"
+      },
+      "pmoired": {
+       "ud (VmodelOI parameter)": "named, not resolved"
+      },
+      "scipy": {
+       "scipy.special:j1": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.models.multipole_disk_cvis": {
+   "doc_first": "Unit-flux visibility of a disk from radial quadrature.",
+   "has_source_line": true,
+   "rules": [
+    {
+     "id": "azimuthal-harmonics",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "az ampN / az projangN in VmodelOI": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.orbit_cells.position_leg": {
+   "doc_first": "Search, defensive importance sampling and posterior draws of one cell.",
+   "has_source_line": true,
+   "rules": []
+  },
+  "virgil.orbit_cells.search_cell": {
+   "doc_first": "The modes of the label-summed target in one cell, best first.",
+   "has_source_line": true,
+   "rules": []
+  },
+  "virgil.scenes.gaussian_blob": {
+   "doc_first": "Circular Gaussian, e.g. a clump or a resolved companion.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "gaussian",
+     "packages": {
+      "astropy": {
+       "astropy.modeling.models:Gaussian1D": "present",
+       "astropy.modeling.models:Gaussian2D": "present"
+      },
+      "scipy": {
+       "scipy.stats:norm": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.scenes.ring": {
+   "doc_first": "Gaussian-profile ring, optionally inclined and azimuthally modulated.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "ring",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here",
+       "ehtim.model:Model.add_ring": "not importable here",
+       "ehtim.model:Model.add_thick_ring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "ring (diam, thick) in VmodelOI": "named, not resolved"
+      },
+      "visr": {
+       "vis-r": "named, not resolved"
+      }
+     }
+    },
+    {
+     "id": "azimuthal-harmonics",
+     "packages": {
+      "ehtim": {
+       "ehtim.model:Model.add_mring": "not importable here"
+      },
+      "oimodeler": {
+       "oimodeler.oimRing": "named, not resolved"
+      },
+      "pmoired": {
+       "az ampN / az projangN in VmodelOI": "named, not resolved"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.spectra.BlackBody": {
+   "doc_first": "Planck spectrum ``ratio * B_\u03bb(T, \u03bb) / B_\u03bb(T, wavel0)``.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "black-body",
+     "packages": {
+      "astropy": {
+       "astropy.modeling.models:BlackBody": "present"
+      },
+      "scipy": {
+       "scipy.constants:h": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.spectra.GaussianLine": {
+   "doc_first": "A Gaussian emission or absorption line.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "gaussian",
+     "packages": {
+      "astropy": {
+       "astropy.modeling.models:Gaussian1D": "present",
+       "astropy.modeling.models:Gaussian2D": "present"
+      },
+      "scipy": {
+       "scipy.stats:norm": "present"
+      }
+     }
+    }
+   ]
+  },
+  "virgil.spectra.LorentzianLine": {
+   "doc_first": "A Lorentzian emission or absorption line.",
+   "has_source_line": false,
+   "rules": [
+    {
+     "id": "lorentz",
+     "packages": {
+      "astropy": {
+       "astropy.modeling.models:Lorentz1D": "present"
+      },
+      "scipy": {
+       "scipy.stats:cauchy": "present"
+      }
+     }
+    }
+   ]
+  }
+ },
+ "table_rules": [
+  "uniform-disk",
+  "limb-darkened",
+  "ring",
+  "power-law-annulus",
+  "azimuthal-harmonics",
+  "binary",
+  "gap",
+  "flared-disk",
+  "black-body",
+  "lorentz",
+  "gaussian",
+  "logmeanexp",
+  "fold",
+  "ncc",
+  "delta-mag",
+  "hessian",
+  "convolve"
+ ],
+ "unmatched": [
+  "virgil.detection.local_nsigma",
+  "virgil.grid_fit.linear_flux_grid",
+  "virgil.imaging.clean",
+  "virgil.likelihood.group_outlier_mixture",
+  "virgil.limits.ruffio_upperlimit",
+  "virgil.orbit_cells.position_leg",
+  "virgil.orbit_cells.search_cell"
+ ]
+}
