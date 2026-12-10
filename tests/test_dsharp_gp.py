@@ -281,7 +281,11 @@ def test_pilot_and_production_write_the_documented_files(toy):
     assert set(res["gate"]) == {"certificate", "restarts", "t_g", "GC"} and len(cert["restarts"]) == 1 and "latent_rms" in cert
     ld = cert["latent_diagnostics"]
     assert len(ld["harmonics"]) == np.load(out / "values.npz")["z"].shape[1] // 2 and ld["z2_over_n_eff"] > 0
-    assert (out / "image.fits").exists() == bool(cert["certified"])  # a failed fit shows no image
+    from astropy.io import fits
+
+    assert fits.getheader(out / "image.fits")["CERTIFIED"] == bool(cert["certified"])  # the image is written either way; the header says whether the fit passed
+    v0 = np.load(out / "values.npz")  # g and diag G, so the gate re-evaluates offline
+    assert np.max(np.abs(v0["g"]) / np.sqrt(v0["diag_G"])) == pytest.approx(cert["grad_scaled"], rel=1e-6) and np.all(v0["diag_G"] >= 1.0)
     ev = json.loads((out / "evidence.json").read_text())
     assert ev["length_r_beams"] == pytest.approx(1.0) and np.isfinite(ev["log_z"])
     post = np.load(out / "posterior.npz")
@@ -373,12 +377,11 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_
     assert ld["c0_z2_inside_edge"] == pytest.approx(float(np.sum(v["z"][~outside, 0] ** 2)))
     assert ld["z2_by_block"]["c0"] == pytest.approx(ld["c0_z2_inside_edge"] + ld["c0_z2_outside_edge"])
     cert = json.loads((out / "certificate.json").read_text())
-    assert (out / "image.fits").exists() == bool(cert["certified"]) and "GC" in res["gate"]  # written exactly when the certificate passes
-    assert json.loads((out / "stage.json").read_text())["r_max_mas"] == pytest.approx(v["r_max_mas"]) and len(np.load(out / "posterior.npz")["radii_mas"]) > 3
-    if cert["certified"]:
-        from astropy.io import fits
+    from astropy.io import fits
 
-        assert fits.getdata(out / "image.fits").shape[-2:] == (NPIX, NPIX)
+    assert (out / "image.fits").exists() and "GC" in res["gate"] and fits.getheader(out / "image.fits")["CERTIFIED"] == bool(cert["certified"])  # written whether or not the certificate passes
+    assert json.loads((out / "stage.json").read_text())["r_max_mas"] == pytest.approx(v["r_max_mas"]) and len(np.load(out / "posterior.npz")["radii_mas"]) > 3
+    assert fits.getdata(out / "image.fits").shape[-2:] == (NPIX, NPIX)  # certified or not
 
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
@@ -413,6 +416,43 @@ def test_disc_edge_refuses_a_noise_free_or_tiny_image():
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_a_pick_outside_a_custom_grid_is_at_its_edge():
     assert dg.edge_axes(([2.0, 4.0], [0.5, 1.0, 2.0]), (1.0, 1.0)) == ["sigma0"]
+
+
+@needs_virgil
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_the_cells_scaled_gradient_is_the_certificates_and_pick_converged_follows_it(toy):
+    """The grid's only cell is the pilot's (sigma0 1, l_r 1 beam, from z = 0), so its ``grad_scaled`` equals the pilot certificate's (``certify``'s own g_s), and also the value
+    recomputed from the pilot's saved ``g`` and ``diag_G``; ``pick_converged`` is True at the real threshold and False when the threshold is forced to 0."""
+    from virgil_bridge import alma_gp_fit as gf
+
+    _, out = _run(toy, "cells", "cells_pc", "--sigma0-grid", "1", "--length-grid", "1")
+    _, pout = _run(toy, "pilot", "pilot_pc")
+    cert = json.loads((pout / "certificate.json").read_text())
+    c = json.loads((out / "cells.json").read_text())
+    row = c["cells"][c["pick"]]
+    v = np.load(pout / "values.npz")
+    assert row["grad_scaled"] == pytest.approx(cert["grad_scaled"], rel=1e-5) and row["grad_scaled"] == pytest.approx(np.max(np.abs(v["g"]) / np.sqrt(v["diag_G"])), rel=1e-5)
+    assert row["grad_scaled"] != pytest.approx(row["grad_inf"], rel=1e-3) and c["pick_converged"] is (row["grad_scaled"] < gf.GP_CERT["grad_scaled"]) is True
+
+
+@needs_virgil
+@pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
+def test_a_fit_that_fails_the_certificate_still_writes_its_image_marked_not_certified(toy, monkeypatch):
+    """Force the gradient test to fail (``GP_CERT['grad_scaled'] = 0``): the pilot is uncertified, ``image.fits`` is written with ``CERTIFIED = False`` (and ``RESTARTS`` recorded),
+    ``cells.json`` has ``pick_converged`` False, and a certified run's header says True."""
+    from astropy.io import fits
+
+    from virgil_bridge import alma_gp_fit as gf
+
+    _, okout = _run(toy, "pilot", "pilot_ok")
+    assert fits.getheader(okout / "image.fits")["CERTIFIED"] is True and fits.getheader(okout / "image.fits")["RESTARTS"] is True
+    monkeypatch.setitem(gf.GP_CERT, "grad_scaled", 0.0)
+    res, out = _run(toy, "pilot", "pilot_fail")
+    cert = json.loads((out / "certificate.json").read_text())
+    assert cert["certified"] is False and not cert["tests"]["gradient"] and res["gate"]["GC"] is False
+    assert (out / "image.fits").exists() and fits.getheader(out / "image.fits")["CERTIFIED"] is False
+    _, cout = _run(toy, "cells", "cells_fail", "--sigma0-grid", "1", "--length-grid", "1")
+    assert json.loads((cout / "cells.json").read_text())["pick_converged"] is False
 
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")

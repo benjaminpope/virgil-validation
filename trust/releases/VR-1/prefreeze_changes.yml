@@ -568,6 +568,38 @@
   reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 73bd51cbe8e1d2976f9667b08c476bceb119be05
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -284 +284,5 @@ def test_pilot_and_production_write_the_documented_files(toy):"
+  class: validates_changed
+  hunk_sha256: "4a5fa7968bcfebe340ca3e0c24e242a58c790eb9573acd87d44b58a740406656"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS (so a gate miss keeps its image, virgil-paper reports/alma-final-run-postmortem.md sections 1 and 5; Ben, chat 2026-12-08) and saves g and diag_G in values.npz. The old assertion 'image.fits exists iff certified' is replaced by 'header CERTIFIED equals certified' (rows 1 to 3; the safety property moves to consumers, see PR body) and new tests check the cells grad_scaled and the forced-failure image (row 4). No tolerance loosened."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: ccc69aed524a93bb457879fcccb2c19bd42fdd88
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -376,4 +380 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_"
+  class: validates_changed
+  hunk_sha256: "db7641b52d33e4eb21aa7a51fcf9d4bd32ee2f371bf6b37f3b68bf0354772e2a"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: ccc69aed524a93bb457879fcccb2c19bd42fdd88
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -381 +382,3 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_"
+  class: validates_changed
+  hunk_sha256: "72d3eaf4349b176de6a772e764942a95fa35968a35eb8046acf35efbacca8582"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: ccc69aed524a93bb457879fcccb2c19bd42fdd88
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -415,0 +419,59 @@ def test_a_pick_outside_a_custom_grid_is_at_its_edge():"
+  class: validates_changed
+  hunk_sha256: "bff8e8b0570a0709af4e2955a4a87443b763222d7c98c32d76e7a3ddc64bb5c3"
+  reason: "Driver scripts/dsharp_gp.py now always writes image.fits with header CERTIFIED and RESTARTS and saves g and diag_G in values.npz (post-mortem sections 1 and 5; Ben, chat 2026-12-08). The old assertion 'image.fits exists iff certified' is replaced by header checks (row 1; rows 2 and 3 are the end-to-end test: image exists, CERTIFIED header, shape checked always); row 4 adds two new tests (after merging main the hunk is 59 lines: these 37 plus the 22 of #366's test_the_stage_floor_defaults_to_the_image_noise_and_can_be_overridden, already ledgered via #366, adjacent so one hunk; VR-1 coordinator re-read the merged hunk 2026-12-09; cells grad_scaled equals the certificate's; forced gradient failure still writes the image with CERTIFIED False). The safety property moves to consumers; virgil-paper make.py --gp must check CERTIFIED and RESTARTS (tracked follow-up in the PR body). No tolerance loosened."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
 - commit: 712a99ecea224e616446b45791b0749e197ed529
   file: pyproject.toml
   hunk_header: "@@ -24,0 +25,2 @@ evidence = \"evidence.plugin\""
