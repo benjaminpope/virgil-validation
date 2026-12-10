@@ -568,6 +568,22 @@
   reason: "Absolute grad_inf measured float floor; failed 13 converged full-size fits (virgil-paper reports/alma-final-run-postmortem.md section 2). This LOOSENS a gate: tests.gradient is now g_s = max|g_i|/sqrt(G_ii) < 2e-3, and since g_s <= sqrt(2 dec) the gradient test is almost implied by the decrement test (dec < 1e-5 already gives g_s < 4.5e-3); it can only fail when 2e-6 < dec < 1e-5. Rejection of unconverged fits rests on the decrement, Hessian-PD and (driver-side, PR B) restart tests. grad_inf is still recorded. Approval: Ben, chat 2026-12-08, option 1 (\"Go with option 1, start the vv worker\"), relayed in the brief of the coordinating session local_504292ce; to be recorded in the PR A thread by Ben."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 712a99ecea224e616446b45791b0749e197ed529
+  file: pyproject.toml
+  hunk_header: "@@ -24,0 +25,2 @@ evidence = \"evidence.plugin\""
+  class: pytest_option_changed
+  hunk_sha256: "c5917863159370be48bc1b3b8c10bc0e94beb8b16c6ff9ef1f868ded16006f34"
+  reason: "V05 registers the seed-sweep plugin (src/evidence/seedsweep.py) as a pytest11 entry point, like shard. It does nothing unless VV_SEED_SOURCE is set, and then only replaces integer seeds from tests/ and src/crosscheck while a test runs; it never changes which tests are collected, selected, skipped or marked. No existing test, option or marker changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09"
+  ledger: null
+- commit: 712a99ecea224e616446b45791b0749e197ed529
+  file: pyproject.toml
+  hunk_header: "@@ -40,0 +43 @@ markers = ["
+  class: pytest_option_changed
+  hunk_sha256: "b87c4140add6005a1178a0997b561b78c82b2e536e899591a0bc91f872a89c2f"
+  reason: "V05 documents the alpha= keyword of the validates marker in the marker list (text only; the marker is already registered and accepts any keyword). No test gains alpha= in this PR."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09"
+  ledger: null
 - commit: 57637f7378cfbcaac7efb0672d77507673204614
   file: tests/test_sbc_v2.py
   hunk_header: "@@ -106 +106 @@ def _write(path, regime, task, reps, commit=\"a\" * 40, **over):"
