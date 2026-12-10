@@ -300,12 +300,93 @@ def cmd_manifest(args):
     return 0
 
 
+# ------------------------------------------------------------------------------------- V05 sweep and V06 coverage inputs
+
+SWEEP_SUMMARY_KEYS = {"tests", "locked", "flagged", "worst_pass_fraction", "ci", "unreached", "all_skipped", "stage2_tests", "unclassified", "offsets", "source"}
+SWEEP_ROW_KEYS = {"id", "class", "alpha", "objects", "n", "failures", "stage1", "pass_fraction", "ci", "flagged", "reasons"}
+COVERAGE_NODE_KEYS = {"file", "span", "statements", "executed", "fraction", "unexecuted_ranges", "tests"}
+
+
+def read_v05_v06(col, key, path, seed_source):
+    """Parse ``sweep.json`` (scripts/seed_sweep.py analyse) or ``coverage_summary.json`` (scripts/node_coverage.py) in their real
+    formats. A file of another shape is refused as unreadable and nothing is read from it; no number is defaulted."""
+    path = pathlib.Path(path)
+    try:
+        data = json.loads(path.read_text())
+        if key == "sweep":
+            ok = (isinstance(data, dict) and SWEEP_SUMMARY_KEYS <= set(data["summary"]) and isinstance(data["locked"], list)
+                  and all(SWEEP_ROW_KEYS <= set(r) and {"n", "failures"} <= set(r["stage1"]) for r in data["tests"]))
+        else:
+            ok = (data.get("schema") == "node_coverage/1" and isinstance(data["unresolved"], list)
+                  and all(COVERAGE_NODE_KEYS <= set(r) for r in data["nodes"].values()))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        ok = False
+    if not ok:
+        col.refuse(Refusal.INPUT_UNREADABLE, "global", key, f"{path.name} is not in the format of {'scripts/seed_sweep.py analyse' if key == 'sweep' else 'scripts/node_coverage.py'}")
+        return None
+    if key == "coverage" and (data.get("shards_expected") is None or data.get("shards_read") != data["shards_expected"]):
+        col.refuse(Refusal.INPUT_UNREADABLE, "global", key, f"coverage summary read {data.get('shards_read')} shards, {data.get('shards_expected')} expected "
+                   "(a summary written without --expect-shards cannot show that no shard is missing)")
+        return None
+    if key == "sweep" and data["summary"]["source"] != seed_source:
+        col.refuse(Refusal.SEED_MISMATCH, "global", key, f"sweep seed source {data['summary']['source']!r}, expected {seed_source!r}")
+        return None
+    return data
+
+
+def sweep_test_row(r):
+    """One swept test: classification, stage-one and stage-two offsets with outcomes, pass fraction with its interval, flag and reasons."""
+    s1 = r["stage1"]
+    return {"id": r["id"], "class": r["class"], "alpha": r["alpha"], "objects": sorted(r["objects"]),
+            "stage1": {"offsets": s1["n"], "failures": s1["failures"]},
+            "stage2": {"offsets": r["n"] - s1["n"], "failures": r["failures"] - s1["failures"]},
+            "pass_fraction": r["pass_fraction"], "ci": r["ci"], "flagged": r["flagged"], "reasons": r["reasons"]}
+
+
+def sweep_block(data):
+    """The record's ``sweep``: the sweep's own counts, every swept test, the locked tests (named, not judged), what the sweep could not reach."""
+    if data is None:
+        return None
+    return {"summary": data["summary"], "tests": [sweep_test_row(r) for r in sorted(data["tests"], key=lambda r: r["id"])],
+            "locked": sorted(data["locked"]), "unreached": sorted(r["id"] for r in data["unreached"]), "unclassified": sorted(data["unclassified"])}
+
+
+def node_sweep(block, node_id):
+    """Per-node ``sweep``: tests of the node, flagged among them, worst pass fraction with its interval. ``locked`` is null: the sweep
+    output lists locked tests by name and does not map them to nodes."""
+    if block is None:
+        return None
+    mine = [t for t in block["tests"] if node_id in t["objects"]]
+    if not mine:
+        return None
+    rows = [t for t in mine if t["pass_fraction"] is not None]
+    worst = min(rows, key=lambda t: t["pass_fraction"]) if rows else None
+    return {"tests": len(mine), "locked": None, "flagged": sum(t["flagged"] for t in mine),
+            "worst_pass_fraction": worst["pass_fraction"] if worst else None, "ci": worst["ci"] if worst else None}
+
+
+def coverage_block(data):
+    if data is None:
+        return None
+    return {"caveat": data["caveat"], "counts": data["counts"], "unresolved": sorted(data["unresolved"]),
+            "shards_read": data.get("shards_read"), "shards_expected": data.get("shards_expected")}
+
+
+def node_coverage(data, node_id):
+    """Per-node ``coverage`` (no threshold, no verdict). None for an unresolved node or when V06 is absent."""
+    r = (data or {}).get("nodes", {}).get(node_id)
+    if r is None:
+        return None
+    return {"lines": r["statements"], "executed_by_own_checks": r["executed"], "fraction": r["fraction"],
+            "unexecuted_ranges": r["unexecuted_ranges"], "checks": r["tests"]}
+
+
 # ------------------------------------------------------------------------------------------------------ collect
 
 ARTEFACT_NAMES = {
     "evidence-tag.jsonl": "evidence_tag", "evidence-pin.jsonl": "evidence_pin",
     "manifest-tag.json": "manifest_tag", "manifest-pin.json": "manifest_pin",
-    "wheel_check.txt": "wheel_check", "node_kinds_output.json": "kinds_output", "graph_report.json": "graph_report", "sweep_summary.json": "sweep",
+    "wheel_check.txt": "wheel_check", "node_kinds_output.json": "kinds_output", "graph_report.json": "graph_report", "sweep.json": "sweep",
     "coverage_summary.json": "coverage",
     "collection_errors-tag.txt": "collection_errors_tag", "collection_errors-pin.txt": "collection_errors_pin",
 }
@@ -697,7 +778,7 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
     repo, col = pathlib.Path(repo), Collector(rehearsal)
     fz = Frozen(repo, freeze_ref, col)
     found = discover(dirs, col)
-    loaded = {"fz": fz, "tag": None, "pin": None, "tierc": None}
+    loaded = {"fz": fz, "tag": None, "pin": None, "tierc": None, "sweep": None, "coverage": None}
     out = {"schema": 1, "freeze_sha": fz.sha, "results_sha": None, "seed_source": None}
     if any(r["scope"] == "global" and r["code"] == Refusal.INPUT_UNREADABLE.value for r in col.refusals) or not fz.cfg:
         col.finish()
@@ -757,7 +838,7 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
         col.require("wheel", "V12: no wheel_check.txt among the artefacts")
     if "trust/node_kinds.json" not in fz.raw:
         col.require("node_kinds", "V20: no trust/node_kinds.json at vr1-freeze (every kind would be `unsorted`)")
-    for key, what, why in (("sweep", "sweep", "V05: no sweep_summary.json among the artefacts"), ("coverage", "coverage", "V06: no coverage_summary.json among the artefacts")):
+    for key, what, why in (("sweep", "sweep", "V05: no sweep.json among the artefacts"), ("coverage", "coverage", "V06: no coverage_summary.json among the artefacts")):
         if key not in found:
             col.require(what, why)
         else:
@@ -767,8 +848,9 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
     if "trust/excluded.yml" not in fz.raw:
         col.note_absent("excluded", "no trust/excluded.yml at vr1-freeze (V10)")
     col.note_absent("external_equivalents", "V22 table: not an input of this version")
-    col.note_absent("sweep-per-node", "V05 summary is hashed in meta.artefacts; its per-node format is not read yet, nodes[].sweep is null")
-    col.note_absent("coverage-per-node", "V06 summary is hashed in meta.artefacts; its per-node format is not read yet, nodes[].coverage is null")
+    for key in ("sweep", "coverage"):
+        if key in found:
+            loaded[key] = read_v05_v06(col, key, found[key], seed_source)
     col.note_absent("power", "power evidence: not an input of this version")
     if fz.cfg.get("survivors") is None:
         col.note_absent("survivors", "freeze.yml carries no survivors table (V07)")
@@ -911,6 +993,9 @@ def build_record(collected, loaded, repo, virgil_repo):
     missing = ((collected.get("tests") or {}).get("tag") or {}).get("missing", [])
     missing_by_node, unattributed = attribute_missing(fz, missing)  # unattributed ids were refused in collect (MISSING_CHECK_UNATTRIBUTED)
     rows = [node_row(model["nodes"][k], by_test, kinds, ledger_by_id, missing_by_node.get(k, []), "TAG", True) for k in sorted(model["nodes"])]
+    sweep = sweep_block(loaded.get("sweep"))
+    for r in rows:  # V05 and V06: printed as found, never turned into a state (N14)
+        r["sweep"], r["coverage"] = node_sweep(sweep, r["id"]), node_coverage(loaded.get("coverage"), r["id"])
     # S10: a PIN row only for a node whose source is absent at TAG (node_resolution), computed from the PIN evidence
     resolution = fz.yaml("trust/node_resolution.yml") or {}
     pin_ids = sorted(k for k, v in resolution.items() if v == "pin" and k in model["nodes"])
@@ -971,7 +1056,7 @@ def build_record(collected, loaded, repo, virgil_repo):
         "honesty": {"prefreeze_changes": prefreeze, "reruns": collected["reruns"], "posthoc": [], "non_virgil_rulings": [],
                     "triage": "rulings and post-hoc rows are in triage.json, never here (B7)",
                     "refused_artefacts": collected["refusals"], "audit_debts": {"vv_328_ids": (fz.cfg.get("ci") or {}).get("issue_328_ids")}},
-        "nodes": rows, "pipelines": pipelines, "campaigns": campaign_rows, "kinds": kinds_out,
+        "nodes": rows, "sweep": sweep, "coverage": coverage_block(loaded.get("coverage")), "pipelines": pipelines, "campaigns": campaign_rows, "kinds": kinds_out,
         "survivors": fz.cfg.get("survivors") or [],
     }
     return record
@@ -1026,6 +1111,48 @@ def page_one(record):
             f"`{debts}` audit findings remain open.")
 
 
+def _pct(x):
+    return "n/a" if x is None else f"{100 * x:.1f}%"
+
+
+def seed_sweep_section(record):
+    sw = record.get("sweep")
+    lines = ["", "## Seed sweep", ""]
+    if sw is None:
+        return lines + ["Not available in this record (no sweep.json)."]
+    s = sw["summary"]
+    lines += [f"`{s['tests']}` swept tests, `{s['locked']}` locked (read a recorded reference value, not swept), `{s['flagged']}` flagged; "
+              f"`{s['stage2_tests']}` got the second stage; `{s['unreached']}` saw no seed replaced and are not counted; `{s['unclassified']}` unclassified. "
+              f"Seed source `{s['source']}`, offsets `{len(s['offsets'])}`. A flag is a rule of `design/seed_sweep.yml`, not a judgement.", ""]
+    lines += ["| Test | Class | Stage 1 failures | Stage 2 failures | Pass fraction (95% CI) | Flagged |", "|---|---|---|---|---|---|"]
+    for t in sw["tests"]:
+        cls = t["class"] + (f"({t['alpha']})" if t["alpha"] is not None else "")
+        ci = "n/a" if t["ci"] is None else f"{_pct(t['pass_fraction'])} ({_pct(t['ci'][0])} to {_pct(t['ci'][1])})"
+        st2 = f"{t['stage2']['failures']} of {t['stage2']['offsets']}" if t["stage2"]["offsets"] else "not run"
+        flag = "FLAGGED: " + "; ".join(t["reasons"]) if t["flagged"] else "no"
+        lines.append(f"| `{t['id']}` | {cls} | {t['stage1']['failures']} of {t['stage1']['offsets']} | {st2} | {ci} | {flag} |")
+    return lines + [""]
+
+
+def coverage_section(record):
+    cv = record.get("coverage")
+    lines = ["", "## Node coverage by own checks", ""]
+    if cv is None:
+        return lines + ["Not available in this record (no coverage_summary.json)."]
+    c = cv["counts"]
+    lines += [f"Caveat: {cv['caveat']}", "",
+              f"`{c['resolved']}` of `{c['nodes']}` nodes resolve to a def or class; unresolved: {', '.join(f'`{u}`' for u in cv['unresolved']) or 'none'}. "
+              "The fraction is of the node's own statements run by passing checks that validate it. No threshold, no verdict.", "",
+              "| Node | Fraction | Lines executed | Checks | Unexecuted ranges |", "|---|---|---|---|---|"]
+    for n in record["nodes"]:
+        r = n["coverage"]
+        if r is None:
+            continue
+        rng = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in r["unexecuted_ranges"]) or "none"
+        lines.append(f"| `{n['id']}` | {_pct(r['fraction'])} | {r['executed_by_own_checks']} of {r['lines']} | {r['checks']} | {rng} |")
+    return lines + [""]
+
+
 def render_page(record):
     m, c = record["meta"], record["counts"]
     lines = ["# VR-1: validation release record for virgil 0.4.2", "", page_one(record), ""]
@@ -1036,6 +1163,7 @@ def render_page(record):
     lines += ["## Campaigns", "", "| Campaign | State | Tier C test | Outcome |", "|---|---|---|---|"]
     lines += [f"| {x['name']} | {x['state']} | {x['tier_c']['test']} | {x['tier_c']['outcome']} |" for x in record["campaigns"]]
     lines += ["", "## Pipelines", "", "| Pipeline | State |", "|---|---|"] + [f"| {p['id']} | {p['state']} |" for p in record["pipelines"]]
+    lines += seed_sweep_section(record) + coverage_section(record)
     lines += ["", "## Changes to existing comparisons before the freeze", ""]
     lines += [f"- `{r.get('file')}` {r.get('hunk_header', '')}: {r.get('reason')} (second reader: {r.get('second_reader')})" for r in record["honesty"]["prefreeze_changes"]] or ["None."]
     lines += ["", "## Rulings", "", f"{TRIAGE_SECTION[0]}\nTriage has not run.\n{TRIAGE_SECTION[1]}"]
