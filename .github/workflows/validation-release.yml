@@ -198,14 +198,21 @@ jobs:
           set -o pipefail
           PYTHONPATH=scripts .venv/bin/python -m pytest ${{ matrix.plugin }} -m "${{ matrix.select }}" --continue-on-collection-errors -q --durations=20 \
             --junitxml=junit.xml --evidence evidence.jsonl 2>&1 | tee pytest.log | tail -n 30 || rc=$?
-          # the record the readout reads: what ran where, and the pytest summary line
+          # the record the readout reads: what ran where, junit counts, and for float32-all the per-test dtype check (`other` > 0 or no check means it was not float32)
           .venv/bin/python - "${{ matrix.case }}" "${{ matrix.os }}" "$rc" <<'PY' || true
-          import json, platform, re, sys
+          import json, os, platform, sys
+          import xml.etree.ElementTree as ET
           import jax
-          summary = [l for l in open("pytest.log") if re.search(r"\d+ (passed|failed)", l)][-1:]
+          counts = None
+          try:  # structured counts from junit.xml (null if pytest died before writing it)
+              suites = ET.parse("junit.xml").getroot().iter("testsuite")
+              counts = {k: sum(int(t.get(k, 0)) for t in suites_) for k in ("tests", "failures", "errors", "skipped")} if (suites_ := list(suites)) else None
+          except Exception:
+              pass
+          # per-test dtype check from the float32 plugin (only float32-all writes it); null for the other cases
+          check = json.load(open("float32_check.json")) if os.path.exists("float32_check.json") else None
           json.dump({"case": sys.argv[1], "os": sys.argv[2], "pytest_rc": int(sys.argv[3]), "machine": platform.platform(),
-                     "python": platform.python_version(), "jax": jax.__version__,
-                     "summary": summary[0].strip() if summary else None},
+                     "python": platform.python_version(), "jax": jax.__version__, "junit_counts": counts, "float32_check": check},
                     open("platform_record.json", "w"), indent=1)
           PY
           exit $rc
@@ -215,6 +222,7 @@ jobs:
           name: platform-${{ matrix.case }}
           path: |
             platform_record.json
+            float32_check.json
             evidence.jsonl
             junit.xml
             pytest.log

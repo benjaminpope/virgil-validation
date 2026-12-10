@@ -15,3 +15,22 @@ def _update_f32(name, value):
 jax.config.update = _update_f32
 jax.enable_x64 = lambda new_val=True: _ctx(False)
 jax.config.update("jax_enable_x64", False)
+
+# Per-test check, inside the test's own x64 context: counts tests whose default float dtype really is float32. The job writes
+# float32_check.json into platform_record.json; any `other` > 0, or a missing file, means the run was not float32.
+import json  # noqa: E402
+
+import jax.numpy as jnp  # noqa: E402
+import pytest  # noqa: E402
+
+_seen = {"float32": 0, "other": 0}
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    _seen["float32" if jnp.asarray(1.0).dtype == jnp.float32 else "other"] += 1
+    yield
+
+
+def pytest_sessionfinish(session):
+    json.dump(_seen, open("float32_check.json", "w"))
