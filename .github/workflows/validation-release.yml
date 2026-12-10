@@ -291,11 +291,172 @@ jobs:
             coverage_report.txt
           if-no-files-found: ignore
 
+  sweep-plan:
+    # The seed sweep (V05; design/seed_sweep.yml, scripts/seed_sweep.py, src/evidence/seedsweep.py). `classify` reads the test
+    # files without running them: which tests construct a random generator, which are locked, which are statistical(alpha).
+    needs: plan
+    if: needs.plan.outputs.suite == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python pyyaml
+          .venv/bin/python scripts/seed_sweep.py classify --out classification.json --args-out sweep_args.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-classification
+          path: |
+            classification.json
+            sweep_args.txt
+
+  sweep:
+    # Stage 1: every swept test at 20 offsets, one job each, virgil at TAG. A failing test is a result, not a failed job; a job
+    # that wrote no sweep file (a crash) fails.
+    needs: [plan, sweep-plan]
+    if: needs.plan.outputs.suite == 'true'
+    name: sweep-${{ matrix.offset }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        offset: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ needs.plan.outputs.tag }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sweep-classification
+      - name: swept tests at this offset
+        env:
+          VV_REQUIRE_VLTI: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+          PYTHONUNBUFFERED: "1"
+          VV_SEED_SOURCE: ${{ needs.plan.outputs.seed_source }}
+          VV_SEED_OFFSET: ${{ matrix.offset }}
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest $(cat sweep_args.txt) --continue-on-collection-errors -q -p no:cacheprovider \
+            --seed-sweep-out sweep-${{ matrix.offset }}.jsonl 2>&1 | tee pytest.log | tail -n 5 || true
+          test -s sweep-${{ matrix.offset }}.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sweep-offset-${{ matrix.offset }}
+          path: |
+            sweep-${{ matrix.offset }}.jsonl
+            pytest.log
+          if-no-files-found: ignore
+
+  sweep-more-plan:
+    # Stage 2 is decided here, by the script, from stage 1: a swept test with 1 or 2 failures gets the 40 further offsets
+    # (20 .. 59), spread over at most 10 jobs.
+    needs: [plan, sweep-plan, sweep]
+    if: needs.plan.outputs.suite == 'true' && needs.sweep.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      any: ${{ steps.s.outputs.any }}
+      matrix: ${{ steps.s.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          pattern: sweep-*
+      - id: s
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python pyyaml
+          .venv/bin/python scripts/seed_sweep.py second-stage --classification parts/sweep-classification/classification.json \
+            --results parts/sweep-offset-*/sweep-*.jsonl --out stage2.json --args-out stage2_args.txt \
+            --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep-stage2-plan
+          path: |
+            stage2.json
+            stage2_args.txt
+
+  sweep-more:
+    needs: [plan, sweep-more-plan]
+    if: needs.sweep-more-plan.outputs.any == 'true'
+    name: sweep-more-${{ strategy.job-index }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        offsets: ${{ fromJSON(needs.sweep-more-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-vv
+        with:
+          virgil_ref: ${{ needs.plan.outputs.tag }}
+          vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sweep-stage2-plan
+      - name: the extra offsets of this job
+        env:
+          VV_REQUIRE_VLTI: "1"
+          VV_REQUIRE_VIRGIL_IMPORTS: "1"
+          PYTHONUNBUFFERED: "1"
+          VV_SEED_SOURCE: ${{ needs.plan.outputs.seed_source }}
+        run: |
+          for k in ${{ matrix.offsets }}; do
+            VV_SEED_OFFSET=$k .venv/bin/python -m pytest $(cat stage2_args.txt) --continue-on-collection-errors -q -p no:cacheprovider \
+              --seed-sweep-out sweep-$k.jsonl 2>&1 | tail -n 3 || true
+            test -s sweep-$k.jsonl
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sweep-more-${{ strategy.job-index }}
+          path: sweep-*.jsonl
+          if-no-files-found: ignore
+
+  sweep-analyse:
+    # Pass fractions with Clopper-Pearson intervals, the flags, the locked count. Refuses a missing offset or a collected id
+    # set that differs between offsets. Uploads sweep.json; prints the counts and the first flagged ids.
+    needs: [plan, sweep-plan, sweep, sweep-more-plan, sweep-more]
+    if: always() && needs.plan.outputs.suite == 'true' && needs.sweep.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          pattern: sweep-*
+      - run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python pyyaml
+          .venv/bin/python scripts/seed_sweep.py analyse --classification parts/sweep-classification/classification.json \
+            --results parts/sweep-offset-*/sweep-*.jsonl $(ls parts/sweep-more-*/sweep-*.jsonl 2>/dev/null) \
+            --stage2 parts/sweep-stage2-plan/stage2.json --out sweep.json --md sweep.md
+          cat sweep.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sweep-record
+          path: |
+            sweep.json
+            sweep.md
+
   merge:
     # Merge each suite's shards against its manifest (scripts/merge_evidence.py refuses a missing shard, a duplicated test id,
     # differing virgil or vv shas and an id set that differs from the manifest), then list what N10 cares about. Uploads; prints
     # only counts and the first lines of what it refuses.
-    needs: [plan, manifest, suite, wheel]
+    needs: [plan, manifest, suite, wheel, sweep-analyse]
     if: always() && needs.plan.outputs.suite == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -329,6 +490,10 @@ jobs:
             cat "parts/manifest-$ref/collection_errors.txt" parts/suite-$ref-shard-*/collection_errors.txt 2>/dev/null | sort -u > "merged/collection_errors-$ref.txt" || true
           done
           exit $status
+      - name: seed sweep record (V05)
+        if: always()
+        run: |
+          mkdir -p merged && cp parts/sweep-record/sweep.json merged/sweep.json 2>/dev/null || echo "no sweep record" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
