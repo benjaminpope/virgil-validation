@@ -17,7 +17,6 @@ Needs git, PyYAML and the standard library; imports ``freeze_diff`` from this di
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import os
 import re
 import subprocess
@@ -31,11 +30,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_freeze_diff():
-    spec = importlib.util.spec_from_file_location("freeze_diff", os.path.join(HERE, "freeze_diff.py"))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["freeze_diff"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import freeze_diff
+
+    return freeze_diff
 
 
 def _strings(value, skip=()):

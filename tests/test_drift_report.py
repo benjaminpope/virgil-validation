@@ -1,19 +1,16 @@
 """Toy test of scripts/drift_report.py: a two-commit repository with one listed hunk, explained or a debt."""
 import importlib.util
-import pathlib
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
-SCRIPTS =pathlib.Path(__file__).resolve().parents[1] / "scripts"
-
-
-def _load():
-    spec = importlib.util.spec_from_file_location("drift_report", SCRIPTS / "drift_report.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+SPEC = importlib.util.spec_from_file_location("drift_report", Path(__file__).resolve().parents[1] / "scripts" / "drift_report.py")
+dr = importlib.util.module_from_spec(SPEC)
+sys.modules["drift_report"] = dr
+SPEC.loader.exec_module(dr)
 
 
 def _git(repo, *a):
@@ -36,7 +33,6 @@ def repo(tmp_path):
 
 
 def _run(repo, expl):
-    dr = _load()
     path = repo / "expl.yml"
     path.write_text(expl)
     base, head = _git(repo, "rev-parse", "HEAD~1"), _git(repo, "rev-parse", "HEAD")
