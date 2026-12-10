@@ -1,0 +1,22 @@
+# Curated explanations for scripts/drift_report.py: one row per hunk (or hunks) that a ledger entry or a
+# definition_changes.md line actually covers. `quote` must occur verbatim in the entry (the script checks it).
+# Anything not listed here is a debt in trust/audit/drift_0.4.2_to_base.md.
+- file: tests/test_042_lcurve_ensemble_radio.py
+  commit: 0d3c41f9
+  header: "@@ -1404,10"
+  entry: F29
+  quote: "the strict xfail XPASSed, so it is flipped to a passing check"
+- file: tests/test_042_lcurve_ensemble_radio.py
+  commit: 0d3c41f9
+  header: "@@ -1400 "
+  entry: F29
+  quote: "the strict xfail XPASSed, so it is flipped to a passing check"
+- file: tests/test_042_lcurve_ensemble_radio.py
+  commit: 2f0af610
+  entry: F29
+  quote: "grad_rel > 0 so a hardcoded zero fails"
+- file: tests/test_042_lcurve_ensemble_radio.py
+  commit: 0d3c41f9
+  header: "@@ -1367,0"
+  entry: F29
+  quote: "matching the independent kkt_nuisance_grad_rel_ref"
