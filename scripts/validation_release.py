@@ -307,7 +307,7 @@ SWEEP_ROW_KEYS = {"id", "class", "alpha", "objects", "n", "failures", "stage1", 
 COVERAGE_NODE_KEYS = {"file", "span", "statements", "executed", "fraction", "unexecuted_ranges", "tests"}
 
 
-def read_v05_v06(col, key, path):
+def read_v05_v06(col, key, path, seed_source):
     """Parse ``sweep.json`` (scripts/seed_sweep.py analyse) or ``coverage_summary.json`` (scripts/node_coverage.py) in their real
     formats. A file of another shape is refused as unreadable and nothing is read from it; no number is defaulted."""
     path = pathlib.Path(path)
@@ -324,8 +324,12 @@ def read_v05_v06(col, key, path):
     if not ok:
         col.refuse(Refusal.INPUT_UNREADABLE, "global", key, f"{path.name} is not in the format of {'scripts/seed_sweep.py analyse' if key == 'sweep' else 'scripts/node_coverage.py'}")
         return None
-    if key == "coverage" and data.get("shards_expected") is not None and data.get("shards_read") != data["shards_expected"]:
-        col.refuse(Refusal.INPUT_UNREADABLE, "global", key, f"coverage summary read {data.get('shards_read')} shards, {data['shards_expected']} expected")
+    if key == "coverage" and (data.get("shards_expected") is None or data.get("shards_read") != data["shards_expected"]):
+        col.refuse(Refusal.INPUT_UNREADABLE, "global", key, f"coverage summary read {data.get('shards_read')} shards, {data.get('shards_expected')} expected "
+                   "(a summary written without --expect-shards cannot show that no shard is missing)")
+        return None
+    if key == "sweep" and data["summary"]["source"] != seed_source:
+        col.refuse(Refusal.SEED_MISMATCH, "global", key, f"sweep seed source {data['summary']['source']!r}, expected {seed_source!r}")
         return None
     return data
 
@@ -846,7 +850,7 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
     col.note_absent("external_equivalents", "V22 table: not an input of this version")
     for key in ("sweep", "coverage"):
         if key in found:
-            loaded[key] = read_v05_v06(col, key, found[key])
+            loaded[key] = read_v05_v06(col, key, found[key], seed_source)
     col.note_absent("power", "power evidence: not an input of this version")
     if fz.cfg.get("survivors") is None:
         col.note_absent("survivors", "freeze.yml carries no survivors table (V07)")

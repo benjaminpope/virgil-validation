@@ -104,7 +104,7 @@ def jsonl(lines):
     return "".join(json.dumps(x, sort_keys=True) + "\n" for x in lines)
 
 
-def make_sweep(work, stage2_for=()):
+def make_sweep(work, stage2_for=(), source="toy"):
     """A real ``sweep.json``, written by ``seed_sweep.py analyse`` from sweep files in its exact format (offsets 0..19, and 20..59 for the
     tests in ``stage2_for``): a seed-only control (passes at offset 0 only), a banded alpha=0.01 control (one failure in 20), a locked test."""
     import types
@@ -127,7 +127,7 @@ def make_sweep(work, stage2_for=()):
         if k >= design["offsets"]:
             rows = [r for r in rows if r["id"] in stage2_for]
         f = work / f"sweep-{k}.jsonl"
-        f.write_text(jsonl([{"seedsweep": 1, "source": "toy", "offset": k, "ids": [r["id"] for r in rows] if k >= design["offsets"] else ids}] + rows))
+        f.write_text(jsonl([{"seedsweep": 1, "source": source, "offset": k, "ids": [r["id"] for r in rows] if k >= design["offsets"] else ids}] + rows))
         files.append(str(f))
     (work / "stage2.json").write_text(json.dumps({"tests": sorted(stage2_for)}))
     args = types.SimpleNamespace(classification=str(work / "classification.json"), results=files, out=str(work / "sweep.json"),
@@ -329,7 +329,7 @@ def build_world(tmp_path, defects=()):
     write(art, "gen/graph_report.json", {"public_callables": 2, "excluded": 2 if "excluded_stale" in d else len(ex["excluded"]), "unlisted": [],
                                           "stale_snapshots": [], "unresolved": [], "problems": {}})
     if "sweep_absent" not in d:
-        write(art, "v05/sweep.json", {"summary": {}, "tests": "x"} if "sweep_bad_format" in d else make_sweep(tmp_path / "sweepwork"))
+        write(art, "v05/sweep.json", {"summary": {}, "tests": "x"} if "sweep_bad_format" in d else make_sweep(tmp_path / "sweepwork", source=w.get("seed_source", w["freeze"]) if "sweep_wrong_source" not in d else "dev"))
     if "coverage_absent" not in d:
         write(art, "v06/coverage_summary.json", {"coverage": "x"} if "coverage_bad_format" in d else COVERAGE_FIXTURE)
     w["vv"], w["art"] = vv, art
@@ -727,6 +727,23 @@ def test_a_file_of_another_shape_is_refused_unreadable_and_nothing_is_defaulted(
     bad = [r for r in collected["refusals"] if r["code"] == "input-unreadable"]
     assert sorted(r["subject"] for r in bad) == ["coverage", "sweep"]
     assert loaded["sweep"] is None and loaded["coverage"] is None
+
+
+def test_a_sweep_under_another_seed_source_is_refused(tmp_path):
+    w = build_world(tmp_path, ["sweep_wrong_source"])
+    collected, loaded = run_collect(w)
+    assert [(r["code"], r["subject"]) for r in collected["refusals"] if r["subject"] == "sweep"] == [("seed-mismatch", "sweep")]
+    assert loaded["sweep"] is None
+
+
+def test_a_coverage_summary_without_an_expected_shard_count_is_refused(tmp_path):
+    w = build_world(tmp_path)
+    p = w["art"] / "v06/coverage_summary.json"
+    d = json.loads(p.read_text())
+    d["shards_expected"] = None
+    p.write_text(json.dumps(d))
+    collected, _ = run_collect(w)
+    assert any(r["code"] == "input-unreadable" and r["subject"] == "coverage" for r in collected["refusals"])
 
 
 def test_a_partial_coverage_summary_is_refused(tmp_path):
