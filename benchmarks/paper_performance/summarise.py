@@ -47,6 +47,8 @@ def load(raw, gpu=False):
     """Rows of the CPU matrix; ``gpu=True`` returns the GPU-arm rows (virgil only) instead."""
     rows = []
     for p in sorted(Path(raw).glob("*.json")):
+        if p.name.startswith("."):                  # macOS AppleDouble ``._*`` files (from a tar made on a Mac) are not rows
+            continue
         r = json.loads(p.read_text())
         if "comparison" in r and "code" in r:       # skips compare_*.json and other non-row files
             if (r.get("settings", {}).get("device") == "gpu") != gpu:

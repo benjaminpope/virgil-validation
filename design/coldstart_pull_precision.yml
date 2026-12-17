@@ -1,0 +1,81 @@
+# CHANGE LOG. One row per change to this file. "changed after seeing a result" is yes, no or unknown. A run records the last
+# commit that touched this file (precision_criteria_commit) and of design/coldstart_pull.yml (criteria_commit), and refuses
+# a dirty file; changed criteria mean a rerun (no hash, no override flag).
+# | commit | what changed | changed after seeing a result: yes/no | note |
+# |---|---|---|---|
+# | this V08d commit | ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG (v0.4.2, 1ef68e71). The SHA-256 sentences of this header are replaced by the git scheme (above). The counts, the failure-rate bounds and rule-out rates and min_draws are as registered. | no | Registered 2026-10-12 before any campaign draw; no cold-start run exists. |
+# | this V08d commit | pull equivalence flag margins changed from +-0.15 / [0.9, 1.1] to Ben's VR-1 pull margins +-0.2 / [0.8, 1.2] (Q2, 2026-12-07; coordinator ruling for V08d, 2026-12-07: one definition of "equivalent pull" in the VR-1 record). The 90 % interval (alpha 0.05 per side) and min_draws 450 are as registered. The flag remains a flag, never pass or fail; every parameter's pull mean and sd are written with their intervals, so the registered tighter band can be read off the record. | no | No cold-start result exists; the change is made seeing none. The power figures quoted below for the pull flag were computed for the old margins and are historical. |
+# | this V08d commit | the registered rule "rerun any signal on fresh seeds (rerun seed base 30261012) before ruling" and the `rerun_seed_base` key are withdrawn; seeds come from the freeze (--seed-base, recorded) and there is no confirmation run (PLAN section 6, M6). `signals` and `provisional` in the summary remain. | no | Made seeing no result. Not forced by virgil's API: forced by the VR-1 plan; the same change as V08b made to the pull addendum. |
+# | this V08d commit | the script now implements two registered statements the branch's code did not: a draw whose cold or reference fit returns a non-finite loss FAILS or is a REFERENCE FAILED draw (design/coldstart_pull.yml: "returned a non-finite loss"; the branch tested chi2 only), and a pull flag below min_draws 450 is reported "underpowered", not tested (the branch computed a verdict anyway). No criterion value changed. | no | Found by the second reader of the port, before any run. |
+# | this V08d commit | reported counts added (ref_cov_failed, cold_cov_failed, ref_not_converged, cold_not_converged, ref_sigma_unknown per cell); the pull set excludes draws with unknown reference sigma; provenance vv_dirty fails closed (unknown is never clean). Coordinator ruling, 2026-12-08. The failure classification and every criterion are unchanged. | no | No result seen; the counts are reported, never acceptance values. |
+#
+# Addendum 2 to design/coldstart_pull.yml (scripts/coldstart_pull.py): precision targets.
+# Registered on 2026-10-12, before any campaign draw (no cold-start task output exists; the
+# 25-draw smoke runs behind amendment 1 are diagnostics). design/coldstart_pull.yml stays as
+# committed (amendment 1 included) and its criteria are not edited (see its change log). This file
+# adds to it and overrides only the counts below; the script records the last commits of both
+# files (criteria_commit, precision_criteria_commit) and the SHA-256 of their bytes.
+#
+# Why. As registered, a cell fails when its failure rate is significantly ABOVE its bound.
+# A cell with 25 failures in 1000 against a bound of 1% is rejected; one with 12 is not,
+# and "not rejected" is not "at most 1%": the one-sided 99.83% upper limit of 12/1000 is
+# 2.4%. Following detection v3 (design/detection_v3.yml, an equivalence margin with power),
+# each cell now also states the failure rate it must RULE OUT, and the counts are sized so
+# that a pipeline exactly as good as its bound passes with power at least 0.8. The
+# calculation is scripts/precision_power.py (tests/test_coldstart_pull.py reproduces every number
+# below from it); the formulas are in src/crosscheck/precision.py. Rationale and the order of
+# the campaigns: design/precision_targets.md.
+#
+# ORDER. This campaign runs BEFORE the SBC v2 campaign (design/sbc_v2.yml with its addenda):
+# SBC v2's low-signal regime is analysed only where the position is measured, because
+# finding the mode at low signal is this campaign's job (cell binary_faint), not SBC's.
+
+precision:
+  # The claim is a conjunction (every cell's failure rate is below its rule-out rate), so the six
+  # cell tests form an intersection-union test: each is made at the family level, no correction
+  # (Berger 1982); the claim is made when all six reject. The registered Holm test is unchanged.
+  alpha: 0.01                 # one-sided exact (Clopper-Pearson) upper limit of each cell's failure rate at confidence 0.99
+  # Each cell must show that its failure rate is at most `rule_out`: the upper limit <= rule_out.
+  # The registered test (rate not above `bound`, Holm over six at 0.01) is unchanged and must hold too.
+  cells:
+    binary_bright:      {bound: 0.01, rule_out: 0.025}
+    binary_faint:       {bound: 0.05, rule_out: 0.075}
+    binary_wide:        {bound: 0.05, rule_out: 0.075}
+    binary_sparse:      {bound: 0.05, rule_out: 0.075}
+    resolved_companion: {bound: 0.02, rule_out: 0.04}
+    envelope:           {bound: 0.02, rule_out: 0.04}
+  design_power:               # P(the rule-out is shown) when the true rate equals the bound
+    min_power: 0.8            # required of the claim (all six at once) at the minimum N, and of each cell
+    # N = 1625 (planned): bright 0.991 (met when failures <= 26), resolved_companion/envelope 0.991 (<= 46),
+    # faint/wide/sparse 0.965 (<= 97); all six at once 0.875. N = 1510 (the minimum): 0.98, 0.985, 0.948;
+    # all six 0.81. At the registered N = 1000: each 0.79 to 0.89, all six 0.34: too low, hence more draws.
+    # tests/test_coldstart_pull.py checks every N from the minimum to the plan.
+
+counts:                       # overrides design/coldstart_pull.yml's counts
+  draws_per_task: 125
+  tasks_per_cell: 13          # 1625 planned per cell, 9750 in all, 78 tasks (was 1000 and 48)
+  min_draws_per_cell: 1510    # draws with a finite reference fit required for a cell to count
+
+# Pull calibration of the SAME MODE draws, which was reported with no margin. Now an
+# equivalence flag, still never pass/fail (the primary criterion is the failure rate): the
+# 90% interval (alpha 0.05 per side, no correction: the flag is the conjunction) of each
+# parameter's pull mean lies inside +-0.2 and of its sd inside [0.8, 1.2] (Ben's VR-1 pull margins,
+# the same as design/pull_campaign_precision.yml; see the change log: as first registered, +-0.15
+# and [0.9, 1.1]). This only has to show that finding the mode does not degrade the calibration
+# of the pulls beyond the margins that the campaign started at the truth is held to.
+pull_equivalence:
+  mean_margin: 0.2
+  sd_interval: [0.8, 1.2]
+  alpha: 0.05
+  min_draws: 450              # below this a cell's equivalence is reported "underpowered", not tested
+  # (The power figures first registered here, mean 0.88 and sd 0.82 per test at N = 450 for +-0.15 and
+  # [0.9, 1.1], do not apply to the margins above; the power at +-0.2 and [0.8, 1.2] is higher at every N.)
+
+must_hold:                    # not p-values: each must be exactly true
+  # WITHDRAWN in the VR-1 port (PLAN section 6: there is no confirmation run and no second submission; see the change log):
+  # the registered rule that any signal is rerun on fresh seeds (rerun seed base 30261012) before it is ruled on. Seeds now
+  # come from the freeze (`--seed-base`, recorded), each cell's seeds are seed_base + cell_index * 1e6 + task * 125 + k.
+  signals_are_published: >-
+    the summary lists the signals (`signals`: a cell's failure rate over its bound, an upper limit above its
+    rule-out rate, a Holm-rejected pull test, an equivalence flag that fails) and marks itself `provisional`
+    while any is open; the signals are published whatever the verdict.

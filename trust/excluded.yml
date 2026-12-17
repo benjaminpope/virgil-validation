@@ -1,0 +1,45 @@
+# Public callables of virgil at TAG (v0.4.2) that are not trust-graph nodes (rule N12, package V10).
+#
+# Each row is one name and one reason, never a pattern:
+#   plotting               draws a figure; nothing to compare with except by eye
+#   cli                    command-line entry point (argument parser, main)
+#   legacy-shim            the ImPlaneIA tools in virgil.legacy, not imported by `import virgil`
+#   constant-or-exception  an exception class or constant: it has no value to validate
+#   re-export-of <node>    the same object as <node> under another public name
+# `scripts/graph_completeness.py --check` fails on an unlisted public callable, a listed name that is not one,
+# a pattern, a duplicate, an unknown reason, or a name that is also a node.
+excluded:
+  - {name: virgil.fitting.NoLeastSquaresForm, reason: constant-or-exception}
+  - {name: virgil.fitting.SingularCurvature, reason: constant-or-exception}
+  - {name: virgil.fitting.NoStartingValue, reason: constant-or-exception}
+  - {name: virgil.legacy.oifits_implaneia.rad2mas, reason: legacy-shim}
+  - {name: virgil.legacy.oifits_implaneia.GetWavelength, reason: legacy-shim}
+  - {name: virgil.legacy.oifits_implaneia.Format_STAINDEX_V2, reason: legacy-shim}
+  - {name: virgil.legacy.oifits_implaneia.Format_STAINDEX_T3, reason: legacy-shim}
+  - {name: virgil.legacy.oifits_implaneia.save, reason: legacy-shim}
+  - {name: virgil.legacy.oifits_implaneia.load, reason: legacy-shim}
+  - {name: virgil.pipeline.binary.BinaryPipeline, reason: re-export-of virgil.pipeline.BinaryPipeline}
+  - {name: virgil.pipeline.cli.build_parser, reason: cli}
+  - {name: virgil.pipeline.cli.main, reason: cli}
+  - {name: virgil.pipeline.disk.DiskPipeline, reason: re-export-of virgil.pipeline.DiskPipeline}
+  - {name: virgil.pipeline.disk.plot_summary, reason: plotting}
+  - {name: virgil.pipeline.image.ImagingPipeline, reason: re-export-of virgil.pipeline.ImagingPipeline}
+  - {name: virgil.pipeline.orbit.OrbitPipeline, reason: re-export-of virgil.pipeline.OrbitPipeline}
+  - {name: virgil.pipeline.star.StarPipeline, reason: re-export-of virgil.pipeline.StarPipeline}
+  - {name: virgil.pipeline.star.plot_v2_models, reason: plotting}
+  - {name: virgil.plotting.set_style, reason: plotting}
+  - {name: virgil.plotting.plot_data_model_correlation, reason: plotting}
+  - {name: virgil.plotting.plot_model, reason: plotting}
+  - {name: virgil.plotting.plot_residual_map, reason: plotting}
+  - {name: virgil.plotting.plot_chainconsumer_diagnostics, reason: plotting}
+  - {name: virgil.plotting.diagnostics_table_from_samples, reason: plotting}
+  - {name: virgil.plotting.truth_cartesian_and_polar, reason: plotting}
+  - {name: virgil.plotting.plot_grid_map, reason: plotting}
+  - {name: virgil.plotting.plot_contrast_curve, reason: plotting}
+  - {name: virgil.plotting.plot_roc, reason: plotting}
+  - {name: virgil.plotting.plot_completeness, reason: plotting}
+  - {name: virgil.plotting.plot_null_distribution, reason: plotting}
+  - {name: virgil.plotting.plot_orbit_ensemble, reason: plotting}
+  - {name: virgil.plotting.plot_uv_coverage, reason: plotting}
+  - {name: virgil.plotting.plot_oidata_overview, reason: plotting}
+  - {name: virgil.plotting.plot_field_draws, reason: plotting}

@@ -34,6 +34,33 @@ Raw χ²/N is reported with the quoted weights (s = 1); a χ² rescaled to 1 by 
 
 <!-- /gen:verdict -->
 
+## The virgil 0.4.2 lambda-rule gate (virgil#534): FAIL on item 6
+
+The registered λ rule (`lambda_selection`; criteria commit `432aa3a30a178721a44053e5ec4075154f6e6cad`, unchanged) was run on the full
+IM Lup visibilities (42,421,131 of 42,421,131 rows) at vv `e9a8b23e542262b727651a943fe3087bd9601171` and virgil
+`4ab7ea02bbf638a8e0ae017e7293588dcebd7c4c` (JAX 0.11.2, A100, x64), run `e9a8b23-4ab7ea0-15fecaa-cd`: jobs 21401452 (sigma), 21401453 (d4),
+21401454 (sweep, failed after 449 s); the final stage 21401455 never ran. **Verdict (2026-11-25): FAIL on item 6, fast-loop convergence**
+(2 of 13 grid fits have kkt_w ≥ 1e-4). Ruling in force (Ben, 2026-11-23): virgil 0.4.2 ships radio imaging as experimental, the failure is
+recorded in the release notes, the criteria are unchanged, and the gate carries to 0.4.3. Follow-up: [vv#292](https://github.com/benjaminpope/virgil-validation/issues/292).
+
+| check | value | verdict |
+| --- | --- | --- |
+| 1: σ_s/s² | 2.58e-4 (≤ 2e-3) | pass |
+| D3: reference observation | obs 6 = argmax Σw | pass |
+| D4: scatter estimator | bias −4.15e-5 = −0.29 se (1.56e-5 of s²) | pass |
+| D6: fast loop on full data | 42,421,131 of 42,421,131 rows | pass |
+| 6: fast-loop fits kkt_w < 1e-4 | 2 of 13 unconverged | **FAIL** |
+| D1, D2, D5, item 6 (final fit), 7, 8 | not evaluated: no sweep result, so m(w), G, the root and the final image do not exist | n/a |
+
+kkt_w by grid weight (limit 1e-4; w/s² : kkt_w): 1e8: 1.13e-5; 3.16e7: 2.44e-5; 1e7: 5.45e-5; 3.16e6: 1.95e-7; 1e6: 1.74e-6; 3.16e5: 5.21e-6;
+1e5: 4.99e-6; 3.16e4: 6.31e-6; 1e4: 5.11e-6; 3162: 1.51e-5; 1000: 6.41e-5; **316.2: 1.76e-4**; **100: 7.84e-4**. Convergence is lost only at
+w/s² ≤ 316 (w ≤ 842), where the 8 refit rounds (gtol 1e-4 down to 1e-11) stop after one or two L-BFGS-B steps each (line-search failure) with kkt_w
+at a floor, not slowly improving. The same two fits were unconverged in the 2026-11-09 run and at vv e1a5540 / virgil 09b2685 (which then sat
+9 h 54 min in the curvature step until its 10 h limit). The cause is not established.
+
+Raw χ²/N on the quoted errors (full data, N = 84,842,262 real values, not rescaled): 2.992 at w/s² = 1e8 down to 2.7044 at w/s² = 100; the data
+scatter is s² = 2.664, so the quoted σ are about 1.63× too small. The cost of the curvature step was never measured.
+
 ## Images
 
 <!-- gen:images -->
