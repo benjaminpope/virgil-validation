@@ -710,7 +710,7 @@
   class: code_changed
   hunk_sha256: "538605708826f743ff918aec52e80e8f4b6554b4a386d4800e1a0b4ac8ad81b7"
   reason: "PR #323, display wording only: the fixture's class name for golden-values changes from 'Golden values' to 'Recorded reference values' (the root class is renamed in trust/roots.yml). No id, marker, count or assertion logic changes."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17"
   ledger: null
 - commit: c53dc74f66ced3631a84c1f7b31c2859aee2a4e3
   file: tests/test_skyline_render.py
@@ -718,7 +718,7 @@
   class: code_changed
   hunk_sha256: "887616daed8e4cc9e4641eb0b793fe2847ca2d513f75e845dd97128823dabfcb"
   reason: "PR #323, display wording only: the expected tooltip text follows the renamed class ('counted check against recorded reference values', was 'golden values'). The assertion still checks one imaging part counted against that class."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17"
   ledger: null
 - commit: c53dc74f66ced3631a84c1f7b31c2859aee2a4e3
   file: tests/test_trust_cone.py
@@ -726,5 +726,5 @@
   class: code_changed
   hunk_sha256: "516ebd4d137d5b2e20b5a39f5d1ade1336558d2a664d4bad659035adbfccd254"
   reason: "PR #323, display wording only: the expected cone sentence follows the renamed class ('agree with recorded reference values and reference code: pmoired.foo', was 'golden values and reference code'). Same root ids, same verdict."
-  second_reader: null
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17"
   ledger: null
