@@ -3,6 +3,7 @@
 
 import ast
 import functools
+import importlib
 import json
 import math
 import os
@@ -11,7 +12,7 @@ import re
 
 import pytest
 
-from . import KINDS, ROOTS
+from . import KINDS, ROOTS, fields
 from . import via as _via
 from .meta import invocation, run_header
 
@@ -50,7 +51,16 @@ def record(name, value):
     return value
 
 
-def stamp_campaign(summary):
+def _has_attribute(dotted):
+    """Whether the dotted path (``package.module.name``) imports in the installed environment."""
+    module, _, name = dotted.rpartition(".")
+    try:
+        return hasattr(importlib.import_module(module), name)
+    except ImportError:
+        return False
+
+
+def stamp_campaign(summary, requires=None):
     """For a test that reads a campaign summary (``trust/campaigns/*.json``): put the commits the summary was made at
     into the test's evidence record, as ``virgil_commit`` and ``criteria_commit``. The Trust page reads a test's
     ``virgil_commit`` in preference to its run's, so a campaign measured on one virgil commit is shown at that commit
@@ -58,7 +68,14 @@ def stamp_campaign(summary):
     not gate evidence (AGENTS.md), one without a ``virgil_commit`` cannot be placed, and one whose ``virgil_dirty`` is
     true or missing ran on an edited or unknown virgil tree: all skip. The record also carries ``virgil_dirty: false``,
     which ``scripts/trust.py --strict-provenance`` requires of a stamped record. ``check_evidence_pin.py --release``
-    fails a stamped record at any commit but the release's."""
+    fails a stamped record at any commit but the release's.
+
+    ``requires`` names the dotted attribute of the installed virgil the campaign tests (``"virgil.metrics.ring_features"``).
+    When the installed virgil lacks it the test skips, so a summary made on a newer virgil than the one pinned is not
+    gate evidence for a release that does not ship the feature. The exclusion is keyed to the feature, not to a release
+    name: where the feature exists, a stale summary is stamped with its own commit and fails the release gate."""
+    if requires and not _has_attribute(requires):
+        pytest.skip(f"the installed virgil has no {requires}: this campaign is not evidence for this virgil")
     if not summary.get("criteria_commit"):
         pytest.skip("the committed summary has no criteria_commit (it predates the criteria-commit scheme): "
                     "not gate evidence; rerun the campaign at the release commit")
@@ -92,12 +109,22 @@ def pytest_runtest_call(item):
 
 
 @pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_protocol(item):
+def pytest_runtest_protocol(item, nextitem):
+    """Watch the workers (a ``.py`` script run through ``subprocess.run`` or ``Popen``) a test starts, setup to teardown,
+    and record the reference nodes it loads for ``via`` (see via.py)."""
+    started = set()
+    _CONFIG["workers"] = started
+    launched = []
+    _CONFIG["launched"] = launched
     _via.set_item(item.nodeid)
+    fields.start_monitoring()
     try:
-        yield
+        with fields.watch_workers(started, launched):
+            yield
     finally:
+        fields.stop_monitoring()
         _via.set_item(None)
+        _CONFIG["workers"] = None
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -284,6 +311,19 @@ def pytest_runtest_logreport(report):
         if report.failed:
             outcome = "error"
         records = _CONFIG["config"].stash[_RECORDS]
+        files = fields.executed_files()
+        extra = {
+            # why a test skipped, at setup or at call (N10); None for any other outcome
+            "skip_reason": _skip_reason(decisive) if outcome == "skipped" else None,
+            # what the test loaded and ran (N9): record only, no verdict reads it
+            "roots_seen": fields.roots_seen(_CONFIG.get("workers") or (), files),
+            "workers": sorted(_CONFIG.get("workers") or ()),
+            "virgil_files": fields.virgil_files(files),
+            # a subprocess runs Python this process cannot see: its files are then incomplete (VR-2 refuses to carry over)
+            "virgil_files_complete": None if files is None else not _CONFIG.get("launched"),
+            "seed_offset": fields.seed_offset(),
+            "shard": fields.shard(),
+        }
         for claim in claims:
             records.append(
                 {
@@ -291,6 +331,7 @@ def pytest_runtest_logreport(report):
                     "test": report.nodeid,
                     **claim,
                     "outcome": outcome,
+                    **extra,
                     "duration_s": round(decisive.duration, 3),
                     # the teardown report carries every recorded property
                     "metrics": metrics_of(report.user_properties),
@@ -313,10 +354,10 @@ def pytest_sessionfinish(session):
         return
     header = session.config.stash.get(_HEADER, None) or run_header(evidence=path)
     # known only now: what the run was asked to select and what it left out
-    header["invocation"] = {
-        **invocation(session.config),
-        "deselected": len(set(session.config.stash.get(_DESELECTED, ()))),
-    }
+    deselected = len(set(session.config.stash.get(_DESELECTED, ())))
+    header["invocation"] = {**invocation(session.config), "deselected": deselected}
+    # provenance by content, not by declaration (N1)
+    header.update(fields.header_fields(deselected))
     with open(path, "w") as f:
         f.write(json.dumps(header) + "\n")
         for record in session.config.stash[_RECORDS]:
@@ -475,6 +516,13 @@ def pytest_collectreport(report):
                     "outcome": "skipped",
                     "phase": "collection",
                     "reason": reason,
+                    "skip_reason": reason,
+                    "roots_seen": [],
+                    "workers": [],
+                    "virgil_files": [],
+                    "virgil_files_complete": True,
+                    "seed_offset": fields.seed_offset(),
+                    "shard": fields.shard(),
                     "duration_s": 0.0,
                     "metrics": {},
                     "line": line,

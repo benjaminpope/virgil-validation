@@ -684,6 +684,27 @@ def beta_pic_model(pos):
     return model
 
 
+def posterior_criteria():
+    """design/orbitize_posterior.yml: the acceptance numbers of the posterior test (criteria-commit rule). In a git
+    checkout of this repository a file that is dirty or untracked is refused here, before any draw
+    (crosscheck.preregistration.criteria_commit, smoke runs included); in a ``git archive`` snapshot, which is committed
+    content by construction, nothing is asked of git and CRITERIA_COMMIT is never read (scripts/orbitize_provenance.py
+    records the file's sha256). The numbers are parsed from the bytes read once."""
+    import pathlib
+    import subprocess
+
+    import yaml
+
+    from crosscheck import preregistration as prereg
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    path = root / "design" / "orbitize_posterior.yml"
+    top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode == 0 and pathlib.Path(top.stdout.strip()).resolve() == root.resolve():
+        prereg.criteria_commit(path)
+    return yaml.safe_load(path.read_bytes().decode())
+
+
 @pytest.mark.slow
 @pytest.mark.campaign
 @pytest.mark.skipif(os.environ.get("VALIDATION_CAMPAIGNS") not in ("1", "smoke"),
@@ -712,20 +733,23 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):
     # VALIDATION_CAMPAIGNS=smoke: the same pipeline at toy settings, to check
     # an OzSTAR job end to end in minutes; it records but does not assert
     smoke = os.environ.get("VALIDATION_CAMPAIGNS") == "smoke"
+    crit = posterior_criteria()
+    full_v, full_o = crit["full_run"]["virgil"], crit["full_run"]["orbitize"]
     path, pos = _beta_pic_positions(tmp_path)
     r = ob.run({
         "task": "posterior", "path": str(path), "algorithm": "MCMC", "tau_ref_epoch": REF,
         "mtot": PRIORS["mtot"][0], "mtot_err": PRIORS["mtot"][1],
         "plx": PRIORS["plx"][0], "plx_err": PRIORS["plx"][1], "priors": PRIORS,
-        "mcmc_kwargs": {"num_temps": 2 if smoke else 20, "num_walkers": 100 if smoke else 1000, "num_threads": 1},
-        "n": 20_000 if smoke else 2_000_000, "burn": 50 if smoke else 5000, "thin": 10,
+        "mcmc_kwargs": {"num_temps": 2 if smoke else full_o["num_temps"],
+                        "num_walkers": 100 if smoke else full_o["num_walkers"], "num_threads": 1},
+        "n": 20_000 if smoke else full_o["n"], "burn": 50 if smoke else full_o["burn"], "thin": full_o["thin"],
     }, timeout=48 * 3600)
     theirs = {k: np.asarray(v) for k, v in r.items() if isinstance(v, list)}
 
     # start at the prior medians: numpyro's default draws each unconstrained
     # site uniformly on (-2, 2), which can give a negative total mass
-    mcmc = MCMC(NUTS(beta_pic_model(pos), init_strategy=init_to_median), num_warmup=200 if smoke else 2000, num_samples=200 if smoke else 5000,
-                num_chains=1 if smoke else 4, chain_method="sequential", progress_bar=False)
+    mcmc = MCMC(NUTS(beta_pic_model(pos), init_strategy=init_to_median), num_warmup=200 if smoke else full_v["warmup"],
+                num_samples=200 if smoke else full_v["draws"], num_chains=1 if smoke else full_v["chains"], chain_method="sequential", progress_bar=False)
     mcmc.run(jax.random.PRNGKey(2020))
     s = {k: np.asarray(v) for k, v in mcmc.get_samples().items()}
     ours = {"a_mas": np.exp(s["log_sma"]) * s["plx"], "e": s["ecc"], "i": np.degrees(np.arccos(s["cosi"])), "P": s["period"]}
@@ -733,13 +757,22 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):
     ref = {"a_mas": theirs["sma"] * theirs["plx"], "e": theirs["ecc"], "i": np.degrees(theirs["inc"]),
            "P": kepler_period(theirs["sma"], theirs["mtot"])}
     ref["omega"], ref["Omega"] = _fold(np.degrees(theirs["aop"]), np.degrees(theirs["pan"]))
+    # all quantities of the criteria file, and nothing else, are compared
+    assert sorted(ours) == sorted(ref) == sorted(crit["quantities"])
+    assert len(ours) * len(crit["quantiles"]) == crit["n_checks"]
+    # effective sample size of virgil's chains, recorded for the readout (min_ess in the criteria file)
+    from numpyro.diagnostics import effective_sample_size
+
+    chains = np.asarray(mcmc.get_samples(group_by_chain=True)["ecc"]).shape[:2]
+    for k in ours:
+        record(f"ess_virgil_{k}", np.min(effective_sample_size(np.asarray(ours[k]).reshape(chains))))
     worst = 0.0
     for k in ours:
-        q = [16, 50, 84]
+        q = crit["quantiles"]
         dq = np.abs(np.percentile(ours[k], q) - np.percentile(ref[k], q)) / np.std(ref[k])
         record(f"max_dquantile_over_sd_{k}", np.max(dq))
         worst = max(worst, np.max(dq))
     record("smoke", float(smoke))
     if smoke:
         pytest.skip(f"smoke run: settings too small to compare (worst {worst:.2f} sd)")
-    assert worst < 0.15
+    assert worst < crit["bound"]

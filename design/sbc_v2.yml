@@ -4,6 +4,7 @@
 # |---|---|---|---|
 # | 2381481 | the file as last committed before this log ("fit-started jittered chains, dense mass, low-SNR regime, joint log-likelihood rank") | unknown: registered before this log; see git log | the header says: registered 2026-10-06, before any v2 replicate was run (a claim by the file, not checked here) |
 # | this WP-2 commit | SHA-256 registry sentences in this header replaced by the git scheme; this change log added | no | bookkeeping only: no criteria value changed (loaded before and after, equal); no result is involved |
+# | this V08c commit | comment only: two addenda now accompany this file (design/sbc_v2_addendum.yml replaces the `low` regime by `low_astrometric`; design/sbc_v2_precision.yml adds the equivalence targets and the counts); the campaign runs this file with both, and records the commit and byte digest of each. No value in this file changed (parsed YAML equal before and after). | no | ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG. SBC v2 has no valid run: the only one (2026-10-06) used the pre-0.4 likelihood_grid argument order. |
 #
 # Criteria and design for the numpyro_model SBC, version 2 (scripts/sbc_v2.py).
 # Registered on 2026-10-06, before any v2 replicate was run.

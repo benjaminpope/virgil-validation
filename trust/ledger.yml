@@ -183,12 +183,14 @@
   title: fit_staged_nuisances passes Stage 2's already-minimized calibration nuisances instead of nominal calibration (g = 1) as start= to Stage 3's kkt_report, inflating nuisance grad_rel >> NUISANCE_TOL and forcing StagedFit.kkt['converged'] = False at a stationary joint solution
   objects: [virgil.radio.fit_staged_nuisances, virgil.radio.StagedFit]
   ruling: virgil
-  referee: mathematics (Stage 3 image KKT converges with pg_rel < KKT_TOL, zero_violation = 0, and kkt_w < KKT_W_TOL, and raw nuisance grad_norm ~ 5.6e-4 has grad_rel ~ 7.6e-4 < NUISANCE_TOL = 1e-3 relative to nominal g = 1, whereas dividing by Stage 2's post-optimization gradient inflates grad_rel to 1.10 >> NUISANCE_TOL)
+  referee: mathematics (Stage 3 image KKT converges with pg_rel < KKT_TOL, zero_violation = 0, and kkt_w < KKT_W_TOL, and raw nuisance grad_norm ~ 5.6e-4 has grad_rel ~ 1e-7 (9.669e-8 at virgil 1ef68e71, matching the independent kkt_nuisance_grad_rel_ref) < NUISANCE_TOL = 1e-3 relative to nominal g = 1, whereas dividing by Stage 2's post-optimization gradient inflates grad_rel to 1.10 >> NUISANCE_TOL)
   kind: bug (Stage 3 kkt_report normalizes nuisance gradients against Stage 2 optimum instead of nominal calibration)
   evidence:
     - tests/test_042_lcurve_ensemble_radio.py::test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard
     - tests/test_042_lcurve_ensemble_radio.py::test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum
-  status: open
+  decision: 'Fixed in virgil#793 (a2072ac and 03d87c79, merge 6120d9c8: the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration). Reproduced on the Air at virgil 1ef68e71 (the frozen RC): the strict xfail XPASSed, so it is flipped to a passing check (grad_rel < NUISANCE_TOL, converged True, and grad_rel > 0 so a hardcoded zero fails). Second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f29.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews): reproduced failing pre-fix at virgil cb459672 (grad_rel 1.27) and passing at 1ef68e71 (9.669e-8), flip not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F30
   title: kkt_report constructs _Objective(..., boxed=True) on LogUniform parameters fitted in flat ln F, adding +1/F so stationary fit() optima retain grad_norm ~ 1/F and fail NUISANCE_TOL from nearby starts
@@ -197,9 +199,10 @@
   referee: mathematics (interior gtol=1e-13 fit() optimum on LogUniform(1e-2, 1.0) satisfies |d(-ln L)/dF| ~ 1.1e-4 in fitted flat ln F, matching Uniform(1e-2, 1.0) where grad_norm = 1.1e-4 and grad_rel = 9.4e-8 < NUISANCE_TOL; kkt_report sets boxed=True, adding -d(ln p)/dF = +1/F = 4.63 so grad_rel = 3.87e-3 > NUISANCE_TOL = 1e-3 and converged = False from a 5% nearby start)
   kind: bug (kkt_report sets boxed=True on flat-coordinate LogUniform parameters, adding +1/F to nuisance gradients at stationary fit() optima)
   evidence:
-    - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate
     - tests/test_042_scenes_starlet_kkt.py::test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start
-  status: open
+  decision: 'Fixed in virgil#750 (210d646: kkt_report boxes the objective only for an L-BFGS-B fit, so a LogUniform nuisance of an lm fit is measured in its fitted coordinate and the +1/F is gone) and virgil#793 (a2072ac: the Uniform mirror bug that 625f9161 left, F35). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/750, https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F31
   title: kkt_report scales LinearImage('sqrt') dark-pixel want_grow deadband by sqrt(f_peak / f_i) > 1000 contrary to its docstring, suppressing >3.8e4x negative flux gradients and certifying converged = True
@@ -210,6 +213,7 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel
     - tests/test_042_scenes_starlet_kkt.py::test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband
+  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02). The sqrt(f_peak/f_i) scaling is deliberate (virgil 64465fb, an x = sqrt(f) rule); diagnostic only, and kkt_report is Provisional. virgil#793 makes the public docstring describe the x-space rule and its blind spot and adds a known issue; the separating rule moves to 0.4.3. The strict xfail stays.'
   status: open
 
 - id: D5
@@ -726,6 +730,7 @@
   evidence:
     - tests/test_gains_algebra.py::test_f26_closure_offsets_scale_penalty_projects_onto_span_of_T
     - tests/test_gains_algebra.py::test_offsets_outside_the_span_of_T_do_not_enter_unscaled_and_pin_scaled
+  decision: 'Ben ruled 2026-12-02 ("Yes, defer (C)"): accepted (definitional) for 0.4.2, revisit in 0.4.3 (virgil#795 parked, #796). Reason: main''s sigma_off is the true marginal std of the raw Delta the penalty rows see, and the effect on fits is <= 2e-4 sigma. The strict xfail stays and the pin test is unchanged.'
   status: open
 
 - id: P13
@@ -779,7 +784,33 @@
     - tests/test_detection_tier_a.py::test_f32_statistics_only_max_snr_queries_raise
     - tests/test_detection_tier_a.py::test_f32_concatenate_refuses_mixed_uncertainty
     - tests/test_detection_tier_a.py::test_injection_recovery_without_uncertainty_matches_independent_grid_search
-  decision: 'raised by Carbon review of vv#282, reproduced here; whether virgil raises or documents the behaviour is for Ben (2026-11-20).'
+  decision: 'Raised by Carbon review of vv#282, reproduced here; Ben ruled fix this (2026-11-20). Fixed in virgil#770 (fa61d957: DetectionMC._scores raises ValueError for max_snr on an uncertainty=False run) and, for the concatenate half, virgil#749 (af60e1a2: uncertainty is in _COMPATIBLE). Verified on virgil release-0.4.2 73f66168. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/770, https://github.com/benjaminpope/virgil/pull/749]
+
+- id: F35
+  title: kkt_report on an lm fit applies the Uniform prior's value-space bounds to the unconstrained coordinate, so a stationary Uniform nuisance reports grad_norm = |z| + lower (1.35) instead of ~0 and converged = False from a nearby start
+  objects: [virgil.fitting.kkt_report]
+  ruling: virgil
+  referee: 'mathematics (fit() with method=lm on Uniform(1e-2, 1.0) env.flux stops at F = 0.21594; the loss gradient of the unboxed objective in the fitted coordinate z = logit((F - lo)/(hi - lo)) is 7.2e-5, but kkt_report projected z onto the Uniform value-space bounds, so grad_norm = |z| + 0.01)'
+  kind: 'bug (introduced with the F30 fix, virgil 625f9161 / #750: kkt_report boxed only L-BFGS-B fits, but _box still returned Uniform value bounds for the unboxed lm coordinates; before it the objective was always boxed and the Uniform case passed)'
+  evidence:
+    - tests/test_042_scenes_starlet_kkt.py::test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit
+  decision: 'Found on the vv#290 pin bump to virgil main 25394917 (a strict xfail there, called F34 in that PR). Fixed in virgil#793 (a2072ac: _box returns no bounds when the problem is not boxed); verified on virgil release-0.4.2 73f66168, including the 1e-9 chain-rule pin. second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f30_f32.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews). Reproduced there on pre-fix and current virgil, flipped test not weakened.'
+  status: fixed
+  links: [https://github.com/benjaminpope/virgil/pull/793]
+
+- id: F36
+  title: 'position_cells(jitter=None) on a zero-extra-scatter circular scene flags every cell and returns a NaN jitter'
+  objects: [virgil.orbit_cells.position_cells]
+  ruling: virgil
+  referee: 'mathematics (the type-II-ML fit_jitter it replaced stayed below 0.08 mas on this scene; the sigma_J-marginalised path recovers 0.367 mas for an injected 0.35 mas but returns NaN with all cells flagged when no scatter is injected, n_is = 400 and 1500; measured at virgil 56d4d98)'
+  kind: 'bug (position_cells(jitter=None) returns CellsResult.jitter = NaN and flags every cell on 7-night circular data with 0.05 mas errors and no extra scatter)'
+  evidence:
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_f36_position_cells_zero_scatter_jitter_is_readable
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_recovers_extra_astrometric_scatter
+    - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit
+  decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail.'
   status: open
 
 - id: F33
@@ -799,3 +830,69 @@
   referee: mathematics (centroid from the first-order phase slope of BASIS's own analytic visibilities)
   evidence: [tests/test_m87_findings.py::test_p15_basis_floor_gaussian_render_matches_its_visibilities]
   status: to-raise
+
+- id: F34
+  title: imaging.log_evidence takes only OIData; on ComplexVisData it crashes (AttributeError n_residuals) instead of refusing
+  objects: [virgil.imaging.log_evidence]
+  ruling: virgil
+  kind: 'missing feature (documented: log_evidence is written for OIData, visibility amplitudes or V^2 and phases, and OIData has no complex-visibility mode; ComplexVisData reaches an attribute it lacks, n_residuals, at the CI pin c2be827 and on virgil main 6f3e0d6. The DSHARP GP gate GA therefore checks the bridge''s dense Laplace evidence against log_evidence''s algorithm on virgil''s direct radio residuals, a self-consistency guard, not against log_evidence itself)'
+  referee: mathematics (the Laplace evidence of a whitened Gaussian-residual model, -1/2 chi2 - L - 1/2 |z|^2 - 1/2 sum log(1 + s^2), is defined for complex visibilities as for OIData)
+  evidence: [tests/test_alma_gp_fit.py::test_f34_log_evidence_takes_radio_visibilities]
+  decision: 'found while building the DSHARP GP multipole gate GA (vv#315); the coordinating session approved the substitute oracle and Ben makes the final call at merge (2026-12-02).'
+  status: open
+
+# Ported from review/integration (506359da) for VR-1 package V08a; its id there was C3.
+- id: C4
+  title: >-
+    Version 2 of the detection campaign reported a tail excess (288 exceedances of virgil's 1e-2 threshold against 240, rate ratio 1.20, CI [1.05, 1.37], Fisher p = 0.006) that is not a difference between our simulator and virgil's gaussian_null; the campaign design could not tell
+  objects: [virgil.detection.gaussian_null, virgil.detection.detection_statistics]
+  ruling: crosscheck
+  kind: >-
+    campaign design (no code difference; both simulators draw per-baseline phase noise sigma/sqrt(3), so closure phases sharing a baseline are correlated by 1/3, with additive unclipped V² noise and no gains or offsets drawn; their covariances, distribution of S and importance-sampled tails to 5 sigma agree within 1-3 % in the diagnosis (10^5 importance draws per simulator, design/detection_v3.md); the 600-draw tests in tests/test_tails.py resolve only about 7 % per estimate, so they show agreement within a factor 1.3, not within 3 %. The version 2 seeds give the recorded 288 exceedances, a +3 sigma sample, and twelve other blocks of 24000 give the expectation. What failed: a tail test of ~250 exceedances with no stated precision, absorbed by a Holm family of eleven powerless tests, with simulator (CPU) and device (virgil's null on GPU) confounded. Version 3, design/detection_v3.yml, registered before any rerun: the tail is the primary test in its own family, an equivalence within 1.3, importance sampling at 1e-3 and beyond, and a device control with the same keys)
+  referee: >-
+    statistics (Gaussian reference: the linear search statistic S under the likelihood's own covariance, exact; importance sampling checked against plain Monte Carlo)
+  evidence:
+    - tests/test_tails.py::test_both_simulators_draw_the_templates_covariance
+    - tests/test_tails.py::test_our_closure_covariance_is_virgils
+    - tests/test_tails.py::test_delta_chi2_is_the_linear_search_statistic
+    - tests/test_tails.py::test_simulators_agree_in_the_tail_at_one_percent_and_one_per_mille
+    - tests/test_tails.py::test_importance_sampling_of_both_simulators_agrees_to_five_sigma
+    - tests/test_tails.py::test_the_version_2_excess_is_a_fluctuation_of_its_sample
+  status: open
+
+# VR-1 package V01 (known reds of the first look, vv main 0c4ce1d6 / 0179079). K-ids are new; no entry here is a virgil ruling, so no issue goes to the 0.4.3 coordinator.
+- id: K1
+  title: "The Toeplitz-against-direct guard tests asserted the engine label 'direct' for a request that vv's own bridge has named 'auto' since d1d3b1b6 (reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s; the loss and gradient comparison itself passes)"
+  objects: [virgil_bridge.alma]
+  ruling: crosscheck
+  kind: "stale expected value in our own tests (vv d1d3b1b6, 2026-11-25, changed build_problem's chi2_info for the default request from engine='direct' to engine='auto', because virgil's use.term(chi2='auto') may run the dirty-beam form at fit, and updated the docs, scripts/dsharp_fit.py and result.json but not these two tests). The compared quantity is unchanged: term.chi2_and_log_norm and residuals_and_log_norm are the direct engine whatever the request, so the loss and gradient to 1e-10 against the Toeplitz term still tests what its docstring says. The fix changes two expected strings, 'direct' to 'auto', in tests/test_alma_chi2_toeplitz.py; no tolerance moves"
+  note_cli_name: "args.chi2 == 'direct' (the CLI default, scripts/alma_imlup_maxent.py --chi2, choices va.CHI2_ENGINES) goes through _prob_for to build_problem(chi2='direct'), whose else-branch is use.term(scene, nuis, mask=..., chunk_size=...) with virgil's chi2 left at its default 'auto' (src/virgil_bridge/alma.py, the line recording dict(engine='auto', note=...)); result.json's chi2_engine is the last stage's chi2_info['engine'] (chi2_record). So the CLI/bridge name 'direct' means 'the default request, virgil resolves it at fit', and it never forced the direct engine, before or after d1d3b1b6; the old label 'direct' was the misleading one and the record now says what was requested of virgil. The record does not tell which form ran. Left as is (a bridge change is outside V01; Ben may rule that --chi2 direct should pass chi2='direct' to use.term, which would change the engine of existing fits). The production driver scripts/dsharp_fit.py is different: it passes chi2='direct' explicitly. Part of the same finding: build_problem's own docstring (alma.py, line 407) still says chi2 'direct' is 'the NUFFT of every point; default', which contradicts the next sentence of that docstring (line 409, 'auto for the default direct request') and the code. For Ben to decide: force direct (pass chi2='direct' to use.term) or rename the option"
+  referee: "the code (virgil_bridge.alma.build_problem, line of the else branch of the chi2 choice); that the term's own chi2_and_log_norm is the direct engine rests on reading virgil's source at PIN c24a2026 (_RadioTerm.resolve in virgil/radio.py returns a Toeplitz term only when fit calls it at its start, otherwise self), not on a separate run, and the 1e-10 comparison passing at PIN is consistent with it but would also pass if both sides were Toeplitz and the commit message of d1d3b1b6; virgil's RadioData.term docstring (chi2 'auto' is resolved at fit, not at construction)"
+  evidence:
+    - tests/test_alma_chi2_toeplitz.py::test_toeplitz_and_direct_terms_of_the_fit_problem_give_the_same_loss_and_gradient
+    - tests/test_alma_chi2_toeplitz.py::test_fit_chi2_toeplitz_records_engine_precompute_and_at_bound_and_the_compare_notes_show_them
+  decision: "ruled by the V01 worker with a reproduction at PIN; second reader: VR-1 coordinator (N3 rows in trust/releases/VR-1/prefreeze_changes.yml); Ben accepts by merging (N15)"
+  status: fixed
+
+- id: K2
+  title: "32 guarded tests or params (the 39 failed ids at TAG, with their parameters) of alma_optim, the device CG and the DSHARP driver need virgil.newton_cg, which is not in virgil v0.4.2 (TAG 1ef68e71): ModuleNotFoundError at TAG, pass at PIN"
+  objects: [virgil_bridge.alma_optim, virgil.newton_cg]
+  ruling: crosscheck
+  kind: "our tests assume a virgil newer than the release tag (virgil.newton_cg, virgil#812 and #813, is main-only and is in PIN c24a2026). Not a disagreement with virgil: a check that cannot run on TAG. Each is guarded by tests/_newton_cg_guard.needs_newton_cg and listed in trust/expected_skips.yml under not-in-TAG with the message 'virgil.newton_cg' (N10: a skip is not a pass; the record shows them as not in 0.4.2, and the PIN run supplies their rows, Q1). The test bodies and their tolerances are unchanged"
+  referee: "the import error of the TAG run 47889085500 (No module named 'virgil.newton_cg', src/virgil_bridge/alma_optim.py:312/474, tests/test_alma_cg_device.py:94) and the same tests passing in the PIN run 47889107394"
+  evidence:
+    - tests/test_alma_cg_device.py::test_the_device_cg_follows_a_changed_weight
+    - tests/test_alma_optim_certify.py::test_the_production_optimiser_runs_to_the_stop_test_and_returns_values_for_the_driver
+    - tests/test_dsharp_fit.py::test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next
+  decision: "ruled by the V01 worker; second reader: VR-1 coordinator; Ben accepts by merging (N15). The joint-slice budget test (deflaked in PR #357, merged) is guarded at its one param that needs the module: tests/test_alma_optim_certify.py::test_the_joint_slices_return_to_the_nuisance_step_and_end_inside_the_budget[lbfgsb_newton] (ModuleNotFoundError at TAG in the V01 TAG run; the adam and fista params pass and run). The guard is the decorator needs_newton_cg_for(name='lbfgsb_newton') of tests/_newton_cg_guard.py, not a pytest.param mark, so that the test's parametrize call is untouched and the hunks of #357 keep their class under the freeze (VR-1 coordinator's decision, 2026-12-08, on the guard itself). The table of all 39 TAG ids and their guards is in the V01 notes (v01_guard_table.md). A 40th check, outside the 39 because the TAG run never reached its CI step (benchmark harness runs after all tests, which exited non-zero): benchmarks/paper_performance/alma/test_imlup.py::test_virgil_tiny_run_and_score runs run_imlup.py, whose default optimiser is newton_cg, and fails at TAG with ModuleNotFoundError (reproduced on the laptop at TAG 1ef68e71 on the V01 branch, found by the Carbon review of #360); it carries the same needs_newton_cg guard (TAG-only skip; skipped at TAG on the laptop). benchmarks/ is outside the freeze surface, so it needs no N3 row; it is listed in trust/expected_skips.yml (id alma/test_imlup.py::test_virgil_tiny_run_and_score, as the CI step runs from benchmarks/paper_performance)"
+  status: documented
+
+- id: K3
+  title: "tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil is red at TAG: the node virgil.newton_cg names src/virgil/newton_cg.py, which v0.4.2 does not have (TAG run 47889085500; green at PIN)"
+  objects: [virgil.newton_cg]
+  ruling: crosscheck
+  kind: "the graph is ours and N12 allows a node that exists at PIN only; the test does not know that. Left red, not edited: whether to exempt a PIN-only node (a criterion change) or to state per node where it exists is the graph work of V10, which owns the edge from virgil_bridge.alma_optim to virgil.newton_cg. Until then the TAG run shows this one red and the PIN run shows green"
+  referee: "the test's own failure message (missing: [('virgil.newton_cg', 'src/virgil/newton_cg.py')]) and the v0.4.2 file list"
+  evidence: [tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil]
+  decision: "stays red by the V01 worker's choice, for V10 to resolve; Ben may rule otherwise"
+  status: open

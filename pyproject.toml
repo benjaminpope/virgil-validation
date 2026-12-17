@@ -3,7 +3,7 @@ name = "virgil-validation"
 version = "0.1.0"
 description = "Independent validation of virgil against first-principles and dLux simulations"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "astropy", "dLux>=0.15", "matplotlib", "virgil-astro", "pytest", "pyyaml", "mpmath"]
+dependencies = ["numpy", "scipy", "astropy", "dLux>=0.15", "matplotlib", "virgil-astro", "pytest", "pyyaml", "mpmath", "coverage"]
 
 [project.optional-dependencies]
 # Other people's packages, pinned: updating a pin is a deliberate PR.
@@ -22,6 +22,8 @@ docs = ["mkdocs<2", "mkdocs-material", "zensical>=0.0.62,<0.1"]  # built with Ze
 # (--evidence, --require-validates) parse whatever the order of arguments.
 [project.entry-points.pytest11]
 evidence = "evidence.plugin"
+shard = "evidence.shard"  # --shard K/N, --shard-manifest (VR-1 V03)
+seedsweep = "evidence.seedsweep"  # VV_SEED_SOURCE, --seed-sweep-out (VR-1 V05); inert unless VV_SEED_SOURCE is set
 
 [build-system]
 requires = ["setuptools>=64"]
@@ -38,5 +40,6 @@ markers = [
     "float32: run virgil in float32",
     "slow: long simulation (weekly job only)",
     "campaign: hours-long campaign (OzSTAR); skipped unless VALIDATION_CAMPAIGNS=1",
+    "validates(..., alpha=None): alpha is the level of a statistical check; the seed sweep (design/seed_sweep.yml) treats a test whose marker has it as statistical(alpha), any other seeded test as deterministic",
     "external: needs another package (PMOIRED; CANDID via scripts/setup_candid.sh; eht-imaging, MPoL, fouriever, orbitize! via setup_external.sh)",
 ]

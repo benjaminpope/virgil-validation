@@ -193,3 +193,201 @@ def restored_clean(clean_dir, npix=GP["npix"], pixel_mas=GP["pixel_mas"]):
     sb = img[::-1] / cx.beam_area_arcsec2(beam[0], beam[1])  # Jy/beam -> Jy/arcsec^2, row 0 North
     out, info = regrid(sb, px, pixel_mas, npix, clean_centre(img.shape[0]))
     return out, beam, dict(info, clean_dir=str(clean_dir), beam_mas_deg=beam, src_pixel_mas=px)
+
+
+# ---------------------------------------------------------------- the DSHARP multipole GP (Fourier latents)
+#
+# virgil-paper ``reports/dsharp-gp-multipole-plan.md`` (approved 2026-12-02), WP1. The latents are the real Fourier coefficients of
+# orders m <= m_max at each radial node, not an (n_r, n_theta) array with the high orders zeroed (``LowOrderField`` of
+# ``scripts/postagb_imaging.py``): about 400-1,240 genuine latents per disc, so the Gauss-Newton matrix is small and dense
+# (``alma_gp_fit``). The covariance of the field equals ``LowOrderField``'s at the same cap when sigma_0 = sigma_az
+# (``tests/test_alma_gp_fourier.py``).
+
+FOURIER = dict(n_theta=128, nu=1.5, length_theta=1.0, sigma_az=0.3, nodes_per_beam=2.0, floor_noise=0.1, r_max_factor=1.2, min_scale_beams=2.0)
+# Per disc: the headline cap m_max and its check arm (Ben, 2026-12-02: HD 163296 at m <= 6, since its 52-55 au crescent keeps only
+# 0.74-0.76 of its contrast at m <= 3; the others keep the plan's section 3.2 caps), and the released CLEAN beam (bmaj, bmin; mas) read
+# from the FITS headers on 2026-12-02 (plan section 3.2). Keys as ``crosscheck.dsharp.TARGETS``.
+GP_DISCS = {
+    "imlup": dict(m_max=4, m_check=8, beam_mas=(44.0, 43.5)),
+    "hd163296": dict(m_max=6, m_check=12, beam_mas=(47.8, 38.3)),
+    "as209": dict(m_max=2, m_check=4, beam_mas=(38.2, 36.2)),
+    "hltau_b6": dict(m_max=2, m_check=4, beam_mas=(35.1, 21.8)),
+    "rulup": dict(m_max=2, m_check=4, beam_mas=(24.7, 24.4)),
+}
+
+
+def beam_mean_mas(beam_mas):
+    """The geometric-mean beam ``sqrt(bmaj * bmin)`` (mas): the unit of the radial lengths and node spacing."""
+    return float(np.sqrt(float(beam_mas[0]) * float(beam_mas[1])))
+
+
+def radial_nodes(r_max_mas, beam_mas, nodes_per_beam=FOURIER["nodes_per_beam"]):
+    """``(n_r, r_max)``: radial nodes at ``beam / nodes_per_beam`` spacing (half-beam by default, Ben 2026-12-02) from r = 0, with the grid's outer
+    radius rounded up to a whole number of spacings, so the spacing is exactly the stated fraction of the beam."""
+    spacing = beam_mean_mas(beam_mas) / float(nodes_per_beam)
+    n_r = int(np.ceil(float(r_max_mas) / spacing - 1e-9)) + 1
+    return n_r, (n_r - 1) * spacing
+
+
+def azimuthal_spectrum(m_max, length_theta, nu):
+    """Prior variance of orders ``m = 0..m_max`` (unnormalised): the periodic Matérn spectrum virgil documents for ``MultipoleKernel`` and the
+    ``MultipoleField`` azimuthal filter, ``S(m) = [1 + (m l)^2 / (2 nu)]^(-nu - 1/2)``, Gaussian ``exp(-(m l)^2 / 2)`` for ``nu`` = inf."""
+    import jax.numpy as jnp
+
+    x = (jnp.arange(int(m_max) + 1, dtype=float) * length_theta) ** 2
+    return jnp.exp(-0.5 * x) if np.isinf(nu) else (1.0 + x / (2.0 * nu)) ** (-nu - 0.5)
+
+
+def fourier_scales(m_max, sigma0, sigma_az, length_theta, nu):
+    """Standard deviation of each latent column ``[c_0, a_1, b_1, ..., a_M, b_M]`` (the field is ``c_0 + sum_m a_m cos(m theta) + b_m sin(m theta)``
+    per radial node, before the radial factor). The orders keep the capped spectrum's shares ``S(m) / P`` with ``P = S(0) + 2 sum_{m>=1} S(m)``, so at
+    ``sigma0 = sigma_az = sigma`` the variance per node is ``sigma^2``, as ``LowOrderField``'s; ``sigma0`` scales the radial profile (m = 0) and
+    ``sigma_az`` the orders m >= 1."""
+    import jax.numpy as jnp
+
+    s = azimuthal_spectrum(m_max, length_theta, nu)
+    total = s[0] + 2.0 * jnp.sum(s[1:])
+    amp = jnp.sqrt(2.0 * s[1:] / total)
+    return jnp.concatenate([jnp.atleast_1d(sigma0 * jnp.sqrt(s[0] / total)), sigma_az * jnp.repeat(amp, 2)])
+
+
+def fourier_basis(m_max, n_theta):
+    """``(2 m_max + 1, n_theta)``: rows ``1, cos(m theta_j), sin(m theta_j)`` at the azimuths ``theta_j = 2 pi j / n_theta`` of ``virgil.fields.polar_interpolate``."""
+    theta = 2.0 * np.pi * np.arange(int(n_theta)) / int(n_theta)
+    rows = [np.ones_like(theta)]
+    for m in range(1, int(m_max) + 1):
+        rows += [np.cos(m * theta), np.sin(m * theta)]
+    return np.array(rows)
+
+
+def envelope(r_mas, peak, r_c_mas, gamma, r_soft_mas):
+    """The axisymmetric envelope of the field's mean (plan section 3.1; convergence plan section 7.2, G1): a tapered power law
+    ``peak (s / r_c)^(-gamma) exp(-(s / r_c)^(2 - gamma))``, with ``s = sqrt(r^2 + r_soft^2)`` so that it is finite at the centre (Lynden-Bell and Pringle 1974's
+    self-similar profile, the usual form for discs). ``gamma < 2``."""
+    import jax.numpy as jnp
+
+    s = jnp.sqrt(jnp.asarray(r_mas, float) ** 2 + float(r_soft_mas) ** 2) / r_c_mas
+    return peak * s ** (-gamma) * jnp.exp(-(s ** (2.0 - gamma)))
+
+
+def envelope_log_mean(r_nodes_mas, peak, r_c_mas, gamma, floor, *, beam_mas, min_scale_beams=FOURIER["min_scale_beams"]):
+    """The field's mean at the radial nodes: ``log(envelope + floor)`` (any units, the same for both; the softmax drops the scale). ``floor`` is
+    ``FOURIER['floor_noise']`` (0.1) times the natural-weight image noise (``natural_noise``) in the envelope's units, so the far field cannot dive.
+    Guard from post-AGB (``~/data/postagb-diagnosis/meanfit-readout.md``): a fitted mean collapsed to a delta core, so ``r_c`` below
+    ``min_scale_beams`` (2) beams is refused."""
+    import jax
+    import jax.numpy as jnp
+
+    if not isinstance(r_c_mas, jax.core.Tracer) and float(r_c_mas) < min_scale_beams * beam_mean_mas(beam_mas):
+        raise ValueError(f"envelope scale radius {float(r_c_mas):.1f} mas is below {min_scale_beams} beams ({min_scale_beams * beam_mean_mas(beam_mas):.1f} mas)")
+    r = jnp.asarray(r_nodes_mas, float)
+    spacing = float(r[1] - r[0]) if r.size > 1 else 1.0
+    return jnp.log(envelope(r, peak, r_c_mas, gamma, 0.5 * spacing) + floor)
+
+
+def envelope_r_max(peak, r_c_mas, gamma, floor, *, factor=FOURIER["r_max_factor"], r_hi_mas=1e5):
+    """``factor`` (1.2) times the radius where the envelope falls to ``floor`` (plan section 3.1): the outer radius of the polar grid. Bisection on the
+    envelope's decreasing tail."""
+    f = lambda r: float(envelope(r, peak, r_c_mas, gamma, 0.0)) - floor  # noqa: E731
+    lo, hi = float(r_c_mas), float(r_hi_mas)
+    if f(hi) > 0:
+        raise ValueError("the envelope does not reach its floor inside r_hi_mas")
+    if f(lo) <= 0:
+        lo = 1e-6 * float(r_c_mas)
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if f(mid) > 0 else (lo, mid)
+    return factor * 0.5 * (lo + hi)
+
+
+def natural_noise(weights, beam_area_arcsec2=None):
+    """Natural-weight image noise from the weights alone: ``1 / sqrt(sum w)`` Jy/beam for visibilities whose real and imaginary parts each have
+    variance ``1 / w`` (each visibility and its Hermitian conjugate are one measurement); in Jy/arcsec^2 when ``beam_area_arcsec2`` is given."""
+    w = np.concatenate([np.ravel(x) for x in weights]) if isinstance(weights, (list, tuple)) else np.ravel(weights)
+    s = 1.0 / np.sqrt(float(np.sum(w)))
+    return s if beam_area_arcsec2 is None else s / float(beam_area_arcsec2)
+
+
+def _fourier_field_class():
+    import equinox as eqx
+    import jax
+    import jax.numpy as jnp
+    from virgil.fields import MultipoleField, _radial_factor
+
+    class FourierField(MultipoleField):
+        """A ``MultipoleField`` whose latents are Fourier coefficients: ``latent`` has shape ``(n_r, 2 m_max + 1)``, columns ``[c_0, a_1, b_1, ...]``,
+        whitened (standard-normal prior). The polar field is ``L_r (latent * scales) B + mean``: ``L_r`` virgil's radial Matérn factor
+        (``virgil.fields._radial_factor``, the factor ``MultipoleField`` uses, so the radial covariance is the same function), ``scales`` from
+        ``fourier_scales`` (sigma_0 on m = 0, sigma_az on m >= 1), ``B`` the real Fourier rows at ``n_theta`` (128) azimuths and ``mean`` a per-node
+        axisymmetric envelope (``envelope_log_mean``). There is no power above ``m_max`` by construction. Everything else (the bilinear map onto the
+        pixels, the fade beyond ``r_max_mas``, the geometry, the softmax in ``Image``) is ``MultipoleField``'s; the inherited ``sigma`` is unused (1).
+        ``sigma0``, ``sigma_az``, ``length_r`` and ``length_theta`` are array leaves, so one compiled function serves every hyperparameter cell."""
+
+        sigma0: object
+        sigma_az: object
+        radial_mean: object
+        m_max: int = eqx.field(static=True)
+        n_theta: int = eqx.field(static=True)
+
+        def __init__(self, latent, image_shape, r_max_mas, *, m_max, sigma0=1.0, sigma_az=FOURIER["sigma_az"], n_theta=FOURIER["n_theta"],
+                     radial_mean=None, length_theta=FOURIER["length_theta"], nu=FOURIER["nu"], **kwargs):
+            latent = latent if isinstance(latent, jax.Array) else jnp.asarray(latent, float)
+            if latent.ndim != 2 or latent.shape[1] != 2 * int(m_max) + 1:
+                raise ValueError(f"latent must have shape (n_r, 2 m_max + 1) = (n_r, {2 * int(m_max) + 1}), not {latent.shape}")
+            if not 0 <= int(m_max) < int(n_theta) // 2:
+                raise ValueError(f"m_max must be in [0, n_theta/2) = [0, {int(n_theta) // 2}), not {m_max}")
+            # MultipoleField takes an (n_r, n_theta) array of at least 2 x 2 and converts it with NumPy: give it a placeholder of the radial size, then the latents
+            super().__init__(np.zeros((latent.shape[0], 2)), image_shape, r_max_mas, length_theta=length_theta, nu=nu, nu_theta=nu, **kwargs)
+            self.latent = latent
+            self.m_max, self.n_theta = int(m_max), int(n_theta)
+            self.sigma0, self.sigma_az = jnp.asarray(sigma0, float), jnp.asarray(sigma_az, float)
+            self.radial_mean = jnp.zeros(latent.shape[0]) if radial_mean is None else jnp.asarray(radial_mean, float)
+
+        def radial_nodes(self):
+            return self.r_min_mas + self.spacing * jnp.arange(self.latent.shape[0])
+
+        def coefficients(self):
+            """``(n_r, 2 m_max + 1)``: the Fourier coefficients of the log-brightness about the mean, ``L_r (latent * scales)``, with order m scaled by
+            ``tanh(r / length_r)^m`` when the grid starts at r = 0: ``MultipoleField``'s documented regularity at the origin (a smooth field has
+            ``a_m(r) ~ r^m`` there; only m = 0 survives at r = 0), so the two priors stay one."""
+            nodes = self.radial_nodes()
+            scales = fourier_scales(self.m_max, self.sigma0, self.sigma_az, self.length_theta, self.nu_theta)
+            c = jnp.matmul(_radial_factor(nodes, self.length_r, self.nu), self.latent * scales, precision=jax.lax.Precision.HIGHEST)  # not TF32 on A100
+            if self.r_min_mas == 0:
+                order = jnp.asarray(np.concatenate([[0], np.repeat(np.arange(1, self.m_max + 1), 2)]))
+                c = c * jnp.tanh(nodes / self.length_r)[:, None] ** order[None, :]
+            return c
+
+        def polar_values(self):
+            basis = jnp.asarray(fourier_basis(self.m_max, self.n_theta))
+            return jnp.matmul(self.coefficients(), basis, precision=jax.lax.Precision.HIGHEST) + self.radial_mean[:, None]
+
+        def with_geometry(self, inc, pa, dra, ddec):
+            raise NotImplementedError("FourierField's geometry is held (fitted in the m = 0 stage): build a new field")
+
+    return FourierField
+
+
+def fourier_field(latent, image_shape, r_max_mas, *, m_max, **kwargs):
+    """A ``FourierField`` (built on first use, as virgil is imported lazily here)."""
+    global FourierField
+    if "FourierField" not in globals():
+        FourierField = _fourier_field_class()
+    return FourierField(latent, image_shape, r_max_mas, m_max=m_max, **kwargs)
+
+
+def fourier_scene(npix, pixel_mas, *, r_max_mas, m_max, inc, pa, length_r, length_theta=FOURIER["length_theta"], nu=FOURIER["nu"], n_theta=FOURIER["n_theta"],
+                  radial_mean=None, dra=0.0, ddec=0.0, ft="nufft"):
+    """``scene(values)``: ``Image(FourierField(values["field.latent"], ...), flux=values["cal.flux"] or 1)`` on the MPoL grid (``field_scene``'s half-pixel map). The
+    hyperparameters ``field.sigma0``, ``field.sigma_az`` and ``field.length_r`` come from ``values`` when present (array leaves), else ``length_r`` and 1, 0.3."""
+    from virgil import Image
+
+    shift = -pixel_mas / 2.0
+
+    def scene(values):
+        field = fourier_field(values["field.latent"], (npix, npix), r_max_mas, m_max=m_max, sigma0=values.get("field.sigma0", 1.0),
+                              sigma_az=values.get("field.sigma_az", FOURIER["sigma_az"]), n_theta=n_theta, radial_mean=radial_mean,
+                              length_r=values.get("field.length_r", length_r), length_theta=length_theta, nu=nu, inc=inc, pa=pa, dra=dra, ddec=ddec)
+        return Image(field, pixel_scale_mas=pixel_mas, dra=shift, ddec=shift, ft=ft, flux=values.get("cal.flux", 1.0))
+
+    return scene

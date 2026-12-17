@@ -27,7 +27,8 @@ PULL_CASES = {"B-pulls-tri": ("triangle", "tri"), "B-pulls-base": ("baseline", "
 TASKS = ("gate", "T1", "T2", "T3", "pulls", "import")
 CONFIGS = ("matched", "tight", "native", "matched-coarse")
 T3_GRID = {"matched": 40, "matched-coarse": 20}
-T3_NATIVE = {"virgil_dra_ddec": 81, "virgil_flux": 30, "pmoired_step": 2.0}
+T3_NATIVE = {"virgil_flux": 30}   # log-flux points of virgil's cube; the dra/ddec steps come from the resolution (native_grids)
+MAS_PER_UM_PER_M = 206.265        # lambda [um] / B [m] in mas
 PMOIRED_STEP = {40: 1.0256, 20: 2.1}  # exactly 40 / 20 points in PMOIRED's int((max - min) / step + 1) rule
 T2_TOL = {"matched": {"gtol": 1e-4, "ftol": 1e-5}, "native": {"gtol": 1e-4, "ftol": 1e-5},
           "tight": {"gtol": 1e-8, "ftol": 1e-10}, "matched-coarse": {"gtol": 1e-4, "ftol": 1e-5}}
@@ -50,6 +51,40 @@ def pmoired_step(n):
     step = 2 * BOX / (n - 1) * 0.9999  # just below the exact step: int((max - min) / step + 1) == n
     assert int((2 * BOX) / step + 1) == n
     return step
+
+
+def resolution_mas(nd):
+    """R = 206.265 / max(B / lambda) in mas (lambda in um, B in m): PMOIRED's CANDID rule (pmoired/oicandid.py fitMap,
+    rstep = 206.24 / max(B / wl)), with the maximum taken per sample over the unflagged V2 and closure-phase samples of
+    ``read_neutral`` (the three baselines of each triangle), so a longest baseline that is flagged at the shortest
+    wavelength does not set R."""
+    ratio = [np.hypot(nd["u"], nd["v"]) / nd["wl"], np.hypot(nd["u1"], nd["v1"]) / nd["wl3"],
+             np.hypot(nd["u2"], nd["v2_"]) / nd["wl3"], np.hypot(nd["u1"] + nd["u2"], nd["v1"] + nd["v2_"]) / nd["wl3"]]
+    ratio = [r for r in ratio if r.size]       # an observable with every sample flagged contributes nothing
+    if not ratio:
+        raise ValueError("no unflagged V2 or closure-phase samples: R is undefined")
+    return MAS_PER_UM_PER_M / (1e-6 * max(float(np.max(r)) for r in ratio))
+
+
+def native_grids(R, size="full"):
+    """The one rule of the T3 ``native`` config, for both codes, on the box [-BOX, BOX]: PMOIRED steps by R (its own
+    CANDID default, one fringe resolution: pmoired/oicandid.py fitMap, rstep = 206.24 / max(B / wl), per sample as in
+    ``resolution_mas``) with the point count rounded up so the step searched is <= R; virgil's pure
+    likelihood grid steps by R / 2 (Nyquist-like), with an odd point count so that 0 is on the grid. Tiny size keeps the
+    smoke-test grids. Returns a dict of R, both steps (mas) and the point counts."""
+    if size == "tiny":
+        n_v, step_pm, n_f = 9, 8.0, 4
+    else:
+        n_v, step_pm, n_f = 2 * int(np.ceil(BOX / (R / 2))) + 1, R, T3_NATIVE["virgil_flux"]
+    # PMOIRED places int((max - min) / step + 1) points with linspace(min, max, n), so a step of R would search a coarser grid
+    # (n = 17 -> 2.5 mas at R = 2.4). Round the count up so the step is <= R, record the step actually searched, and hand
+    # PMOIRED a call step just below it (as ``pmoired_step`` does for the matched grids) so int() gives exactly n.
+    n_pm = int(np.ceil(2 * BOX / step_pm - 1e-9)) + 1
+    call_step = 2 * BOX / (n_pm - 1) * 0.9999
+    assert int(2 * BOX / call_step + 1) == n_pm
+    return {"R_mas": float(R), "pmoired_step_mas": 2 * BOX / (n_pm - 1), "pmoired_call_step_mas": call_step,
+            "pmoired_n": n_pm,
+            "virgil_n": int(n_v), "virgil_step_mas": 2 * BOX / (n_v - 1), "virgil_flux_n": int(n_f)}
 
 
 def case_files(case):
