@@ -1,0 +1,46 @@
+# CHANGE LOG. One row per change to this file. "changed after seeing a result" is yes, no or unknown. A run records the last
+# commit that touched this file (precision_criteria_commit) and refuses a dirty file; changed criteria mean a rerun.
+# | commit | what changed | changed after seeing a result: yes/no | note |
+# |---|---|---|---|
+# | this V08b commit | ported from review/integration 506359da, re-pinned from virgil 0c1be69 to TAG (v0.4.2, 1ef68e71). The addendum of 2026-10-12 is brought as a new file with the SHA-256 sentences replaced by the git scheme (criteria_commit of this file and of design/pull_campaign.yml, plus the SHA-256 of the file bytes, N1). Margins and count changed to Ben's Q2 answer of 2026-12-07: pull mean within +-0.2 sigma (was +-0.1), pull standard deviation within +-20 % (was [0.9, 1.1]), 1250 draws per cell with v1's minimum of 1000 (was 1875 and 1850). The addendum's `achieved_v1` block is dropped (its content is in design/precision_targets.md); `mean_standard_error` and the `outcomes` block are added. The addendum's fresh-seed rerun rule and its seed base 30261008 are dropped: seeds now come from the freeze (PLAN N6, --seed-base) and there is no confirmation run (PLAN section 6). | yes | The addendum was registered on 2026-10-12, AFTER pull v1 (trust/campaigns/pull_campaign.json) had been run and its summary read. The margins above were set by Ben on 2026-12-07, after v1's result was known: v1's one marginal parameter under the addendum's original 0.1 margin, star_rim_fit rim.inc, has a post hoc bias interval of +0.01 to +0.10 sigma (mean +0.056, N = 1250). design/pull_campaign.yml itself is not edited and stays under the change freeze. |
+#
+# Addendum to design/pull_campaign.yml (scripts/pull_campaign.py): the equivalence-test form of the pull campaign.
+# It does not edit, re-test or re-rule v1, whose criteria were met as registered. v1's Holm tests (family alpha 0.01 over
+# every mean and sd, bands of 3 standard errors) are still computed and still reported as `pass`; this file adds the
+# claim that the pulls are calibrated to the margins below, and what it is made of is published whatever the verdict.
+#
+# Why. v1 reported "no test rejected": the absence of evidence of miscalibration, not evidence of calibration to a
+# stated precision. The smallest miscalibration a pull campaign must rule out is registered: for every parameter of every
+# cell, the pull sd within [0.8, 1.2] (error bars right to 20 %) and the pull mean within +-0.2 (bias below a fifth of a
+# sigma; a bias of 0.2 sigma adds 2 % to a parameter's root-mean-square error). Each is an equivalence test (two
+# one-sided tests, Schuirmann 1987: the interval of confidence 1 - 2 alpha lies inside the margin), 40 of them,
+# combined as an intersection-union claim (alpha 0.05 per side, no correction, Berger 1982).
+# Calculation: scripts/precision_power.py; formulas: src/crosscheck/precision.py; narrative: design/precision_targets.md.
+
+equivalence:
+  alpha: 0.05                 # per side; the interval is the 1 - 2 alpha = 90 % one
+  tests: 40                   # 2 per parameter, 20 parameters in the six cells
+  sd_interval: [0.8, 1.2]
+  mean_margin: 0.2
+  mean_standard_error: sd / sqrt(N)
+  sd_standard_error: sd * sqrt((kurtosis - 1) / (4 N))   # equal to sd / sqrt(2 N) for Gaussian pulls
+  design_power: 0.8           # of the claim (all 40 at once), at the true pull sd 1 and mean 0
+  # Power per test at N = 1250: mean 1.000, sd 1.000; all 40 at once 1.000 (0.9999 at N = 1000), so the
+  # existing count is ample and the addendum's increase to 1875 is not needed.
+outcomes:                     # per test, from its interval; per campaign, from the 40 tests
+  equivalent: the interval lies inside the margin
+  different: the interval lies wholly outside the margin (above it or below it)
+  inconclusive: neither
+  note: different is a descriptive per-test statement at the same alpha, with no multiplicity correction; the sd interval is a Wald interval with the sample kurtosis
+  campaign: equivalent if all 40 tests are equivalent and every cell has enough finite draws and few enough failed fits; different if any test is different; inconclusive otherwise
+  reported_whatever_the_verdict: every parameter's bias (pull mean) and width (pull sd) with their intervals, and the verdict of each test
+counts:                       # as v1
+  draws_per_task: 125
+  tasks_per_cell: 10          # 1250 planned per cell
+  min_draws_per_cell: 1000    # finite pulls required for a cell to count (as v1)
+fit_failures:
+  max_nonfinite_fraction: 0.01   # as v1
+seeds: >-
+  The seed base is a command-line argument of `scripts/pull_campaign.py run` (--seed-base), supplied by the submit
+  script as int(sha256(freeze_sha + ':campaign:pull')[:8], 16), recorded in every task file and in the summary, and
+  checked by the tier C test. No other seed base is registered here.

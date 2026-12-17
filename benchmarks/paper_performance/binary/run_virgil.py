@@ -205,13 +205,10 @@ def task_t2(v, sw, case, config, size, **_):
     return _t2_row(v, sw, case, config, size, files, data, prob)
 
 
-def _grid(v, data, config, size, case):
-    """Return (grid dict, callable running the search and returning the best point)."""
-    ref = sh.reference(case)
+def _grid(v, data, config, size, case, native=None):
+    """The T3 start grid (native: dra and ddec step R / 2 on [-BOX, BOX], odd count; see ``sh.native_grids``)."""
     if config == "native":
-        n, nf = sh.T3_NATIVE["virgil_dra_ddec"], sh.T3_NATIVE["virgil_flux"]
-        if size == "tiny":
-            n, nf = 9, 4
+        n, nf = native["virgil_n"], native["virgil_flux_n"]
         grid = {"dra": np.linspace(-sh.BOX, sh.BOX, n), "ddec": np.linspace(-sh.BOX, sh.BOX, n),
                 "flux": 10.0 ** np.linspace(-2.0, 0.0, nf)}
     else:
@@ -226,7 +223,8 @@ def task_t3(v, sw, case, config, size, **_):
     with sw("t_load"):
         data = load(v, files)
     prob = Problem(v, case, sh.reference(case))
-    grid = _grid(v, data, config, size, case)
+    native = sh.native_grids(sh.resolution_mas(sh.read_neutral(files)), size) if config == "native" else None
+    grid = _grid(v, data, config, size, case, native)
     n_starts = int(np.prod([len(g) for g in grid.values()]))
     tol = sh.T2_TOL["matched" if config != "tight" else "tight"]["gtol"]
     times = {}
@@ -255,7 +253,7 @@ def task_t3(v, sw, case, config, size, **_):
             "iterations": {**info, "n_starts": n_starts, "grid_shape": [len(g) for g in grid.values()],
                            **{f"{k}_cold": x for k, x in cold.items()}},
             "accuracy": acc, "settings": {"config": config, "gtol": tol, "box_mas": sh.BOX,
-                                          "grid_axes": list(grid), "flux_axis": [float(grid["flux"][0]),
+                                          "native_rule": native, "grid_axes": list(grid), "flux_axis": [float(grid["flux"][0]),
                                                                                     float(grid["flux"][-1])]}}
 
 

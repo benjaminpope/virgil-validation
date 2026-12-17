@@ -233,7 +233,12 @@ def test_provenance_is_taken_before_the_evidence_file_exists(tmp_path, monkeypat
     assert seen == [False]
     header = json.loads(path.read_text().splitlines()[0])
     # provenance from the start of the session, plus how tests were selected, known at its end
-    assert header == {"record": "run", "invocation": {"argv": [], "markexpr": "", "keyword": "", "deselected": 0}}
+    expected = {"record": "run", "invocation": {"argv": [], "markexpr": "", "keyword": "", "deselected": 0}}
+    assert {k: header[k] for k in expected} == expected
+    # VR-1 V04 (fields.header_fields) adds these header keys; nothing else may appear
+    v04 = {"virgil_tree_digest", "vlti_sha", "lock_hash", "deselected"}
+    assert set(header) == set(expected) | v04
+    assert header["deselected"] == 0
 
 
 def test_render_is_not_an_external_or_allowed_root(trust):

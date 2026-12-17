@@ -335,7 +335,7 @@ def test_geometry_option_replaces_the_scale_stage_and_needs_no_file(tmp_path):
 
 
 @needs_multipole
-def test_hole_scale_scales_the_hole_and_the_default_is_unchanged():
+def test_hole_scale_scales_the_hole_and_the_default_is_unchanged(fake_zenodo):
     from virgil.models import Image
 
     env = Image(np.zeros((101, 101)), 0.1)

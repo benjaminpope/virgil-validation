@@ -27,7 +27,8 @@ pin() {
     mpol) echo "mpol==0.3.1 asdf tensorboard matplotlib" ;;
     fouriever) echo "fouriever==0.4.3" ;;
     orbitize) echo "orbitize==3.4.0" ;;
-    alma) echo "casatools==6.7.0.31 casatasks==6.7.0.31 casadata==2025.9.22 casaconfig==1.5.2 visread==0.0.5 asdf numpy" ;;
+    # alma: six is imported by casatools; without it the worker env fails and the CASA tests skip (N10: a skip is not a pass). 1.17.0 = requirements-vr1.txt
+    alma) echo "casatools==6.7.0.31 casatasks==6.7.0.31 casadata==2025.9.22 casaconfig==1.5.2 visread==0.0.5 asdf numpy six==1.17.0" ;;
     *) echo "unknown package: $1" >&2; exit 1 ;;
   esac
 }
