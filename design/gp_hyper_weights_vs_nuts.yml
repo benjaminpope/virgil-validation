@@ -1,0 +1,98 @@
+# Pre-registered criteria: virgil's provisional evidence weights against joint NUTS
+# for the Gaussian-process hyperparameters (virgil#850 tip 89628a43c1fb327af444f189fe480c26fb4cc112).
+# Registered by committing this file before the production run. Change it only by a new
+# commit with a stated reason, then rerun; never after seeing NUTS results to make arms agree.
+# scripts/gp_hyper_weights_vs_nuts.py reads every number below.
+#
+# Question: do evidence_weights over a Gauss-Newton Laplace evidence grid reproduce the
+# (sigma, length) posterior that NUTS gets from the same model and the same priors?
+# W-dense versus NUTS isolates the Laplace error (quadrature and truncation are removed);
+# W-coarse versus W-dense isolates the grid error. The outcome is a finding either way.
+
+scene:
+  # Part 3 scene of virgil's notebooks/imaging_gp.ipynb, verbatim: ami_grid_record(4.8e-6, -6.9),
+  # 64 pixel ring truth (62 x 62 field after starting_image), GaussianField with order=2 fixed,
+  # float64, JAX latest (results must not depend on the JAX version; the version is recorded).
+  npix: 64
+  pixel_scale_mas: 20.0
+
+priors:
+  # Identical in both arms. Flux: the coordinator's brief and EnsembleSpec's evidence_grid use
+  # LogUniform(1e-4, 1e3); the tutorial itself fits with LogUniform(1e-3, 2.0). The flux
+  # prior bounds only add a constant to the evidence, so the choice cannot move the weights.
+  flux: [1.0e-4, 1.0e+3]
+  # Latents: image_priors(scene), standard normal (whitened field).
+  # sigma and length_mas: log-uniform over ONE box (below), in both arms.
+
+box:
+  # EnsembleSpec defaults (what hyper_weights declares): sigma in gp_sigma_limits = (0.25, 16);
+  # length in gp_length_limits = (0.125, 8) x the beam's minor axis (131.17 mas), i.e. about
+  # 16.4 to 1049 mas. Fixed before any NUTS production run.
+  source: EnsembleSpec defaults
+  # Widening rule: a pilot dense grid with more than 5% of its weight on an edge row or column
+  # may widen the box ONCE, before NUTS runs, with the reason stated in the commit that sets
+  # `widened` below; both arms then use the new box. Never move it after seeing NUTS.
+  edge_mass_limit: 0.05
+  widened: null
+
+weights:
+  # Arm W-dense: log_evidence on a geometric grid whose end points are the box edges (so the
+  # trapezoid rule integrates the whole box), dense_points x dense_points, then evidence_weights.
+  dense_points: 16
+  # Arm W-coarse, for the record: the tutorial's 4 x 4 grid (sigma 1, 2, 4, 8; length 0.25, 0.5,
+  # 1, 2 x beam minor) and virgil's _refine_grid for two rounds (gp_refine = 2), as in #850's docs.
+  # Quantiles of a weight table: the marginal cell masses over the log axis, cdf = cumsum - half
+  # a cell, interpolated linearly in log value (the rule printed in the tutorial).
+
+primary:
+  # For each of log sigma and log length: the 16th, 50th and 84th percentiles from W-dense agree
+  # with NUTS within max(abs_tol_nat, mcse_multiple x the Monte Carlo standard error of that NUTS
+  # quantile). All six must hold, AND the NUTS run must meet its requirements, for a pass. MCSE:
+  # Vehtari et al. (2021) Beta rule on the quantile indicator, using its bulk ESS over chains.
+  quantiles: [0.15866, 0.5, 0.84134]
+  abs_tol_nat: 0.15
+  mcse_multiple: 3.0
+
+nuts:
+  # Joint NUTS over the latents, flux, sigma and length (virgil's numpyro_model path as in
+  # imaging_sampling, flat_coordinates=True, diagonal mass adapted in warm-up, no gauss_newton_mass
+  # because its matrix is wrong once sigma and length move). Four chains, dispersed starts: the
+  # MAP fit at four points of the box (25% and 75% in log of each axis).
+  # Requirements for the run to count (bulk ESS: numpyro effective_sample_size on log values;
+  # R-hat: numpyro split_gelman_rubin): both hold for log sigma and log length.
+  rhat_max: 1.01
+  ess_min: 400
+  target_accept_prob: 0.95   # as virgil's tests/test_sampling.py, which found 0.8 can diverge for moving sigma, length
+  max_tree_depth: 10
+  warmup: 1000
+  block_draws: 500
+  n_blocks: 8                # 4000 draws per chain on disk
+  primary_blocks: 4          # 2000 draws per chain are the registered run; if its diagnostics fail the
+                             # analysis reports them and then uses all 8 blocks (one extension, both reported)
+  seed_base: 1000
+  starts:
+    - {sigma: 0.7071067811865476, length_factor: 0.35355339059327373}   # 0.25*64^(1/4), 0.125*64^(1/4)
+    - {sigma: 0.7071067811865476, length_factor: 2.8284271247461903}   # 0.25*64^(1/4), 0.125*64^(3/4)
+    - {sigma: 5.656854249492381,  length_factor: 0.35355339059327373}  # 0.25*64^(3/4), 0.125*64^(1/4)
+    - {sigma: 5.656854249492381,  length_factor: 2.8284271247461903}   # 0.25*64^(3/4), 0.125*64^(3/4)
+  # No thinning, no ad hoc reparametrization, no narrowing of the box to meet the requirements:
+  # if they are not met, that is the reported result. One prior-only run (likelihood off, same
+  # settings, four chains) checks that the sampler returns the log-uniform box (KS statistic
+  # on the log coordinate, descriptive).
+
+images:
+  # hyper_samples on the W-dense grid, n_draws draws, rendered as flux x env render (flux: the
+  # fit's MAP flux), against NUTS rendered the same way with each draw's own flux.
+  n_draws: 1000
+  seed: 2026
+
+descriptive:
+  # No thresholds. Total-variation distance between W-dense weights and NUTS mass in the same
+  # (Voronoi, geometric-midpoint) cells; the six quantile differences for the 4x4 and refined
+  # grids and for the dense grid subsampled every 2nd and 3rd point; posterior mean image and pixel
+  # standard deviation from hyper_samples against NUTS in units of the NUTS pixel standard
+  # deviation (median and maximum over pixels above image_mask_fraction of the NUTS mean's peak);
+  # Laplace log-evidence differences between neighbouring grid points against NUTS log mass ratios
+  # of the same cells where both cells hold at least min_cell_count NUTS draws.
+  min_cell_count: 200
+  image_mask_fraction: 0.01
