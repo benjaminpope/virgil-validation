@@ -209,3 +209,23 @@ exploratory:
     fd_steps: [1, 2]
   post_hoc:
     cuts_mas: [41.832, 131.17]        # 2 pixels, the beam minor axis
+
+# EXPLORATORY ADDENDUM 2 (2026-12-18), written after test 1 returned and before this test ran.
+# Change-log row: "(this) | test 1b below | yes (test 1 seen) | diagnostic only; no gate".
+# Test 1 found log-weights of -4e4 (A) and -1e5 (B) in median: the Gaussian is a poor global approximation
+# at both points, B worse than A, so test 1 does not discriminate H-Laplace's A-versus-B prediction. Test 1b asks
+# where the shortfall comes from, at A and B, with flux held at its MAP (the Gaussian over the latents alone,
+# precision A = I + J_z^T J_z):
+#   (a) scaling: the weight at the points z0 + s d, d a draw of the Gaussian, for s = 0.001, 0.01, 0.1, 0.3, 1,
+#       2000 draws each. A correct Taylor expansion gives w -> 0 as s -> 0 (as s^3 or s^4); a code error would not.
+#   (b) subspace split: with J_z = U S V^T, a draw d = d_data + d_prior with d_data = V (1 + S^2)^-1/2 e1 (the
+#       directions the data constrain) and d_prior = (I - V V^T) e2 (those the prior alone controls); the weight
+#       of d_data alone, of d_prior alone and of their sum (2000 draws; same noise for the three).
+#   H-Laplace's mechanism (prior-dominated modes whose second-order likelihood response the Gaussian ignores)
+#   predicts the d_prior-only weight carries most of the shortfall and grows with the number of such modes
+#   (3844 - rank J_z, the same at A and B) times a response that grows with sigma and falls with length. If the
+#   d_data-only weight carries it instead, the Gauss-Newton curvature in the data-constrained directions is wrong.
+exploratory_1b:
+  draws: 2000
+  seed: 20261219
+  scales: [0.001, 0.01, 0.1, 0.3, 1.0]
