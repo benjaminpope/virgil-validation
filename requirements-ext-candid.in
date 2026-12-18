@@ -1,0 +1,6 @@
+# the dependencies of CANDID at the commit pinned in scripts/setup_candid.sh (its pyproject.toml); candid itself is installed from that commit
+scipy
+numpy
+matplotlib
+astropy
+setuptools  # CANDID builds with setuptools (setup_candid.sh uses --no-build-isolation, so the build tool is the locked one)

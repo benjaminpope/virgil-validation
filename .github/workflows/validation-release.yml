@@ -23,7 +23,7 @@ concurrency:
 
 env:
   XLA_PYTHON_CLIENT_PREALLOCATE: "false"
-  # the two commits under test (PLAN.md section 0): TAG is v0.4.2, what PyPI ships; PIN is vv's CI pin
+  # the two commits under test (PLAN.md section 1): TAG is v0.4.2, what PyPI ships; PIN is vv's CI pin
   TAG: 1ef68e715b90675cc8018523470a8a81d8d89115
   PIN: c24a2026f599aca860de0c486256e3bf1a4774f7
   # the virgil-vlti commit of tests.yml

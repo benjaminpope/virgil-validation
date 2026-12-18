@@ -235,8 +235,8 @@ def test_provenance_is_taken_before_the_evidence_file_exists(tmp_path, monkeypat
     # provenance from the start of the session, plus how tests were selected, known at its end
     expected = {"record": "run", "invocation": {"argv": [], "markexpr": "", "keyword": "", "deselected": 0}}
     assert {k: header[k] for k in expected} == expected
-    # VR-1 V04 (fields.header_fields) adds these header keys; nothing else may appear
-    v04 = {"virgil_tree_digest", "vlti_sha", "lock_hash", "deselected"}
+    # VR-1 V04 (fields.header_fields) and the external-environment locks add these header keys; nothing else may appear
+    v04 = {"virgil_tree_digest", "vlti_sha", "lock_hash", "deselected", "ext_lock_hashes", "ext_envs"}
     assert set(header) == set(expected) | v04
     assert header["deselected"] == 0
 

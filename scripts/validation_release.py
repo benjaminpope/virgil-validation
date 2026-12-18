@@ -282,6 +282,14 @@ def cmd_manifest(args):
         if data is None:
             raise SystemExit(f"lock file {lock['file']} not committed")
         lock["file_sha256"] = sha256(data)
+    # the locks of the external-code environments (scripts/ext_lock.sh), by env name; absent when the checkout has none
+    ext = {}
+    for path in git(repo, "ls-tree", "--name-only", "HEAD").decode().split("\n"):
+        m = re.fullmatch(r"requirements-ext-(.+)\.txt", path)
+        if m:
+            ext[m.group(1)] = sha256(show(repo, "HEAD", path))
+    if ext:
+        lock["ext"] = dict(sorted(ext.items()))
     out = {
         "record": RECORD, "tag": tag, "pin": pin, "base": base, "vlti": extras.get("vlti"),
         "lock": lock, "tests": tests, "argv": {k: normalise_argv(v) for k, v in extras.get("argv", {}).items()},
@@ -496,6 +504,25 @@ def check_n2(repo, freeze, results_ref, col):
     return results
 
 
+def check_ext_envs(col, fz, scope, name, header, stage):
+    """The external-code environments. The lock *files* are checked against freeze.yml (header ``ext_lock_hashes``, which only
+    shows which files the checkout held); what ran is the header's ``ext_envs``, the installed packages of each ``.venv-<env>``
+    compared with its lock when the header was written: any environment that is not exactly its lock (a stale venv, a
+    wrong torch build, an unreadable interpreter) is refused. A header without ``ext_envs`` says nothing about the environments."""
+    frozen_ext = (fz.cfg.get("lock") or {}).get("ext")
+    if frozen_ext is not None and header.get("ext_lock_hashes") != frozen_ext:
+        col.refuse(Refusal.LOCK_FILE_MISMATCH, scope, name, f"stage {stage}: the external-environment lock-file hashes of the header differ from the frozen ones")
+    # every environment a frozen lock names must be reported, and be its lock: a header without ext_envs is refused
+    reported = header.get("ext_envs") or {}
+    expected = {k.removesuffix("-cu126") for k in (frozen_ext or {})}
+    for env in sorted(expected - set(reported)):
+        col.refuse(Refusal.LOCK_ENV_MISMATCH, scope, name, f"stage {stage}: the header reports nothing for the external environment {env}")
+    for env, info in sorted(reported.items()):
+        if info.get("matches_lock") is not True:
+            col.refuse(Refusal.LOCK_ENV_MISMATCH, scope, name,
+                       f"stage {stage}: .venv-{env} is not its lock ({info.get('lock')}): {info.get('error') or ''} extra {info.get('extra')}, missing {info.get('missing')}")
+
+
 def check_header(col, fz, scope, name, header, expect_virgil, expect_vv, stage, tree_digest, seed_source):
     """N1, N10, N6 and the provenance rules on one evidence header."""
     virgil = header.get("virgil") or {}
@@ -503,6 +530,7 @@ def check_header(col, fz, scope, name, header, expect_virgil, expect_vv, stage, 
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"virgil commit {virgil.get('commit')!r}, expected {expect_virgil}")
     if header.get("validation_commit") != expect_vv:
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"vv commit {header.get('validation_commit')!r}, expected {expect_vv}")
+    check_ext_envs(col, fz, scope, name, header, stage)
     if fz.cfg.get("vlti") and header.get("vlti_sha") != fz.cfg["vlti"]:
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"virgil-vlti {header.get('vlti_sha')!r}, expected {fz.cfg['vlti']}")
     if header.get("validation_dirty") is not False or virgil.get("dirty") is not False:
@@ -818,6 +846,16 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
             col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", lock["file"], "the lock file at vr1-freeze is not the one frozen in freeze.yml")
     else:
         col.note_absent("lock-file", "freeze.yml names no lock file (V12 not merged)")
+    # the external-environment locks: every requirements-ext-*.txt at vr1-freeze against lock.ext, both ways (an unrecorded file is a mismatch too)
+    if lock.get("ext") is not None:
+        at_freeze = {}
+        for path in git(repo, "ls-tree", "--name-only", fz.sha).decode().split("\n"):
+            m = re.fullmatch(r"requirements-ext-(.+)\.txt", path)
+            if m:
+                at_freeze[m.group(1)] = sha256(show(repo, fz.sha, path))
+        for env in sorted(set(at_freeze) | set(lock["ext"])):
+            if at_freeze.get(env) != lock["ext"].get(env):
+                col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", f"requirements-ext-{env}.txt", "the external-environment lock at vr1-freeze is not the one frozen in freeze.yml")
     if rehearsal:
         col.note_absent("run-records", "rehearsal: the `gh api` run records of the stages were not required (run-unfetchable not checked)")
     out["runs"], out["reruns"], out["ozstar"], out["virgil_ci"] = check_runs(col, fz, found, results_sha, set(stages) if not rehearsal else set())
@@ -1039,7 +1077,7 @@ def build_record(collected, loaded, repo, virgil_repo):
         "record": RECORD, "complete": not collected["refusals"], "freeze_sha": fz.sha, "results_sha": collected["results_sha"],
         "tag_sha": fz.tag, "pin_sha": fz.pin, "base_sha": fz.base, "vlti_sha": tag_header.get("vlti_sha"), "seed_source": collected["seed_source"],
         "virgil_tree_digest": {"tag": collected["tree_digest"].get("tag"), "pin": collected["tree_digest"].get("pin")},
-        "lock": {"file_sha256": (fz.cfg.get("lock") or {}).get("file_sha256"),
+        "lock": {"file_sha256": (fz.cfg.get("lock") or {}).get("file_sha256"), "ext": (fz.cfg.get("lock") or {}).get("ext"),
                  "env": {{"tag": "suite-tag", "pin": "suite-pin"}.get(k, k): v["lock_hash"] for k, v in sorted(collected["headers"].items())}},
         "shard_hashes": collected["shard_hashes"], "inputs": collected["inputs"],
         "tests": {ref: {"expected": t["expected"], "seen": t["seen"], "missing": t["missing"]} | ({"unattributed": unattributed} if ref == "tag" else {})
