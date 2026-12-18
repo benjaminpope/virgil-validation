@@ -759,6 +759,7 @@
   hunk_sha256: "646cf44c3d2cc4f5e7e413c10b6d989e981c0c4f40e08f9404bb2093566bf955"
   reason: "A5 carry (from #279): roots of a GravityDarkenedStar-vs-dLux test change from [dlux] to [mathematics]: dLux supplies only the optics around our own crosscheck.elr point cloud, so it is not an independent source of the star's surface or pole_pa; the weaker, honest label. No tolerance, expected value or assertion changes."
   second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
 - commit: 0e98440b4c4d33e878448a674f245cd63483178d
   file: src/evidence/fields.py
   hunk_header: '@@ -111,0 +112,81 @@ def lock_hash():'
