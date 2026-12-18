@@ -47,3 +47,24 @@ ell 16.40-1049.37 mas. Run on the Pro. Chains and per-point fits are not committ
 `exploratory/README.md`: post hoc diagnosis of the disagreement (Laplace-draw log-weights, chi-squared of
 Laplace draws, NUTS started at the weights' favourite point, evidence gradients). Exploratory, outside the
 registered design, no gate. It does not change the result above.
+
+## Post-review correction: edge cells in the evidence-pairs check
+
+A review comment noted that the cells are the geometric midpoints around the grid points with the ends
+on the box (`mid_edges`), so an edge cell has half the prior mass of an interior cell (ln 2 in the log
+ratio of counts; ln 4 for a corner), and the registered check compared the count ratio with the bare
+`log_z` difference. Recomputed from the stored outputs (`scripts/gp_evidence_pairs_correction.py`,
+`exploratory/evidence_pairs_correction.json`; the registered driver is unchanged), with the log prior cell
+mass (log of the product of the cell widths in ln ell and ln sigma) added to `log_z` for each cell, and
+again with every pair that has an edge cell skipped:
+
+| | pairs | median abs. difference | max abs. difference | slope (NUTS on Laplace) |
+|---|---|---|---|---|
+| as registered and reported | 27 | 0.1133 | 0.3486 | 0.7796 |
+| corrected for the log prior cell mass | 27 | 0.1133 | 0.3486 | 0.7796 |
+| edge-cell pairs skipped | 27 | 0.1133 | 0.3486 | 0.7796 |
+
+**No number changes.** None of the 27 pairs has an edge cell: the pair condition needs at least 200
+NUTS draws in both cells, and NUTS has essentially no mass on the edge rows and columns of the box
+at ell below 1 pixel, with the large-sigma edge likewise below the threshold. The ln 2 offset is real in
+principle and would affect any pair with an edge cell, but it does not touch this result.
