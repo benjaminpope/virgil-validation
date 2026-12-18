@@ -64,7 +64,7 @@ again with every pair that has an edge cell skipped:
 | corrected for the log prior cell mass | 27 | 0.1133 | 0.3486 | 0.7796 |
 | edge-cell pairs skipped | 27 | 0.1133 | 0.3486 | 0.7796 |
 
-**No number changes.** None of the 27 pairs has an edge cell: the pair condition needs at least 200
-NUTS draws in both cells, and NUTS has essentially no mass on the edge rows and columns of the box
-at ell below 1 pixel, with the large-sigma edge likewise below the threshold. The ln 2 offset is real in
-principle and would affect any pair with an edge cell, but it does not touch this result.
+**No number changes.** None of the 27 pairs has an edge cell (the script counts them: 0), so the
+correction does not enter. The pair condition needs at least 200 NUTS draws in both cells; I did not
+tabulate which edge cells fall below it. The ln 2 offset is real in principle and would affect any
+pair with an edge cell, but it does not touch this result.
