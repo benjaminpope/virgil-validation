@@ -4,7 +4,7 @@ A report, not a gate. BASE = `35179e7facb5cf572ab0ba08581a30687738457a`; tests r
 
 **Scope.** One row per test (parametrised cases share a row) whose `validates` marker, or module/class `pytestmark`, declares a root written by other people: the roots of `trust/roots.yml` with `class: other-peoples-code` (read from that file by the script: dlux, pmoired, candid, fouriever, orbitize, ehtim, mpol, casa, frank, frap, visr, oimodeler, basis) or a `golden:*` entry. Enumerated by `scripts/fairness_enumerate.py`: 160 tests in 30 files (no test carries `basis` yet). A `validates` marker is found anywhere in a decorator, including `pytest.param(marks=...)`, and `**NAME` module dicts are resolved; the first version of the script missed those (12 tests) and was corrected after review. `literature`, `standards`, `statistics`, `mathematics` and `self-consistency` are not external code and are excluded.
 
-**Method.** First pass by five Sonnet readers, one per group of files, each reading the test, its helpers, bridges and cited docs (no tests were run). Cell format: verdict (yes / partial / no / n/a with a reason), then `file:line`. Line numbers were taken from reading, not from a script; a few are approximate (flagged by the E reader for the dLux fixtures). The sample below will be re-audited by Gemini Carbon; until that section is filled, every row is a first-pass judgement that nobody has reproduced. Verdicts are judgements; where the two readers differ both will be kept.
+**Method.** First pass by five Sonnet readers, one per group of files, each reading the test, its helpers, bridges and cited docs (no tests were run). Cell format: verdict (yes / partial / no / n/a with a reason), then `file:line`. Line numbers were taken from reading, not from a script; a few are approximate (flagged by the E reader for the dLux fixtures). The 32-row sample below was re-audited by Gemini 4 Carbon on 2026-12-17 (see that section); the other 128 rows are first-pass judgements that nobody has reproduced. Verdicts are judgements; where the two readers differ both will be kept.
 
 ## Debts
 
@@ -29,7 +29,7 @@ Numbered by severity. "Rows" names the tests affected; the full evidence is in t
 9. **Duplicate parameters.** The gravity-darkened-star dLux test types parameters twice (the `elr.cloud` call and `_eval_virgil_on_nrm`) instead of sharing them; the archimedean-spiral dLux test types the flux ratio 0.45 separately for each side.
 10. **Roots that are not external.** Several tests carry an external root but compare virgil to a closed form or an input (see 3); the root is then at most partial support. Candidates for relabelling in VR-1.1.
 
-12. **Re-audit not run.** The second-family re-audit of the 32 selected rows did not happen (Gemini quota exhausted, 2026-12-10); every row, the sample included, is an unverified first-pass judgement. To be run when quota returns.
+12. **Second-family re-audit run on the 32-row sample; the other 128 rows are still first-pass only.** Gemini 4 Carbon (High) re-audited the 32 selected rows on 2026-12-17 (it was not run on 2026-12-10, when the quota was exhausted). It differed from the first pass in 70 of 256 cells (27%), 25 of them hard, in 30 of 32 rows; 12 of 32 `compares` verdicts and 11 of 32 `controls` verdicts moved, mostly toward "no". The 128 unsampled rows have not been re-read by anyone. See "Re-audit by another model family" below and `trust/audit/carbon_reaudit/`.
 
 11. **Rows added after review (the first enumerator missed them).** The eight `tests/test_alma_conventions.py` casa tests (found through `**VALIDATES`): five compare only our reader's own behaviour (selection raise, flag counts, stride counts, weight spectrum, uv from uvw) with nothing from CASA; the dirty-image test uses our own DFT rather than `tclean` and has its wrong-sign control in a separate test, with no half-pixel or PA control. Three `test_candid.py` tests (`test_chi2_map_matches_candid`, `test_absil_limits_match_candids_criterion`, `test_injection_limits_match_candids_criterion`, found through `pytest.param(marks=...)`) lack a failing East/North or percent-flux control, and the 3e-4 bound is not derived; CANDID is not in the lock (see 1). `test_pmoired_vs_virgil.py::test_limb_darkened_star_and_companion` has no wrong-coefficient control for the limb-darkening mapping.
 
@@ -77,7 +77,79 @@ Rule: digest = `sha256('VR-1 fairness:' + BASE + ':' + test_id)` with BASE = `35
 
 ## Re-audit by another model family
 
-Re-audit by another model family: NOT RUN (Gemini quota exhausted, 2026-12-10). The 32 selected rows are listed above; this sample is unverified by a second family.
+Re-audit by another model family: **RUN**, 2026-12-17, Gemini 4 Carbon (High) (`gemini-4-carbon-high`, Antigravity `agy`, headless), all 32 of 32 rows, four batches of eight, no quota or other failure. Carbon was given the test ids, the repository and the eight column definitions from the V21 spec, not our verdicts, and was told not to open this file or `trust/audit/`; it read a checkout of `origin/main` with this report removed. Neither reader ran any test. Raw prompts, Carbon's unedited JSON and the matching script are in `trust/audit/carbon_reaudit/`.
+
+Carbon is a second reader, not a referee: every disagreement below was checked against the code, and where Carbon is wrong or only more literal that is said.
+
+**Result (rows 1-32, 8 columns each, 256 cells).** Verdicts differ in 70 cells (27%), in 30 of the 32 rows (only rows 29 and 30, the mpol TV/TSV and max-entropy regularisers, agree on every cell). 25 of the 70 are "hard": yes against no, or a difference in compares, controls or data where neither reader said n/a; they fall in 20 rows. The remaining 45 are mostly n/a against partial or yes (whether a column applies), plus yes against partial. The `compares` column differs in 12 of 32 rows (38%) and `controls` in 11 of 32 (34%). Direction: in 10 of the 12 `compares` differences our first pass was the more lenient.
+
+Verdict key: Y yes, P partial, N no, – n/a. Order: compares, data, start, priors/objective, settings, controls, tolerance, lock. Lock cells are ours collapsed to yes/partial/no.
+
+| # | test | ours (compares/data/start/obj/settings/controls/tol/lock) | Carbon (same order) | cells differing | hard |
+|---|---|---|---|---|---|
+| 1 | `test_imaging_regularisers.py::test_tv_matches_ehtim` | Y Y – P Y P N N | Y P – P P N N N | 3 | 2 |
+| 2 | `test_alma_mpol_ref.py::test_asdf_vs_npz_summary_flags_a_missing_ddid` | P Y – – – – – N | N N – – P – – N | 3 | 2 |
+| 3 | `test_pmoired_conventions.py::test_rotastar_pole_pa_and_roche_omega_convention` | Y Y – P Y P P Y | N – – – Y P P Y | 3 | 1 |
+| 4 | `test_radio_trust_casa.py::test_read_ms_equals_the_documented_reduction_of_the_raw_casatools_columns` | P Y – – P P Y P | P Y – – Y N P N | 4 | 1 |
+| 5 | `test_pmoired_conventions.py::test_uniform_disk_and_offsets` | Y Y – – Y N P Y | N – – – Y N P Y | 2 | 1 |
+| 6 | `test_ehtim_reconstruction.py::test_reconstruction_matches_ehtim_in_one_basin` | P Y P P Y N P N | Y Y N P P N N N | 4 | 1 |
+| 7 | `test_external_equivalents.py::test_blackbody_vs_astropy` | Y Y – P Y P Y Y | Y Y – – Y P Y Y | 1 | 0 |
+| 8 | `test_pmoired_conventions.py::test_component_without_size_is_resolved` | Y Y – – Y – N Y | N – – – Y P N Y | 3 | 1 |
+| 9 | `test_arc_pmoired.py::test_gaussian_arc_orientation_matches_pmoired_ring` | Y Y – P Y P P Y | Y Y – – Y P N Y | 2 | 0 |
+| 10 | `test_fouriever_limits.py::test_nsigma_matches_fouriever` | Y Y – Y P N P N | Y Y – – Y N P N | 2 | 0 |
+| 11 | `test_alma_mpol_cv.py::test_held_out_scores_of_all_folds_add_up_to_the_all_data_score` | Y Y – P P N P N | Y Y – P P P P N | 1 | 1 |
+| 12 | `test_fouriever.py::test_unequal_errors_use_different_generalised_inverses` | P Y – P Y N P N | P Y – N Y P P N | 2 | 1 |
+| 13 | `test_polar_disk_vs_codes.py::test_oimodeler_exp_ring_matches_the_exact_transform` | Y Y – P Y N P Y | P Y – – Y N P Y | 2 | 1 |
+| 14 | `test_ehtim_imaging.py::test_image_visibilities_match_ehtims_transform` | Y Y – – Y P P N | Y Y – – P P N N | 2 | 0 |
+| 15 | `test_alma_mpol_cv.py::test_score_fold_agrees_with_virgils_score_on_the_same_held_out_points` | Y Y – Y P N P N | Y Y – Y P P P N | 1 | 1 |
+| 16 | `test_alma_mpol_ref.py::test_asdf_vs_npz_agrees_on_an_export_of_the_subsample` | Y P – – Y P Y N | N N – – P P P N | 4 | 2 |
+| 17 | `test_pmoired_vs_virgil.py::test_rotation_is_by_position_angle_in_pmoired` | Y Y – – Y Y P Y | Y Y – – P P N Y | 3 | 1 |
+| 18 | `test_external_equivalents.py::test_uniform_disk_vs_pmoired_ud` | Y Y – Y Y P P Y | Y Y – – Y P P Y | 1 | 0 |
+| 19 | `test_pmoired_vs_virgil.py::test_modulation_sense_agrees_with_pmoired` | Y Y – P Y P P Y | P Y – – P P N Y | 4 | 1 |
+| 20 | `test_alma_mpol_cv.py::test_export_fold_asdf_refuses_an_npz_that_is_not_the_asdfs_data` | N – – – – – – N | N – – – – P – N | 1 | 0 |
+| 21 | `test_alma_radio.py::test_read_ms_agrees_with_our_reader_on_im_lup_at_stride_1000` | P Y – P Y P P P | P Y – – Y N P N | 3 | 1 |
+| 22 | `test_alma_mpol_ref.py::test_exported_image_axes_are_the_sky_the_forward_model_sees` | Y Y – P Y P P N | N – – – P P P N | 4 | 1 |
+| 23 | `test_orbitize.py::test_state_vector_orbit_matches_orbitize` | P Y – – Y P P N | Y Y – – Y P P N | 1 | 1 |
+| 24 | `test_orbitize.py::test_f16_state_vector_round_trip_keeps_float64_precision` | P Y – – Y N P N | P P – – Y P P N | 2 | 2 |
+| 25 | `test_alma_maxent.py::test_r1_the_r_objective_equals_2n_times_mpols_loss` | Y Y – P Y P Y N | P Y – P P P Y N | 2 | 1 |
+| 26 | `test_mpol_target.py::test_net_nuisance_layout_fixes_the_reference_eb` | P Y – – Y P N N | N – – – P N N N | 4 | 2 |
+| 27 | `test_rotator_convention.py::test_gravity_darkened_star_pole_pa_matches_pmoired_rotastar` | Y Y – P P P P Y | Y Y – – Y P P Y | 2 | 0 |
+| 28 | `test_orbitize.py::test_f14_total_mass_is_keplers_third_law` | P Y – – Y N P N | P – – – Y N P N | 1 | 0 |
+| 29 | `test_imaging_regularisers.py::test_tsv_and_tv_match_mpol` | Y Y – P Y N N N | Y Y – P Y N N N | 0 | 0 |
+| 30 | `test_imaging_regularisers.py::test_max_entropy_matches_mpol` | Y Y – P Y N N N | Y Y – P Y N N N | 0 | 0 |
+| 31 | `test_pmoired_vs_virgil.py::test_modulated_rim_definitions_differ` | P Y – P Y P P Y | P Y – – Y P P Y | 1 | 0 |
+| 32 | `test_alma_radio.py::test_read_ms_agrees_with_our_reader_on_the_synthetic_ms` | P Y – P Y P P P | P Y – – Y P P N | 2 | 0 |
+
+### Disagreements checked against the code
+
+**1. `compares`: Carbon is right that virgil is never called (rows 2, 3, 5, 8, 16, 22, 26).** `tests/test_pmoired_conventions.py`, `tests/test_alma_mpol_ref.py` and `tests/test_mpol_target.py` contain no import of or call to `virgil` (grep); each is `kind="reference"` on an `external_bridge.*` module and compares the external code with the repository's own reference (`crosscheck.sky`, `crosscheck.elr`, an analytic formula, or the input `.npz`). Our first pass wrote "yes" for "compares to the package's output" on rows 3, 5, 8, 16, 22 (row 3's own cell says "virgil not involved"), a misapplication of the column: the spec asks for the package's output. Rows 2 and 26 (we said partial) are bridge bookkeeping. These tests do not claim virgil agrees with the package (their `validates` names the bridge), but they count as "external root" rows and should not be read as virgil-vs-external evidence. This extends debt 3.
+
+**2. Row 13, `test_oimodeler_exp_ring_matches_the_exact_transform`: Carbon is right, and this is an over-claim.** The test is `xfail(strict=True, raises=AssertionError)`, reason "virgil agrees with the exact value to 1e-14". `benchmarks/polar_disk/v2_external.py:163` sets `passed` from `virgil_vs_oimodeler <= 5e-3` alone; `virgil_vs_exact` is computed (:161) but never asserted. A virgil regression that moves virgil away from oimodeler fails the same assertion and still counts as the expected XFAIL. The test cannot detect a break in `ExpTail`. Listed for the coordinator below.
+
+**3. Row 23, `test_state_vector_orbit_matches_orbitize`: Carbon is right (yes); our "partial" was too cautious.** The assertions compare virgil's `StateVectorOrbit` positions, finite-difference velocities and line-of-sight velocity with orbitize `calc_orbit` outputs (`tests/test_orbitize.py:384-423`); only `mu` is checked against a formula. Carbon's remaining point stands: no wrong-mapping control for vz sign, Julian-year units or the node on `StateVectorOrbit`.
+
+**4. Row 6, `test_reconstruction_matches_ehtim_in_one_basin`: both readers are right on different columns.** The assertions compare `virgil_fit` output with the eht-imaging image (`tests/test_ehtim_reconstruction.py:358-373`), so `compares` is yes (ours partial was conservative). `start` is "no": `virgil_fit(image_e, data)` starts at eht-imaging's minimum and the test's own comment says virgil "stays put" (debt 4). Carbon's "no" for tolerance is also right (1e-9, 1e-6, 1e-4 and 1-1e-6 carry no stated basis beyond the comment).
+
+**5. Row 19, `test_modulation_sense_agrees_with_pmoired`: Carbon is right that the agreement claim is relative only.** `dv2` is discarded and no absolute bound on `dcp` is asserted; the assertions are `cp_max > 30` and `turned, reflected > 10 * dcp` (`tests/test_pmoired_vs_virgil.py:329-337`). This is by design (the rim definitions differ at O(m²σ²/r0²), ledger D2) and the test name says "sense", but it earns "virgil's sense of modulation matches PMOIRED", not agreement of values.
+
+**6. Row 25, `test_r1_the_r_objective_equals_2n_times_mpols_loss`: Carbon is right.** The data term uses `virgil.radio.ComplexVisData.model` against MPoL's visibilities; the entropy term and the -ln L assembly are in `virgil_bridge/alma.py` (`MPoLEntropy`), not in virgil proper. We marked yes; partial is the fair reading.
+
+**7. `controls`.** Row 1 (`test_tv_matches_ehtim`): ours partial, Carbon no. There is no failing control for the sign, eps², flip-averaging or padded-cell conventions in `tests/test_imaging_regularisers.py` (the module has no control tests, grep), so Carbon is right; the 1e-12 match rests on hand-added constants (`extra * eps`) that the test itself cannot show to be necessary. Rows 4, 21, 26: Carbon no, ours partial, same reading (the controls named in our cells are checks of the reader's own behaviour). Rows 11, 12, 15, 24 (ours no, Carbon partial): Carbon credits sibling controls (`tests/test_alma_mpol_cv.py:200,219` wrong-fold files and mismatched npz; `test_fouriever.py` a cov=False control; `test_wrong_mappings_fail` on one orbit) that do not test the conventions in play, so our "no" for those conventions stands, but Carbon's point that some controls exist beside them is fair. Row 17: Carbon partial, ours yes: the rotation-sense control (`pa - angle`, `tests/test_pmoired_vs_virgil.py:150-152`) is executed; units, axis swap and child-PA are not, so partial is closer.
+
+**8. `lock`.** Carbon says "no" where we said partial for the casa rows (4, 21, 32): the virgil-side casatools is in the lock (`requirements-vr1.txt:22`) and the worker-side 6.7.0.31 is not (`scripts/setup_external.sh:31`); for these the validating comparison runs in the worker, so "no" is the stricter and defensible reading. No other lock disagreement.
+
+**9. n/a against a verdict (21 cells, mostly priors/objective and data).** Where we wrote "partial" for priors/objective on a closed-form evaluation (rows 3, 7, 9, 13, 19, 22, 27, 31, 32) Carbon wrote n/a, and the reverse for `data` on reference-only tests (rows 3, 5, 8, 22, 26, 28). These follow from item 1: once virgil is not on one side, "same data" and "matched objective" have no meaning. Neither reading changes a conclusion.
+
+### What the disagreement rate implies for the 128 unaudited rows
+
+A second reader reproduces our verdicts cell for cell in under three quarters of cells (73%) and in only 2 of 32 rows entirely. So the first-pass table is a map of where to look, not a set of reproduced verdicts. The errors are not random: 10 of 12 `compares` differences are ours being lenient, and 7 of them come from one misreading (an external-versus-reference test counted as a virgil comparison). Four of the same files (`test_pmoired_conventions.py`, `test_alma_mpol_ref.py`, `test_alma_mpol_cv.py`, `test_mpol_target.py`) hold 17 further rows among the 128 not re-audited, so treat every "yes" on `compares` and `controls` in the 128 as an upper bound, and expect roughly a third of their `compares` and `controls` cells to move on a re-read (12/32 and 11/32 here; with 32 rows the interval is wide, roughly 20-55%). Debts 3 and 6 already carry the structural findings; none of the Carbon disagreements adds a new class of debt except item 2 (a strict-xfail that masks a virgil regression). A full second reading of the 128 would need about 16 more Carbon batches of eight (about 15 minutes each here); that is a decision for the coordinator.
+
+### For the coordinator: tests that claim more than they earn
+
+- `tests/test_polar_disk_vs_codes.py::test_oimodeler_exp_ring_matches_the_exact_transform` (row 13): the xfail reason says virgil agrees with the exact transform to 1e-14, but nothing asserts it, and a virgil regression is also an XFAIL. Needs an assertion on `virgil_vs_exact` before it can carry that claim (VR-1.1 or N3; not changed here).
+- Rows 3, 5, 8 (`tests/test_pmoired_conventions.py`) and 16, 22 (`tests/test_alma_mpol_ref.py`), 26 (`tests/test_mpol_target.py`): they carry an external root but never call virgil; their label supports "the bridge pins the external convention", not "virgil agrees". Candidates to relabel in VR-1.1 (debt 10).
+- `tests/test_imaging_regularisers.py::test_tv_matches_ehtim` (row 1): the 1e-12 agreement includes hand-added constants and no failing control for them.
+- `tests/test_pmoired_vs_virgil.py::test_modulation_sense_agrees_with_pmoired` (row 19): relative bounds only; supports the sense of modulation, not value agreement.
 
 
 ## Rows (160)
