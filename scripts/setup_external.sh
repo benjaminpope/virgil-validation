@@ -49,11 +49,11 @@ for name in "$@"; do
     [ "$tag" = cpu ] || lockname=mpol-$tag
   fi
   lock="$ROOT/requirements-ext-$lockname.txt"
-  if [ "$(uname)" = Linux ] && [ ! -f "$lock" ]; then
+  if [ "$(uname)" = Linux ] && [ "$(uname -m)" = x86_64 ] && [ ! -f "$lock" ]; then
     echo "error: no lock requirements-ext-$lockname.txt for $name (MPOL_TORCH_INDEX=${tag:-unset}); the Linux install is locked or it fails (scripts/ext_lock.sh)" >&2
     exit 1
   fi
-  if [ "$(uname)" = Linux ]; then
+  if [ "$(uname)" = Linux ] && [ "$(uname -m)" = x86_64 ]; then
     # the whole closure, exact versions and hashes (scripts/ext_lock.sh): nothing is resolved at install time, and the venv is made exactly the lock
     extra=()
     [ -z "$tag" ] || extra=(--index-strategy unsafe-best-match --index "https://download.pytorch.org/whl/$tag")  # every package is hash-pinned

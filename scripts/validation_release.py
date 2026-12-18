@@ -512,7 +512,12 @@ def check_ext_envs(col, fz, scope, name, header, stage):
     frozen_ext = (fz.cfg.get("lock") or {}).get("ext")
     if frozen_ext is not None and header.get("ext_lock_hashes") != frozen_ext:
         col.refuse(Refusal.LOCK_FILE_MISMATCH, scope, name, f"stage {stage}: the external-environment lock-file hashes of the header differ from the frozen ones")
-    for env, info in sorted((header.get("ext_envs") or {}).items()):
+    # every environment a frozen lock names must be reported, and be its lock: a header without ext_envs is refused
+    reported = header.get("ext_envs") or {}
+    expected = {k.removesuffix("-cu126") for k in (frozen_ext or {})}
+    for env in sorted(expected - set(reported)):
+        col.refuse(Refusal.LOCK_ENV_MISMATCH, scope, name, f"stage {stage}: the header reports nothing for the external environment {env}")
+    for env, info in sorted(reported.items()):
         if info.get("matches_lock") is not True:
             col.refuse(Refusal.LOCK_ENV_MISMATCH, scope, name,
                        f"stage {stage}: .venv-{env} is not its lock ({info.get('lock')}): {info.get('error') or ''} extra {info.get('extra')}, missing {info.get('missing')}")

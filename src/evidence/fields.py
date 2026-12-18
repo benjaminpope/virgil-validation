@@ -121,7 +121,7 @@ def ext_lock_hashes(root=None):
 
 _ENV_SNIPPET = ("import json, importlib.metadata as m; "
                 "print(json.dumps(sorted({(d.metadata['Name'] or '') + '==' + d.version for d in m.distributions()})))")
-_ENV_IGNORED = {"pip", "setuptools", "wheel", "candid"}  # not in the locks: the installer's own tools, and candid (the pinned commit, installed from source)
+_ENV_TOOLS = {"pip", "setuptools", "wheel"}  # the installer's own tools: ignored unless the lock pins them (setuptools is pinned in several locks)
 
 
 def _pins(lock_text):
@@ -129,31 +129,50 @@ def _pins(lock_text):
     return {_canonical(n): v for n, v in re.findall(r"^([A-Za-z0-9._-]+)==([^\s\\]+)", lock_text, re.M)}
 
 
-def compare_env_to_lock(installed, lock_text):
+def compare_env_to_lock(installed, lock_text, env=None):
     """``(extra, missing)``: ``name==version`` lines installed but not in the lock, and in the lock but not installed.
-    ``installed`` is an iterable of ``name==version``; the installers' own tools and candid itself are ignored."""
+    ``installed`` is an iterable of ``name==version``. pip, setuptools and wheel are ignored unless the lock pins them; in the
+    ``candid`` environment, ``candid`` itself (the pinned commit, installed from source) is not in the lock but must be installed."""
     have = {}
     for line in installed:
         name, _, version = line.partition("==")
-        if name and _canonical(name) not in _ENV_IGNORED:
+        if name:
             have[_canonical(name)] = version
     want = _pins(lock_text)
+    for tool in _ENV_TOOLS - set(want):
+        have.pop(tool, None)
+    candid = have.pop("candid", None) if env == "candid" and "candid" not in want else None
     extra = sorted(f"{n}=={v}" for n, v in have.items() if want.get(n) != v)
     missing = sorted(f"{n}=={v}" for n, v in want.items() if have.get(n) != v)
+    if env == "candid" and candid is None and "candid" not in want:
+        missing.append("candid")
     return extra, missing
 
 
+def _worker_python(env, root, default_root):
+    """The interpreter a worker of ``env`` runs: for this checkout (no ``root`` given) the one src/external_bridge/_subprocess.py
+    resolves, which honours ``<NAME>_PYTHON`` and a git worktree's parent checkout; for an explicit ``root`` its own ``.venv-<env>``."""
+    if root is None:
+        try:
+            from external_bridge import _subprocess
+            return pathlib.Path(_subprocess.python(env))
+        except ImportError:
+            pass
+    return default_root / f".venv-{env}" / "bin" / "python"
+
+
 def ext_envs(root=None):
-    """What is installed in each ``.venv-<env>`` of the checkout, compared with its lock: ``{env: {lock, installed_hash,
-    matches_lock, extra, missing}}``, or ``{env: {error}}`` when its interpreter cannot be read. ``installed_hash`` is the
-    sha256 of the sorted ``name==version`` lines; ``lock`` is the lock file compared with (``mpol`` follows the installed
-    torch's local tag, cpu or cu126). The worker interpreters are the checkout's own ``.venv-<env>/bin/python``: a
-    ``<NAME>_PYTHON`` override (src/external_bridge/_subprocess.py) is not looked at. ``{}`` when there are no such environments."""
-    root = pathlib.Path(root) if root is not None else pathlib.Path(__file__).resolve().parents[2]
+    """What is installed for each external-code environment named by a ``requirements-ext-<env>.txt`` lock, compared with that
+    lock: ``{env: {lock, installed_hash, matches_lock, extra, missing}}``, or ``{env: {error}}`` when the interpreter or the lock
+    cannot be read (an environment that is absent is an error entry, never omitted). ``installed_hash`` is the sha256 of the
+    sorted ``name==version`` lines; ``lock`` is the lock file compared with (``mpol`` follows the installed torch's local tag, cpu or
+    cu126). The interpreter is the one the workers run (``_worker_python``)."""
+    default_root = pathlib.Path(root) if root is not None else pathlib.Path(__file__).resolve().parents[2]
     out = {}
-    for venv in sorted(root.glob(".venv-*")):
-        env, py = venv.name[len(".venv-"):], venv / "bin" / "python"
+    for env in sorted({k.removesuffix("-cu126") for k in ext_lock_hashes(root)}):
+        py = _worker_python(env, root, default_root)
         if not py.exists():
+            out[env] = {"error": f"no interpreter at {py}"}
             continue
         try:
             installed = json.loads(subprocess.run([str(py), "-I", "-c", _ENV_SNIPPET], capture_output=True, text=True,
@@ -163,13 +182,9 @@ def ext_envs(root=None):
             continue
         lock = env
         torch = next((i.partition("==")[2] for i in installed if i.lower().startswith("torch==")), "")
-        if "+" in torch and (root / f"requirements-ext-{env}-{torch.partition('+')[2]}.txt").exists():
+        if "+" in torch and (default_root / f"requirements-ext-{env}-{torch.partition('+')[2]}.txt").exists():
             lock = f"{env}-{torch.partition('+')[2]}"
-        lock_file = root / f"requirements-ext-{lock}.txt"
-        if not lock_file.exists():
-            out[env] = {"error": f"no lock file requirements-ext-{lock}.txt"}
-            continue
-        extra, missing = compare_env_to_lock(installed, lock_file.read_text())
+        extra, missing = compare_env_to_lock(installed, (default_root / f"requirements-ext-{lock}.txt").read_text(), env)
         out[env] = {"lock": lock, "installed_hash": hashlib.sha256("\n".join(sorted(installed)).encode()).hexdigest(),
                     "matches_lock": not extra and not missing, "extra": extra[:20], "missing": missing[:20]}
     return out
