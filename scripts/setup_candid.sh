@@ -19,7 +19,7 @@ uv venv -q --allow-existing --python 3.12 "$ROOT/.venv-candid"
 lock="$ROOT/requirements-ext-candid.txt"  # its dependencies, all versions and hashes (scripts/ext_lock.sh); candid itself is the pinned commit
 if [ "$(uname)" = Linux ]; then
   uv pip sync -q --python "$ROOT/.venv-candid/bin/python" --require-hashes "$lock"  # exactly the lock; candid follows
-  uv pip install -q --no-deps --reinstall-package candid --python "$ROOT/.venv-candid/bin/python" "$SRC"
+  uv pip install -q --no-deps --no-build-isolation --reinstall-package candid --python "$ROOT/.venv-candid/bin/python" "$SRC"  # setuptools comes from the lock
 else
   uv pip install -q --reinstall-package candid --python "$ROOT/.venv-candid/bin/python" "$SRC"  # not reproducible: the lock is Linux x86_64
 fi

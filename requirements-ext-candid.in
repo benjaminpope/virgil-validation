@@ -3,3 +3,4 @@ scipy
 numpy
 matplotlib
 astropy
+setuptools  # CANDID builds with setuptools (setup_candid.sh uses --no-build-isolation, so the build tool is the locked one)

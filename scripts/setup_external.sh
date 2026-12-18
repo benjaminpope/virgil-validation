@@ -26,7 +26,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 pin() {
   case "$1" in
     ehtim) echo "ehtim==1.3.2" ;;
-    mpol) echo "mpol==0.3.1 torchkbnufft==1.5.2 asdf tensorboard matplotlib" ;;
+    mpol) echo "mpol==0.3.1 torch==2.14.1 torchkbnufft==1.5.2 asdf tensorboard matplotlib" ;;
     fouriever) echo "fouriever==0.4.3" ;;
     orbitize) echo "orbitize==3.4.0" ;;
     # alma: six is imported by casatools; without it the worker env fails and the CASA tests skip (N10: a skip is not a pass). 1.17.0 = requirements-vr1.txt
@@ -49,7 +49,11 @@ for name in "$@"; do
     [ "$tag" = cpu ] || lockname=mpol-$tag
   fi
   lock="$ROOT/requirements-ext-$lockname.txt"
-  if [ "$(uname)" = Linux ] && [ -f "$lock" ]; then
+  if [ "$(uname)" = Linux ] && [ ! -f "$lock" ]; then
+    echo "error: no lock requirements-ext-$lockname.txt for $name (MPOL_TORCH_INDEX=${tag:-unset}); the Linux install is locked or it fails (scripts/ext_lock.sh)" >&2
+    exit 1
+  fi
+  if [ "$(uname)" = Linux ]; then
     # the whole closure, exact versions and hashes (scripts/ext_lock.sh): nothing is resolved at install time, and the venv is made exactly the lock
     extra=()
     [ -z "$tag" ] || extra=(--index-strategy unsafe-best-match --index "https://download.pytorch.org/whl/$tag")  # every package is hash-pinned
@@ -58,9 +62,6 @@ for name in "$@"; do
   else
     # no lock for this platform (the locks are Linux x86_64) or this torch index: top-level pins only, not reproducible
     echo "warning: $name is not installed from a lock (requirements-ext-$lockname.txt, Linux only)" >&2
-    if [ -n "$tag" ] && [ "$(uname)" = Linux ]; then
-      uv pip install -q --python "$ROOT/.venv-$name/bin/python" torch==2.14.1 --index-url "https://download.pytorch.org/whl/$tag"
-    fi
     # shellcheck disable=SC2086
     uv pip install -q --python "$ROOT/.venv-$name/bin/python" $spec
     [ "$name" != mpol ] || uv pip install -q --python "$ROOT/.venv-$name/bin/python" --no-deps visread==0.0.5

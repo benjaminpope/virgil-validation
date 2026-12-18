@@ -839,13 +839,18 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
         data = show(repo, fz.sha, lock["file"])
         if data is None or sha256(data) != lock.get("file_sha256"):
             col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", lock["file"], "the lock file at vr1-freeze is not the one frozen in freeze.yml")
-        for env, want in sorted((lock.get("ext") or {}).items()):
-            path = f"requirements-ext-{env}.txt"
-            data = show(repo, fz.sha, path)
-            if data is None or sha256(data) != want:
-                col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", path, "the external-environment lock at vr1-freeze is not the one frozen in freeze.yml")
     else:
         col.note_absent("lock-file", "freeze.yml names no lock file (V12 not merged)")
+    # the external-environment locks: every requirements-ext-*.txt at vr1-freeze against lock.ext, both ways (an unrecorded file is a mismatch too)
+    if lock.get("ext") is not None:
+        at_freeze = {}
+        for path in git(repo, "ls-tree", "--name-only", fz.sha).decode().split("\n"):
+            m = re.fullmatch(r"requirements-ext-(.+)\.txt", path)
+            if m:
+                at_freeze[m.group(1)] = sha256(show(repo, fz.sha, path))
+        for env in sorted(set(at_freeze) | set(lock["ext"])):
+            if at_freeze.get(env) != lock["ext"].get(env):
+                col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", f"requirements-ext-{env}.txt", "the external-environment lock at vr1-freeze is not the one frozen in freeze.yml")
     if rehearsal:
         col.note_absent("run-records", "rehearsal: the `gh api` run records of the stages were not required (run-unfetchable not checked)")
     out["runs"], out["reruns"], out["ozstar"], out["virgil_ci"] = check_runs(col, fz, found, results_sha, set(stages) if not rehearsal else set())
@@ -1067,7 +1072,7 @@ def build_record(collected, loaded, repo, virgil_repo):
         "record": RECORD, "complete": not collected["refusals"], "freeze_sha": fz.sha, "results_sha": collected["results_sha"],
         "tag_sha": fz.tag, "pin_sha": fz.pin, "base_sha": fz.base, "vlti_sha": tag_header.get("vlti_sha"), "seed_source": collected["seed_source"],
         "virgil_tree_digest": {"tag": collected["tree_digest"].get("tag"), "pin": collected["tree_digest"].get("pin")},
-        "lock": {"file_sha256": (fz.cfg.get("lock") or {}).get("file_sha256"),
+        "lock": {"file_sha256": (fz.cfg.get("lock") or {}).get("file_sha256"), "ext": (fz.cfg.get("lock") or {}).get("ext"),
                  "env": {{"tag": "suite-tag", "pin": "suite-pin"}.get(k, k): v["lock_hash"] for k, v in sorted(collected["headers"].items())}},
         "shard_hashes": collected["shard_hashes"], "inputs": collected["inputs"],
         "tests": {ref: {"expected": t["expected"], "seen": t["seen"], "missing": t["missing"]} | ({"unattributed": unattributed} if ref == "tag" else {})
