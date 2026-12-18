@@ -41,3 +41,9 @@ Full tables: `results.md`, `results.json`, `coarse.json`. Figures: `marginals.pn
 virgil `89628a43c1fb327af444f189fe480c26fb4cc112` (#850 tip), virgil-validation
 `8ba0d7efd5d4bcbd3ef3781b52e725f3183dac6c`, jax 0.12.1, numpyro 0.22.0, x64. Box: sigma 0.25-16,
 ell 16.40-1049.37 mas. Run on the Pro. Chains and per-point fits are not committed.
+
+## Exploratory follow-up
+
+`exploratory/README.md`: post hoc diagnosis of the disagreement (Laplace-draw log-weights, chi-squared of
+Laplace draws, NUTS started at the weights' favourite point, evidence gradients). Exploratory, outside the
+registered design, no gate. It does not change the result above.
