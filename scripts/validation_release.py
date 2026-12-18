@@ -504,6 +504,20 @@ def check_n2(repo, freeze, results_ref, col):
     return results
 
 
+def check_ext_envs(col, fz, scope, name, header, stage):
+    """The external-code environments. The lock *files* are checked against freeze.yml (header ``ext_lock_hashes``, which only
+    shows which files the checkout held); what ran is the header's ``ext_envs``, the installed packages of each ``.venv-<env>``
+    compared with its lock when the header was written: any environment that is not exactly its lock (a stale venv, a
+    wrong torch build, an unreadable interpreter) is refused. A header without ``ext_envs`` says nothing about the environments."""
+    frozen_ext = (fz.cfg.get("lock") or {}).get("ext")
+    if frozen_ext is not None and header.get("ext_lock_hashes") != frozen_ext:
+        col.refuse(Refusal.LOCK_FILE_MISMATCH, scope, name, f"stage {stage}: the external-environment lock-file hashes of the header differ from the frozen ones")
+    for env, info in sorted((header.get("ext_envs") or {}).items()):
+        if info.get("matches_lock") is not True:
+            col.refuse(Refusal.LOCK_ENV_MISMATCH, scope, name,
+                       f"stage {stage}: .venv-{env} is not its lock ({info.get('lock')}): {info.get('error') or ''} extra {info.get('extra')}, missing {info.get('missing')}")
+
+
 def check_header(col, fz, scope, name, header, expect_virgil, expect_vv, stage, tree_digest, seed_source):
     """N1, N10, N6 and the provenance rules on one evidence header."""
     virgil = header.get("virgil") or {}
@@ -511,9 +525,7 @@ def check_header(col, fz, scope, name, header, expect_virgil, expect_vv, stage, 
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"virgil commit {virgil.get('commit')!r}, expected {expect_virgil}")
     if header.get("validation_commit") != expect_vv:
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"vv commit {header.get('validation_commit')!r}, expected {expect_vv}")
-    frozen_ext = (fz.cfg.get("lock") or {}).get("ext")
-    if frozen_ext is not None and header.get("ext_lock_hashes") != frozen_ext:
-        col.refuse(Refusal.LOCK_ENV_MISMATCH, scope, name, f"stage {stage}: the external-environment lock hashes of the header differ from the frozen ones")
+    check_ext_envs(col, fz, scope, name, header, stage)
     if fz.cfg.get("vlti") and header.get("vlti_sha") != fz.cfg["vlti"]:
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"virgil-vlti {header.get('vlti_sha')!r}, expected {fz.cfg['vlti']}")
     if header.get("validation_dirty") is not False or virgil.get("dirty") is not False:

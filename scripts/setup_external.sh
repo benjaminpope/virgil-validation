@@ -50,10 +50,11 @@ for name in "$@"; do
   fi
   lock="$ROOT/requirements-ext-$lockname.txt"
   if [ "$(uname)" = Linux ] && [ -f "$lock" ]; then
-    # the whole closure, exact versions and hashes (scripts/ext_lock.sh): nothing is resolved at install time
+    # the whole closure, exact versions and hashes (scripts/ext_lock.sh): nothing is resolved at install time, and the venv is made exactly the lock
     extra=()
     [ -z "$tag" ] || extra=(--index-strategy unsafe-best-match --index "https://download.pytorch.org/whl/$tag")  # every package is hash-pinned
-    uv pip install -q --python "$ROOT/.venv-$name/bin/python" --no-deps --require-hashes ${extra[@]+"${extra[@]}"} -r "$lock"
+    # sync, not install: a venv left by an earlier install loses what the lock does not name
+    uv pip sync -q --python "$ROOT/.venv-$name/bin/python" --require-hashes ${extra[@]+"${extra[@]}"} "$lock"
   else
     # no lock for this platform (the locks are Linux x86_64) or this torch index: top-level pins only, not reproducible
     echo "warning: $name is not installed from a lock (requirements-ext-$lockname.txt, Linux only)" >&2

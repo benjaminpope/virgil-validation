@@ -2,7 +2,7 @@
 
 Everything here is *record only*: nothing in this module decides a verdict.
 
-Header (per run): ``virgil_tree_digest``, ``vlti_sha``, ``lock_hash``, ``ext_lock_hashes``, ``deselected``.
+Header (per run): ``virgil_tree_digest``, ``vlti_sha``, ``lock_hash``, ``ext_lock_hashes``, ``ext_envs``, ``deselected``.
 Record (per test): ``skip_reason``, ``roots_seen``, ``virgil_files``, ``seed_offset``, ``shard``.
 """
 
@@ -119,6 +119,62 @@ def ext_lock_hashes(root=None):
             for p in sorted(root.glob("requirements-ext-*.txt"))}
 
 
+_ENV_SNIPPET = ("import json, importlib.metadata as m; "
+                "print(json.dumps(sorted({(d.metadata['Name'] or '') + '==' + d.version for d in m.distributions()})))")
+_ENV_IGNORED = {"pip", "setuptools", "wheel", "candid"}  # not in the locks: the installer's own tools, and candid (the pinned commit, installed from source)
+
+
+def _pins(lock_text):
+    """``{canonical name: version}`` of the ``name==version`` lines of a lock file."""
+    return {_canonical(n): v for n, v in re.findall(r"^([A-Za-z0-9._-]+)==([^\s\\]+)", lock_text, re.M)}
+
+
+def compare_env_to_lock(installed, lock_text):
+    """``(extra, missing)``: ``name==version`` lines installed but not in the lock, and in the lock but not installed.
+    ``installed`` is an iterable of ``name==version``; the installers' own tools and candid itself are ignored."""
+    have = {}
+    for line in installed:
+        name, _, version = line.partition("==")
+        if name and _canonical(name) not in _ENV_IGNORED:
+            have[_canonical(name)] = version
+    want = _pins(lock_text)
+    extra = sorted(f"{n}=={v}" for n, v in have.items() if want.get(n) != v)
+    missing = sorted(f"{n}=={v}" for n, v in want.items() if have.get(n) != v)
+    return extra, missing
+
+
+def ext_envs(root=None):
+    """What is installed in each ``.venv-<env>`` of the checkout, compared with its lock: ``{env: {lock, installed_hash,
+    matches_lock, extra, missing}}``, or ``{env: {error}}`` when its interpreter cannot be read. ``installed_hash`` is the
+    sha256 of the sorted ``name==version`` lines; ``lock`` is the lock file compared with (``mpol`` follows the installed
+    torch's local tag, cpu or cu126). The worker interpreters are the checkout's own ``.venv-<env>/bin/python``: a
+    ``<NAME>_PYTHON`` override (src/external_bridge/_subprocess.py) is not looked at. ``{}`` when there are no such environments."""
+    root = pathlib.Path(root) if root is not None else pathlib.Path(__file__).resolve().parents[2]
+    out = {}
+    for venv in sorted(root.glob(".venv-*")):
+        env, py = venv.name[len(".venv-"):], venv / "bin" / "python"
+        if not py.exists():
+            continue
+        try:
+            installed = json.loads(subprocess.run([str(py), "-I", "-c", _ENV_SNIPPET], capture_output=True, text=True,
+                                                  timeout=120, check=True).stdout)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            out[env] = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+            continue
+        lock = env
+        torch = next((i.partition("==")[2] for i in installed if i.lower().startswith("torch==")), "")
+        if "+" in torch and (root / f"requirements-ext-{env}-{torch.partition('+')[2]}.txt").exists():
+            lock = f"{env}-{torch.partition('+')[2]}"
+        lock_file = root / f"requirements-ext-{lock}.txt"
+        if not lock_file.exists():
+            out[env] = {"error": f"no lock file requirements-ext-{lock}.txt"}
+            continue
+        extra, missing = compare_env_to_lock(installed, lock_file.read_text())
+        out[env] = {"lock": lock, "installed_hash": hashlib.sha256("\n".join(sorted(installed)).encode()).hexdigest(),
+                    "matches_lock": not extra and not missing, "extra": extra[:20], "missing": missing[:20]}
+    return out
+
+
 def vlti_sha():
     """The virgil-vlti commit installed: the installer's record (PEP 610) or, for a local checkout, its HEAD.
     A checkout with uncommitted changes gives ``<sha>-dirty``."""
@@ -148,6 +204,7 @@ def header_fields(deselected):
         "vlti_sha": vlti_sha(),
         "lock_hash": lock_hash(),
         "ext_lock_hashes": ext_lock_hashes(),
+        "ext_envs": ext_envs(),
         "deselected": deselected,
     }
 
