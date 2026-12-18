@@ -704,6 +704,62 @@
   reason: 'Registers the new V22 worker external_bridge/ehtim_models_worker.py under the ehtim root (WORKER_ROOTS, one dict entry); test_every_external_bridge_worker_has_a_root requires an entry for every *_worker.py. Review fix of PR #369 (validate job); no behaviour change to existing entries.'
   second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09
   ledger: null
+- commit: a75a05f7fa5cc32c2cc343a8bcd3513922b6594a
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1409 +1409 @@ def test_gauss_newton_mass_rejects_constrained_space_jacobian_omission(tmp_path)"
+  class: validates_changed
+  hunk_sha256: "012a48c967471adad9e632773bbd4dd3e01ed8806155dfffafc846eb5dca7427"
+  reason: "A5 carry (from #279): roots of the laplace/mvn SVI test change from [mathematics, statistics] to [self-consistency], because it compares virgil's SVI guides with virgil's own gauss_newton_mass and with the MAP of virgil's own fit; the old label overclaimed an independent root. The flow test keeps mathematics and statistics. No assertion, tolerance, seed or input changes."
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
+- commit: a75a05f7fa5cc32c2cc343a8bcd3513922b6594a
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1413,5 +1413,10 @@ def test_gauss_newton_mass_rejects_constrained_space_jacobian_omission(tmp_path)"
+  class: function_removed
+  hunk_sha256: "8a41d82631198869436ca56e39c0b661356aef9cf496c722bd7469a816ed398a"
+  reason: "A5 carry (from #279): the combined test test_svi_laplace_mvn_and_normalizing_flows_against_quadrature is split into test_svi_laplace_and_mvn_match_gauss_newton_covariance (self-consistency) and test_svi_normalizing_flows_against_quadrature (mathematics, statistics, tier B, slow), so the old name disappears. Every assertion, tolerance, seed and input is moved verbatim between the two halves; no random stream changes (every key and rng in either half is an explicit PRNGKey or default_rng seed, none shared). This hunk: the renamed function header and its rewritten docstring (Basis paragraph); body unchanged."
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
+- commit: a75a05f7fa5cc32c2cc343a8bcd3513922b6594a
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1548,0 +1554,18 @@ def test_svi_laplace_mvn_and_normalizing_flows_against_quadrature(tmp_path):"
+  class: function_removed
+  hunk_sha256: "bbc165b3abc0fd19047094f1bc5f90c8053e57ea17638bcf2331163a94af8fc6"
+  reason: "A5 carry (from #279): the combined test test_svi_laplace_mvn_and_normalizing_flows_against_quadrature is split into test_svi_laplace_and_mvn_match_gauss_newton_covariance (self-consistency) and test_svi_normalizing_flows_against_quadrature (mathematics, statistics, tier B, slow), so the old name disappears. Every assertion, tolerance, seed and input is moved verbatim between the two halves; no random stream changes (every key and rng in either half is an explicit PRNGKey or default_rng seed, none shared). This hunk: the new record() calls closing the laplace/mvn half and the start of the flow test (its marker, header and docstring)."
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
+- commit: a75a05f7fa5cc32c2cc343a8bcd3513922b6594a
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1702,2 +1724,0 @@ def test_svi_laplace_mvn_and_normalizing_flows_against_quadrature(tmp_path):"
+  class: function_removed
+  hunk_sha256: "6029081ce1348532fdc2d51946d5950006cbee92e1fd92f4cc217ad869f5d2dc"
+  reason: "A5 carry (from #279): the combined test test_svi_laplace_mvn_and_normalizing_flows_against_quadrature is split into test_svi_laplace_and_mvn_match_gauss_newton_covariance (self-consistency) and test_svi_normalizing_flows_against_quadrature (mathematics, statistics, tier B, slow), so the old name disappears. Every assertion, tolerance, seed and input is moved verbatim between the two halves; no random stream changes (every key and rng in either half is an explicit PRNGKey or default_rng seed, none shared). This hunk: the two svi_mvn_* record() calls leave the end of the old combined test (they now close the laplace/mvn half); the flow records stay."
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
+- commit: a75a05f7fa5cc32c2cc343a8bcd3513922b6594a
+  file: tests/test_alma_clean.py
+  hunk_header: "@@ -374,0 +375,6 @@ def test_virgil_radio_clean_result_invariants_and_model_visibilities(tmp_path):"
+  class: code_changed
+  hunk_sha256: "abcd9b7470de4dc28c858be4dbc853b9ccfb29459cb42a319b6652ee141681d4"
+  reason: "A5 carry (from #279): assertions added only, in the FITS export loop of the ALMA clean test: header BPA equals res.beam[2] modulo 180 deg (abs 1e-8) and BUNIT is Jy/beam on image and residual, Jy/pixel on model (docs/alma_conventions.md). Nothing removed or loosened."
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
+- commit: a75a05f7fa5cc32c2cc343a8bcd3513922b6594a
+  file: tests/test_rotator_convention.py
+  hunk_header: "@@ -245 +248 @@ def _eval_virgil_on_nrm(obs, pa_deg):"
+  class: validates_changed
+  hunk_sha256: "9b92b308324f7e3863167b806a89976da111c3ffa9bf55ee7b5eff3178ac1bc2"
+  reason: "A5 carry (from #279): roots of a GravityDarkenedStar-vs-dLux test change from [dlux] to [mathematics]: dLux supplies only the optics around our own crosscheck.elr point cloud, so it is not an independent source of the star's surface or pole_pa; the weaker, honest label. No tolerance, expected value or assertion changes."
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
+- commit: a75a05f7fa5cc32c2cc343a8bcd3513922b6594a
+  file: tests/test_rotator_convention.py
+  hunk_header: "@@ -271 +274 @@ def test_gravity_darkened_star_matches_dlux_wavefront_propagation(dlux_rotator_o"
+  class: validates_changed
+  hunk_sha256: "646cf44c3d2cc4f5e7e413c10b6d989e981c0c4f40e08f9404bb2093566bf955"
+  reason: "A5 carry (from #279): roots of a GravityDarkenedStar-vs-dLux test change from [dlux] to [mathematics]: dLux supplies only the optics around our own crosscheck.elr point cloud, so it is not an independent source of the star's surface or pole_pa; the weaker, honest label. No tolerance, expected value or assertion changes."
+  second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-17
+  ledger: null
 - commit: 0e98440b4c4d33e878448a674f245cd63483178d
   file: src/evidence/fields.py
   hunk_header: '@@ -111,0 +112,81 @@ def lock_hash():'
