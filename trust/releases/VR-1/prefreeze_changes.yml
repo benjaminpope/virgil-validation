@@ -704,19 +704,19 @@
   reason: 'Registers the new V22 worker external_bridge/ehtim_models_worker.py under the ehtim root (WORKER_ROOTS, one dict entry); test_every_external_bridge_worker_has_a_root requires an entry for every *_worker.py. Review fix of PR #369 (validate job); no behaviour change to existing entries.'
   second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09
   ledger: null
-- commit: 2795c6cd3691bdaf965a34987153443dbc10207e
+- commit: 0fe780d211d14c0b7b98d4605af3b2107f7e3949
   file: src/evidence/fields.py
-  hunk_header: '@@ -111,0 +112,10 @@ def lock_hash():'
+  hunk_header: '@@ -111,0 +112,66 @@ def lock_hash():'
   class: code_changed
-  hunk_sha256: c9383eeca36dc292e7d1203856e3f4a6f5f343275529f2db01164af2ffcd888b
-  reason: 'New function ext_lock_hashes(root=None): {env: sha256} of every requirements-ext-<env>.txt, the locks of the external-code environments (debt 1 of trust/audit/external_fairness.md). Record only, adds a header field; no existing function changes.'
-  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18; hashes also recomputed by a separate subagent'
+  hunk_sha256: dafa6f00a9a0f2baea5a8a6fade1e319f911ba18e3c5d943cbc776f727facdac
+  reason: 'New record-only functions ext_lock_hashes(root) ({env: sha256} of each requirements-ext-<env>.txt), compare_env_to_lock and ext_envs(root): what is installed in each .venv-<env> (read with that venv''s own python) against its lock, cpu/cu126 aware (debt 1 of trust/audit/external_fairness.md; review of PR #382). No existing function changes.'
+  second_reader: null
   ledger: null
-- commit: 2795c6cd3691bdaf965a34987153443dbc10207e
+- commit: 0fe780d211d14c0b7b98d4605af3b2107f7e3949
   file: src/evidence/fields.py
-  hunk_header: '@@ -139,0 +150 @@ def header_fields(deselected):'
+  hunk_header: '@@ -139,0 +206,2 @@ def header_fields(deselected):'
   class: code_changed
-  hunk_sha256: 19df68245dcbfea886259c870500cd085a071d709c2b63a96506d5f0bd94cbdc
-  reason: 'header_fields gains the key ext_lock_hashes (one added dict entry), so the evidence header records which external-environment locks were in the checkout. No existing key changes; the readout compares it with freeze.yml lock.ext.'
-  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18; hashes also recomputed by a separate subagent'
+  hunk_sha256: d3e8128d35ded4c622cd17dbdd837a69368aa210fec9c0a9041c0caec0763788
+  reason: 'header_fields gains the keys ext_lock_hashes and ext_envs (two added dict entries). No existing key changes; the readout compares ext_lock_hashes with freeze.yml lock.ext and refuses an ext_envs entry that is not its lock.'
+  second_reader: null
   ledger: null
