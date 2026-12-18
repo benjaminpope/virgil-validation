@@ -1,7 +1,7 @@
 # VR-1 lock (V12): every third-party package the validation environment holds, pinned to the versions the CI run
 # 48194945761 (tests.yml at c9f58b2, job `manifest`, 2026-12-09, ubuntu-latest, Python 3.12) installed, so no version moves.
 # Install with `--no-deps` (the file is the whole closure); `virgil-astro`, `virgil-vlti` and virgil-validation itself are
-# installed separately, at the commits PLAN.md section 0 names. Its sha256 is recorded by `scripts/vr1_lock.sh`
+# installed separately, at the commits PLAN.md section 1 names. Its sha256 is recorded by `scripts/vr1_lock.sh`
 # (the release workflow and virgil-vr1.def both call it). Regenerate only as a deliberate PR.
 abcdlux==0.0.2
 absl-py==2.5.1
