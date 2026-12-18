@@ -10,6 +10,7 @@ Subcommands (``--out`` is the main run's data directory, with ``grid/`` and ``nu
     points                       choose A, B, C from the stored outputs
     test1                        Laplace-draw log-weights at A and B
     test1b                       scaling and subspace split of those log-weights (addendum 2)
+    test1c                       chi-squared per datum of Laplace draws at A, B, T (addendum 3)
     test2 --chain K              joint NUTS started in the low-length region (chain 3 = control)
     test3 --point A|B --chain K  NUTS at fixed sigma, length; evidence gradient by autodiff
     analyse2, analyse3           tables and figures for tests 2 and 3
@@ -280,6 +281,62 @@ def cmd_test1b(args):
         out[name] = test1b_point(sc, model, z0, f0, c)
         print(name, json.dumps(out[name], indent=1), flush=True)
     json.dump(out, open(diag_dir(args.out) / "test1b.json", "w"), indent=1, default=float)
+
+
+def test1c_point(sc, model, z0, f0, priors, n, seed):
+    """Chi-squared per datum (quoted errors) of the MAP and of Laplace draws, from two codes."""
+    import jax.numpy as jnp
+    import scipy.linalg
+
+    from virgil._precision import cast_tree, run_in
+    from virgil.imaging import _residual_jacobian, laplace_samples
+    from virgil.likelihood import whitened_residuals
+
+    data = sc["data"]
+    nz, shape = z0.size, z0.shape
+    r, jac = _residual_jacobian(model, data, (LATENT, FLUX), on_device=False)
+    hess = jac.T @ jac
+    hess[:nz, :nz] += onp.eye(nz)
+    chol = onp.linalg.cholesky(hess)
+    eps = onp.random.default_rng(seed).standard_normal((n, nz + 1))
+    x = onp.r_[z0.ravel(), f0] + scipy.linalg.solve_triangular(chol.T, eps.T, lower=False).T
+    with run_in("float64"):
+        m64, d64 = cast_tree((model, data), "float64")
+
+        def chi2(z, f):
+            rr = whitened_residuals(m64.set(LATENT, z.reshape(shape)).set(FLUX, f), d64)
+            return rr @ rr
+
+        many = jax.jit(jax.vmap(chi2))
+        run = lambda zs, fs: onp.concatenate([onp.asarray(many(jnp.asarray(zs[k : k + 200]), jnp.asarray(fs[k : k + 200]))) for k in range(0, len(zs), 200)])  # noqa: E731
+        fpos = x[:, nz] > 0
+        c_joint = run(x[:, :nz], onp.where(fpos, x[:, nz], f0)) / r.size
+        c_fixed = run(x[:, :nz], onp.full(n, f0)) / r.size
+        lap = laplace_samples(model, data, n, jax.random.PRNGKey(seed), priors=priors)["latents"]
+        c_virgil = run(onp.asarray(lap).reshape(n, -1), onp.full(n, f0)) / r.size
+    stats = lambda a: {"median": float(onp.median(a)), "p05": float(onp.percentile(a, 5)), "p95": float(onp.percentile(a, 95))}  # noqa: E731
+    return {
+        "n_data": int(r.size), "map_chi2_per_datum": float(r @ r / r.size),
+        "joint_draws_flux_included": stats(c_joint) | {"flux_nonpositive_draws": int((~fpos).sum())},
+        "my_draws_flux_at_map": stats(c_fixed), "virgil_laplace_samples_flux_at_map": stats(c_virgil),
+    }  # fmt: skip
+
+
+def cmd_test1c(args):
+    sc = drv.build(args.small)
+    c = drv.criteria()["exploratory_1c"]
+    n = 100 if args.small else c["draws"]
+    pts, (axes, ls, ss, table, meta, w) = choose_points(args.out, sc["h"])
+    d2 = (onp.log(ls)[:, None] - onp.log(c["target"]["length_mas"])) ** 2 + (onp.log(ss)[None, :] - onp.log(c["target"]["sigma"])) ** 2
+    iT, jT = (int(k) for k in onp.unravel_index(onp.argmin(d2), d2.shape))
+    pts["T"] = {"i": iT, "j": jT, "length_mas": float(ls[iT]), "sigma": float(ss[jT]), "weight": float(w[iT, jT]), "log_z": float(table[iT, jT])}
+    out = {"points": pts}
+    for name in ("A", "B", "T"):
+        scene, model, z0, f0 = point_model(sc, meta, pts[name])
+        priors = sc["image_priors"](scene) | sc["flux_prior"]
+        out[name] = test1c_point(sc, model, z0, f0, priors, n, c["seed"])
+        print(name, json.dumps(out[name], indent=1), flush=True)
+    json.dump(out, open(diag_dir(args.out) / "test1c.json", "w"), indent=1, default=float)
 
 
 # ----------------------------------------------------------------------------
@@ -624,13 +681,13 @@ def cmd_selftest(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["points", "test1", "test1b", "test2", "test3", "analyse2", "analyse3", "posthoc", "selftest"])
+    p.add_argument("cmd", choices=["points", "test1", "test1b", "test1c", "test2", "test3", "analyse2", "analyse3", "posthoc", "selftest"])
     p.add_argument("--out", default=".")
     p.add_argument("--chain", type=int, default=0)
     p.add_argument("--point", choices=["A", "B"], default="A")
     p.add_argument("--small", action="store_true")
     args = p.parse_args(argv)
-    return {"points": cmd_points, "test1": cmd_test1, "test1b": cmd_test1b, "test2": cmd_test2, "test3": cmd_test3, "analyse2": cmd_analyse2,
+    return {"points": cmd_points, "test1": cmd_test1, "test1b": cmd_test1b, "test1c": cmd_test1c, "test2": cmd_test2, "test3": cmd_test3, "analyse2": cmd_analyse2,
             "analyse3": cmd_analyse3, "posthoc": cmd_posthoc, "selftest": cmd_selftest}[args.cmd](args)  # fmt: skip
 
 
