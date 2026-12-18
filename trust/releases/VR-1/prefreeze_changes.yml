@@ -710,7 +710,7 @@
   class: code_changed
   hunk_sha256: dafa6f00a9a0f2baea5a8a6fade1e319f911ba18e3c5d943cbc776f727facdac
   reason: 'New record-only functions ext_lock_hashes(root) ({env: sha256} of each requirements-ext-<env>.txt), compare_env_to_lock and ext_envs(root): what is installed in each .venv-<env> (read with that venv''s own python) against its lock, cpu/cu126 aware (debt 1 of trust/audit/external_fairness.md; review of PR #382). No existing function changes.'
-  second_reader: null
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18'
   ledger: null
 - commit: 0fe780d211d14c0b7b98d4605af3b2107f7e3949
   file: src/evidence/fields.py
@@ -718,5 +718,5 @@
   class: code_changed
   hunk_sha256: d3e8128d35ded4c622cd17dbdd837a69368aa210fec9c0a9041c0caec0763788
   reason: 'header_fields gains the keys ext_lock_hashes and ext_envs (two added dict entries). No existing key changes; the readout compares ext_lock_hashes with freeze.yml lock.ext and refuses an ext_envs entry that is not its lock.'
-  second_reader: null
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18'
   ledger: null
