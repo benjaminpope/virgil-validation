@@ -229,3 +229,21 @@ exploratory_1b:
   draws: 2000
   seed: 20261219
   scales: [0.001, 0.01, 0.1, 0.3, 1.0]
+
+# EXPLORATORY ADDENDUM 3 (2026-12-18), requested by the coordinating session after the interim report; written
+# before it ran. Change-log row: "(this) | test 1c below | yes (tests 1 and posthoc seen) | numbers only; no gate".
+# Test 1c: do Laplace posterior draws fit the data at all at these hyperparameters? For points A, B and T
+#   (A, B as above; T = the dense-grid point nearest (sigma 4, length 131.17 mas = the beam's minor axis) in
+#   (ln sigma, ln length), the tutorial's evidence-chosen region; A added by me as context) report chi-squared per
+#   datum, chi2 = sum r^2 / N with r = whitened_residuals on the QUOTED errors (raw, not rescaled; N = number of
+#   whitened residuals, 588): the MAP's value, and the median and 5/95% over 2000 draws of
+#     (i)   the test 1 Gaussian over (latents, flux), the draw's flux included;
+#     (ii)  the same draws with the flux put back at its MAP value (the latents only);
+#     (iii) virgil's own laplace_samples(model, data, n, key, priors=...) at T (and at A, B), latents only with the
+#           flux at its MAP value, to confirm that (ii) and (iii) agree (same Gaussian, different code).
+#   No outcome is pre-assigned: the numbers say whether Laplace draws are consistent with the data (chi2 per datum
+#   near the MAP's) or far worse, and whether (ii) and (iii) agree (medians within the draws' own scatter).
+exploratory_1c:
+  draws: 2000
+  seed: 20261220
+  target: {sigma: 4.0, length_mas: 131.17}
