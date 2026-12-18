@@ -9,6 +9,7 @@ Subcommands (``--out`` is the main run's data directory, with ``grid/`` and ``nu
 
     points                       choose A, B, C from the stored outputs
     test1                        Laplace-draw log-weights at A and B
+    test1b                       scaling and subspace split of those log-weights (addendum 2)
     test2 --chain K              joint NUTS started in the low-length region (chain 3 = control)
     test3 --point A|B --chain K  NUTS at fixed sigma, length; evidence gradient by autodiff
     analyse2, analyse3           tables and figures for tests 2 and 3
@@ -231,6 +232,54 @@ def cmd_test1(args):
     res["consistency_ok"] = bool(abs(res["consistency_difference"]) <= c["consistency_tol"])
     json.dump(res, open(out / "test1.json", "w"), indent=1, default=float)
     print("consistency A - B:", res["consistency_difference"], "ok:", res["consistency_ok"])
+
+
+def test1b_point(sc, model, z0, f0, c):
+    """Scaling and subspace split of the Laplace log-weight over the latents (flux held at its MAP)."""
+    import jax.numpy as jnp
+
+    from virgil._precision import cast_tree, run_in
+    from virgil.imaging import _residual_jacobian
+    from virgil.likelihood import model_loglike
+
+    nz, shape, z0v = z0.size, z0.shape, z0.ravel()
+    _, jac = _residual_jacobian(model, sc["data"], (LATENT,), on_device=False)
+    _, sv, vt = onp.linalg.svd(jac, full_matrices=False)
+    rng = onp.random.default_rng(c["seed"])
+    n = c["draws"]
+    e1, e2 = rng.standard_normal((n, len(sv))), rng.standard_normal((n, nz))
+    d_data = (e1 / onp.sqrt(1.0 + sv**2)) @ vt
+    d_prior = e2 - (e2 @ vt.T) @ vt
+    with run_in("float64"):
+        m64, d64 = cast_tree((model, sc["data"]), "float64")
+        many = jax.jit(jax.vmap(lambda z: model_loglike(m64.set(LATENT, z.reshape(shape)), d64)))
+        logl0 = float(model_loglike(m64, d64))
+
+        def weight(delta):
+            """log p(z0 + d) - log p(z0) + (1/2) d^T (I + J^T J) d, with the flux fixed."""
+            ll = onp.asarray(many(jnp.asarray(z0v + delta)))
+            jd = delta @ jac.T
+            return (ll - logl0) - 0.5 * (onp.sum((z0v + delta) ** 2, axis=1) - z0v @ z0v) + 0.5 * (onp.sum(delta**2, axis=1) + onp.sum(jd**2, axis=1))
+
+        stats = lambda x: {"mean": float(x.mean()), "median": float(onp.median(x)), "p05": float(onp.percentile(x, 5)), "p95": float(onp.percentile(x, 95))}  # noqa: E731
+        res = {"rank_J": int(onp.sum(sv > 1e-10 * sv[0])), "n_latents": int(nz), "sigma_max": float(sv[0])}
+        res["scaling"] = {f"{s:g}": stats(weight(s * (d_data + d_prior))) for s in c["scales"]}
+        res["split"] = {"data_only": stats(weight(d_data)), "prior_only": stats(weight(d_prior)), "both": stats(weight(d_data + d_prior))}
+    return res
+
+
+def cmd_test1b(args):
+    sc = drv.build(args.small)
+    c = drv.criteria()["exploratory_1b"]
+    if args.small:
+        c = c | {"draws": 100}
+    pts, (axes, ls, ss, table, meta, w) = choose_points(args.out, sc["h"])
+    out = {"points": pts}
+    for name in ("A", "B"):
+        _, model, z0, f0 = point_model(sc, meta, pts[name])
+        out[name] = test1b_point(sc, model, z0, f0, c)
+        print(name, json.dumps(out[name], indent=1), flush=True)
+    json.dump(out, open(diag_dir(args.out) / "test1b.json", "w"), indent=1, default=float)
 
 
 # ----------------------------------------------------------------------------
@@ -575,13 +624,13 @@ def cmd_selftest(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=["points", "test1", "test2", "test3", "analyse2", "analyse3", "posthoc", "selftest"])
+    p.add_argument("cmd", choices=["points", "test1", "test1b", "test2", "test3", "analyse2", "analyse3", "posthoc", "selftest"])
     p.add_argument("--out", default=".")
     p.add_argument("--chain", type=int, default=0)
     p.add_argument("--point", choices=["A", "B"], default="A")
     p.add_argument("--small", action="store_true")
     args = p.parse_args(argv)
-    return {"points": cmd_points, "test1": cmd_test1, "test2": cmd_test2, "test3": cmd_test3, "analyse2": cmd_analyse2,
+    return {"points": cmd_points, "test1": cmd_test1, "test1b": cmd_test1b, "test2": cmd_test2, "test3": cmd_test3, "analyse2": cmd_analyse2,
             "analyse3": cmd_analyse3, "posthoc": cmd_posthoc, "selftest": cmd_selftest}[args.cmd](args)  # fmt: skip
 
 
