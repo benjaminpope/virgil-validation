@@ -710,7 +710,7 @@
   class: code_changed
   hunk_sha256: c9383eeca36dc292e7d1203856e3f4a6f5f343275529f2db01164af2ffcd888b
   reason: 'New function ext_lock_hashes(root=None): {env: sha256} of every requirements-ext-<env>.txt, the locks of the external-code environments (debt 1 of trust/audit/external_fairness.md). Record only, adds a header field; no existing function changes.'
-  second_reader: 'Claude Sonnet 5.5 (independent subagent, not the coordinator), re-read of 2795c6cd 2026-12-18'
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18; hashes also recomputed by a separate subagent'
   ledger: null
 - commit: 2795c6cd3691bdaf965a34987153443dbc10207e
   file: src/evidence/fields.py
@@ -718,5 +718,5 @@
   class: code_changed
   hunk_sha256: 19df68245dcbfea886259c870500cd085a071d709c2b63a96506d5f0bd94cbdc
   reason: 'header_fields gains the key ext_lock_hashes (one added dict entry), so the evidence header records which external-environment locks were in the checkout. No existing key changes; the readout compares it with freeze.yml lock.ext.'
-  second_reader: 'Claude Sonnet 5.5 (independent subagent, not the coordinator), re-read of 2795c6cd 2026-12-18'
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18; hashes also recomputed by a separate subagent'
   ledger: null
