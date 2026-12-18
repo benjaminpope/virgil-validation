@@ -32,6 +32,7 @@ SAME = (
     ("validation_commit", ("validation_commit",)),
     ("vlti_sha", ("vlti_sha",)),
     ("lock_hash", ("lock_hash",)),
+    ("ext_lock_hashes", ("ext_lock_hashes",)),
     # a dirty tree in any shard must stay visible: the merged header is the first input's
     ("virgil.dirty", ("virgil", "dirty")),
     ("validation_dirty", ("validation_dirty",)),

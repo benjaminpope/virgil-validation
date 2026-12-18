@@ -282,6 +282,14 @@ def cmd_manifest(args):
         if data is None:
             raise SystemExit(f"lock file {lock['file']} not committed")
         lock["file_sha256"] = sha256(data)
+    # the locks of the external-code environments (scripts/ext_lock.sh), by env name; absent when the checkout has none
+    ext = {}
+    for path in git(repo, "ls-tree", "--name-only", "HEAD").decode().split("\n"):
+        m = re.fullmatch(r"requirements-ext-(.+)\.txt", path)
+        if m:
+            ext[m.group(1)] = sha256(show(repo, "HEAD", path))
+    if ext:
+        lock["ext"] = dict(sorted(ext.items()))
     out = {
         "record": RECORD, "tag": tag, "pin": pin, "base": base, "vlti": extras.get("vlti"),
         "lock": lock, "tests": tests, "argv": {k: normalise_argv(v) for k, v in extras.get("argv", {}).items()},
@@ -503,6 +511,9 @@ def check_header(col, fz, scope, name, header, expect_virgil, expect_vv, stage, 
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"virgil commit {virgil.get('commit')!r}, expected {expect_virgil}")
     if header.get("validation_commit") != expect_vv:
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"vv commit {header.get('validation_commit')!r}, expected {expect_vv}")
+    frozen_ext = (fz.cfg.get("lock") or {}).get("ext")
+    if frozen_ext is not None and header.get("ext_lock_hashes") != frozen_ext:
+        col.refuse(Refusal.LOCK_ENV_MISMATCH, scope, name, f"stage {stage}: the external-environment lock hashes of the header differ from the frozen ones")
     if fz.cfg.get("vlti") and header.get("vlti_sha") != fz.cfg["vlti"]:
         col.refuse(Refusal.MIXED_SHAS, scope, name, f"virgil-vlti {header.get('vlti_sha')!r}, expected {fz.cfg['vlti']}")
     if header.get("validation_dirty") is not False or virgil.get("dirty") is not False:
@@ -816,6 +827,11 @@ def collect(repo, dirs, virgil_repo, freeze_ref="vr1-freeze", results_ref="vr1-r
         data = show(repo, fz.sha, lock["file"])
         if data is None or sha256(data) != lock.get("file_sha256"):
             col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", lock["file"], "the lock file at vr1-freeze is not the one frozen in freeze.yml")
+        for env, want in sorted((lock.get("ext") or {}).items()):
+            path = f"requirements-ext-{env}.txt"
+            data = show(repo, fz.sha, path)
+            if data is None or sha256(data) != want:
+                col.refuse(Refusal.LOCK_FILE_MISMATCH, "global", path, "the external-environment lock at vr1-freeze is not the one frozen in freeze.yml")
     else:
         col.note_absent("lock-file", "freeze.yml names no lock file (V12 not merged)")
     if rehearsal:

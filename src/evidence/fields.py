@@ -2,7 +2,7 @@
 
 Everything here is *record only*: nothing in this module decides a verdict.
 
-Header (per run): ``virgil_tree_digest``, ``vlti_sha``, ``lock_hash``, ``deselected``.
+Header (per run): ``virgil_tree_digest``, ``vlti_sha``, ``lock_hash``, ``ext_lock_hashes``, ``deselected``.
 Record (per test): ``skip_reason``, ``roots_seen``, ``virgil_files``, ``seed_offset``, ``shard``.
 """
 
@@ -109,6 +109,16 @@ def lock_hash():
     return hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
 
 
+def ext_lock_hashes(root=None):
+    """``{env: sha256}`` of every ``requirements-ext-<env>.txt`` of the checkout (the locks of the external-code
+    environments, scripts/ext_lock.sh), sorted by name; ``{}`` when there are none. The hash is of the file's bytes, as
+    freeze.yml records it, so a frozen lock and the evidence header can be compared. ``root`` defaults to the repository
+    this module lives in (``src/evidence`` is two levels below it)."""
+    root = pathlib.Path(root) if root is not None else pathlib.Path(__file__).resolve().parents[2]
+    return {p.name[len("requirements-ext-"):-len(".txt")]: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.glob("requirements-ext-*.txt"))}
+
+
 def vlti_sha():
     """The virgil-vlti commit installed: the installer's record (PEP 610) or, for a local checkout, its HEAD.
     A checkout with uncommitted changes gives ``<sha>-dirty``."""
@@ -137,6 +147,7 @@ def header_fields(deselected):
         "virgil_tree_digest": tree_digest(virgil_package_dir()),
         "vlti_sha": vlti_sha(),
         "lock_hash": lock_hash(),
+        "ext_lock_hashes": ext_lock_hashes(),
         "deselected": deselected,
     }
 

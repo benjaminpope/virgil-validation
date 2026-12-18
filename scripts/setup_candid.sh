@@ -16,6 +16,12 @@ git -C "$SRC" fetch -q origin
 git -C "$SRC" checkout -q --force --detach "$CANDID_SHA"
 git -C "$SRC" clean -q -f -d -x
 uv venv -q --allow-existing --python 3.12 "$ROOT/.venv-candid"
-uv pip install -q --reinstall-package candid --python "$ROOT/.venv-candid/bin/python" "$SRC"
+lock="$ROOT/requirements-ext-candid.txt"  # its dependencies, all versions and hashes (scripts/ext_lock.sh); candid itself is the pinned commit
+if [ "$(uname)" = Linux ]; then
+  uv pip install -q --python "$ROOT/.venv-candid/bin/python" --no-deps --require-hashes -r "$lock"
+  uv pip install -q --no-deps --reinstall-package candid --python "$ROOT/.venv-candid/bin/python" "$SRC"
+else
+  uv pip install -q --reinstall-package candid --python "$ROOT/.venv-candid/bin/python" "$SRC"  # not reproducible: the lock is Linux x86_64
+fi
 git -C "$SRC" clean -q -f -d -x  # the build left files behind; the install is a copy
 echo "CANDID $CANDID_SHA in $ROOT/.venv-candid"
