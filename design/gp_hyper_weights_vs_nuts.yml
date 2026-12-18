@@ -33,12 +33,12 @@ box:
   # may widen the box ONCE, before NUTS runs, with the reason stated in the commit that sets
   # `widened` below; both arms then use the new box. Never move it after seeing NUTS.
   edge_mass_limit: 0.05
-  widened: null
+  widened: null   # decided 2026-12-18, before any NUTS run: NOT widened (see revision 1 below)
 
 weights:
   # Arm W-dense: log_evidence on a geometric grid whose end points are the box edges (so the
   # trapezoid rule integrates the whole box), dense_points x dense_points, then evidence_weights.
-  dense_points: 16
+  dense_points: 41
   # Arm W-coarse, for the record: the tutorial's 4 x 4 grid (sigma 1, 2, 4, 8; length 0.25, 0.5,
   # 1, 2 x beam minor) and virgil's _refine_grid for two rounds (gp_refine = 2), as in #850's docs.
   # Quantiles of a weight table: the marginal cell masses over the log axis, cdf = cumsum - half
@@ -96,3 +96,16 @@ descriptive:
   # of the same cells where both cells hold at least min_cell_count NUTS draws.
   min_cell_count: 200
   image_mask_fraction: 0.01
+
+# Revision 1 (2026-12-18, after a pilot 16 x 16 dense grid and a pilot strip of fits below the box,
+# before any NUTS production run; both runs cost seconds per fit and are not results):
+#  - The pilot 16 x 16 grid put 0.89 of its weight on the lowest-length row (16.4 mas, below the
+#    20.9 mas pixel scale) and 0.77 on one cell. The widening rule allows one widening; it is NOT
+#    used. Reason: a strip of fits at lengths 0.5 to 40 mas shows the Laplace evidence saturating
+#    below about 2 mas (the field is white noise on the pixel grid) and jagged between 3 and 14 mas
+#    (neighbouring fits differ by up to 10 nat), so a lower edge anywhere in the plateau makes the
+#    weights depend on where the box ends: widening cannot remove the box's influence, only move it.
+#    The box stays the EnsembleSpec default that hyper_weights declares; both arms use it.
+#  - dense_points 16 -> 41 (spacing 0.104 nat in log): at 0.28 nat the evidence changes by 4.5 nat
+#    between the two lowest-length rows, too coarse for the trapezoid rule. A fit takes about 1 s,
+#    so the denser grid costs minutes.
