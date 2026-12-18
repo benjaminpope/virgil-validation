@@ -1,12 +1,15 @@
-import json,re,sys
+import json,re
 N="trust/audit/carbon_reaudit/"
 cols=["compares","data","start","priors_objective","settings","controls","tolerance","lock"]
 def norm(col,t):
     t=t.strip()
+    m=re.match(r"(yes|partial|no|n/a)\b",t.lower())
+    if m: return m.group(1)
     if col=="lock":
         tl=t.lower()
-        if tl.startswith("not in lock") or tl.startswith("mpol not"): return "no"
-        if "casatools" in tl and "worker" in tl or "not in lock" in tl: return "partial"
+        # Debt 1: "version in the lock" is "no" for every package not in requirements-vr1.txt and for every casa row
+        # (the worker's casatools differs from the lock's)
+        if "not in lock" in tl or "not in requirements" in tl or " not in lock" in tl or tl.startswith("mpol not") or "casatools" in tl: return "no"
         return "yes"
     m=re.match(r"(yes|partial|no|n/a)\b",t.lower())
     return m.group(1) if m else "?"+t[:12]
@@ -42,5 +45,5 @@ for i,r in enumerate(rows,1):
     rowsdiff+=bool(d);rowshard+=bool(h);cmpdiff+=(0 in d);ctrldiff+=(5 in d)
     lines.append(f"| {i} | `{r['test_id'].split('/')[-1]}` | {' '.join(ab.get(x,x) for x in o)} | {' '.join(ab.get(x,x) for x in cv)} | {len(d)} | {len(h)} |")
 print("rows with any diff",rowsdiff,"rows hard",rowshard,"compares diffs",cmpdiff,"controls diffs",ctrldiff)
-open("/dev/stdout","w").write("\n".join(lines)+"\n")
+print("\n".join(lines))
 print("n/a-involved differing cells", sum(1 for r in rows for k,c in enumerate(cols) if (lambda o,cv:o!=cv and "n/a" in (o,cv))(ours[r["test_id"]][k], r[c]["verdict"].lower() if c=="lock" else norm(c,r[c]["verdict"]))))

@@ -7,4 +7,4 @@ Raw evidence for the "Re-audit by another model family" section of `../external_
 - `ids.txt`: row number and test id.
 - `compare_verdicts.py`: matches Carbon's verdicts to ours (read from `../external_fairness.md`) and counts differing cells. Run from the repo root with `pyquick python3 trust/audit/carbon_reaudit/compare_verdicts.py`; it prints each differing cell and a per-row table.
 
-Carbon read a checkout of `origin/main` with `trust/audit/external_fairness.md` deleted. Neither reader ran any test.
+Carbon read a checkout of `origin/main` at 5f55ab8ceb484a82204379ee3d871a6da008f1af with `trust/audit/external_fairness.md` deleted. Neither reader ran any test.
