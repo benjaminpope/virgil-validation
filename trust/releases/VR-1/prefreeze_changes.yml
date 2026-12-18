@@ -704,3 +704,35 @@
   reason: 'Registers the new V22 worker external_bridge/ehtim_models_worker.py under the ehtim root (WORKER_ROOTS, one dict entry); test_every_external_bridge_worker_has_a_root requires an entry for every *_worker.py. Review fix of PR #369 (validate job); no behaviour change to existing entries.'
   second_reader: Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-09
   ledger: null
+- commit: 0e98440b4c4d33e878448a674f245cd63483178d
+  file: src/evidence/fields.py
+  hunk_header: '@@ -111,0 +112,81 @@ def lock_hash():'
+  class: code_changed
+  hunk_sha256: 498673026ed040c7086d1bb757645c1c94e7b4de4e06233c07b1b53f2d768d5f
+  reason: 'New record-only functions ext_lock_hashes(root) ({env: sha256} of each requirements-ext-<env>.txt), compare_env_to_lock, _worker_python and ext_envs(root): what is installed for each locked external environment (read with the interpreter its worker runs: <NAME>_PYTHON and a worktree parent honoured) against its lock, cpu/cu126 aware; pip/setuptools/wheel ignored only when the lock does not pin them (debt 1 of trust/audit/external_fairness.md; reviews of PR #382). No existing function changes.'
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18'
+  ledger: null
+- commit: 0fe780d211d14c0b7b98d4605af3b2107f7e3949
+  file: src/evidence/fields.py
+  hunk_header: '@@ -139,0 +206,2 @@ def header_fields(deselected):'
+  class: code_changed
+  hunk_sha256: d3e8128d35ded4c622cd17dbdd837a69368aa210fec9c0a9041c0caec0763788
+  reason: 'header_fields gains the keys ext_lock_hashes and ext_envs (two added dict entries). No existing key changes; the readout compares ext_lock_hashes with freeze.yml lock.ext and refuses an ext_envs entry that is not its lock.'
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18'
+  ledger: null
+- commit: 82f7cea0164c08bcc88b9f5bb32354c762d46eab
+  file: tests/test_trust_rules.py
+  hunk_header: '@@ -238,2 +238,2 @@ def test_provenance_is_taken_before_the_evidence_file_exists(tmp_path, monkeypat'
+  class: code_changed
+  hunk_sha256: 76e81edc867e76e76f2cba580da06eec5190808680cd18b668bdfe52e463950b
+  reason: 'The header-key assertion in test_provenance_is_taken_before_the_evidence_file_exists is exact set equality; header_fields() now also carries ext_lock_hashes and ext_envs (the external-environment locks, PR #382), so the two keys are added to the expected set (v04 and the comment). Nothing is weakened: the record and invocation keys are still compared exactly, and any other new key still fails the equality. Found by the Carbon review of #382.'
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18'
+  ledger: null
+- commit: 82f7cea0164c08bcc88b9f5bb32354c762d46eab
+  file: tests/test_trust_rules.py
+  hunk_header: '@@ -236 +236,6 @@ def test_provenance_is_taken_before_the_evidence_file_exists(tmp_path, monkeypat'
+  class: code_changed
+  hunk_sha256: 40fe53d5f2603e5ec035ba0d22c689219e1366488c808ea794f9436df6a9186f
+  reason: 'The same change as the row for the hunk against origin/main, as the CI freeze check sees it against the plan base 35179e7f (where the V04 split of this assertion is part of the hunk): the exact-equality header-key set gains ext_lock_hashes and ext_envs (PR #382). Nothing is weakened; any other new key still fails the equality.'
+  second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18'
+  ledger: null

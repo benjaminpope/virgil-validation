@@ -1,0 +1,8 @@
+# torch 2.16.0 removed torch.jit.script, which torchkbnufft 1.5.2 uses (every mpol test failed); 2.15.0 is the last
+# release that worked but has no cu126 wheel, so 2.14.1 (on both the cpu and cu126 indexes) is pinned.
+torch==2.14.1
+torchkbnufft==1.5.2
+mpol==0.3.1
+asdf
+tensorboard
+matplotlib

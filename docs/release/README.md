@@ -41,7 +41,7 @@ Artefact directories (any depth; names as the workflow and its artifacts produce
 
 ## `freeze.yml` (written by `manifest`)
 
-`record`, `tag`, `pin`, `base`, `vlti`; `lock: {file, file_sha256, env: {suite-tag, suite-pin, tierc}}` (the expected
+`record`, `tag`, `pin`, `base`, `vlti`; `lock: {file, file_sha256, env: {suite-tag, suite-pin, tierc}, ext: {<env>: sha256 of requirements-ext-<env>.txt}}` (the expected
 installed-environment hash per stage, from the rehearsal); `tests: {tag, pin}: {count, sha256}` (the collected-id sets,
 sha256 over the sorted ids joined by newlines); `argv: {suite, tierc}` (the release pytest arguments without `--shard`,
 `--evidence`, `--junitxml`, `--shard-manifest`); `campaigns: [{name, summary, criteria, criteria_blob, design,
