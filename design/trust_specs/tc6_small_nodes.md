@@ -90,3 +90,19 @@ So TC6 verifies two nodes (`crosscheck.identities` and `virgil.imaging.unscalabl
 choice virgil makes about its own memory use, so no publication, standard or other code says what it should be.
 
 The same change adds one wrong version of `crosscheck.identities`: a zero spacing with unit modulus and the wrong phase.
+
+## Change after review: checks that could not see some faults
+
+Added before they first ran. Expected values come from the same mathematics; no tolerance changes.
+
+- `crosscheck.identities`. One offset and circular sources cannot tell a rotation from the reflection that sends that offset to
+  the same place, so the rotation identity is also held at a second offset, (2.0, 5.5) mas, and that reflection is a wrong
+  version. `rotate_offsets` is checked on the East and North unit vectors, and the four-point Gauss-Legendre rule on every power
+  from 0 to 7.
+- `virgil.epochs.default_memory_budget`. 2^30 // 50 did not split the coarse pass of 243 points into batches. The small budget
+  is now 10^6 bytes, every batch must be below 243, the default must take the same batches as 2^30 given explicitly, and a
+  coarse pass that depends on its batch size is a wrong version.
+- `virgil.imaging.unscalable_nuisances`. One dataset has gains, closure offsets, normalized flux and a differential-phase
+  prior together: four distinct entries. A list cut to its first entry is a wrong version. The sentence above, "the list is
+  empty exactly when that holds", said more than is tested: the checks are that an empty list means the errors rescale, and that
+  each listed nuisance, with data, gives a non-empty list and no rescaling.
