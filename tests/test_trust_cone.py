@@ -177,7 +177,7 @@ def test_the_most_serious_unverified_parts_are_named_first():
 
 def test_a_golden_root_has_words_even_when_the_caller_gives_none():
     m = {"nodes": {"g": node("g", "verified", strong=["golden", "golden:pmoired.foo"])}, "pipelines": []}
-    assert tc.sentence(m, "g").startswith("g is verified. Its own checks agree with golden values and reference code: pmoired.foo.")
+    assert tc.sentence(m, "g").startswith("g is verified. Its own checks agree with recorded reference values and reference code: pmoired.foo.")
 
 
 def test_a_pipeline_shadowed_by_a_part_is_not_embedded():
