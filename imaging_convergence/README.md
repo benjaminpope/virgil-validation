@@ -39,15 +39,18 @@ Where the file leaves a choice, the check does this.
   TSV and TV ends on an exact active-set solve, so no faint false positive pixel widens the face.
   TV's steps use the primal-dual Hessian of Chan, Golub and Mulet (1999), as plain Newton overshoots it;
   widths and bounds use the exact Hessian.
-- **Failed solves.** w_D is solved from every fixed start; a failed solve is restarted, and if the lowest
-  objective stays a failed one the weight is an error. b\* raises unless the dual bound leaves at most
+- **Failed solves.** w_D is solved from every fixed start. A solve has converged only if SciPy reports success
+  and its largest gradient in `x` (`p = x^2 / n`) is below 1; otherwise it is restarted, and if the lowest
+  objective stays a failed one the weight is an error. A failed solve above the best one is only counted.
+  b\* raises unless the dual bound leaves at most
   1e-6 nats. A decrement bracket too wide to say which side of a threshold it is on is an error too.
 - **A report** must carry every key; the checker decides from the coordinate and row counts whether path 3
   was allowed.
 - **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
   Ben's decision.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
-  found the mode and its eligibility the same with and without the floor in 12 radio MEM cells.
+  found the mode and its eligibility the same with and without the floor in 12 radio MEM cells. It decides only
+  which H2 trials are eligible, never a verdict on a fit: the decrement along the mode is floored.
 - **`cal.flux`** is scored in `ln F`, where its LogUniform prior is flat.
 - **chi^2** includes the closure-phase wrap-penalty rows; N counts V^2 and independent closure phases.
 - **w_D** is found with a unit-flux image (and a free total flux in radio data) for every dataset,

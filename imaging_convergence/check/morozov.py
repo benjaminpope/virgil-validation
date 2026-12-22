@@ -3,8 +3,8 @@
 The image is a unit-flux image (with a free total flux in radio data), solved here with
 SciPy's L-BFGS-B in ``sqrt(p)`` from the fixed ``moments`` starts of the case table. The root of ``ln(chi^2 / N)`` in ``log10 w`` is bracketed by steps of one decade and
 closed with Brent's method; without a root in the bracket the end nearest 1 is returned, flagged, as is
-any weight whose chi^2 / N misses the tolerance. A solve that fails is restarted, and one that stays
-failed is never read as a chi^2.
+any weight whose chi^2 / N misses the tolerance. A solve has converged only if SciPy says so and its
+gradient is small; otherwise it is restarted, and one that stays failed is never read as a chi^2.
 """
 
 from typing import NamedTuple
@@ -17,6 +17,7 @@ from .penalties import Penalty
 
 MIN_START_VISIBILITY = 1e-10  # below this a closure phase is round-off
 RESTARTS = 5  # a fresh L-BFGS memory often gets a failed line search going again
+MAX_GRADIENT = 1.0  # in x, p = x^2 / n: minima are reached to ~1e-3, stalled solves stop above ~1e2
 FAILED_SLACK = 0.01  # nats by which a failed solve may undercut the best converged one
 ANCHOR_WIDTH = 0.1  # holds the total of an image that V^2 and closure phases cannot see
 
@@ -83,9 +84,13 @@ def solve(response, penalty, start, max_iter=20000):
             options={"maxiter": max_iter, "maxfun": 2 * max_iter, "maxcor": 50, "ftol": 1e-13, "gtol": 1e-7},
         )  # fmt: skip
         x = out.x
-        if out.success:
+        # a restart after a failed line search can take one tiny step and report success far from a minimum
+        value, gradient = objective(x)
+        largest = float(np.abs(gradient).max())
+        converged = bool(out.success) and largest < MAX_GRADIENT
+        if converged:
             break
-    return Solve(x * x / n, float(out.fun), bool(out.success), str(out.message))
+    return Solve(x * x / n, float(value), converged, f"{out.message}, maximum gradient {largest:.1e}")
 
 
 def morozov_weight(
