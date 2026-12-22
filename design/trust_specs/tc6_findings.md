@@ -14,3 +14,9 @@ s^2 at s = 0.5 and 3 equals chi-squared at s = 1 to 1e-9 (roundoff). Only the la
 
 **Check** beside it: with channels in the window (2.10 to 2.30 um) the same block holds data, is listed, and the scaling fails
 by more than 1 %.
+
+## Change after the first run: the data of the check with data
+
+The finding xfailed as expected. The check with data failed for the modes: the data carried only a slope in the differential
+phases, and the modes are a curvature, so there was little for them to absorb. The data now carry both residuals, each several
+times the errors, as in TC6. Expected values and thresholds are unchanged.
