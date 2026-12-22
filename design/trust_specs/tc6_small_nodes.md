@@ -106,3 +106,10 @@ Added before they first ran. Expected values come from the same mathematics; no 
   prior together: four distinct entries. A list cut to its first entry is a wrong version. The sentence above, "the list is
   empty exactly when that holds", said more than is tested: the checks are that an empty list means the errors rescale, and that
   each listed nuisance, with data, gives a non-empty list and no rescaling.
+
+## Change after the next run: the coarse pass needs a narrow cut to show
+
+The coarse-pass wrong version was not rejected. `broad_loglike` returns a log-mean over the grid, and the points that keep
+their coarse score lie about 30 nats (the default `coarse_nats`) below the best, so their values cannot reach the output. A
+fifth path, `coarse_nats=2` with `coarse_margin=0`, keeps coarse scores that do count; it is checked at the same tolerance,
+and the coarse-pass wrong version runs on it.
