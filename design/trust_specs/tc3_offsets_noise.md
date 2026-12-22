@@ -62,3 +62,10 @@ same likelihood for every three-telescope file, and no data can reject it. What 
 that the later selection reads: wavelength labels scrambled within each frame (the selection then keeps other phases), and station
 labels that differ between channels (the triangle offset then stops being common to a frame's channels). These two are the
 controls for the fourth version.
+
+## Changes after review of the pull request
+
+- The four-telescope identity compares virgil with itself, so its root is `self-consistency`, not `mathematics`.
+- The reference's own checks and its imports are now a `reference` test, so that they run on every pull request.
+- The two controls for the fourth wrong version are unchanged; their docstrings now say that they change the data, not
+  `offsets_noise`.

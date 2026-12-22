@@ -15,12 +15,17 @@ The checks, on a simulated three-station file (four frames on two nights, five c
 virgil's documented likelihood for these data is a small-offset form (sines of the residuals in the Gaussian, plus a periodic
 penalty), so it differs from the Gaussian reference at fourth order in the residuals: see ``small_residual_bound``.
 
-The controls replace ``offsets_noise`` with each wrong version the spec lists, and require the checks to fail. One thing they
-cannot do: an ``offsets_noise`` that only forgets to pass stations and wavelengths on gives the same likelihood on every
-three-telescope file (there is no second phase to alias into a group), so the control for that version is the loss of those
-labels in the data a later selection reads.
+The reference's own checks run here too, so that it is checked on every pull request.
+
+The controls require the checks to fail for each wrong version the spec lists. For the first three, ``offsets_noise`` itself is
+replaced (and, for merged frames, the frame labels as well). The fourth cannot be done that way: an ``offsets_noise`` that only
+forgets to pass stations and wavelengths on gives the same likelihood on every three-telescope file (there is no second phase to
+alias into a group). Its two controls therefore leave ``offsets_noise`` alone and lose the labels in the data that a later
+selection and the offsets read.
 """
 
+import ast
+import pathlib
 import warnings
 
 import equinox as eqx
@@ -275,10 +280,30 @@ def test_likelihood_differences_match_the_dense_gaussian(obs, selection, kind, o
     check_loglike(used, truth, truth.subset(**kept), width)
 
 
-@pytest.mark.validates(NODE, roots=["mathematics"])
+@pytest.mark.validates(NODE, roots=["self-consistency"])
 def test_four_telescopes_hand_back_the_data_s_own_structure(tmp_path):
     _, data = make_file(tmp_path / "four.fits", 4)
     assert data.cp_noise is not None and gains.offsets_noise(data) is data.cp_noise
+
+
+# ---------------------------------------------------------------- reference
+
+
+@pytest.mark.validates(NODE, roots=["mathematics"], kind="reference")
+def test_the_reference_passes_its_own_checks_and_does_not_import_virgil():
+    """The reference's self-checks (Monte Carlo of the offsets as drawn on the baselines, limits, closed form), and its imports:
+    it stands outside ``src/crosscheck``, which is all that ``test_independence.py`` looks at."""
+    imported = set()
+    for x in ast.walk(ast.parse(pathlib.Path(reference.__file__).read_text())):
+        if isinstance(x, ast.Import):
+            imported |= {alias.name.split(".")[0] for alias in x.names}
+        elif isinstance(x, ast.ImportFrom):
+            imported.add((x.module or ".").split(".")[0])
+    assert imported == {"numpy", "scipy"}
+    rng = np.random.default_rng(20261222)  # the reference's own seed
+    reference._check_limits(rng)
+    reference._check_covariance_mc(rng)
+    reference._check_density_mc(rng)
 
 
 # ----------------------------------------------------------------- controls
@@ -363,6 +388,7 @@ def test_control_two_merged_frames_are_rejected(obs, monkeypatch):
 
 @pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
 def test_control_lost_wavelength_labels_make_a_later_selection_pick_the_wrong_phases(obs):
+    """The loss is in the data a later selection reads; ``offsets_noise`` is virgil's own (see the module docstring)."""
     d, data = obs
     truth = Truth(d)
     wavel = np.asarray(data.wavel)
@@ -379,6 +405,7 @@ def test_control_lost_wavelength_labels_make_a_later_selection_pick_the_wrong_ph
 
 @pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
 def test_control_stations_lost_between_channels_are_rejected(obs):
+    """The loss is in the data the offsets are built from; ``offsets_noise`` is virgil's own (see the module docstring)."""
     d, data = obs
     truth = Truth(d)
     stations = np.asarray(data.stations)
