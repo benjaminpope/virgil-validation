@@ -856,3 +856,11 @@
   reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. test_radio_trust_casa.py imported the bridge only to set CASASITECONFIG; it now imports tests/_casa_site.py. No assertion, tolerance, marker or parametrization changes."
   second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted all five hunks"
   ledger: null
+- commit: fab00b6dc73338b698f7feec37ccb0a3064ad3cc
+  file: tests/test_oifits_two_tables.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "8f3c2fe29fa65246dcf42018523561f907161c2922f4bca778330a926620dec7"
+  reason: "Ledger F37 (approved by Ben 2026-12-22): a new module on virgil.oifits.read_oifits with a passing all-forward control and two strict expected failures of kind finding (raises=AssertionError), which the freeze rule counts as skip_added. Found after VR-1's first look."
+  second_reader: "Gemini 4 Carbon (High), headless agy run in plan mode, 2026-12-22; did not write the change; accepted it. Its one suggestion, a finite-value premise (one require line), was added after the read"
+  ledger: F37
