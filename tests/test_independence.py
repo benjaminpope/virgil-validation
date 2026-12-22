@@ -1,7 +1,7 @@
 """Our reference code must not lean on virgil (or its Bessel functions).
 
-Every Python file under src/crosscheck, src/external_bridge and src/evidence,
-at any depth, is parsed and searched for imports of virgil, drpangloss or
+Every Python file under src/crosscheck, src/external_bridge, src/evidence and
+imaging_convergence, at any depth, is parsed and searched for imports of virgil, drpangloss or
 jaxbessel: plain and nested imports, ``importlib.import_module("virgil...")``,
 ``__import__("virgil")`` and ``sys.modules["virgil..."]``. src/virgil_bridge
 is the only code allowed to import virgil.
@@ -13,7 +13,7 @@ import pathlib
 import pytest
 
 ROOT = pathlib.Path(__file__).parents[1] / "src"
-INDEPENDENT = [ROOT / "crosscheck", ROOT / "external_bridge", ROOT / "evidence"]
+INDEPENDENT = [ROOT / "crosscheck", ROOT / "external_bridge", ROOT / "evidence", ROOT.parent / "imaging_convergence"]
 FORBIDDEN = ("virgil", "drpangloss", "jaxbessel")
 
 
@@ -43,7 +43,7 @@ def offences(source):
 
 @pytest.mark.validates("evidence", roots=["standards"], kind="guard")
 def test_reference_code_does_not_import_virgil():
-    bad = {str(p.relative_to(ROOT)): lines for src in INDEPENDENT for p in sorted(src.rglob("*.py"))
+    bad = {str(p.relative_to(ROOT.parent)): lines for src in INDEPENDENT for p in sorted(src.rglob("*.py"))
            if (lines := offences(p.read_text()))}
     assert not bad, bad
 

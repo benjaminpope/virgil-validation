@@ -1,0 +1,516 @@
+"""The independent check of ``imaging_convergence`` against closed forms, finite differences and brute force.
+
+Nothing here runs virgil. The last group shows that the checker can fail: a displaced pixel,
+zeroed pixels, a displacement along the softest mode, a wrong reported verdict and a NaN are
+each caught.
+"""
+
+import pathlib
+import sys
+from itertools import combinations
+
+import numpy as np
+import pytest
+from scipy.optimize import minimize
+
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
+
+from crosscheck import sky  # noqa: E402
+from imaging_convergence.check import certificate as cert  # noqa: E402
+from imaging_convergence.check import data as D  # noqa: E402
+from imaging_convergence.check import morozov, reference, report, simulate, trials  # noqa: E402
+from imaging_convergence.check.decrement import decrement  # noqa: E402
+from imaging_convergence.check.penalties import Penalty  # noqa: E402
+
+
+def checks(*roots):
+    return pytest.mark.validates("imaging_convergence.check", roots=list(roots), kind="reference")
+
+
+NPIX = 8
+STATIONS = np.array([[0.0, 0.0], [35.0, 4.0], [-11.0, 62.0], [58.0, -47.0], [-72.0, -23.0]])
+HOLES = np.array([[0.0, -2.6], [-2.3, 0.0], [2.3, -1.3], [-2.3, 1.3], [-1.1, 2.0]])
+
+
+def pixel_for(data, per_beam=4):
+    return D.lambda_over_bmax_mas(data) / per_beam
+
+
+def radio_data(seed=0, sigma=0.02, hours=(-2.0, 0.0, 2.0)):
+    layout = simulate.radio_layout(STATIONS * 100.0, hours, -30.0, 34.0, 22e9)
+    unit = D.lambda_over_bmax_mas(D.RadioData(layout[0], layout[1], None, None, None))
+    sky_model = simulate.scene(
+        [{"type": "point", "flux": 0.4}, {"type": "disc", "flux": 0.6, "diam": 0.8, "east": 0.2, "north": 0.1}], unit
+    )
+    return simulate.simulate_radio(layout, sky_model, 1.0, sigma, simulate.rng(101, 2, 0, 4, seed, NPIX))
+
+
+def oi_data(seed=0):
+    layout = simulate.mask_layout(HOLES, [0.0, 25.0], 4.8e-6)
+    unit = D.lambda_over_bmax_mas(D.OIData(*layout[:4], None, None, None, None, *layout[4:]))
+    sky_model = simulate.scene(
+        [{"type": "point", "flux": 0.4}, {"type": "gaussian", "flux": 0.6, "fwhm": 0.6, "east": 0.5, "north": 0.2}],
+        unit,
+    )
+    return simulate.simulate_oi(layout, sky_model, 5e-3, np.deg2rad(1.0), simulate.rng(101, 0, 2, 4, seed, NPIX))
+
+
+def problem(data, kind="mem", weight=3.0, image="sqrt", npix=NPIX):
+    p = pixel_for(data)
+    beam = D.lambda_over_bmax_mas(data)
+    return cert.Problem(D.Response(data, npix, p), Penalty(kind, weight, npix, p, beam), image)
+
+
+def random_image(seed=1, n=NPIX * NPIX):
+    b = np.random.default_rng(seed).gamma(1.0, size=n)
+    return b / b.sum()
+
+
+def central(f, x, h):
+    return np.stack([(f(x + h * e) - f(x - h * e)) / (2 * h) for e in np.eye(len(x))], -1)
+
+
+# ---------------------------------------------------------------- forward models
+
+
+@checks("mathematics")
+def test_a_pixel_and_a_sampled_gaussian_give_the_closed_form_visibilities():
+    u, v = np.random.default_rng(0).normal(scale=4e7, size=(2, 30))
+    npix, p = 64, 0.25
+    east, north = D.pixel_offsets(npix, p)
+    image = np.zeros((npix, npix))
+    image[10, 17] = 1.0  # row 10 is North of centre, column 17 East of it
+    V = D.transform(u, v, npix, p) @ image.ravel()
+    assert east[17] > 0 and north[10] > 0
+    np.testing.assert_allclose(V, sky.vis_point(u, v, 1.0, east[17] / D.MAS, north[10] / D.MAS), atol=1e-12)
+
+    sigma = 0.9  # mas
+    g = morozov.moments_image(npix, p, sigma * 2 * np.sqrt(2 * np.log(2)))
+    np.testing.assert_allclose(D.transform(u, v, npix, p) @ g, sky.vis_gaussian(u, v, 1.0, sigma), atol=1e-9)
+
+
+@checks("mathematics")
+@pytest.mark.parametrize("kind, model, scale", [("radio", "flux", 1.0), ("radio", "unit", 1.3), ("oi", "unit", 1.0)])
+def test_jacobians_and_the_reverse_gradient_match_finite_differences(kind, model, scale):
+    data = radio_data() if kind == "radio" else oi_data()
+    response = D.Response(data, NPIX, pixel_for(data))
+    b = random_image()
+    r, J, ju = response.residuals(b, model, scale, jacobian=True)
+    np.testing.assert_allclose(J, central(lambda x: response.residuals(x, model, scale), b, 1e-7), rtol=1e-5, atol=1e-4)
+    step = 1e-6
+    du = (
+        response.residuals(b, model, scale * np.exp(step)) - response.residuals(b, model, scale * np.exp(-step))
+    ) / (2 * step)
+    np.testing.assert_allclose(ju, du, rtol=1e-5, atol=1e-5)
+    r2, gradient, gu = response.gradient(b, model, scale)
+    np.testing.assert_array_equal(r, r2)
+    np.testing.assert_allclose(gradient, J.T @ r, rtol=1e-10, atol=1e-8)
+    np.testing.assert_allclose(gu, ju @ r, rtol=1e-10, atol=1e-8)
+
+
+@checks("mathematics", "statistics")
+def test_closure_whitening_is_the_pseudo_inverse_of_the_shared_baseline_covariance():
+    data = oi_data()
+    n_tel, n_frame = len(HOLES), 2
+    per_frame = len(list(combinations(range(n_tel), 3)))
+    assert len(data.cp) == n_frame * per_frame
+    assert data.n_independent == len(data.vis2) + n_frame * (n_tel - 1) * (n_tel - 2) // 2
+    assert data.n_rows == data.n_independent + len(data.cp)
+    T = np.zeros((len(data.cp), len(data.u)))
+    for k, legs in enumerate(zip(data.i1, data.i2, data.i3)):
+        T[k, list(legs)] = [1, 1, -1]
+    R = (T @ T.T / 3.0) * np.outer(data.d_cp, data.d_cp)
+    s = np.random.default_rng(3).normal(size=len(data.cp))
+    got = sum(np.sum((W @ s[rows]) ** 2) for rows, W in data.groups())
+    np.testing.assert_allclose(got, s @ np.linalg.pinv(R, rcond=1e-10) @ s, rtol=1e-9)
+
+
+@checks("statistics")
+def test_simulation_follows_the_seed_rule_and_its_noise_model():
+    a, b, c = (radio_data(seed=s).vis for s in (0, 0, 1))
+    np.testing.assert_array_equal(a, b)
+    assert not np.allclose(a, c)
+    key = np.random.default_rng(np.random.SeedSequence(102, spawn_key=(3, 4, 6, 2, 64)))
+    np.testing.assert_array_equal(simulate.rng(102, 3, 4, 6, 2, 64).normal(size=4), key.normal(size=4))
+
+    layout = simulate.mask_layout(HOLES[:4], [0.0], 4.8e-6)
+    truth = simulate.scene([{"type": "point", "flux": 1.0, "east": 0.3}], 100.0)
+    sigma = 0.02
+    g = np.random.default_rng(7)
+    draws = np.array([simulate.simulate_oi(layout, truth, 0.01, sigma, g).cp for _ in range(20000)])
+    T = np.zeros((4, 6))
+    for k, legs in enumerate(zip(*layout[4:])):
+        T[k, list(legs)] = [1, 1, -1]
+    np.testing.assert_allclose(np.cov(draws.T), sigma**2 * T @ T.T / 3.0, atol=0.03 * sigma**2)
+
+
+# ---------------------------------------------------------------- penalties
+
+
+@checks("mathematics")
+def test_penalty_values_on_images_done_by_hand():
+    npix, p, beam = 5, 0.5, 2.0
+    n = npix * npix
+    delta, flat = np.zeros(n), np.full(n, 1.0 / n)
+    delta[12] = 1.0
+    assert Penalty("mem", 2.0, npix).value(flat) == pytest.approx(0.0, abs=1e-12)
+    assert Penalty("mem", 2.0, npix).value(delta) == pytest.approx(2.0 * np.log(n))
+    # one bright pixel: two steps of one in x, two in y
+    assert Penalty("tsv", 3.0, npix, p, beam).value(delta) == pytest.approx(3.0 * 4.0 / (p / beam) ** 4)
+    # forward differences: one corner with both (sqrt 2), two steps with one
+    tv = Penalty("tv", 3.0, npix, p, beam, epsilon=1e-9).value(delta)
+    assert tv == pytest.approx(3.0 * (2.0 + np.sqrt(2.0)) / (p / beam), rel=1e-6)
+    # an edge pixel's steps out of the image count as well
+    corner = np.zeros(n)
+    corner[0] = 1.0
+    assert Penalty("tsv", 3.0, npix, p, beam).value(corner) == pytest.approx(3.0 * 4.0 / (p / beam) ** 4)
+
+
+@checks("mathematics")
+@pytest.mark.parametrize("kind", ["mem", "tsv", "tv"])
+def test_penalty_derivatives_match_finite_differences(kind):
+    npix = 4
+    pen = Penalty(kind, 1.7, npix, 0.5, 2.0)
+    beta = random_image(2, npix * npix)
+    np.testing.assert_allclose(pen.gradient(beta), central(pen.value, beta, 1e-7), rtol=1e-5, atol=1e-4)
+    np.testing.assert_allclose(pen.hessian(beta), central(pen.gradient, beta, 1e-7), rtol=1e-5, atol=1e-3)
+
+
+# ---------------------------------------------------------------- certificate and decrement
+
+
+def complete_coverage(npix=6, sigma=0.5):
+    """Radio data on the full Fourier grid: the transform is unitary, so everything is in closed form."""
+    p = 1.0  # mas
+    k = np.arange(npix) - npix // 2
+    u, v = (x.ravel() / (npix * p * D.MAS) for x in np.meshgrid(k, k))
+    b0 = np.random.default_rng(5).normal(0.02, 0.05, npix * npix)
+    vis = D.transform(u, v, npix, p) @ b0
+    data = D.RadioData(u, v, vis, np.full(len(u), sigma**-2), np.full(len(u), 1.0))
+    curvature = npix * npix / sigma**2
+    prob = cert.Problem(D.Response(data, npix, p), Penalty("tsv", 0.0, npix, p, 1.0), "linear")
+    return prob, b0, curvature
+
+
+@checks("mathematics")
+def test_certificate_and_decrement_in_closed_form():
+    prob, b0, h = complete_coverage()
+    b = np.abs(np.random.default_rng(6).normal(0.02, 0.05, len(b0)))
+    b[:5] = 0.0
+    best = np.maximum(b0, 0.0)
+    out = cert.certificate(prob, b)
+    np.testing.assert_allclose(out["H_data"], h, rtol=1e-10)
+    np.testing.assert_allclose(out["d"], h * (b - b0), rtol=1e-9, atol=1e-9 * h)
+    np.testing.assert_allclose(out["z"], np.sqrt(h) * (b - best), atol=1e-8)
+    assert out["z_max"] == pytest.approx(np.sqrt(h) * np.max(np.abs(b - best)))
+    H, g = prob.model_system(b)
+    d = decrement(H, g, b, False)
+    exact = 0.5 * h * (np.sum((b - b0) ** 2) - np.sum((best - b0) ** 2))
+    assert d.lower == pytest.approx(exact, rel=1e-9) and d.upper == pytest.approx(exact, rel=1e-7)
+    np.testing.assert_allclose(b + d.y, best, atol=1e-9)
+
+
+def by_enumeration(H, g, b, fixed_flux):
+    """The box QP by trying every face."""
+    n, best = len(b), 0.0
+    for size in range(n + 1):
+        for pinned in combinations(range(n), size):
+            free = np.setdiff1d(np.arange(n), pinned)
+            y = -b.copy()
+            if len(free):
+                A = H[np.ix_(free, free)]
+                rhs = -(g[free] - H[np.ix_(free, list(pinned))] @ b[list(pinned)])
+                if fixed_flux:
+                    A = np.block([[A, np.ones((len(free), 1))], [np.ones((1, len(free))), np.zeros((1, 1))]])
+                    rhs = np.append(rhs, b[list(pinned)].sum())
+                y[free] = np.linalg.solve(A, rhs)[: len(free)]
+            elif fixed_flux:
+                continue
+            if np.all(b + y >= -1e-12):
+                best = max(best, -(g @ y + 0.5 * y @ H @ y))
+    return best
+
+
+@checks("mathematics")
+@pytest.mark.parametrize("fixed_flux", [False, True])
+def test_the_decrement_is_the_best_face(fixed_flux):
+    rng = np.random.default_rng(8)
+    bound = 0
+    for trial in range(40):
+        n = 6
+        A = rng.normal(size=(n, n)) * 10.0 ** rng.uniform(-1, 1, n)
+        H = A.T @ A + 0.05 * np.eye(n)
+        b = rng.gamma(1.0, size=n) * 0.3
+        b[rng.random(n) < 0.3] = 0.0
+        g = rng.normal(size=n) * 10.0 ** rng.uniform(-2, 1)
+        d = decrement(H, g, b, fixed_flux)
+        exact = by_enumeration(H, g, b, fixed_flux)
+        scale = max(exact, 1e-9)
+        assert d.lower == pytest.approx(exact, abs=1e-7 * scale), trial
+        assert d.upper >= exact - 1e-9 * scale and d.upper == pytest.approx(exact, abs=1e-6 * scale), trial
+        assert np.all(b + d.y >= -1e-15)
+        if fixed_flux:
+            assert abs(d.y.sum()) <= 1e-12 * b.sum()
+        bound += np.any(b + d.y < 1e-12)
+    assert bound > 10  # the box mattered
+
+
+@checks("mathematics")
+def test_softmax_scaled_step_uses_the_direction_that_keeps_the_flux():
+    data = oi_data()
+    prob = problem(data, "tsv", 1e-6, "softmax")
+    b = random_image()
+    out = cert.certificate(prob, b)
+
+    def along(j, t):
+        e = -b / b.sum()
+        e = e.copy()
+        e[j] += 1.0
+        return prob.value(prob.floored(b) + t * e)
+
+    for j in (0, 27, 63):
+        assert out["d"][j] == pytest.approx((along(j, 1e-7) - along(j, -1e-7)) / 2e-7, rel=1e-4, abs=1e-3)
+
+
+@checks("mathematics")
+def test_the_flux_nuisance_of_a_softmax_radio_image_is_scored_in_its_logarithm():
+    data = radio_data()
+    prob = problem(data, "mem", 3.0, "softmax")
+    b, s = random_image(), 1.2
+    out = cert.certificate(prob, b, s)
+    u, h = np.log(s), 1e-6
+    slope = (prob.value(b, np.exp(u + h)) - prob.value(b, np.exp(u - h))) / (2 * h)
+    model = prob.response.visibility(b, "unit", s)
+    curvature = np.sum(data.weight * np.abs(model) ** 2)
+    assert out["z_scale"] == pytest.approx(slope / np.sqrt(curvature), rel=1e-5)
+    assert out["z_max"] >= abs(out["z_scale"])
+
+
+# ---------------------------------------------------------------- b*, Morozov
+
+
+@checks("mathematics")
+@pytest.mark.parametrize("kind, weight", [("mem", 2.0), ("mem", 0.02), ("tsv", 1e-4), ("tv", 1.0)])
+def test_the_reference_optimum_is_stationary_and_beats_another_optimizer(kind, weight):
+    prob = problem(radio_data(), kind, weight, "sqrt" if kind == "mem" else "linear")
+    ref = reference.reference_optimum(prob)
+    assert np.all(ref.b >= 0) and ref.residual < 1e-9
+    assert cert.certificate(prob, ref.b)["z_max"] < 1e-4
+
+    def objective(x):
+        r, g, _ = prob.response.gradient(x, "flux")
+        return 0.5 * r @ r + prob.penalty.value(x), g + prob.penalty.gradient(np.maximum(x, 1e-12))
+
+    other = minimize(
+        objective, np.full(prob.n, 1.0 / prob.n), jac=True, method="L-BFGS-B", bounds=[(0, None)] * prob.n,
+        options={"maxiter": 20000, "ftol": 1e-15, "gtol": 1e-10},
+    )  # fmt: skip
+    assert prob.value(ref.b) <= other.fun + 1e-7
+    face = ref.b > 0 if kind != "mem" else np.ones(prob.n, bool)
+    H = prob.model_system(ref.b)[0][np.ix_(face, face)]
+    np.testing.assert_allclose(ref.sigma[face], np.sqrt(np.diag(np.linalg.inv(H))), rtol=1e-6)
+
+
+@checks("mathematics", "statistics")
+@pytest.mark.parametrize("make, kind", [(radio_data, "mem"), (radio_data, "tsv"), (oi_data, "tv")])
+def test_morozov_weight_gives_unit_reduced_chi2(make, kind):
+    data = radio_data(sigma=0.05) if make is radio_data else make()
+    p = pixel_for(data)
+    response = D.Response(data, NPIX, p)
+    start = morozov.moments_image(NPIX, p, 3 * p)
+    out = morozov.morozov_weight(response, kind, start, beam_mas=D.lambda_over_bmax_mas(data))
+    assert not out.flagged and abs(np.log(out.chi2_red)) <= 0.01
+    flux = out.image.sum() if data.kind == "radio" else 1.0
+    b = out.image / out.image.sum() * flux
+    model = "flux" if data.kind == "radio" else "unit"
+    assert response.chi2(b, model) / data.n_independent == pytest.approx(out.chi2_red, rel=1e-3)
+
+
+@checks("statistics")
+def test_morozov_without_a_root_returns_the_nearer_end_flagged():
+    data = radio_data(sigma=0.05)
+    p = pixel_for(data)
+    response = D.Response(data, NPIX, p)
+    start = morozov.moments_image(NPIX, p, 3 * p)
+    out = morozov.morozov_weight(response, "mem", start, bracket=(1e4, 1e6))
+    assert out.flagged and out.weight == pytest.approx(1e4) and out.chi2_red > 2.0
+
+
+# ---------------------------------------------------------------- verdicts and H2 perturbations
+
+
+@checks("mathematics")
+def test_verdict_rules():
+    assert cert.verdict(0.1, 0.5)
+    assert not cert.verdict(0.1000001, 0.0)
+    assert not cert.verdict(0.05, 0.5000001)
+    assert not cert.verdict(np.nan, 0.0) and not cert.verdict(0.0, np.inf) and not cert.verdict(0.0, np.nan)
+    assert not cert.verdict(0.0, 0.0, non_finite=True)
+    assert not cert.verdict(0.0, None) and cert.verdict(0.0, None, no_free_pixel=True)
+    assert cert.verdict(0.0, 0.0, decrement_upper=0.005, level=2)
+    assert not cert.verdict(0.0, 0.0, decrement_upper=0.0051, level=2)
+    assert not cert.verdict(0.0, 0.0, level=2)
+    assert cert.agrees(1e4, 1e4 + 9e-3) and not cert.agrees(1e4, 1e4 + 1.1e-2)
+    assert cert.agrees(1e-3, 1e-3 + 9e-7) and not cert.agrees(1e-3, 1e-3 + 1.1e-6)
+    assert cert.agrees(np.nan, np.nan) and cert.agrees(np.inf, np.inf)
+    assert not cert.agrees(np.nan, 0.0) and not cert.agrees(0.0, np.inf) and not cert.agrees(np.inf, -np.inf)
+
+
+@pytest.fixture(scope="module", params=["mem", "tsv", "tv"])
+def optimum(request):
+    weight = {"mem": 2.0, "tsv": 1e-4, "tv": 1.0}[request.param]
+    prob = problem(radio_data(), request.param, weight, "sqrt" if request.param == "mem" else "linear")
+    return prob, reference.reference_optimum(prob)
+
+
+def honest(prob, b, **change):
+    """The report a correct certificate would give at ``b``."""
+    out = cert.certificate(prob, b)
+    H, g = prob.model_system(b)
+    low = decrement(H, g, b, False).lower
+    ok = cert.verdict(out["z_max"], low)
+    base = {"certified": ok, "converged": ok, "z_max": out["z_max"], "decrement_lower": low, "path": "linear"}
+    return base | change
+
+
+@checks("mathematics")
+def test_the_trials_do_what_the_criteria_say(optimum):
+    prob, ref = optimum
+    rng = trials.generator(101, "one_pixel")
+    moved = trials.one_pixel(prob, ref.b, rng)
+    j = np.flatnonzero(moved != ref.b)
+    assert len(j) == 1
+    assert cert.certificate(prob, moved)["z"][j[0]] == pytest.approx(0.5, rel=1e-6)
+
+    zeroed = trials.zeroed(prob, ref.b, trials.generator(101, "zeroed"))
+    lit = trials.lit_pixels(prob, ref.b)
+    gone = np.flatnonzero((zeroed == 0) & (ref.b > 0))
+    assert len(gone) == -(-len(lit) // 100) and set(gone) <= set(lit)
+
+    for v in (trials.softest_mode(prob, ref.b), trials.ln_b_mode(prob, ref.b)):
+        out = trials.along_mode(prob, ref.b, v)
+        if out is None:
+            continue
+        H, g = prob.model_system(out)
+        assert np.all(out >= 0) and decrement(H, g, out, False).lower == pytest.approx(2.0, rel=2e-3)
+
+
+@checks("mathematics")
+def test_the_softest_mode_is_an_eigenvector_of_the_smallest_eigenvalue(optimum):
+    prob, ref = optimum
+    on = ref.b > 0
+    _, J, _, _, _ = prob.linearize(ref.b)
+    H = J[:, on].T @ J[:, on]
+    if prob.penalty.kind == "mem":
+        H = H + np.diag(prob.penalty.weight / ref.b[on])
+    else:
+        H = H + prob.penalty_hessian(ref.b)[np.ix_(on, on)]
+    v = trials.softest_mode(prob, ref.b)[on]
+    mu = v @ H @ v
+    assert np.linalg.norm(v) == pytest.approx(1.0)
+    np.testing.assert_allclose(H @ v, mu * v, atol=1e-6 * mu)
+    # no eigenvalue lies below mu: H - 0.999 mu is positive definite (scaled, as the MEM diagonal spans
+    # a hundred decades, where an eigensolver on H itself fails)
+    d = 1.0 / np.sqrt(np.diag(H))
+    np.linalg.cholesky((H - 0.999 * mu * np.eye(len(v))) * np.outer(d, d))
+    with pytest.raises(np.linalg.LinAlgError):
+        np.linalg.cholesky((H - 1.001 * mu * np.eye(len(v))) * np.outer(d, d))
+    assert v[np.argmax(np.abs(v))] > 0
+
+
+@checks("mathematics")
+def test_the_draw_takes_eligible_optima_in_the_order_of_one_permutation():
+    order = np.random.default_rng(np.random.SeedSequence(103, spawn_key=(2,))).permutation(360)
+    got = trials.draw(trials.generator(103, "zeroed"), 360, lambda k: k % 3 == 0, trials=100)
+    assert got == [k for k in order if k % 3 == 0][:100]
+    assert len(trials.draw(trials.generator(103, "zeroed"), 360, lambda k: k < 7)) == 7
+
+
+# ---------------------------------------------------------------- the checker can fail
+
+
+@checks("mathematics")
+def test_a_correct_report_passes(optimum):
+    prob, ref = optimum
+    out = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b))
+    assert out["failures"] == [] and out["verdict_from_report"] and not out["above_half_nat"]
+    assert report.distance(ref.b, ref) == 0.0 and report.kappa_s(prob, ref.b) >= 1.0
+
+
+@checks("mathematics")
+@pytest.mark.parametrize("damage", ["displaced", "zeroed", "softest"])
+def test_a_perturbed_image_is_caught(optimum, damage):
+    prob, ref = optimum
+    rng = np.random.default_rng(11)
+    if damage == "displaced":
+        b = trials.one_pixel(prob, ref.b, rng)
+    elif damage == "zeroed":
+        b = trials.zeroed(prob, ref.b, rng)
+    else:
+        b = trials.along_mode(prob, ref.b, trials.softest_mode(prob, ref.b))
+        if b is None:
+            b = trials.along_mode(prob, ref.b, trials.ln_b_mode(prob, ref.b))
+    assert b is not None
+    # the optimum's report, claimed for the damaged image
+    stale = report.check_fit(prob, b, 1.0, honest(prob, ref.b))
+    assert any("z_max" in f for f in stale["failures"])
+    # the damaged image's own numbers, with a verdict that ignores them
+    lied = report.check_fit(prob, b, 1.0, honest(prob, b, certified=True, converged=True))
+    assert not lied["verdict_from_report"] and any("certified" in f for f in lied["failures"])
+    if damage == "softest":
+        assert stale["decrement_lower"] > cert.GUARD_NATS and stale["above_half_nat"]
+
+
+@checks("mathematics")
+def test_a_wrong_reported_verdict_or_guard_firing_is_caught(optimum):
+    prob, ref = optimum
+    refused = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, certified=False, converged=False))
+    assert len(refused["failures"]) == 2
+    unsplit = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, converged=False))
+    assert unsplit["failures"] and "converged" in unsplit["failures"][0]
+    false_firing = honest(prob, ref.b, decrement_lower=3.0, certified=False, converged=False)
+    out = report.check_fit(prob, ref.b, 1.0, false_firing)
+    assert any(f.startswith("guard") for f in out["failures"])
+    # a firing is judged against the feasible point: the exact value passes, a hair above it does not
+    b = trials.along_mode(prob, ref.b, trials.ln_b_mode(prob, ref.b))
+    exact = honest(prob, b)
+    assert report.check_fit(prob, b, 1.0, exact)["failures"] == []
+    above = exact | {"decrement_lower": exact["decrement_lower"] * (1.0 + 1e-5)}
+    assert any(f.startswith("guard") for f in report.check_fit(prob, b, 1.0, above)["failures"])
+    no_guard = honest(prob, ref.b, decrement_lower=None, guard_skipped=True)
+    assert report.check_fit(prob, ref.b, 1.0, no_guard)["failures"]
+
+
+@checks("mathematics")
+def test_a_nan_is_caught(optimum):
+    prob, ref = optimum
+    good = honest(prob, ref.b)
+    b = ref.b.copy()
+    b[3] = np.nan
+    out = report.check_fit(prob, b, 1.0, good)
+    assert np.isnan(out["z_max"]) and any("z_max" in f for f in out["failures"])
+    assert not report.check_fit(prob, ref.b, 1.0, good | {"z_max": np.nan})["verdict_from_report"]
+    nan_bound = report.check_fit(prob, ref.b, 1.0, good | {"decrement_lower": np.nan})
+    assert not nan_bound["verdict_from_report"] and nan_bound["failures"]
+
+
+@checks("mathematics")
+def test_no_free_pixel_is_confirmed_from_the_image():
+    prob, b0, _ = complete_coverage()
+    assert not cert.certificate(prob, np.zeros(len(b0)))["no_free_pixel"]
+    dark = D.RadioData(prob.response.data.u, prob.response.data.v,
+                       D.transform(prob.response.data.u, prob.response.data.v, 6, 1.0) @ -np.abs(b0),
+                       prob.response.data.weight, prob.response.data.freq)  # fmt: skip
+    empty = cert.Problem(D.Response(dark, 6, 1.0), prob.penalty, "linear")
+    assert cert.certificate(empty, np.zeros(len(b0)))["no_free_pixel"]
+
+
+@checks("standards")
+def test_datasets_survive_a_round_trip_to_disk(tmp_path):
+    for data in (radio_data(), oi_data()):
+        D.save(tmp_path / "d.npz", data)
+        back = D.load(tmp_path / "d.npz")
+        b = random_image()
+        p = pixel_for(data)
+        assert back.n_rows == data.n_rows
+        np.testing.assert_array_equal(D.Response(back, NPIX, p).residuals(b), D.Response(data, NPIX, p).residuals(b))
