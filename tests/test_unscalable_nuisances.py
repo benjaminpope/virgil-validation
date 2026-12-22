@@ -2,6 +2,9 @@
 
 An empty list must mean that multiplying every error by s divides chi-squared by s squared; with each documented nuisance the
 list is not empty and that scaling fails. Errors are multiplied in a second OIFITS file, not by virgil. No random inputs.
+
+Premise: chi-squared is the sum of squares of virgil's ``whitened_residuals``, because the function describes how virgil's own
+covariance behaves. ``whitened_residuals`` has its own checks against eht-imaging, fouriever and mathematics.
 """
 
 import equinox as eqx

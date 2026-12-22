@@ -84,3 +84,9 @@ The memory budget checks compare virgil with its own documentation and with itse
 root is `self-consistency`, not `mathematics`, and they cannot make the node verified on their own. The wrong model for the
 similarity check was the right model given a wrong `s`; it is now an image scaled by 1/S, held against the true S. Expected
 values and tolerances are unchanged.
+
+So TC6 verifies two nodes (`crosscheck.identities` and `virgil.imaging.unscalable_nuisances`). The third,
+`virgil.epochs.default_memory_budget`, is checked only against virgil itself: how many bytes a batch may take by default is a
+choice virgil makes about its own memory use, so no publication, standard or other code says what it should be.
+
+The same change adds one wrong version of `crosscheck.identities`: a zero spacing with unit modulus and the wrong phase.

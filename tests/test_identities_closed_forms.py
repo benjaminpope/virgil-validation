@@ -186,6 +186,7 @@ def test_a_wrong_model_fails_the_correct_harness(name):
     assert I.rotation(base, wrong_way, QU, QV, THETA) > WRONG
     assert I.hermitian(lambda u, v: 1j * base(u, v), QU, QV) > WRONG  # an imaginary brightness
     assert I.zero_spacing(lambda u, v: 2.0 * base(u, v)) > WRONG  # a flux that is not normalized
+    assert I.zero_spacing(lambda u, v: 1j * base(u, v)) > WRONG  # a zero spacing with the right modulus and the wrong phase
     err, _ = I.quadrature_agreement(lambda n: cells(name, n), base, QU, QV, 64, sign=+1)
     assert err > WRONG
 
