@@ -80,10 +80,11 @@ Each is put in place of the node's function, and the same check must fail.
 
 `reflection_coefficients` and `latents_from_reflection` have no named wrong version: none of the six can occur in a real map of
 one complex number onto another (there is no conjugate, order or coefficient pairing in k = w tanh\|w\|/\|w\| to get wrong).
+*[Wrong: conj(k) is a missing conjugate. See the last section.]*
 
 ## Changes after review of the pull request, and for the seed rule
 
-Added after the first run against virgil. Everything above is as committed before it. VR-1 reruns every test that builds a
+Added after the first run against virgil. Everything above is as committed before it, apart from one marked correction. VR-1 reruns every test that builds a
 random generator at 20 seed offsets nobody chooses, so the file has to pass at any seed; a study over many seeds and two
 reviews of the pull request led to these changes. No tolerance and no random input changed.
 
@@ -119,9 +120,42 @@ Premises that hold by construction:
 - `von_mises_image_harmonics`, `auto_von_mises_degree`, the reference test: no random input.
 
 Statistical margins: `step_up`, `step_down` and `spectral_factor`. Their tolerances are not proven bounds for every draw (with
-all phases aligned, Π(1 + |k|)/(1 − |k|) reaches 4^20 at degree 20). The test's own check functions were run with their seeds
-replaced as the sweep replaces them (seed XOR a hash, source `tc4-margin`), 2000 seeds each: no failure. So each of these tests
-fails by chance at fewer than 1.5e-3 of seeds (95% confidence). The largest error over tolerance was 2.4e-4 for `step_up`,
-0.075 for `step_down` and 0.44 for `spectral_factor` (degree 20), which is the one thin margin.
+all phases aligned, Π(1 + |k|)/(1 − |k|) reaches 4^20 at degree 20).
+
+- `step_up` and `step_down`: the test's own check functions were run with their seeds replaced as the sweep replaces them (seed
+  XOR a hash, source `tc4-margin`), 2000 seeds each: no failure, so each fails by chance at fewer than 1.5e-3 of seeds (95%
+  confidence). The largest error over tolerance was 2.4e-4 and 0.075.
+- `spectral_factor` at degree 20 **does fail by chance**. The second review measured 2 of 48,042 seeds over the 1e-8 tolerance,
+  by at most 1.94 times: about 4e-5 per seed, about 0.1% over the 20 offsets of a sweep. It comes from ill-conditioning (the
+  review found the error at most 6.3 times machine epsilon times the condition number over 9,552 polynomials), not from a fault
+  in virgil. One of the two, `VV_SEED_SOURCE=rev-c VV_SEED_OFFSET=1326`, was reproduced here: virgil's factor is 1.94 times the
+  tolerance from the h that made the image, and 2.11 times from the reference's. The tolerance is unchanged; loosening it needs
+  Ben's agreement. (The first version of this section gave only a bound from 2000 seeds with no failure.)
 
 The controls on random inputs rejected their wrong version at all of 300 seeds.
+
+## Cases added after the second review
+
+A second review of the pull request (Opus, 2026-12-22) found that broken copies of virgil pass these tests. Every gap and extra
+case below came from that review, and **the reviewer had already seen virgil 0.4.2 pass its own version of them**, so they are
+not blind predictions: they pin behaviour that the first version left open. This section was committed before the new tests
+first ran. Expected values are closed forms or the reference's, never virgil's. No existing input or tolerance changes, and
+every new input is fixed.
+
+| added to | case and expected value | tolerance | what passed before |
+|---|---|---|---|
+| `reflection_coefficients` | reverse-mode derivatives of Re k and Im k at w = 0: the identity matrix | 1e-15 | a square root that gives a NaN gradient |
+| `step_down` | \|k_1\| = 1.3 with \|k_j\| = 0.3 above it, degrees 2, 5, 20: k_1 comes back with modulus 1 − 1e-6 and its phase, every other k_j unchanged, `clipped` true | 1e-15 × Π(1 + \|k_j\|)/\|1 − \|k_j\|\|, at least 1e-12 | clipping at the top order only |
+| `step_down` | without `clip`: \|k\| = 1 − 1e-5 unchanged and not flagged; 1 − 1e-7 flagged, modulus 1 − 1e-6 | 1e-12 | a default `clip` of 1e-3 or 1e-9 |
+| `spectral_factor` | [1, 0.5(1 + 5e-7)] accepted (minimum −5e-7; the factor is not compared, as the profile touches zero); [1, 0.5(1 + 2e-6)] refused | | `negative_tol` of 0 or 5e-4, or its sign flipped |
+| `spectral_factor` | I_m = −0.06 (1 − m/21) e^{−0.4im}, m = 1 … 20, refused: the profile is 1.06 − 0.06 F(θ − 0.4) with F the Fejér kernel, peak 21, so its minimum is −0.2 | | a test grid of 8 points |
+| `spectral_factor` | von Mises harmonics I_0 … I_10 at κ = 1, θ0 = 0.7 (I_10 about 3e-10); h_j = (κ e^{−iθ0}/2)^j / j!, because exp[κ cos(θ − θ0)] = \|exp(κ e^{−iθ0} e^{iθ}/2)\|² | 1e-8 (the truncation moves h by about 1e-11) | top harmonics trimmed below 1e-6 or 1e-3 |
+| `von_mises_image_harmonics` | κ = 2000 on 512 points and κ = 1e4 on 2056 points, degree 100: the Bessel ratios | 1e-12 | no −1 in the exponent; `n_fft` ignored |
+| `latents_from_reflection` | \|k\| = 1e-4, 0.0099, 0.0101, 0.1: the reference's w | 1e-12 relative | \|k\| below 1e-2 returned unchanged |
+| `auto_von_mises_degree` | `minimum=7` at κ = 0.5 gives 7 (the reference's degree is below 7); `minimum=2` at κ = 5 gives the reference's degree; κ = 3e5 with `cap=None` gives the reference's degree, about 2900 | exact | `minimum` ignored; the grid never enlarged |
+
+**Correction: two more wrong versions.** The text above says that none of the six mistakes can occur in
+`reflection_coefficients` or `latents_from_reflection`. That is wrong: conj(k) is a missing conjugate. conj(k), and tanh (or
+artanh) applied to the real and imaginary parts separately, are added as controls on both. They use the checks' random inputs,
+and differ from the right function unless every phase drawn is real (conj) or on an axis (parts), which has probability zero,
+so they are rejected at any seed.
