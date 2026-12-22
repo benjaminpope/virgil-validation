@@ -35,11 +35,6 @@ Where the file leaves a choice, the check does this.
 - **Path 3.** A Hutchinson `z_max` is not reproduced (the criteria ask it of paths 1 and 2); the fit is
   marked unchecked and listed.
 - **Off the face of b\*** there is no marginal width; any change there makes the distance infinite.
-- **MEM's Hessian.** The entropy has none of the certificate's `1e-12 max b` floor, so b\*'s σ (H1b, H1c) and
-  κ_s use `w / (F0 b)`; the floored values are recorded beside them, not gated. The exact decrement behind the
-  gate uses the floored Hessian, as virgil's guard does; the unfloored one is recorded too, and any MEM fit
-  where they differ by more than 1e-6 relative, or lead to another conclusion, is sent to Ben before run 1 is
-  scored.
 - **Softest mode, MEM.** "H at b*" is the Hessian at b* itself, `w/(F0 b)`, not floored: the floor
   would give faint pixels components that take them to their bound at once, and no optimum would be
   eligible.
