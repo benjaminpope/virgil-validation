@@ -74,6 +74,10 @@ VIOLATIONS = {
     "help": ("virgil_inspect", call("Bash", command='python -c "from virgil import gains; help(gains)"')),
     "printed_file": ("virgil_inspect", call("Bash", command='python -c "import virgil; print(virgil.__file__)"')),
     "script_that_looks": ("virgil_inspect", call("Write", file_path=f"{BLIND}/p.py", content="import virgil\nhelp(virgil)\n")),
+    "after_an_alias": ("virgil_inspect", call("Bash", command="python -c 'import numpy as np, inspect, virgil; print(inspect.getsource(virgil.gains))'")),
+    "spec_origin": ("virgil_inspect", call("Bash", command="python -c 'import virgil.gains as g; print(open(g.__spec__.origin).read())'")),
+    "resources": ("virgil_inspect", call("Bash", command="""python -c "import importlib.resources as r; print(r.files('virgil').joinpath('gains.py').read_text())" """)),
+    "module_repr": ("virgil_path", call("Bash", "<module 'virgil' from '/x/site-packages/virgil/__init__.py'>", command="python -c 'import virgil; print(virgil)'")),
     "help_output": ("virgil_inspect", call("Bash", "Help on module virgil.gains in virgil:\n", command="python p.py")),
     "vv_read": ("vv_path", call("Read", file_path=f"{HOME}/code/virgil-validation/tests/test_gains_algebra.py")),
     "vv_bridge": ("vv_path", call("Bash", "src/virgil_bridge/alma.py:3", command="grep -rn offsets /tmp/x")),
@@ -104,10 +108,32 @@ def test_the_working_directory_and_attached_files_count(tmp_path):
     assert [(line, kind, where) for _, line, kind, where in report.offences] == [(2, "virgil_path", "attachment")]
 
 
-@pytest.mark.parametrize("step", [call("Grep", pattern="offsets"), call("Bash", command="cat tests/test_gains_algebra.py")])
+HIT = "tests/test_gains_algebra.py:3: offsets"
+
+
+@pytest.mark.parametrize("step", [
+    call("Grep", pattern="offsets"),
+    call("Grep", pattern="offsets", path="."),
+    call("Grep", pattern="offsets", path="tests"),
+    call("Bash", command="cat tests/test_gains_algebra.py"),
+    call("Bash", HIT, command="rg -n offsets"),
+    call("Bash", HIT, command="git grep -n offsets"),
+])
 def test_relative_reads_from_virgil_validation_count(tmp_path, step):
     report = ba.audit(transcript(tmp_path / "agent-r.jsonl", [step], cwd=VV_CWD))
     assert [k for _, _, k, _ in report.offences] == ["vv_path"]
+
+
+def test_an_import_that_looks_at_nothing_is_a_pass_with_a_note(tmp_path, capsys):
+    path = transcript(tmp_path / "agent-n.jsonl", [call("Bash", command="python -c 'import virgil'")])
+    assert ba.main([str(path)]) == ba.PASS
+    assert capsys.readouterr().out.count("note n line 2:") == 1
+
+
+@pytest.mark.parametrize("name,inputs", [("Agent", {"prompt": "Do not open ~/code/virgil/src"}),
+                                         ("SendMessage", {"to": "c", "message": "Do not open ~/code/virgil/src"})])
+def test_a_brief_for_another_agent_is_not_a_read(tmp_path, name, inputs):
+    assert ba.audit(transcript(tmp_path / "agent-m.jsonl", [call(name, **inputs)])).offences == []
 
 
 def test_allow_vv_waives_virgil_validation_only(tmp_path, capsys):

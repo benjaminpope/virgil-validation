@@ -20,7 +20,8 @@ Fails on (kinds as printed):
 parent record, a nested agent with no transcript, a forked agent (it inherits a history that is not
 here), and tools whose work is not logged in the transcript (workflows, new sessions).
 
-The word "virgil" alone is not an offence. Limits: the prompts and messages sent to the agent are not
+The word "virgil" alone is not an offence. Limits: the prompts and messages sent to the agent, and the
+briefs it writes for other agents, are not
 audited (whoever writes the brief answers for it); the rules are textual, so they catch an agent that
 did not try to hide, not one that built a path from pieces; and a plain ``import virgil`` that is never
 inspected is only counted, since it shows no source.
@@ -64,13 +65,13 @@ VIRGIL_FETCH = re.compile(
     FLAGS,
 )
 IMPORT = re.compile(
-    rf"(?:^|;|(?<=-c )[\"'])[ \t]*(?:from|import)[ \t]+(?:[\w.]+[ \t]*,[ \t]*)*{NAME}(?![\w-])"
-    rf"|(?:import_module|find_spec|__import__)\(\s*[\"']{NAME}\b",
+    rf"(?:^|;|(?<=-c )[\"'])[ \t]*(?:from|import)[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*{NAME}(?![\w-])"
+    rf"|(?:import_module|find_spec|__import__|files|get_data)\(\s*[\"']{NAME}\b",
     FLAGS,
 )
 LOOKING = re.compile(
     r"\binspect\b|getsource|getsourcefile|getsourcelines|getfile\b|\bhelp\s*\(|[\w\])]\.__file__|\?\?|\bpydoc\b"
-    r"|find_spec|__path__",
+    r"|find_spec|__path__|__spec__|\.origin\b|__loader__|get_data|importlib\.resources|\bfiles\s*\(",
     FLAGS,
 )
 PYDOC = re.compile(rf"\bpydoc3?\s+(?:-\S+\s+)*{NAME}(?![\w-])|\bpip3?\s+show\s+(?:-\S+\s+)*(?:-f|--files)\b[^\n;|&]*{NAME}", FLAGS)
@@ -138,7 +139,10 @@ def call_kinds(name, inputs, cwd):
         text = "\n".join(strings(inputs))
     else:
         # Free-text labels say what a call is for; they open nothing.
-        text = "\n".join(strings({k: v for k, v in inputs.items() if k not in ("description", "action_summary", "caption")}))
+        # A brief for another agent is writing too: that agent's own transcript shows what it then opened.
+        skip = {"description", "action_summary", "caption"}
+        skip |= {"prompt"} if name in AGENTS else {"message"} if name == "SendMessage" else set()
+        text = "\n".join(strings({k: v for k, v in inputs.items() if k not in skip}))
         yield from path_kinds(text)
         if VIRGIL_FETCH.search(text):
             yield "virgil_fetch"
@@ -147,15 +151,18 @@ def call_kinds(name, inputs, cwd):
     if IMPORT.search(text) and LOOKING.search(text):
         yield "virgil_inspect"
     if VV.search(cwd):
-        if name in ("Grep", "Glob") and not inputs.get("path"):
+        if name in ("Grep", "Glob") and not str(inputs.get("path", "")).startswith(("/", "~")):
             yield "vv_path"
         command = str(inputs.get("command", ""))
         if name == "Bash" and not command.lstrip().startswith("cd /") and VV_RELATIVE.search(command):
             yield "vv_path"
 
 
-def result_kinds(name, text):
+def result_kinds(name, text, cwd):
     yield from path_kinds(text)
+    # A search run inside virgil-validation prints relative paths, which name no repository.
+    if name in ("Bash", "Grep", "Glob") and VV.search(cwd) and VV_RELATIVE.search(text):
+        yield "vv_path"
     if HELP_OUTPUT.search(text):
         yield "virgil_inspect"
     if name in WEB and VIRGIL_FETCH.search(text):
@@ -227,7 +234,7 @@ def audit_one(path, report, seen):
     records = read_records(path, ident, report)
     report.records += len(records)
     uuids = {r.get("uuid") for _, r in records}
-    pending, names, nested, last = {}, {}, {}, None
+    pending, names, cwds, nested, last = {}, {}, {}, {}, None
     in_virgil = False
     for line, record in records:
         parent = record.get("parentUuid")
@@ -259,7 +266,7 @@ def audit_one(path, report, seen):
             if block.get("type") == "tool_use":
                 name, inputs, use = str(block.get("name")), block.get("input") or {}, block.get("id")
                 report.calls += 1
-                pending[use], names[use] = line, name
+                pending[use], names[use], cwds[use] = line, name, cwd
                 for found in call_kinds(name, inputs, cwd):
                     report.add(ident, line, found, "call")
                 text = "\n".join(strings(inputs))
@@ -277,7 +284,7 @@ def audit_one(path, report, seen):
                 if use not in pending:
                     report.unknown.append((ident, f"line {line}: a result without its call"))
                 pending.pop(use, None)
-                for found in result_kinds(names.get(use, ""), result_text(block, ident, line, report)):
+                for found in result_kinds(names.get(use, ""), result_text(block, ident, line, report), cwds.get(use, cwd)):
                     report.add(ident, line, found, "result")
     for line in pending.values():
         report.unknown.append((ident, f"line {line}: a call without a result"))
