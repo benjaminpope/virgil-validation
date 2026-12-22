@@ -849,7 +849,7 @@
   referee: 'statistics (joint NUTS over latents, flux, sigma and length; both arms use virgil''s own model, likelihood and priors, so only the marginalization is tested)'
   evidence: []
   pending: 'no test pins this; the record is design/gp_hyper_weights_vs_nuts.yml and results/gp_hyper_weights_vs_nuts/. Needed: the evidence difference between a sub-pixel point and the NUTS median, without the Laplace approximation'
-  decision: 'Yes, record it (Ben, 2026-12-22)'
+  note: 'recorded on Ben''s ruling of 2026-12-22 ("Yes, record it"); whether virgil changes is not decided'
   status: open
   links: [https://github.com/benjaminpope/virgil-validation/pull/383]
 
