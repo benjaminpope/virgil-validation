@@ -78,6 +78,14 @@ VIOLATIONS = {
     "spec_origin": ("virgil_inspect", call("Bash", command="python -c 'import virgil.gains as g; print(open(g.__spec__.origin).read())'")),
     "resources": ("virgil_inspect", call("Bash", command="""python -c "import importlib.resources as r; print(r.files('virgil').joinpath('gains.py').read_text())" """)),
     "module_repr": ("virgil_path", call("Bash", "<module 'virgil' from '/x/site-packages/virgil/__init__.py'>", command="python -c 'import virgil; print(virgil)'")),
+    "script_reads": ("virgil_path", call("Write", file_path=f"{BLIND}/p.py", content="print(open('/x/code/virgil/src/virgil/gains.py').read())\n")),
+    "script_fetches": ("virgil_fetch", call("Write", file_path=f"{BLIND}/p.py", content="urlopen('https://raw.githubusercontent.com/benjaminpope/virgil/main/x.py')\n")),
+    "tag_archive": ("virgil_path", call("Bash", command="head /tmp/a/virgil-0.4.2/docs/likelihood.md")),
+    "docstring": ("virgil_inspect", call("Bash", command="""python -uc "import virgil; print(virgil.gains.__doc__)" """)),
+    "no_space": ("virgil_inspect", call("Bash", command="""python -c"import virgil; help(virgil)" """)),
+    "piped": ("virgil_inspect", call("Bash", command="""echo "import virgil; help(virgil)" | python""")),
+    "package_data": ("virgil_inspect", call("Bash", command="""python -c "import pkgutil; print(pkgutil.get_data('virgil', 'gains.py'))" """)),
+    "vv_import": ("vv_path", call("Write", file_path=f"{BLIND}/p.py", content="from crosscheck import sky\n")),
     "help_output": ("virgil_inspect", call("Bash", "Help on module virgil.gains in virgil:\n", command="python p.py")),
     "vv_read": ("vv_path", call("Read", file_path=f"{HOME}/code/virgil-validation/tests/test_gains_algebra.py")),
     "vv_bridge": ("vv_path", call("Bash", "src/virgil_bridge/alma.py:3", command="grep -rn offsets /tmp/x")),
@@ -171,6 +179,15 @@ def test_a_hand_back_ends_a_session_and_an_error_does_not(tmp_path):
     assert ba.audit(path).verdict() == ba.PASS
     other = transcript(tmp_path / "agent-i.jsonl", [call("Bash", command="ls")], ending=False)
     assert ba.audit(other).verdict() == ba.UNKNOWN
+    # The same hand-back, refused: the session did not end there.
+    path.write_text(path.read_text().replace('"content": "ok"', '"content": "ok", "is_error": true'))
+    assert ba.audit(path).verdict() == ba.UNKNOWN
+
+
+def test_a_side_file_that_cannot_be_read_cannot_be_told(tmp_path):
+    path = transcript(tmp_path / "agent-s.jsonl", CLEAN)
+    path.with_suffix(".meta.json").write_text("{")
+    assert ba.audit(path).verdict() == ba.UNKNOWN
 
 
 @pytest.mark.parametrize("name", ["Workflow", "mcp__ccd_session__start_session"])

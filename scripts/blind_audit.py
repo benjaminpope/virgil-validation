@@ -50,7 +50,7 @@ VIRGIL_PATH = re.compile(
     rf"|/{NAME}\.git\b"
     rf"|(?<![\w.-]){NAME}/(?:src|docs|tests|notebooks|\w+\.\w+)"
     rf"|(?<![\w-])(?:src|site-packages|dist-packages)/{NAME}(?![\w-])"
-    rf"|(?<![\w-])(?:virgil[_-]astro|drpangloss)-\d"
+    rf"|(?<![\w-])(?:virgil(?:[_-]astro)?|drpangloss)-\d"
     rf"|(?:\bcd|\s-C|\bls)\s+{NAME}(?![\w.-])",
     FLAGS,
 )
@@ -65,19 +65,20 @@ VIRGIL_FETCH = re.compile(
     FLAGS,
 )
 IMPORT = re.compile(
-    rf"(?:^|;|(?<=-c )[\"'])[ \t]*(?:from|import)[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*{NAME}(?![\w-])"
+    rf"(?:^|;|-[A-Za-z]*c[ \t]*[\"']|\becho[ \t]+[\"'])[ \t]*(?:from|import)[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*{NAME}(?![\w-])"
     rf"|(?:import_module|find_spec|__import__|files|get_data)\(\s*[\"']{NAME}\b",
     FLAGS,
 )
 LOOKING = re.compile(
     r"\binspect\b|getsource|getsourcefile|getsourcelines|getfile\b|\bhelp\s*\(|[\w\])]\.__file__|\?\?|\bpydoc\b"
-    r"|find_spec|__path__|__spec__|\.origin\b|__loader__|get_data|importlib\.resources|\bfiles\s*\(",
+    r"|find_spec|__path__|__doc__|__code__|\bpkgutil\b|\blinecache\b|__spec__|\.origin\b|__loader__|get_data|importlib\.resources|\bfiles\s*\(",
     FLAGS,
 )
 PYDOC = re.compile(rf"\bpydoc3?\s+(?:-\S+\s+)*{NAME}(?![\w-])|\bpip3?\s+show\s+(?:-\S+\s+)*(?:-f|--files)\b[^\n;|&]*{NAME}", FLAGS)
 HELP_OUTPUT = re.compile(rf"^Help on [\w ]*?\b{NAME}(?:\.\w+)*\b|^Help on \w+ \w+ in module {NAME}\b", FLAGS)
 # The lookbehind drops project slugs such as ``-Users-x-code-virgil-validation`` in scratchpad paths.
 VV = re.compile(r"(?<![\w-])virgil-validation(?![\w-])|(?<![\w-])(?:virgil_bridge|src/crosscheck)(?![\w-])", FLAGS)
+VV_IMPORT = re.compile(r"^[ \t]*(?:from|import)[ \t]+(?:crosscheck|external_bridge|virgil_bridge)\b", FLAGS)
 VV_RELATIVE = re.compile(r"(?<![\w/.-])(?:\./)?(?:src|tests|scripts|trust|docs|design)/", FLAGS)
 
 # Running the repository's interpreter reads none of it.
@@ -138,6 +139,13 @@ def call_kinds(name, inputs, cwd):
         where = "\n".join(str(inputs[k]) for k in ("file_path", "notebook_path") if k in inputs)
         yield from path_kinds(where)
         text = "\n".join(strings(inputs))
+        # A script written here may be run next, and what it prints need not name virgil.
+        if "virgil_path" in path_kinds(text):
+            yield "virgil_path"
+        if VIRGIL_FETCH.search(text):
+            yield "virgil_fetch"
+        if PYDOC.search(text):
+            yield "virgil_inspect"
     else:
         # Free-text labels say what a call is for; they open nothing.
         # A brief for another agent is writing too: that agent's own transcript shows what it then opened.
@@ -149,6 +157,8 @@ def call_kinds(name, inputs, cwd):
             yield "virgil_fetch"
         if PYDOC.search(text):
             yield "virgil_inspect"
+    if VV_IMPORT.search(text):
+        yield "vv_path"
     if IMPORT.search(text) and LOOKING.search(text):
         yield "virgil_inspect"
     if VV.search(cwd):
@@ -207,11 +217,14 @@ def agent_id(path):
 
 
 def meta_of(path):
+    """The transcript's side file: {} if it has none, None if it has one that cannot be read."""
     try:
         meta = json.loads(path.with_suffix(".meta.json").read_text())
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
-    return meta if isinstance(meta, dict) else {}
+    except (OSError, ValueError):
+        return None
+    return meta if isinstance(meta, dict) else None
 
 
 def children_of(path):
@@ -221,7 +234,7 @@ def children_of(path):
     found = {}
     for meta in top.rglob("*.meta.json") if top.is_dir() else []:
         transcript = meta.with_name(meta.name.removesuffix(".meta.json") + ".jsonl")
-        use = meta_of(transcript).get("toolUseId")
+        use = (meta_of(transcript) or {}).get("toolUseId")
         if use and transcript != path:
             found[use] = transcript
     return found
@@ -230,7 +243,10 @@ def children_of(path):
 def audit_one(path, report, seen):
     ident = agent_id(path)
     seen.add(path)
-    if meta_of(path).get("agentType") == "fork":
+    meta = meta_of(path)
+    if meta is None:
+        report.unknown.append((ident, "its .meta.json cannot be read"))
+    elif meta.get("agentType") == "fork":
         report.unknown.append((ident, "a forked agent: its inherited history is not in this transcript"))
     records = read_records(path, ident, report)
     report.records += len(records)
