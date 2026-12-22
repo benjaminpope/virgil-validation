@@ -2,7 +2,8 @@
 
 Three telescopes, two ``INSNAME``s at the same times and identical wavelengths, independent errors: no closure phase of one
 table shares a measurement with one of the other, so their correlation in ``OIData.cp_noise`` is 0. So that a reader with no
-noise model cannot pass, each case first requires the correlation of 1/3 within one table of four telescopes. virgil 0.4.2's reader can
+noise model cannot pass, each case first requires the correlations of 1/3 within one table of four telescopes, on a file
+changed in the same way. virgil 0.4.2's reader can
 give a triangle leg of one table the baseline sample of the other, and the correlation is then 1/3.
 """
 
@@ -77,25 +78,27 @@ def read(path, n_triangle, **change):
     return correlation, first, second
 
 
-def require_noise_model(path):
-    """Premise: within one table of four telescopes, triangles that share a baseline are still correlated by 1/3."""
-    correlation, *tables = read(path, n_triangle=4, n_tel=4)
+def require_noise_model(path, **change):
+    """Premise, on four telescopes with the same change to the file: within one table, the closure phases of a frame and channel
+    share a baseline pair by pair, so each such pair is still correlated by 1/3 and no other pair is."""
+    correlation, *tables = read(path, n_triangle=4, n_tel=4, **change)
     for index in tables:
-        within = correlation[np.ix_(index, index)] - np.eye(len(index))
-        require(abs(np.abs(within).max() - 1.0 / 3.0) <= TOL,
-                f"virgil no longer correlates triangles of one table: largest |correlation| {np.abs(within).max()}")
+        off = np.abs(correlation[np.ix_(index, index)] - np.eye(len(index)))
+        shared = np.abs(off - 1.0 / 3.0) <= TOL
+        require(np.all(shared | (off <= TOL)) and shared.sum() == 4 * 3 * N_PHASE,
+                f"virgil no longer correlates triangles of one table: {shared.sum()} pairs at 1/3, largest {off.max()}")
 
 
 def between_tables(tmp_path, **change):
     """The largest |correlation| virgil gives a closure phase of one table with one of the other (three telescopes)."""
-    require_noise_model(tmp_path / "four.fits")
+    require_noise_model(tmp_path / "four.fits", **change)
     correlation, first, second = read(tmp_path / "two.fits", n_triangle=1, **change)
     largest = float(np.abs(correlation[np.ix_(first, second)]).max())
     record("correlation between tables", largest)
     return largest
 
 
-@pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
+@pytest.mark.validates(NODE, roots=["mathematics"])
 def test_two_complete_forward_tables_share_no_noise(tmp_path):
     assert between_tables(tmp_path) <= TOL
 
