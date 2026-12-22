@@ -60,19 +60,26 @@ def root_class_of(roots):
     return {r["id"]: r["class"] for r in roots.get("roots", [])}
 
 
-def foundation_counts(model, roots, alias=None):
-    """{class id: {layer: parts in that layer with a counted check against a root of that class}}.
+def node_classes(model, roots, alias=None):
+    """{part id: set of classes it has a counted check against}: the rule that ``foundation_counts`` tallies.
 
     Counts the model's ``strong`` roots, resolving ``alias`` (trust.ROOT_ALIAS) first. A root the
     registry does not list is counted under the class ``"unlisted"`` so it is never silently lost.
     """
     alias = {} if alias is None else alias
     cls_of = root_class_of(roots)
+    return {k: {cls_of.get(alias.get(r, r), "unlisted") for r in n.get("strong", [])} for k, n in model["nodes"].items()}
+
+
+def foundation_counts(model, roots, alias=None):
+    """{class id: {layer: parts in that layer with a counted check against a root of that class}}.
+
+    The classes of each part are ``node_classes``: the engine already folds aliases (frap into frank).
+    """
     out = collections.defaultdict(lambda: collections.defaultdict(int))
-    for n in model["nodes"].values():
-        classes = {cls_of.get(alias.get(r, r), "unlisted") for r in n.get("strong", [])}
+    for k, classes in node_classes(model, roots, alias).items():
         for c in classes:
-            out[c][n["layer"]] += 1
+            out[c][model["nodes"][k]["layer"]] += 1
     return {c: dict(v) for c, v in out.items()}
 
 

@@ -27,12 +27,14 @@ markdown_extensions:
 extra_css:
   - stylesheets/nav.css
   - assets/trust.css
+  - assets/trust_flow.css
   - assets/orbits.css
 
 extra_javascript:
   - javascripts/mathjax.js
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
   - assets/trust.js
+  - assets/trust_flow.js
   - assets/orbits.js
 
 site_name: virgil-validation
