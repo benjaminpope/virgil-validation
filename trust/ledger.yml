@@ -841,6 +841,18 @@
   decision: 'found while building the DSHARP GP multipole gate GA (vv#315); the coordinating session approved the substitute oracle and Ben makes the final call at merge (2026-12-02).'
   status: open
 
+- id: F38
+  title: 'Weights built on imaging.log_evidence disagree with joint NUTS on one simulated AMI scene: 0.59 of their mass is at the shortest correlation length of the box (16.4 mas, below the 20.9 mas pixel), where NUTS has almost none; which is right there is not established'
+  objects: [virgil.imaging.log_evidence]
+  ruling: virgil
+  kind: 'numerics, cause not established (virgil 89628a43, evidence_weights on a 41 x 41 grid of log_evidence. The pre-registered criterion, six quantiles within 0.15 nat, failed on all six: weights minus NUTS -0.31, -0.61, -0.92 in ln sigma and -2.01, -2.50, -2.69 in ln length, NUTS Monte Carlo errors 0.014 to 0.021. log_evidence has the same code in 0.4.2; evidence_weights is not in 0.4.2. Exploratory, after the result: NUTS chains started at sub-pixel length left it during warm-up and none was there in sampling; at the point the weights favour, the slope of the evidence in ln length is +1.9 +- 3.4 from NUTS and about -20 from log_evidence. This suggests that log_evidence is too high at sub-pixel length, but does not establish it or measure by how much. The Laplace approximation is also poor where NUTS puts its mass: draws from it have a median chi2 per datum of 282 there and 104 at the sub-pixel point, against 0.95 and 0.93 at the MAP. The NUTS runs hit the tree-depth cap)'
+  referee: 'statistics (joint NUTS over latents, flux, sigma and length; both arms use virgil''s own model, likelihood and priors, so only the marginalization is tested)'
+  evidence: []
+  pending: 'no test pins this; the record is design/gp_hyper_weights_vs_nuts.yml and results/gp_hyper_weights_vs_nuts/. Needed: the evidence difference between a sub-pixel point and the NUTS median, without the Laplace approximation'
+  decision: 'Yes, record it (Ben, 2026-12-22)'
+  status: open
+  links: [https://github.com/benjaminpope/virgil-validation/pull/383]
+
 # Ported from review/integration (506359da) for VR-1 package V08a; its id there was C3.
 - id: C4
   title: >-
