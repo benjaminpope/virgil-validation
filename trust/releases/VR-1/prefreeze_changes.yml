@@ -816,3 +816,43 @@
   reason: 'The same change as the row for the hunk against origin/main, as the CI freeze check sees it against the plan base 35179e7f (where the V04 split of this assertion is part of the hunk): the exact-equality header-key set gains ext_lock_hashes and ext_envs (PR #382). Nothing is weakened; any other new key still fails the equality.'
   second_reader: 'Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-18'
   ledger: null
+- commit: 862950014f3276d6f1870e827c7ed2868b3b8094
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -26 +26,2 @@ radio = pytest.importorskip(\"virgil.radio\")"
+  class: code_changed
+  hunk_sha256: "792277ac28499768b7c6ff4175be23f7e449fda87f82ee1f9af290e46fdb4f96"
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. test_alma_radio.py now imports tests/_casa_site.py, which sets CASASITECONFIG as the bridge does; no assertion, tolerance, marker or parametrization changes."
+  second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted all five hunks"
+  ledger: null
+- commit: 2fdf6f0620252ff1797839e326175337f8fc0bd5
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -599,0 +601,2 @@ def test_sigma_fit_on_casa_noise_is_one_and_matches_the_successive_difference_es"
+  class: code_changed
+  hunk_sha256: "4ea02f400d8465feea2bb92b76ece6fd31a68a7e76080b505b33d1901a434e51"
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. Local import of the bridge in the sigma-fit test, which calls load_npz and point_scene, so it still records the bridge."
+  second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted all five hunks"
+  ledger: null
+- commit: 2fdf6f0620252ff1797839e326175337f8fc0bd5
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -722,0 +726,2 @@ def _free_image_fit(data, nuis, nu0, brightness, truth, sigma, init):"
+  class: code_changed
+  hunk_sha256: "861706e9b56a4711b458cd96d59e9f1be4b7155984339ac0262ad216aef18b6f"
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. Local import of the bridge in the helper _free_image_fit, which calls image_scene."
+  second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted all five hunks"
+  ledger: null
+- commit: 2fdf6f0620252ff1797839e326175337f8fc0bd5
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -752,0 +758,2 @@ def test_nuisances_are_recovered_within_three_sigma_on_im_lups_uv_coverage():"
+  class: code_changed
+  hunk_sha256: "cd9b2613abd85d2247129285b2d803a41c8603e42399428e516a2740775a7d33"
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. Local import of the bridge in the IM Lup recovery test, which calls ring_and_blob and fixed_image_scene, so it still records the bridge."
+  second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted all five hunks"
+  ledger: null
+- commit: 862950014f3276d6f1870e827c7ed2868b3b8094
+  file: tests/test_radio_trust_casa.py
+  hunk_header: "@@ -28 +28,2 @@ rc = pytest.importorskip(\"virgil.radio_clean\")"
+  class: code_changed
+  hunk_sha256: "e32bc9e2dd7c027db589419d7f259262a834640f6417ad232ee9aa2f273ae5d2"
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. test_radio_trust_casa.py imported the bridge only to set CASASITECONFIG; it now imports tests/_casa_site.py. No assertion, tolerance, marker or parametrization changes."
+  second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted all five hunks"
+  ledger: null
