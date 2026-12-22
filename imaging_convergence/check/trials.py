@@ -110,12 +110,15 @@ def ln_b_mode(problem, b):
     return b * (-1.0) ** (row + column)
 
 
-def along_mode(problem, b, v, nats=DECREMENT_NATS, rtol=1e-4):
+def along_mode(problem, b, v, nats=DECREMENT_NATS, rtol=1e-6):
     """``b* + s v`` at the first ``s`` where the exact decrement reaches ``nats``.
 
-    None where a pixel reaches its bound first.
+    None where a pixel reaches its bound first. The decrement need not rise with ``s`` near a
+    bound, so the steps are capped there and the first crossing is the one bisected.
     """
-    falling = (v < 0.0) & (b > 0.0)
+    if np.any((v < 0.0) & (b <= 0.0)):
+        return None
+    falling = v < 0.0
     s_bound = float(np.min(-b[falling] / v[falling])) if falling.any() else np.inf
 
     def offered(s):
@@ -126,16 +129,17 @@ def along_mode(problem, b, v, nats=DECREMENT_NATS, rtol=1e-4):
     # where the quadratic model at b* would put it
     H, _ = problem.model_system(b)
     curvature = float(v @ (H @ v))
-    s = np.sqrt(2.0 * nats / curvature)
-    low = 0.0
-    step = 0.25 * s
+    guess = np.sqrt(2.0 * nats / curvature)
+    low, step = 0.0, 0.25 * guess
     while True:
-        s = min(low + step, s_bound * (1.0 - 1e-9))
+        if np.isfinite(s_bound):
+            step = min(step, s_bound / 16.0, 0.5 * (s_bound - low))
+        s = low + step
         if offered(s) >= nats:
             break
-        if s >= s_bound * (1.0 - 1e-9):
+        if s_bound - s <= 1e-6 * s_bound or s > 1e9 * guess:
             return None
-        low, step = s, 2.0 * step if low > 0.0 else step
+        low, step = s, 2.0 * step
     high = s
     while high - low > rtol * high:
         mid = 0.5 * (low + high)

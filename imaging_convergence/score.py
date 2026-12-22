@@ -8,6 +8,7 @@ from scipy.stats import beta
 
 from . import cases, commits, h2
 from .check import reference, report, trials
+from .check.decrement import decrement
 from .records import read_json
 from .run import planned, planned_optima
 
@@ -61,6 +62,18 @@ def as_checked(raw, converged=None):
     return out
 
 
+HESSIAN_RTOL = 1e-6
+
+
+def differing(cases_found):
+    """The MEM cases whose two decrements differ by more than 1e-6 relative, or change a conclusion."""
+    return [
+        {"case": name, **both}
+        for name, both in cases_found.items()
+        if both is not None and (both["relative_difference"] > HESSIAN_RTOL or both["changes_verdict"])
+    ]
+
+
 def check_one(run, table, fit, values, raw, converged, info=None):
     """H1a on one image: the checker's findings, with its own numbers."""
     image = run_values(values, fit.image)
@@ -86,7 +99,7 @@ def run_values(values, image):
 
 def h1a(run, table, fits, rereports):
     """Every reported z_max and guard firing reproduced, every verdict recomputed from its numbers."""
-    failures, above, cells = {}, [], {}
+    failures, above, cells, hessians = {}, [], {}, {}
     for fit in fits:
         record = read_json(run.record_path(fit.name))
         if record["status"] != "ok":
@@ -95,6 +108,7 @@ def h1a(run, table, fits, rereports):
                               record["info"].get("converged"), record["info"])  # fmt: skip
         if out["failures"]:
             failures[fit.name] = out["failures"]
+        hessians[fit.name] = out.get("unfloored")
         if certified(record) and out.get("above_half_nat"):
             above.append({"fit": fit.name, "decrement_lower": out["decrement_lower"]})
         cells[fit.name] = {"chi2_red_raw": record["chi2_red_raw"], "path": (record["report"] or {}).get("path")}
@@ -105,16 +119,36 @@ def h1a(run, table, fits, rereports):
         out, _, _ = check_one(run, table, fit, run.values(fit.name), entry.get("report"), None)
         if out["failures"]:
             failures[f"rereport/{fit.name}"] = out["failures"]
+        hessians[f"rereport/{fit.name}"] = out.get("unfloored")
     return {
         "passed": not failures,
         "failures": failures,
         "certified_above_half_nat": above,
+        "mem_hessians_differ": differing(hessians),
         "path_3": [name for name, cell in cells.items() if cell["path"] == "hutchinson"],
         "cells": cells,
     }
 
 
-def h2_score(run):
+def h2_hessians(run, table, optima):
+    """Both exact decrements of every MEM trial image."""
+    by_name = {h2.optimum_name(o): o for o in optima}
+    out = {}
+    for kind in trials.TYPES:
+        for name in read_json(run.root / "h2" / f"{kind}.json")["trials"]:
+            spec, reg, factor = by_name[name]
+            if reg != "mem":
+                continue
+            problem = h2.problem_of(run, table, spec, reg, factor, h2.image_of(reg))
+            with np.load(run.root / "h2" / f"{kind}.npz") as f:
+                b = f[name]
+            low = read_json(run.root / "h2" / kind / f"{name}.json").get("decrement_lower")
+            exact = decrement(*problem.model_system(b), b, problem.fixed_flux)
+            out[f"h2/{kind}/{name}"] = report.compare_hessians(problem, b, 1.0, exact, low)
+    return out
+
+
+def h2_score(run, table=None, optima=()):
     """Every trial does what its type requires; the eligible and trial counts."""
     out, failures, for_ben = {}, [], []
     for kind in trials.TYPES:
@@ -124,7 +158,14 @@ def h2_score(run):
         failures += [f"{kind}/{n}" for n in bad]
         if not entry["trials"]:
             for_ben.append(f"H2: no eligible optimum for the {kind} trials")
-    return {"passed": not failures and not for_ben, "types": out, "failures": failures, "for_ben": for_ben}
+    hessians = differing(h2_hessians(run, table, optima)) if optima else []
+    return {
+        "passed": not failures and not for_ben,
+        "types": out,
+        "failures": failures,
+        "for_ben": for_ben,
+        "mem_hessians_differ": hessians,
+    }
 
 
 def clopper_pearson(k, n, level=0.95):
@@ -220,7 +261,7 @@ def h4_score(run, table, fits):
 def polish_score(run, table, fits):
     """Run 2: H1a, H1b and H1c on the radio cells, and H3 of the polish arm."""
     checked = h1a(run, table, fits, [])
-    far, level1, failed, counted = {}, {}, [], {0.01: 0, 0.1: 0}
+    far, far_floored, level1, failed, counted = {}, {}, {}, [], {0.01: 0, 0.1: 0}
     bad = {0.01: 0, 0.1: 0}
     for fit in fits:
         record = read_json(run.record_path(fit.name))
@@ -235,14 +276,19 @@ def polish_score(run, table, fits):
         if before.exists():
             with np.load(before) as f:
                 b0, _ = run_values({k: f[k] for k in f.files}, fit.image)
-            level1[fit.name] = {"distance": report.distance(b0, best), "kappa_s": report.kappa_s(problem, b0)}
+            level1[fit.name] = {
+                "distance": report.distance(b0, best), "distance_floored": report.distance(b0, best, floored=True),
+                "kappa_s": report.kappa_s(problem, b0),
+                "kappa_s_floored": report.kappa_s(problem, b0, floored=True),
+            }  # fmt: skip
         if record.get("report_level2", {}).get("certified") is True:
             b, _ = run_values(run.values(fit.name), fit.image)
             far[fit.name] = report.distance(b, best)
+            far_floored[fit.name] = report.distance(b, best, floored=True)
     failed = [name for name, d in far.items() if not d <= H1B_DISTANCE]
     return {
         "H1a": checked,
-        "H1b": {"passed": not failed, "distances": far, "failures": failed},
+        "H1b": {"passed": not failed, "distances": far, "distances_floored": far_floored, "failures": failed},
         "H1c": level1,
         "H3_polish": {
             "passed": counted[0.01] == H3_POLISH["n"] and bad[0.01] <= H3_POLISH["allowed"],
@@ -268,11 +314,18 @@ def score(run, table, which):
         fits = planned(manifest, table)
         new = [f for f in fits if f.arm != "baseline"]
         out["H1a"] = h1a(run, table, new, [f for f in fits if f.arm == "baseline"])
-        out["H2"] = h2_score(run) if planned_optima(manifest, table) else None
+        optima = planned_optima(manifest, table)
+        out["H2"] = h2_score(run, table, optima) if optima else None
         out["H3"] = h3_score(run, table, fits)
         out["H4"] = h4_score(run, table, fits)
         rules = ["H1a", "H2", "H3", "H4"]
     out["for_ben"] = [line for rule in rules for line in (out[rule] or {}).get("for_ben", [])]
+    found = [c for part in ("H1a", "H2") for c in (out.get(part) or {}).get("mem_hessians_differ", [])]
+    if found:
+        out["for_ben"].append(
+            f"before scoring: {len(found)} MEM cases where the floored and unfloored decrements differ "
+            f"({sum(c['changes_verdict'] for c in found)} change a conclusion)"
+        )
     # A pilot is never evidence for H1-H4.
     out["passed"] = all((out[rule] or {}).get("passed") for rule in rules) if manifest["held_out"] else None
     return out

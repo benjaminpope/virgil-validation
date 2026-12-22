@@ -106,7 +106,9 @@ components = [
 
 [start]
 # The moments start: a circular Gaussian built on the fit's grid, of unit sum (times F0 on a LinearImage).
-fwhm_units = 4.0             # the order of the source sizes above
+# 2: about the sources' half-size, and the start's smallest |V| is ~1e-6. At 4 it is ~1e-16 on a 64-pixel
+# field: every closure phase of the start is then round-off, and a gradient solver cannot leave it.
+fwhm_units = 2.0
 # The flat arm starts from equal pixels. cal.flux starts at virgil's CalibrationNuisance.defaults().
 
 [priors]
@@ -121,7 +123,10 @@ tsv = { virgil = "TSV", beam_units = 1.0 }                   # beam_mas = lambda
 tv = { virgil = "TV", beam_units = 1.0, epsilon = 0.01 }     # virgil's default epsilon
 
 [morozov]
-solver = "imaging_convergence.check.morozov.morozov_weight: L-BFGS-B in pixels = x^2, every solve from the moments start, then Brent in log10 w"
+solver = "imaging_convergence.check.morozov.morozov_weight: L-BFGS-B in pixels = x^2, best of the starts below, then Brent in log10 w"
+# V^2 and closure phases have several minima (chi^2/N from 0.25 to 60 by start alone on a pilot mask set),
+# so each weight keeps the lowest objective of these moments starts.
+start_widths_units = [1.0, 1.5, 2.0, 3.0]
 bracket = [1e-4, 1e10]
 tolerance = 0.01             # |chi2/N - 1|
 max_iter = 20000

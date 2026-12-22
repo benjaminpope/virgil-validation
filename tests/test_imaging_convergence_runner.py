@@ -14,9 +14,8 @@ sys.path.insert(0, str(ROOT))
 
 from imaging_convergence import cases, commits, h2, run, score  # noqa: E402
 from imaging_convergence.check import data as obs  # noqa: E402
+from imaging_convergence.check import morozov  # noqa: E402
 from imaging_convergence.records import Run, write_json  # noqa: E402
-
-guard = pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 
 
 @pytest.fixture(scope="module")
@@ -27,7 +26,7 @@ def table():
 # ---------------------------------------------------------------- the case table
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_the_arms_have_the_criteria_counts(table):
     counts = {arm: len(cases.arm_fits(table, arm)) for arm in cases.ARMS}
     assert counts == {"main": 720, "oversampling": 576, "baseline": 720, "flat": 360, "polish": 120}
@@ -39,14 +38,14 @@ def test_the_arms_have_the_criteria_counts(table):
     assert [cases.fit_by_name(table, n).name for n in names[::97]] == names[::97]
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_each_h3_stratum_has_81_fits(table):
     fits = [f for f in cases.all_fits(table, ("main", "oversampling")) if f.factor >= 0.1]
     strata = [(f.dataset.data, f.reg) for f in fits]
     assert {strata.count(s) for s in set(strata)} == {81} and len(set(strata)) == 12
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_the_ten_pilot_fits_cover_what_the_criteria_ask(table):
     one = [cases.fit_by_name(table, n) for n in table["pilot"]["run1_bit_identity"]]
     two = [cases.fit_by_name(table, n) for n in table["pilot"]["run2_bit_identity"]]
@@ -55,7 +54,7 @@ def test_the_ten_pilot_fits_cover_what_the_criteria_ask(table):
     assert {f.reg for f in one} == {"mem", "tsv", "tv"} and {f.arm for f in two} == {"polish"}
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_no_dataset_exceeds_the_data_rows_of_path_two(table):
     for index, entry in enumerate(table["data"]):
         data, pixel_mas, unit = cases.make_dataset(table, cases.DataSpec(index, 0, 4, 0, 64), 101)
@@ -64,7 +63,7 @@ def test_no_dataset_exceeds_the_data_rows_of_path_two(table):
         assert obs.lambda_over_bmax_mas(data) == pytest.approx(unit)
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_the_mask_has_no_repeated_baseline(table):
     holes = np.array(table["data"][0]["holes_m"])
     baselines = [s * (a - b) for a, b in itertools.combinations(holes, 2) for s in (1, -1)]
@@ -72,7 +71,7 @@ def test_the_mask_has_no_repeated_baseline(table):
     assert len(holes) == 7 and min(gaps) > 0.5  # metres
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_every_morphology_fits_the_smallest_field(table):
     field = table["grid"]["npix_h2"] / table["grid"]["n_main"]  # units of lambda/B_max
     for entry in table["morphology"]:
@@ -82,7 +81,7 @@ def test_every_morphology_fits_the_smallest_field(table):
         assert sum(c["flux"] for c in entry["components"]) == pytest.approx(1.0, abs=1e-3)
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_a_dataset_is_simulated_once_and_keeps_its_entropy(table, tmp_path):
     write_json(tmp_path / "manifest.json", {"entropy": 102})
     spec = cases.DataSpec(3, 1, 4, 0, 32)
@@ -123,7 +122,7 @@ def repos(tmp_path):
     return origin, virgil, vv, table_commit
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_a_held_out_run_needs_a_set_and_matching_case_table(repos):
     origin, virgil, vv, table_commit = repos
     with pytest.raises(commits.Refused, match="not set"):
@@ -141,7 +140,7 @@ def test_a_held_out_run_needs_a_set_and_matching_case_table(repos):
         commits.held_out(virgil, vv)
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_an_unpushed_criteria_commit_is_refused(repos):
     _, virgil, vv, _ = repos
     commit_file(virgil, commits.CRITERIA, "Case-table commit: not set.\nlooser\n")
@@ -149,7 +148,7 @@ def test_an_unpushed_criteria_commit_is_refused(repos):
         commits.resolve_criteria(virgil)
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_pilot_and_held_out_entropies_do_not_mix(tmp_path):
     with pytest.raises(commits.Refused):
         commits.entropy_of(f"{101:08x}" + "0" * 32)
@@ -176,7 +175,7 @@ def pilot_run(tmp_path, only=None):
     return Run(tmp_path)
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_an_incomplete_run_is_not_scored(table, tmp_path):
     out = pilot_run(tmp_path, only=["main.d0.m0.s0.mem.w1"])
     with pytest.raises(commits.Refused, match="incomplete"):
@@ -184,14 +183,14 @@ def test_an_incomplete_run_is_not_scored(table, tmp_path):
     assert "main.d0.m0.s0.mem.w1" in score.missing(out, table, 1)
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_the_polish_arm_refuses_to_run(table, tmp_path):
     pilot_run(tmp_path)
     with pytest.raises(commits.Refused, match="I6"):
         run.main(["one", "--out", str(tmp_path), "--name", "polish.d0.m0.s0.mem.w0.1"])
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_h3_counts_against_fixed_denominators(table, tmp_path):
     out = Run(tmp_path)
     fits = cases.all_fits(table, ("main", "oversampling"))
@@ -211,13 +210,13 @@ def test_h3_counts_against_fixed_denominators(table, tmp_path):
     assert short["strata"]["d1.tv"]["n"] == 80 and not short["strata"]["d1.tv"]["passed"]
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_clopper_pearson_matches_its_closed_form_at_no_failures():
     low, high = score.clopper_pearson(0, 81)
     assert low == 0.0 and high == pytest.approx(1.0 - 0.025 ** (1.0 / 81), rel=1e-10)
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_each_h2_type_is_judged_by_its_own_requirement():
     fails = {"certified": False, "guard": "passed", "dead_fraction": 0.0}
     assert h2.passes("optimum", {"certified": True}) and not h2.passes("optimum", fails)
@@ -229,10 +228,27 @@ def test_each_h2_type_is_judged_by_its_own_requirement():
         assert not h2.passes(kind, {"error": "KeyError"}) and not h2.passes(kind, {"certified": None})
 
 
-@guard
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_a_report_in_the_checkers_terms():
     raw = {"certified": False, "guard": "skipped: non-finite Hessian-vector product", "z_max": 0.05}
     out = score.as_checked(raw, converged=False)
     assert out["non_finite"] and out["guard_skipped"] and out["level"] == 1 and out["converged"] is False
     assert not score.as_checked({"guard": "passed"})["non_finite"]
     assert json.dumps(out)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_every_start_has_defined_closure_phases_on_the_largest_field():
+    table = cases.load_table()
+    widths = [table["start"]["fwhm_units"], *table["morozov"]["start_widths_units"]]
+    for d in range(len(table["data"])):
+        spec = cases.DataSpec(d, 0, 4, 0, 64)
+        observed, pixel_mas, unit = cases.make_dataset(table, spec, 101)
+        if spec.radio:
+            continue
+        response = obs.Response(observed, spec.npix, pixel_mas)
+        for width in widths:
+            start = morozov.moments_image(spec.npix, pixel_mas, width * unit).ravel()
+            morozov.check_start(response, start)
+    with pytest.raises(ValueError, match="closure phases are undefined"):
+        morozov.check_start(response, morozov.moments_image(spec.npix, pixel_mas, 4.0 * unit).ravel())

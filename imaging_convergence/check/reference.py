@@ -15,8 +15,9 @@ from .decrement import decrement
 
 class Reference(NamedTuple):
     b: np.ndarray
-    sigma: np.ndarray  # marginal, from the face-reduced inverse of H; inf off the face
+    sigma: np.ndarray  # marginal, from the face-reduced inverse of H (MEM: unfloored); inf off the face
     residual: float  # the decrease the quadratic model still offers at b, nats
+    sigma_floored: np.ndarray | None = None  # MEM: with the certificate's floor, reported beside sigma
 
 
 def _mem(problem, max_iter):
@@ -76,6 +77,24 @@ def _mem(problem, max_iter):
     return np.exp(u)
 
 
+def mem_factor(problem, b, floored=False):
+    """``x, M`` with ``H^-1 = X M^-1 X``, ``X = diag(x)``, for MEM's Hessian ``w / (F0 b)`` plus data.
+
+    The entropy has no floor; ``floored`` adds the certificate's ``1e-12 max b``.
+
+    ``M = X G X + (w / F0) I`` is well conditioned where ``H``, whose diagonal spans many decades, is not.
+    """
+    _, J, _, _, _ = problem.linearize(b)
+    x = np.sqrt(problem.floored(b) if floored else b)
+    M = (J.T @ J) * np.outer(x, x)
+    M[np.diag_indices_from(M)] += problem.penalty.weight / problem.reference_flux
+    return x, M
+
+
+def _mem_sigma(x, M):
+    return x * np.sqrt(np.diag(cho_solve(cho_factor(M, check_finite=False), np.eye(len(x)))))
+
+
 def _projected_newton(problem, max_iter):
     b = np.full(problem.n, problem.reference_flux / problem.n)
     now = problem.value(b)
@@ -103,10 +122,14 @@ def reference_optimum(problem, max_iter=200):
         raise ValueError("b* is defined on convex cells: radio data on a LinearImage")
     b = _mem(problem, max_iter) if problem.penalty.kind == "mem" else _projected_newton(problem, max_iter)
     H, g = problem.model_system(b)
-    face = np.ones(problem.n, bool) if problem.penalty.kind == "mem" else b > 0.0
-    sigma = np.full(problem.n, np.inf)
-    sub = H[np.ix_(face, face)]
-    d = np.sqrt(np.diag(sub))
-    inverse = cho_solve(cho_factor(sub / np.outer(d, d), check_finite=False), np.eye(len(d)))
-    sigma[face] = np.sqrt(np.diag(inverse)) / d
-    return Reference(b, sigma, decrement(H, g, b, False).lower)
+    floored = None
+    if problem.penalty.kind == "mem":
+        sigma, floored = (_mem_sigma(*mem_factor(problem, b, f)) for f in (False, True))
+    else:
+        face = b > 0.0
+        sigma = np.full(problem.n, np.inf)
+        sub = H[np.ix_(face, face)]
+        d = np.sqrt(np.diag(sub))
+        inverse = cho_solve(cho_factor(sub / np.outer(d, d), check_finite=False), np.eye(len(d)))
+        sigma[face] = np.sqrt(np.diag(inverse)) / d
+    return Reference(b, sigma, decrement(H, g, b, False).lower, floored)

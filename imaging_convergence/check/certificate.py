@@ -71,9 +71,9 @@ class Problem:
             g = g + gp / self.reference_flux
         return r, J, ju, g, float(ju @ r)
 
-    def penalty_hessian(self, b):
+    def penalty_hessian(self, b, floored=True):
         """The penalty's Hessian in pixel flux. For a softmax image it holds on directions of zero net flux."""
-        bf = self.floored(b)
+        bf = self.floored(b) if floored else np.asarray(b, float)
         unit = bf.sum() if self.image == "softmax" else self.reference_flux
         return self.penalty.hessian(self._beta(bf)) / unit**2
 
@@ -93,7 +93,8 @@ def certificate(problem, b, scale=1.0):
     b = np.asarray(b, float)
     r, J, ju, g, gu = problem.linearize(b, scale)
     H = np.einsum("ij,ij->j", J, J)  # J b = 0 for a unit image, so this is also along e_j - b/F
-    d = g - (b @ g) / b.sum() if problem.fixed_flux else g
+    # at fixed flux g is the derivative through the normalization at the floored image, so mu is already out
+    d = g
     with np.errstate(divide="ignore", invalid="ignore"):
         step = b - np.clip(b - d / H, 0.0, np.inf)
         z = step * np.sqrt(H)

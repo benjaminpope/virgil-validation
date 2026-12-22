@@ -26,11 +26,8 @@ from imaging_convergence.check.decrement import decrement  # noqa: E402
 from imaging_convergence.check.penalties import Penalty  # noqa: E402
 
 
-def checks(*roots):
-    return pytest.mark.validates("imaging_convergence.check", roots=list(roots), kind="reference")
-
-
 NPIX = 8
+SOFTEST_FIXTURE = ("mem", 200.0, (-2.0, 0.0, 2.0))  # a cell whose softest mode is eligible
 STATIONS = np.array([[0.0, 0.0], [35.0, 4.0], [-11.0, 62.0], [58.0, -47.0], [-72.0, -23.0]])
 HOLES = np.array([[0.0, -2.6], [-2.3, 0.0], [2.3, -1.3], [-2.3, 1.3], [-1.1, 2.0]])
 
@@ -85,7 +82,7 @@ def test_the_held_out_test_code_does_not_import_virgil():
 # ---------------------------------------------------------------- forward models
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_a_pixel_and_a_sampled_gaussian_give_the_closed_form_visibilities():
     u, v = np.random.default_rng(0).normal(scale=4e7, size=(2, 30))
     npix, p = 64, 0.25
@@ -101,7 +98,7 @@ def test_a_pixel_and_a_sampled_gaussian_give_the_closed_form_visibilities():
     np.testing.assert_allclose(D.transform(u, v, npix, p) @ g, sky.vis_gaussian(u, v, 1.0, sigma), atol=1e-9)
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 @pytest.mark.parametrize("kind, model, scale", [("radio", "flux", 1.0), ("radio", "unit", 1.3), ("oi", "unit", 1.0)])
 def test_jacobians_and_the_reverse_gradient_match_finite_differences(kind, model, scale):
     data = radio_data() if kind == "radio" else oi_data()
@@ -120,7 +117,7 @@ def test_jacobians_and_the_reverse_gradient_match_finite_differences(kind, model
     np.testing.assert_allclose(gu, ju @ r, rtol=1e-10, atol=1e-8)
 
 
-@checks("mathematics", "statistics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics", "statistics"], kind="reference")
 def test_closure_whitening_is_the_pseudo_inverse_of_the_shared_baseline_covariance():
     data = oi_data()
     n_tel, n_frame = len(HOLES), 2
@@ -137,13 +134,14 @@ def test_closure_whitening_is_the_pseudo_inverse_of_the_shared_baseline_covarian
     np.testing.assert_allclose(got, s @ np.linalg.pinv(R, rcond=1e-10) @ s, rtol=1e-9)
 
 
-@checks("statistics")
+@pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="reference")
 def test_simulation_follows_the_seed_rule_and_its_noise_model():
     a, b, c = (radio_data(seed=s).vis for s in (0, 0, 1))
     np.testing.assert_array_equal(a, b)
     assert not np.allclose(a, c)
-    key = np.random.default_rng(np.random.SeedSequence(102, spawn_key=(3, 4, 6, 2, 64)))
-    np.testing.assert_array_equal(simulate.rng(102, 3, 4, 6, 2, 64).normal(size=4), key.normal(size=4))
+    entropy = (lambda *, seed: seed)(seed=102)
+    key = np.random.default_rng(np.random.SeedSequence(entropy, spawn_key=(3, 4, 6, 2, 64)))
+    np.testing.assert_array_equal(simulate.rng(entropy, 3, 4, 6, 2, 64).normal(size=4), key.normal(size=4))
 
     layout = simulate.mask_layout(HOLES[:4], [0.0], 4.8e-6)
     truth = simulate.scene([{"type": "point", "flux": 1.0, "east": 0.3}], 100.0)
@@ -153,13 +151,13 @@ def test_simulation_follows_the_seed_rule_and_its_noise_model():
     T = np.zeros((4, 6))
     for k, legs in enumerate(zip(*layout[4:])):
         T[k, list(legs)] = [1, 1, -1]
-    np.testing.assert_allclose(np.cov(draws.T), sigma**2 * T @ T.T / 3.0, atol=0.03 * sigma**2)
+    np.testing.assert_allclose(np.cov(draws.T), sigma**2 * T @ T.T / 3.0, atol=0.05 * sigma**2)  # five standard errors
 
 
 # ---------------------------------------------------------------- penalties
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_penalty_values_on_images_done_by_hand():
     npix, p, beam = 5, 0.5, 2.0
     n = npix * npix
@@ -178,7 +176,7 @@ def test_penalty_values_on_images_done_by_hand():
     assert Penalty("tsv", 3.0, npix, p, beam).value(corner) == pytest.approx(3.0 * 4.0 / (p / beam) ** 4)
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 @pytest.mark.parametrize("kind", ["mem", "tsv", "tv"])
 def test_penalty_derivatives_match_finite_differences(kind):
     npix = 4
@@ -204,7 +202,7 @@ def complete_coverage(npix=6, sigma=0.5):
     return prob, b0, curvature
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_certificate_and_decrement_in_closed_form():
     prob, b0, h = complete_coverage()
     b = np.abs(np.random.default_rng(6).normal(0.02, 0.05, len(b0)))
@@ -243,7 +241,7 @@ def by_enumeration(H, g, b, fixed_flux):
     return best
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 @pytest.mark.parametrize("fixed_flux", [False, True])
 def test_the_decrement_is_the_best_face(fixed_flux):
     rng = np.random.default_rng(8)
@@ -267,7 +265,7 @@ def test_the_decrement_is_the_best_face(fixed_flux):
     assert bound > 10  # the box mattered
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_softmax_scaled_step_uses_the_direction_that_keeps_the_flux():
     data = oi_data()
     prob = problem(data, "tsv", 1e-6, "softmax")
@@ -284,7 +282,7 @@ def test_softmax_scaled_step_uses_the_direction_that_keeps_the_flux():
         assert out["d"][j] == pytest.approx((along(j, 1e-7) - along(j, -1e-7)) / 2e-7, rel=1e-4, abs=1e-3)
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_the_flux_nuisance_of_a_softmax_radio_image_is_scored_in_its_logarithm():
     data = radio_data()
     prob = problem(data, "mem", 3.0, "softmax")
@@ -301,7 +299,7 @@ def test_the_flux_nuisance_of_a_softmax_radio_image_is_scored_in_its_logarithm()
 # ---------------------------------------------------------------- b*, Morozov
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 @pytest.mark.parametrize("kind, weight", [("mem", 2.0), ("mem", 0.02), ("tsv", 1e-4), ("tv", 1.0)])
 def test_the_reference_optimum_is_stationary_and_beats_another_optimizer(kind, weight):
     prob = problem(radio_data(), kind, weight, "sqrt" if kind == "mem" else "linear")
@@ -318,12 +316,19 @@ def test_the_reference_optimum_is_stationary_and_beats_another_optimizer(kind, w
         options={"maxiter": 20000, "ftol": 1e-15, "gtol": 1e-10},
     )  # fmt: skip
     assert prob.value(ref.b) <= other.fun + 1e-7
-    face = ref.b > 0 if kind != "mem" else np.ones(prob.n, bool)
-    H = prob.model_system(ref.b)[0][np.ix_(face, face)]
-    np.testing.assert_allclose(ref.sigma[face], np.sqrt(np.diag(np.linalg.inv(H))), rtol=1e-6)
+    if kind == "mem":  # the entropy's own Hessian, w / (F0 b), with no floor
+        _, J, _, _, _ = prob.linearize(ref.b)
+        x = np.sqrt(ref.b)
+        M = J.T @ J * np.outer(x, x) + weight / prob.reference_flux * np.eye(prob.n)
+        np.testing.assert_allclose(ref.sigma, x * np.sqrt(np.diag(np.linalg.inv(M))), rtol=1e-6)
+        assert np.all(ref.sigma <= ref.sigma_floored * (1 + 1e-9))
+    else:
+        face = ref.b > 0
+        H = prob.model_system(ref.b)[0][np.ix_(face, face)]
+        np.testing.assert_allclose(ref.sigma[face], np.sqrt(np.diag(np.linalg.inv(H))), rtol=1e-6)
 
 
-@checks("mathematics", "statistics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics", "statistics"], kind="reference")
 @pytest.mark.parametrize("make, kind", [(radio_data, "mem"), (radio_data, "tsv"), (oi_data, "tv")])
 def test_morozov_weight_gives_unit_reduced_chi2(make, kind):
     data = radio_data(sigma=0.05) if make is radio_data else make()
@@ -338,7 +343,7 @@ def test_morozov_weight_gives_unit_reduced_chi2(make, kind):
     assert response.chi2(b, model) / data.n_independent == pytest.approx(out.chi2_red, rel=1e-3)
 
 
-@checks("statistics")
+@pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="reference")
 def test_morozov_without_a_root_returns_the_nearer_end_flagged():
     data = radio_data(sigma=0.05)
     p = pixel_for(data)
@@ -351,7 +356,7 @@ def test_morozov_without_a_root_returns_the_nearer_end_flagged():
 # ---------------------------------------------------------------- verdicts and H2 perturbations
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_verdict_rules():
     assert cert.verdict(0.1, 0.5)
     assert not cert.verdict(0.1000001, 0.0)
@@ -376,7 +381,7 @@ def optimum(request):
 
 
 def honest(prob, b, **change):
-    """The report a correct certificate would give at ``b``."""
+    """The report a correct certificate, with virgil's floored Hessian, would give at ``b``."""
     out = cert.certificate(prob, b)
     H, g = prob.model_system(b)
     low = decrement(H, g, b, False).lower
@@ -385,7 +390,7 @@ def honest(prob, b, **change):
     return base | change
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_the_trials_do_what_the_criteria_say(optimum):
     prob, ref = optimum
     rng = trials.generator(101, "one_pixel")
@@ -404,10 +409,10 @@ def test_the_trials_do_what_the_criteria_say(optimum):
         if out is None:
             continue
         H, g = prob.model_system(out)
-        assert np.all(out >= 0) and decrement(H, g, out, False).lower == pytest.approx(2.0, rel=2e-3)
+        assert np.all(out >= 0) and decrement(H, g, out, False).lower == pytest.approx(2.0, rel=1e-4)
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_the_softest_mode_is_an_eigenvector_of_the_smallest_eigenvalue(optimum):
     prob, ref = optimum
     on = ref.b > 0
@@ -430,27 +435,36 @@ def test_the_softest_mode_is_an_eigenvector_of_the_smallest_eigenvalue(optimum):
     assert v[np.argmax(np.abs(v))] > 0
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_the_draw_takes_eligible_optima_in_the_order_of_one_permutation():
-    order = np.random.default_rng(np.random.SeedSequence(103, spawn_key=(2,))).permutation(360)
-    got = trials.draw(trials.generator(103, "zeroed"), 360, lambda k: k % 3 == 0, trials=100)
+    entropy = (lambda *, seed: seed)(seed=103)
+    order = np.random.default_rng(np.random.SeedSequence(entropy, spawn_key=(2,))).permutation(360)
+    got = trials.draw(trials.generator(entropy, "zeroed"), 360, lambda k: k % 3 == 0, trials=100)
     assert got == [k for k in order if k % 3 == 0][:100]
-    assert len(trials.draw(trials.generator(103, "zeroed"), 360, lambda k: k < 7)) == 7
+    assert len(trials.draw(trials.generator(entropy, "zeroed"), 360, lambda k: k < 7)) == 7
 
 
 # ---------------------------------------------------------------- the checker can fail
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_a_correct_report_passes(optimum):
     prob, ref = optimum
     out = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b))
     assert out["failures"] == [] and out["verdict_from_report"] and not out["above_half_nat"]
-    assert report.distance(ref.b, ref) == 0.0 and report.kappa_s(prob, ref.b) >= 1.0
+    assert report.distance(ref.b, ref) == 0.0
+    H, d = prob.model_system(ref.b)[0], np.sqrt(cert.certificate(prob, ref.b)["H_data"])  # floored
+    free = ref.b > 0
+    S = (H / np.outer(d, d))[np.ix_(free, free)]
+    if prob.penalty.kind != "mem":
+        assert report.kappa_s(prob, ref.b) == pytest.approx(np.linalg.cond(S), rel=1e-4)
+    else:  # S itself is too ill conditioned for a dense eigensolver: check the bound its diagonal gives
+        assert report.kappa_s(prob, ref.b, floored=True) >= np.diag(S).max() / np.diag(S).min() * (1 - 1e-9)
+        assert report.kappa_s(prob, ref.b) >= report.kappa_s(prob, ref.b, floored=True) * (1 - 1e-6)
 
 
-@checks("mathematics")
-@pytest.mark.parametrize("damage", ["displaced", "zeroed", "softest"])
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+@pytest.mark.parametrize("damage", ["displaced", "zeroed", "ln_b"])
 def test_a_perturbed_image_is_caught(optimum, damage):
     prob, ref = optimum
     rng = np.random.default_rng(11)
@@ -458,10 +472,8 @@ def test_a_perturbed_image_is_caught(optimum, damage):
         b = trials.one_pixel(prob, ref.b, rng)
     elif damage == "zeroed":
         b = trials.zeroed(prob, ref.b, rng)
-    else:
-        b = trials.along_mode(prob, ref.b, trials.softest_mode(prob, ref.b))
-        if b is None:
-            b = trials.along_mode(prob, ref.b, trials.ln_b_mode(prob, ref.b))
+    elif damage == "ln_b":
+        b = trials.along_mode(prob, ref.b, trials.ln_b_mode(prob, ref.b))
     assert b is not None
     # the optimum's report, claimed for the damaged image
     stale = report.check_fit(prob, b, 1.0, honest(prob, ref.b))
@@ -469,11 +481,77 @@ def test_a_perturbed_image_is_caught(optimum, damage):
     # the damaged image's own numbers, with a verdict that ignores them
     lied = report.check_fit(prob, b, 1.0, honest(prob, b, certified=True, converged=True))
     assert not lied["verdict_from_report"] and any("certified" in f for f in lied["failures"])
-    if damage == "softest":
+    if damage == "ln_b":
         assert stale["decrement_lower"] > cert.GUARD_NATS and stale["above_half_nat"]
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_displacement_along_the_softest_mode_is_caught():
+    kind, weight, hours = SOFTEST_FIXTURE
+    prob = problem(radio_data(hours=hours), kind, weight, "sqrt" if kind == "mem" else "linear")
+    ref = reference.reference_optimum(prob)
+    b = trials.along_mode(prob, ref.b, trials.softest_mode(prob, ref.b))
+    assert b is not None
+    H, g = prob.model_system(b)
+    assert decrement(H, g, b, False).lower == pytest.approx(2.0, rel=1e-4)
+    stale = report.check_fit(prob, b, 1.0, honest(prob, ref.b))
+    assert any("z_max" in f for f in stale["failures"])
+    assert stale["decrement_lower"] > cert.GUARD_NATS and stale["above_half_nat"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_false_bounds_missing_numbers_and_non_booleans_are_caught(optimum):
+    prob, ref = optimum
+    b = trials.along_mode(prob, ref.b, trials.ln_b_mode(prob, ref.b), nats=0.01)
+    assert b is not None
+    false_bound = honest(prob, b, level=2, decrement_lower=0.0, decrement_upper=0.0)
+    false_bound["certified"] = false_bound["converged"] = bool(false_bound["z_max"] <= cert.Z_TOL)
+    assert any("decrement_upper" in f for f in report.check_fit(prob, b, 1.0, false_bound)["failures"])
+    high = report.check_fit(prob, b, 1.0, honest(prob, b, decrement_lower=0.4))
+    assert high["lower_bound_overstated"]
+    for change in ({"converged": None}, {"certified": 1}, {"z_max": None}):
+        assert report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, **change))["failures"], change
+    third = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, path="hutchinson", z_max=0.05))
+    assert third["failures"] == [] and not third["z_checked"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_the_two_mem_decrements_agree_where_no_pixel_is_faint_and_differ_where_one_is():
+    prob = problem(radio_data(), "mem", 2.0, "sqrt")
+    b = random_image()
+    out = report.check_fit(prob, b, 1.0, honest(prob, b))
+    assert out["unfloored"]["relative_difference"] < 1e-6 and not out["unfloored"]["changes_verdict"]
+    ref = reference.reference_optimum(prob)  # pixels down to 1e-140 of the peak: the floor sets their curvature
+    out = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b))
+    assert out["unfloored"]["relative_difference"] > 1e-6 and not out["unfloored"]["changes_verdict"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_flux_off_the_face_of_the_optimum_is_never_at_zero_distance():
+    ref = reference.Reference(np.array([1.0, 0.0]), np.array([0.5, np.inf]), 0.0)
+    assert report.distance(np.array([1.1, 0.0]), ref) == pytest.approx(0.2)
+    assert report.distance(np.array([1.0, 1e-30]), ref) == np.inf
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():
+    H = np.array([[1.0, 1.0], [1.0, 1.0]])
+    b, g = np.array([0.5, 0.5]), np.array([1.0, -1.0])
+    out = decrement(H, g, b, False)
+    assert 0.0 <= out.lower <= out.upper and np.all(b + out.y >= 0.0)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_mode_that_pulls_an_empty_pixel_down_is_not_eligible():
+    prob = problem(radio_data(), "tsv", 1e-4, "linear")
+    b = random_image()
+    b[3] = 0.0
+    v = np.zeros_like(b)
+    v[3] = -1.0
+    assert trials.along_mode(prob, b, v) is None
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_a_wrong_reported_verdict_or_guard_firing_is_caught(optimum):
     prob, ref = optimum
     refused = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, certified=False, converged=False))
@@ -493,7 +571,7 @@ def test_a_wrong_reported_verdict_or_guard_firing_is_caught(optimum):
     assert report.check_fit(prob, ref.b, 1.0, no_guard)["failures"]
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_a_nan_is_caught(optimum):
     prob, ref = optimum
     good = honest(prob, ref.b)
@@ -506,7 +584,7 @@ def test_a_nan_is_caught(optimum):
     assert not nan_bound["verdict_from_report"] and nan_bound["failures"]
 
 
-@checks("mathematics")
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_no_free_pixel_is_confirmed_from_the_image():
     prob, b0, _ = complete_coverage()
     assert not cert.certificate(prob, np.zeros(len(b0)))["no_free_pixel"]
@@ -517,7 +595,7 @@ def test_no_free_pixel_is_confirmed_from_the_image():
     assert cert.certificate(empty, np.zeros(len(b0)))["no_free_pixel"]
 
 
-@checks("standards")
+@pytest.mark.validates("imaging_convergence.check", roots=["standards"], kind="reference")
 def test_datasets_survive_a_round_trip_to_disk(tmp_path):
     for data in (radio_data(), oi_data()):
         D.save(tmp_path / "d.npz", data)

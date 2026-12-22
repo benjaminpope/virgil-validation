@@ -182,10 +182,13 @@ def find_w_d(table, data, spec, pixel_mas, unit, reg):
     from .check.data import Response
 
     settings = table["morozov"]
+    starts = [
+        morozov.moments_image(spec.npix, pixel_mas, width * unit) for width in settings["start_widths_units"]
+    ]
     out = morozov.morozov_weight(
         Response(data, spec.npix, pixel_mas),
         reg,
-        start_image(table, spec, pixel_mas, unit).ravel(),
+        np.stack(starts),
         bracket=tuple(settings["bracket"]),
         tolerance=settings["tolerance"],
         max_iter=settings["max_iter"],
