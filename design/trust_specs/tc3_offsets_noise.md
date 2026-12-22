@@ -42,9 +42,10 @@ Offsets: triangle τ = 0.05 rad, baseline b = 0.02 rad, both comparable with σ.
 - Log-likelihood differences: virgil documents a small-offset form, the sines of the residuals in the Gaussian and a periodic
   penalty (1 − cos Δ)/s with s ≥ σ. The covariance is at least diag(σ²), |sin Δ − Δ| ≤ |Δ|³/6 and 1 − cos Δ ≤ Δ²/2, so for n
   phases one model's log likelihood differs from the reference by at most (7/24) n max|Δ|⁴ / min σ². The tolerance for a
-  difference between two models is the sum of their two bounds plus 1e-10 for rounding. Residuals are a few mrad, so this is of
-  order 1e-6 or less, while the differences compared are of order 0.01 to 1. The test asserts that each compared difference is at
-  least 100 times its tolerance.
+  difference between two models is the sum of their two bounds plus 1e-10 for rounding. The test asserts that each compared
+  difference is at least 100 times its tolerance. (Corrected after the first run: this file first guessed the tolerance at 1e-6 or
+  less and the differences at 0.01 to 1. The formula and the factor 100 are unchanged; the measured values are tolerances of 6e-7 to
+  3e-5, differences of 1e-3 to 8e-3, and virgil within 2e-9 to 6e-8 of the reference.)
 - The absolute normalization is not compared (virgil documents that with three telescopes it differs from data without offsets).
 
 ## Wrong versions that must be rejected
