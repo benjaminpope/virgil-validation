@@ -3,6 +3,7 @@ vocabulary cannot silently clear a known bug, every upstream or finding test
 is cited by an unfixed entry, and an entry with no test says why."""
 
 import ast
+import builtins
 import io
 import pathlib
 import re
@@ -70,9 +71,18 @@ def _kind_tests():
 
 
 def _data_helpers(source):
-    """Module-level functions that never mention validates: a kind= passed to one of them is data, not a marker."""
+    """Module-level functions that only build data: they never mention validates, and call nothing but
+    builtins and methods of their own local variables, so they cannot be wrapping an alias of the marker.
+    A kind= passed to one of them is data, not a marker."""
+    def builds_data(fn):
+        local = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        return all(
+            (isinstance(f, ast.Name) and hasattr(builtins, f.id))
+            or (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in local)
+            for f in (n.func for n in ast.walk(fn) if isinstance(n, ast.Call)))
+
     return {n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)
-            and "validates" not in ast.get_source_segment(source, n)}
+            and "validates" not in ast.get_source_segment(source, n) and builds_data(n)}
 
 
 def _token_marker_count(source):
@@ -87,7 +97,9 @@ def _token_marker_count(source):
     for i, tok in enumerate(toks):
         if tok.type == tokenize.OP and tok.string in ("(", "[", "{"):
             prev = toks[i - 1] if i else None
-            callees.append(prev.string if tok.string == "(" and prev and prev.type == tokenize.NAME else None)
+            named = tok.string == "(" and prev and prev.type == tokenize.NAME
+            method = named and i > 1 and toks[i - 2].string == "."  # ns.rec(...) is not the helper rec
+            callees.append(prev.string if named and not method else None)
         elif tok.type == tokenize.OP and tok.string in (")", "]", "}"):
             callees.pop()
         elif (tok.type == tokenize.NAME and tok.string == "kind" and i + 2 < len(toks)
@@ -150,6 +162,9 @@ def test_the_ast_scan_sees_every_upstream_or_finding_marker():
     ('def known(kind):\n    return pytest.mark.validates("x", kind=kind)\n'
      '@known(kind="upstream")\ndef test_a(): pass\n', 0, 1),
     ('@pytest.mark.validates("x", **dict(kind="finding"))\ndef test_a(): pass\n', 0, 1),
+    ('MARK = pytest.mark.validates\ndef bug(obj, kind="check"):\n    return MARK(obj, kind=kind)\n'
+     '@bug("x", kind="finding")\ndef test_a(): pass\n', 0, 1),
+    ('def rec(kind):\n    return {"kind": kind}\n@other.rec("x", kind="finding")\ndef test_a(): pass\n', 0, 1),
     # text that is not a marker: a string, a comment, a data helper
     ('SOURCE = \'@pytest.mark.validates("x", kind="finding")\'  # kind="finding"\n', 0, 0),
     ('def rec(test, kind="check"):\n    return {test: kind}\nrows = [rec("t", kind="finding")]\n', 0, 0),
