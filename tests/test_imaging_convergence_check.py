@@ -13,7 +13,10 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize
 
-sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
+from test_independence import offences
+
+ROOT = pathlib.Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT))
 
 from crosscheck import sky  # noqa: E402
 from imaging_convergence.check import certificate as cert  # noqa: E402
@@ -68,6 +71,15 @@ def random_image(seed=1, n=NPIX * NPIX):
 
 def central(f, x, h):
     return np.stack([(f(x + h * e) - f(x - h * e)) / (2 * h) for e in np.eye(len(x))], -1)
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_the_held_out_test_code_does_not_import_virgil():
+    """The guard of ``tests/test_independence.py``, over ``imaging_convergence/`` as well."""
+    modules = sorted((ROOT / "imaging_convergence").rglob("*.py"))
+    assert len(modules) > 8
+    bad = {str(p.relative_to(ROOT)): lines for p in modules if (lines := offences(p.read_text()))}
+    assert not bad, bad
 
 
 # ---------------------------------------------------------------- forward models

@@ -6,7 +6,7 @@ runner. Results stay in this repository.
 
 ## `check/`: the independent check
 
-NumPy and SciPy only, with no virgil import (`tests/test_independence.py`). Tested against closed
+NumPy and SciPy only, with no virgil import (a guard in the test file). Tested against closed
 forms, finite differences and brute force in `tests/test_imaging_convergence_check.py`, never
 against virgil's output.
 
