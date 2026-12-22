@@ -124,7 +124,14 @@ def check_reflection_coefficients(function, degree, batch):
         worst = max(worst, close(function(w.real, w.imag), want, 1e-12 * np.abs(want)))
     # k = w (1 - |w|^2 / 3 + ...), so at w = 0: dk/d(re w) = 1 and dk/d(im w) = i.
     slope = jax.jacfwd(lambda p: function(p[0], p[1]))(np.zeros(2))
-    return max(worst, close(slope, np.array([1.0, 1.0j]), 1e-15))
+    worst = max(worst, close(slope, np.array([1.0, 1.0j]), 1e-15))
+
+    def parts(p):
+        k = function(p[0], p[1])
+        return jax.numpy.stack([jax.numpy.real(k), jax.numpy.imag(k)])
+
+    # reverse mode too: an unsafe square root gives a NaN there, and not in forward mode
+    return max(worst, close(jax.jacrev(parts)(np.zeros(2)), np.eye(2), 1e-15))
 
 
 @pytest.mark.validates("virgil.harmonics.reflection_coefficients", roots=ROOT)
@@ -139,8 +146,9 @@ def check_latents_from_reflection(function, degree, batch):
     w = random_complex(rng, (degree, *batch), 3.0)
     k = np.abs(np.tanh(np.abs(w))) * np.exp(1j * np.angle(w))
     small = np.array([0, 1e-13, 1e-11, 1e-6, np.tanh(3.0)]) * np.exp(2j * np.pi * rng.uniform(size=5))
+    middle = np.array([1e-4, 0.0099, 0.0101, 0.1]) * np.exp(1j * np.array([0.3, 2.0, -1.1, -2.6]))  # fixed
     worst = 0.0
-    for x in (k, small):
+    for x in (k, small, middle):
         want = reference.w_from_k(x)
         worst = max(worst, close(function(x), want, 1e-12 * np.abs(want)))
     there_and_back = function(harmonics.reflection_coefficients(w.real, w.imag))
@@ -211,6 +219,37 @@ def check_step_down_clips(function):
         assert clipped, f"|k_{degree}| = {modulus} was not flagged"
         worst = max(worst, close(got[-1], (1 - clip) * np.exp(0.7j), 1e-12))
     return worst
+
+
+def check_step_down_clips_at_any_order(function):
+    """|k_1| > 1 under smaller higher orders: only k_1 is pulled in, and every other k_j comes back. Fixed inputs."""
+    worst = 0.0
+    for degree in (2, 5, 20):
+        k = 0.3 * np.exp(1.7j * np.arange(1, degree + 1))
+        k[0] = 1.3 * np.exp(0.7j)
+        got, clipped = function(reference.h_from_k(k))
+        assert clipped, "|k_1| = 1.3 was not flagged"
+        want = np.append((1 - 1e-6) * np.exp(0.7j), k[1:])
+        grow = np.prod((1 + np.abs(k)) / np.abs(1 - np.abs(k)))  # |1 - |k_j||: k_1 is outside the circle
+        worst = max(worst, close(got, want, max(1e-12, 1e-15 * grow)))
+    return worst
+
+
+def check_step_down_default_clip(function):
+    """Without ``clip``: |k| = 1 - 1e-5 is kept, and 1 - 1e-7 is pulled to 1 - 1e-6."""
+    phase = np.exp(0.7j)
+    got, clipped = function(np.array([1.0, (1 - 1e-5) * phase]))
+    assert not clipped, "clipped |k| = 1 - 1e-5"
+    worst = close(got, np.array([(1 - 1e-5) * phase]), 1e-12)
+    got, clipped = function(np.array([1.0, (1 - 1e-7) * phase]))
+    assert clipped, "|k| = 1 - 1e-7 was not flagged"
+    return max(worst, close(got, np.array([(1 - 1e-6) * phase]), 1e-12))
+
+
+@pytest.mark.validates("virgil.harmonics.step_down", roots=ROOT)
+@pytest.mark.parametrize("check", [check_step_down_clips_at_any_order, check_step_down_default_clip], ids=["low order", "default"])
+def test_step_down_clips_at_any_order_and_by_default(check):
+    record("error_over_tolerance", check(harmonics.step_down))
 
 
 @pytest.mark.validates("virgil.harmonics.step_down", roots=ROOT)
@@ -316,6 +355,14 @@ def test_von_mises_image_harmonics(degree):
     record("error_over_tolerance", check_von_mises(harmonics.von_mises_image_harmonics, degree))
 
 
+@pytest.mark.validates("virgil.harmonics.von_mises_image_harmonics", roots=ROOT)
+@pytest.mark.parametrize("kappa, n_fft", [(2000.0, 512), (1e4, 2056)])
+def test_von_mises_image_harmonics_at_large_kappa(kappa, n_fft):
+    """Large concentrations, where the exponent must be kept below 1 and ``n_fft`` must be the one asked for."""
+    image, _ = harmonics.von_mises_image_harmonics(np.float64(kappa), np.float64(0.3), 100, n_fft)
+    record("error_over_tolerance", close(image, reference.von_mises_I(kappa, 0.3, 100), 1e-12))
+
+
 def expected_degree(kappa, tol):
     """The reference's degree, at least 1 (the signature's default ``minimum``); no |I_m| may sit so close to ``tol`` that
     rounding decides."""
@@ -336,6 +383,13 @@ def check_auto_degree(function):
                 assert function(float(kappa), tol=tol) == expected_degree(kappa, tol), f"wrong degree at kappa={kappa}, tol={tol}"
         several = np.array([[0.5, 50.0], [5.0, 1.0]])
         assert function(several) == expected_degree(50.0, 1e-6), "wrong degree for several kappa"  # the largest
+        assert reference.truncation_degree(0.5, 1e-6) < 7
+        assert function(0.5, minimum=7) == 7, "wrong degree with minimum=7"
+        assert function(5.0, minimum=2) == expected_degree(5.0, 1e-6), "wrong degree with minimum=2"
+        large = reference.truncation_degree(3e5, 1e-6)  # about 2900: needs a finer grid than the small kappa do
+        size = np.abs(reference.von_mises_I(3e5, 0.0, large + 1))[-2:]
+        assert np.min(np.abs(size / 1e-6 - 1.0)) > 1e-6, "rounding would decide the degree at kappa = 3e5"
+        assert function(3e5, cap=None) == large, f"wrong degree at kappa=3e5, not {large}"
     return 0.0
 
 
@@ -382,11 +436,32 @@ def test_spectral_factor(degree):
     record("error_over_tolerance", check_spectral_factor(harmonics.spectral_factor, degree))
 
 
+# the profile is 1.06 - 0.06 F(theta - 0.4), F the Fejer kernel of order 20 (peak 21): a narrow dip with minimum -0.2
+NARROW_DIP = [1.0, *(-0.06 * (1 - np.arange(1, 21) / 21) * np.exp(-0.4j * np.arange(1, 21)))]
+
+
+@pytest.mark.validates("virgil.harmonics.spectral_factor", roots=ROOT)
+def test_spectral_factor_accepts_a_dip_within_negative_tol():
+    """A minimum of -5e-7 is within the default ``negative_tol`` of 1e-6. virgil warns that the roots are nearly degenerate,
+    as it documents for a profile that touches zero."""
+    h = harmonics.spectral_factor(np.array([1.0, 0.5 * (1 + 5e-7)]))
+    assert h.shape == (2,) and np.all(np.isfinite(h))
+
+
+@pytest.mark.validates("virgil.harmonics.spectral_factor", roots=ROOT)
+def test_spectral_factor_keeps_small_top_harmonics():
+    """The von Mises profile is |exp(a e^(i theta))|^2 with a = kappa e^(-i theta0) / 2, so h_j = a^j / j!; I_10 is about
+    3e-10 and must not be trimmed. Cutting the image at order 10 moves h by about 1e-11."""
+    got = harmonics.spectral_factor(reference.von_mises_I(1.0, 0.7, 10))
+    want = np.cumprod(np.append(1.0, 0.5 * np.exp(-0.7j) / np.arange(1, 11)))
+    record("error_over_tolerance", close(got, want, 1e-8))
+
+
 @pytest.mark.validates("virgil.harmonics.spectral_factor", roots=ROOT)
 @pytest.mark.parametrize(
     "image",
-    [[1.0, 0.6 * np.exp(0.4j)], [1.0, 0.5005], [0.0, 0.1], [-1.0, 0.1]],
-    ids=["min -0.2", "min -0.001", "I_0 = 0", "I_0 < 0"],
+    [[1.0, 0.6 * np.exp(0.4j)], [1.0, 0.5005], [0.0, 0.1], [-1.0, 0.1], [1.0, 0.5 * (1 + 2e-6)], NARROW_DIP],
+    ids=["min -0.2", "min -0.001", "I_0 = 0", "I_0 < 0", "min -2e-6", "narrow dip"],
 )
 def test_spectral_factor_refuses(image):
     with pytest.raises(ValueError):
@@ -443,6 +518,22 @@ def roots_inside(image):
     return h
 
 
+def conjugated_coefficients(re, im):
+    return harmonics.reflection_coefficients(re, -im)
+
+
+def tanh_of_parts(re, im):
+    return jax.lax.complex(jax.numpy.tanh(re), jax.numpy.tanh(im))
+
+
+def conjugated_latents(k):
+    return np.conj(harmonics.latents_from_reflection(k))
+
+
+def artanh_of_parts(k):
+    return np.arctanh(np.real(k)) + 1j * np.arctanh(np.imag(k))
+
+
 def linear(c_factor, s_factor):
     def wrong(image):
         c, s = harmonics.linear_from_image(image)
@@ -457,6 +548,8 @@ def von_mises_one_order_down(kappa, theta0, degree, n_fft):
     return np.concatenate([image[:1], image[2:]]), dropped
 
 
+REFLECTION = pytest.mark.validates("virgil.harmonics.reflection_coefficients", roots=ROOT, kind="control")
+LATENTS = pytest.mark.validates("virgil.harmonics.latents_from_reflection", roots=ROOT, kind="control")
 STEP_UP = pytest.mark.validates("virgil.harmonics.step_up", roots=ROOT, kind="control")
 STEP_DOWN = pytest.mark.validates("virgil.harmonics.step_down", roots=ROOT, kind="control")
 IMAGE = pytest.mark.validates("virgil.harmonics.image_harmonics_from_h", roots=ROOT, kind="control")
@@ -473,6 +566,22 @@ def wrong(name, mark, check):
 
 # these draw their inputs from a seeded generator
 WRONG_ON_RANDOM_INPUTS = [
+    wrong(
+        "reflection_coefficients: conj(k)",
+        REFLECTION,
+        lambda: check_reflection_coefficients(conjugated_coefficients, 5, ()),
+    ),
+    wrong(
+        "reflection_coefficients: tanh of the parts",
+        REFLECTION,
+        lambda: check_reflection_coefficients(tanh_of_parts, 5, ()),
+    ),
+    wrong("latents_from_reflection: conj(k)", LATENTS, lambda: check_latents_from_reflection(conjugated_latents, 5, ())),
+    wrong(
+        "latents_from_reflection: artanh of the parts",
+        LATENTS,
+        lambda: check_latents_from_reflection(artanh_of_parts, 5, ()),
+    ),
     wrong("step_up: missing conjugate", STEP_UP, lambda: check_step_up(step_up_without_conjugate, 5, ())),
     wrong("step_down: missing conjugate", STEP_DOWN, lambda: check_step_down(step_down_without_conjugate, 5)),
     wrong(
