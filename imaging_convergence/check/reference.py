@@ -1,6 +1,6 @@
 """The float64 reference optimum b* on convex cells (radio data on a ``LinearImage``).
 
-Newton steps, each an exact active-set solve of the quadratic model, for TSV and TV. The MEM optimum is strictly
+Newton steps, each an exact active-set solve of the quadratic model, for TSV and TV (primal-dual for TV). The MEM optimum is strictly
 positive and spans a hundred decades and more: Newton on the dual finds it, and primal Newton
 steps in ``u = ln b``, which never divide by a pixel, finish it.
 """
@@ -8,9 +8,11 @@ steps in ``u = ln b``, which never divide by a pixel, finish it.
 from typing import NamedTuple
 
 import numpy as np
+from scipy import sparse
 from scipy.linalg import LinAlgError, cho_factor, cho_solve
 
 from .decrement import Unconverged, decrement
+from .penalties import flipped_differences
 
 REFERENCE_NATS = 1e-6  # what the quadratic model may still offer at b*, by its upper bound
 
@@ -137,11 +139,47 @@ def _box_quadratic(H, g, b):
     return x / s
 
 
+def _tv_terms(penalty, beta):
+    for Dx, Dy in flipped_differences(penalty.npix):
+        u, v = Dx @ beta, Dy @ beta
+        yield Dx, Dy, u, v, np.sqrt(u**2 + v**2 + penalty.floor**2)
+
+
+def _tv_system(problem, b, duals):
+    """``(H, g)`` with the primal-dual Hessian of the smoothed TV (Chan, Golub & Mulet 1999).
+
+    It is the exact Hessian where the duals are the normalized gradients, and positive definite for any
+    duals of length at most 1. The exact one overshoots far from the optimum, so that a line search on
+    plain Newton steps crawls.
+    """
+    _, J, _, g, _ = problem.linearize(b)
+    penalty, H = problem.penalty, 0
+    for (Dx, Dy, u, v, s), (p, q) in zip(_tv_terms(penalty, b / problem.reference_flux), duals):
+        cross = Dx.T @ sparse.diags(-(p * v + q * u) / (2.0 * s**2)) @ Dy
+        H = H + Dx.T @ sparse.diags((1.0 - p * u / s) / s) @ Dx
+        H = H + Dy.T @ sparse.diags((1.0 - q * v / s) / s) @ Dy + cross + cross.T
+    return J.T @ J + (penalty.scale / 4.0 / problem.reference_flux**2) * H.toarray(), g
+
+
+def _tv_duals(problem, b, step, duals):
+    """The duals after ``step`` from ``b``, shortened to length 1 where longer."""
+    penalty, out = problem.penalty, []
+    for (Dx, Dy, u, v, s), (p, q) in zip(_tv_terms(penalty, b / problem.reference_flux), duals):
+        du, dv = Dx @ (step / problem.reference_flux), Dy @ (step / problem.reference_flux)
+        along = (u * du + v * dv) / s**2
+        p, q = (u + du) / s - p * along, (v + dv) / s - q * along
+        length = np.maximum(np.hypot(p, q), 1.0)
+        out.append((p / length, q / length))
+    return out
+
+
 def _projected_newton(problem, max_iter):
     b = np.full(problem.n, problem.reference_flux / problem.n)
     now = problem.value(b)
+    tv = problem.penalty.kind == "tv"
+    duals = [(0.0, 0.0)] * 4
     for _ in range(max_iter):
-        H, g = problem.model_system(b)
+        H, g = _tv_system(problem, b, duals) if tv else problem.model_system(b)
         x = _box_quadratic(H, g, b)
         step = x - b
         if -float(g @ step + 0.5 * step @ (H @ step)) < 1e-11:
@@ -155,6 +193,8 @@ def _projected_newton(problem, max_iter):
             alpha *= 0.5
         else:
             break
+        if tv:
+            duals = _tv_duals(problem, b, trial_b - b, duals)
         b, now = trial_b, trial
     return b
 

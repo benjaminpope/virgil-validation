@@ -37,6 +37,8 @@ Where the file leaves a choice, the check does this.
 - **Off the face of b\*** there is no marginal width; any change there makes the distance infinite. The face
   is that of the multipliers: a pixel is off it where it is zero and the gradient pushes it down. b\* for
   TSV and TV ends on an exact active-set solve, so no faint false positive pixel widens the face.
+  TV's steps use the primal-dual Hessian of Chan, Golub and Mulet (1999), as plain Newton overshoots it;
+  widths and bounds use the exact Hessian.
 - **Failed solves.** w_D is solved from every fixed start; a failed solve is restarted, and if the lowest
   objective stays a failed one the weight is an error. b\* raises unless the dual bound leaves at most
   1e-6 nats. A decrement bracket too wide to say which side of a threshold it is on is an error too.

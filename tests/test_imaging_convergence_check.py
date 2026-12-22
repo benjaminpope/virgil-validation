@@ -621,7 +621,9 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch):
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
-@pytest.mark.parametrize("npix, kind, weight", [(8, "tsv", 1e-4), (16, "tsv", 1.0), (16, "tv", 0.1)])
+@pytest.mark.parametrize(
+    "npix, kind, weight", [(8, "tsv", 1e-4), (16, "tsv", 1.0), (16, "tv", 0.1), (64, "tsv", 1e-2), (64, "tv", 1.0)]
+)
 def test_the_optimum_keeps_no_false_positive_pixel(npix, kind, weight):
     prob = problem(radio_data(), kind, weight, "linear", npix=npix)
     ref = reference.reference_optimum(prob)
