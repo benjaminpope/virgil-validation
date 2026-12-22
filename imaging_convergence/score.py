@@ -256,13 +256,23 @@ def polish_score(run, table, fits):
     }
 
 
+def w_d_report(run):
+    """Each cell's w_D: the flags, and the solves that failed above the best objective. Reported, not gated."""
+    cells = {path.stem: read_json(path) for path in sorted((run.root / "wd").glob("*.json"))}
+    return {
+        "cells": len(cells),
+        "failed_solves": {name: cell["failures"] for name, cell in cells.items() if cell["failures"]},
+        "flagged": [name for name, cell in cells.items() if cell["flagged"]],
+    }
+
+
 def score(run, table, which):
     """The results of one run; refused while any record is missing."""
     lacking = missing(run, table, which)
     if lacking:
         raise commits.Refused(f"run {which} is incomplete: {len(lacking)} records missing, e.g. {lacking[:5]}")
     manifest = run.manifest
-    out = {"run": which, "manifest": manifest, "selection_only": bool(manifest.get("only"))}
+    out = {"run": which, "manifest": manifest, "selection_only": bool(manifest.get("only")), "w_D": w_d_report(run)}
     if which == 2:
         out.update(polish_score(run, table, planned(manifest, table, ("polish",))))
         rules = ["H1a", "H1b", "H3_polish"]
@@ -286,5 +296,10 @@ def summary(result):
     for rule in ("H1a", "H1b", "H2", "H3", "H3_polish", "H4"):
         if result.get(rule):
             lines.append(f"  {rule}: {'passed' if result[rule]['passed'] else 'not passed'}")
+    wd = result["w_D"]
+    lines.append(
+        f"  w_D: {sum(wd['failed_solves'].values())} failed solves above the best objective, "
+        f"in {len(wd['failed_solves'])} of {wd['cells']} cells; {len(wd['flagged'])} cells flagged"
+    )
     lines += [f"  for Ben: {line}" for line in result["for_ben"]]
     return "\n".join(lines)

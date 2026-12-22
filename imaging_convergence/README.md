@@ -70,7 +70,7 @@ Where the file leaves a choice, the check does this.
 | `fit --out D --arms baseline [--shard i/N]` | virgil 0.4.2 | the H4 baselines |
 | `rereport --out D [--shard i/N]` | new virgil | the new report on the 0.4.2 fits, and both objectives |
 | `h2 --out D` | new virgil | b*, the trials and their reports |
-| `score --out D --run 1` | NumPy | H1-H4; refused while a record is missing |
+| `score --out D --run 1` | NumPy | H1-H4; refused while a record is missing; also lists each w_D's flag and failed solves |
 
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.

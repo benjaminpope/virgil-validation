@@ -211,6 +211,16 @@ def test_h3_counts_against_fixed_denominators(table, tmp_path):
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_failed_weight_solves_are_counted_in_the_results(tmp_path):
+    for name, failures, flagged in (("a.mem", 2, False), ("a.tv", 0, True)):
+        write_json(tmp_path / "wd" / f"{name}.json", {"w_D": 1.0, "failures": failures, "flagged": flagged})
+    wd = score.w_d_report(Run(tmp_path))
+    assert wd == {"cells": 2, "failed_solves": {"a.mem": 2}, "flagged": ["a.tv"]}
+    lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": wd})
+    assert "2 failed solves above the best objective, in 1 of 2 cells; 1 cells flagged" in lines
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_clopper_pearson_matches_its_closed_form_at_no_failures():
     low, high = score.clopper_pearson(0, 81)
     assert low == 0.0 and high == pytest.approx(1.0 - 0.025 ** (1.0 / 81), rel=1e-10)
