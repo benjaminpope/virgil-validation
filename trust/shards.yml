@@ -64,6 +64,7 @@ files:
   tests/test_crosscheck_references.py: 1.4
   tests/test_cv_compare.py: 1.5
   tests/test_cv_folds.py: 1.3
+  tests/test_default_memory_budget.py: 89.2
   tests/test_detection.py: 11.8
   tests/test_detection_campaign.py: 11.1
   tests/test_detection_tier_a.py: 79.0
@@ -192,6 +193,7 @@ files:
   tests/test_trust_invariants.py: 4.6
   tests/test_trust_page.py: 2.0
   tests/test_trust_rules.py: 114.3
+  tests/test_unscalable_nuisances.py: 31.5
   tests/test_v2_only.py: 17.2
   tests/test_via_references.py: 36.4
   tests/test_visibilities.py: 12.0
