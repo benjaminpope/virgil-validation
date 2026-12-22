@@ -813,6 +813,19 @@
   decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail.'
   status: open
 
+- id: F37
+  title: 'read_oifits can lend a closure-phase leg the baseline of another instrument table, so OIData.cp_noise gives independent closure phases of two tables a correlation of 1/3'
+  objects: [virgil.oifits.read_oifits]
+  ruling: virgil
+  referee: 'mathematics (two INSNAME tables at the same times and identical wavelengths with independent errors share no measurement, so the correlation between their closure phases is 0; virgil''s docs/oifits_files.md says the two polarizations "are independent and may be read together")'
+  kind: 'bug (OIData.cp_noise gives closure phases of the two tables correlation 1/3 when they are independent, if one table stores a V² baseline reversed or has no V² row for it. Cause: _BaselineLookup.find in src/virgil/oifits.py borrows a row from another table of the same array and wavelengths before it looks for the reversed row in its own (virgil PR 167, 2026-10-04; present at v0.3.0 and v0.4.2). Scan: none of the readable files on two of Ben''s computers triggers it; the 104 candidates (3 + 101, all GRAVITY split polarization) are not independent observations; files that exist only on OzSTAR were not scanned. A separate point, not the cause: ClosureNoise.from_indices called directly, with two tables in one frame, also pairs across tables. Fix planned for virgil 0.4.4)'
+  evidence:
+    - tests/test_oifits_two_tables.py::test_f37_reversed_baseline_shares_no_noise_between_tables
+    - tests/test_oifits_two_tables.py::test_f37_missing_baseline_shares_no_noise_between_tables
+  decision: 'Found after VR-1''s first look, by the review of vv#386. Ben approved the entry on 2026-12-22: asked "The reader bug also still needs your ruling: does it go in the ledger before the freeze? I recommend yes.", Ben answered "yes". Open; fix planned for virgil 0.4.4.'
+  status: open
+  links: [https://github.com/benjaminpope/virgil/pull/167]
+
 - id: F33
   title: ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits)
   objects: [virgil.radio.ComplexVisData.read_ms]
