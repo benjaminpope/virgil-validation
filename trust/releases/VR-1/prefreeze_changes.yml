@@ -861,7 +861,7 @@
   hunk_header: "@@ -221 +221 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):"
   class: code_changed
   hunk_sha256: "8c0b1f797ce8172dac57e1fa62a52b7cf20596446f8ccfb040923b4079ef8ace"
-  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: it failed in CI run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound (the log does not say which). At PIN on an ARM Mac, 250 warmup/300 samples failed 4 of 40 other seeds, all four on ESS (67 to 92, limit 100) and one of them on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41 seeds, lowest ESS 407, with no divergences. The acceptance rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. This hunk: num_samples 300 -> 1200. No limit, seed or other assertion changes."
+  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: three known failures in CI at 250 warmup/300 samples, run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound, and runs 50983843882 and 50980269268 on main at the test's own seed, at the same assertion; other runs passed with that seed. At PIN on an ARM Mac, 250/300 failed 4 of 40 other seeds, all on ESS (67 to 92, limit 100), one on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41, lowest ESS 407, no divergences. The rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. Star pipeline test: a margin change, not a fix (no CI failure known): at 250/300, 0 of 41 ARM seeds failed but the lowest ESS was 148 and 10 were below 200, which misses that rule; at 250/1200, 0 failed, lowest ESS 640, no divergences. ARM seeds do not rule out x86 failures. This row covers two identical hunks, one in each test: num_samples 300 -> 1200. No limit, seed or other assertion changes."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
 - commit: 56ca70ebf5e6ec68571d967a0f3d66501be605d4
@@ -869,7 +869,7 @@
   hunk_header: "@@ -267 +267 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):"
   class: code_changed
   hunk_sha256: "7448e62609c7f428edda7430f7e2e373e77f6c173a7e5c09132f44977954924e"
-  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: it failed in CI run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound (the log does not say which). At PIN on an ARM Mac, 250 warmup/300 samples failed 4 of 40 other seeds, all four on ESS (67 to 92, limit 100) and one of them on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41 seeds, lowest ESS 407, with no divergences. The acceptance rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. This hunk: the sample count assertion follows the chain length, 2 chains x 1200 = 2400 (was 600)."
+  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: three known failures in CI at 250 warmup/300 samples, run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound, and runs 50983843882 and 50980269268 on main at the test's own seed, at the same assertion; other runs passed with that seed. At PIN on an ARM Mac, 250/300 failed 4 of 40 other seeds, all on ESS (67 to 92, limit 100), one on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41, lowest ESS 407, no divergences. The rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. This hunk (binary test only): the sample count assertion follows the chain length, 2 chains x 1200 = 2400 (was 600)."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
 - commit: 56ca70ebf5e6ec68571d967a0f3d66501be605d4
@@ -877,7 +877,7 @@
   hunk_header: "@@ -302,0 +303 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):"
   class: code_changed
   hunk_sha256: "9af2fd68f560334cd6fef4d69627520b4b2ce791ca584997ae1bfc29767ab475"
-  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: it failed in CI run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound (the log does not say which). At PIN on an ARM Mac, 250 warmup/300 samples failed 4 of 40 other seeds, all four on ESS (67 to 92, limit 100) and one of them on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41 seeds, lowest ESS 407, with no divergences. The acceptance rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. This hunk: collects each check's value for the failure message. It asserts nothing."
+  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: three known failures in CI at 250 warmup/300 samples, run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound, and runs 50983843882 and 50980269268 on main at the test's own seed, at the same assertion; other runs passed with that seed. At PIN on an ARM Mac, 250/300 failed 4 of 40 other seeds, all on ESS (67 to 92, limit 100), one on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41, lowest ESS 407, no divergences. The rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. Star pipeline test: a margin change, not a fix (no CI failure known): at 250/300, 0 of 41 ARM seeds failed but the lowest ESS was 148 and 10 were below 200, which misses that rule; at 250/1200, 0 failed, lowest ESS 640, no divergences. ARM seeds do not rule out x86 failures. This row covers two identical hunks, one in each test: collects each check's value for the failure message. It asserts nothing."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
 - commit: 56ca70ebf5e6ec68571d967a0f3d66501be605d4
@@ -885,15 +885,7 @@
   hunk_header: "@@ -322 +323 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):"
   class: code_changed
   hunk_sha256: "4028a8375144028c9666e0c0f1b9caf3fddbf61c75ec4bbc48495633312eefdf"
-  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: it failed in CI run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound (the log does not say which). At PIN on an ARM Mac, 250 warmup/300 samples failed 4 of 40 other seeds, all four on ESS (67 to 92, limit 100) and one of them on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41 seeds, lowest ESS 407, with no divergences. The acceptance rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. This hunk: the same assertion, with a message giving the check's name, status and value."
-  second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
-  ledger: null
-- commit: e95922c10d4a703e019e9550d85a9f02bf900fe0
-  file: tests/test_ledger_consistency.py
-  hunk_header: "@@ -5,0 +6,2 @@ import ast"
-  class: function_removed
-  hunk_sha256: "cac5eaa10cd67c64a53ceed794c2591c93c0062df9819a330bd23c95965d9282"
-  reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: imports io for the tokenizer and builtins for the data-helper rule."
+  reason: "Made after VR-1's first look. tests/test_042_pipelines.py, binary pipeline round trip: three known failures in CI at 250 warmup/300 samples, run 50944566143 validate (4) on one of r_hat, ess, divergences or prior_bound, and runs 50983843882 and 50980269268 on main at the test's own seed, at the same assertion; other runs passed with that seed. At PIN on an ARM Mac, 250/300 failed 4 of 40 other seeds, all on ESS (67 to 92, limit 100), one on r_hat too (1.067, limit 1.05); 250/1200 failed 0 of 41, lowest ESS 407, no divergences. The rule (0 of 41 failures and minimum ESS at least 200) was set before the lengths were compared. Star pipeline test: a margin change, not a fix (no CI failure known): at 250/300, 0 of 41 ARM seeds failed but the lowest ESS was 148 and 10 were below 200, which misses that rule; at 250/1200, 0 failed, lowest ESS 640, no divergences. ARM seeds do not rule out x86 failures. This row covers two identical hunks, one in each test: the same assertion, with a message giving the check's name, status and value."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
 - commit: 56ca70ebf5e6ec68571d967a0f3d66501be605d4
@@ -920,19 +912,35 @@
   reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: the scan's marker count moves unchanged into _ast_marker_count, so the control can call it."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
-- commit: e95922c10d4a703e019e9550d85a9f02bf900fe0
+- commit: 56ca70ebf5e6ec68571d967a0f3d66501be605d4
   file: tests/test_ledger_consistency.py
-  hunk_header: "@@ -65,3 +73,41 @@ def _kind_tests():"
+  hunk_header: "@@ -5,0 +6 @@ import ast"
   class: function_removed
-  hunk_sha256: "df6503e95097117f324d49b796c5fa62b895a931ead30e14238d85666f7b3a4b"
-  reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: _regex_marker_count is replaced by a count from the tokens, independent of _marker_kind: strings and comments never count, nor does a keyword of a data helper (a module-level function that never mentions validates and calls only builtins and methods of its own locals); any other call counts, method calls included, so a marker form the scan misses still fails."
+  hunk_sha256: "1c5a5ae6cc9eb9a006068364a9385ac2daf8ff4ae811492cb75391b97cfcc228"
+  reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: imports io for the tokenizer."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
-- commit: e95922c10d4a703e019e9550d85a9f02bf900fe0
+- commit: 646e345773c300536e50214615f988a078d378b9
   file: tests/test_ledger_consistency.py
-  hunk_header: "@@ -109 +155,21 @@ def test_the_ast_scan_sees_every_upstream_or_finding_marker():"
+  hunk_header: "@@ -15,0 +18,2 @@ UNFIXED = {\"open\", \"to-raise\", \"raised\"}"
+  class: function_removed
+  hunk_sha256: "3631b1f455df1f2f6bf1bba664c140f059387a934efcc3d637a83cb09aefc89f"
+  reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: DATA_BUILTINS, the only builtins a data helper may name."
+  second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
+  ledger: null
+- commit: 646e345773c300536e50214615f988a078d378b9
+  file: tests/test_ledger_consistency.py
+  hunk_header: "@@ -65,3 +74,44 @@ def _kind_tests():"
+  class: function_removed
+  hunk_sha256: "a903717c089dd0bc8514dfc4b410a3e78e4bb4a3d727d2329fbf9708efa36e95"
+  reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: _regex_marker_count is replaced by a count from the tokens, independent of _marker_kind: strings and comments never count, nor does a keyword of a data helper (a module-level function that never mentions validates, reads only its arguments, locals and DATA_BUILTINS, and calls only those builtins and methods of its locals); any other call counts, method calls included, so a marker form the scan misses still fails."
+  second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
+  ledger: null
+- commit: 37ddf1a6c1dc44acf6a504e98c93b75e49760e51
+  file: tests/test_ledger_consistency.py
+  hunk_header: "@@ -109 +159,23 @@ def test_the_ast_scan_sees_every_upstream_or_finding_marker():"
   class: parametrize_changed
-  hunk_sha256: "bd516dd7a94b276d529cab2dadef7fec798a615b15a38a795c27444c702f20d5"
-  reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: the guard compares with the token count, and a new parametrized control shows that forms the scan misses are still counted and that strings, comments and data helpers are not. The token count now reads this file too (the old text count skipped it). No assertion is loosened. Known and not present in the tests: a data helper returning a kwargs dict that is unpacked into validates is counted by neither."
+  hunk_sha256: "be3e93464e8c81edcdfc41a3122c616ddce82946b1cacc40b2a5c1802f1ef866"
+  reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: the guard compares with the token count, and a new parametrized control shows that forms the scan misses are still counted and that strings, comments and data helpers are not. The token count reads this file too. No assertion is loosened. Known and not present in the tests: a data helper returning a kwargs dict that is unpacked into validates is counted by neither."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
