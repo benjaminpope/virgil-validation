@@ -126,7 +126,7 @@ tv = { virgil = "TV", beam_units = 1.0, epsilon = 0.01 }     # virgil's default 
 solver = "imaging_convergence.check.morozov.morozov_weight: L-BFGS-B in pixels = x^2, best of the starts below, then Brent in log10 w"
 # V^2 and closure phases have several minima (chi^2/N from 0.25 to 60 by start alone on a pilot mask set),
 # so each weight keeps the lowest objective of these moments starts.
-start_widths_units = [1.0, 1.5, 2.0]  # at 3 the start's |V| is ~1e-14 on 64 pixels: no phases
+start_widths_units = [1.0, 1.5, 2.0]  # at 3 the start's |V| is ~1e-14 on the 64-pixel OI fields: no phases
 bracket = [1e-4, 1e10]
 tolerance = 0.01             # |chi2/N - 1|
 max_iter = 20000
