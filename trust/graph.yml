@@ -260,8 +260,8 @@ nodes:
   crosscheck.radio_innovations.DeltaProblem: {layer: references, doc: alma_conventions.md}  # B6, float32 linear-delta-V loss: the method alone, virgil has no code for it yet
   crosscheck.precision: {layer: references, doc: method/index.md}  # exact binomial and normal-approximation equivalence-test intervals and power (VR-1 V08b)
   crosscheck.preregistration: {layer: references, doc: alma_conventions.md}  # pre-registered gate criteria commit pinning and dirty/untracked refusal
-  imaging_convergence.check: {layer: references}  # held-out imaging test: NumPy/SciPy certificate, guard, exact decrement, b*, Morozov weight (imaging_convergence/check, tests/test_imaging_convergence_check.py)
-  imaging_convergence.runner: {layer: references, depends: [imaging_convergence.check]}  # its case table, commit rule, refusals and scorer (no virgil import)
+  imaging_convergence.check: {layer: references, doc: imaging/machinery.md#independent-check-of-the-image-certificate}  # held-out imaging test: NumPy/SciPy certificate, guard, exact decrement, b*, Morozov weight (imaging_convergence/check, tests/test_imaging_convergence_check.py)
+  imaging_convergence.runner: {layer: references, depends: [imaging_convergence.check], doc: imaging/machinery.md#independent-check-of-the-image-certificate}  # its case table, commit rule, refusals and scorer (no virgil import)
 
   # ----------------------------------------------------------- likelihood
   virgil.oidata.OIData.cp_noise:  # correlated closure phases (Kammerer et al. 2020)
