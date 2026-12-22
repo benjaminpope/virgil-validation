@@ -59,7 +59,10 @@ accelerator cannot be checked on CI and is not.
 
 A budget only sets batch sizes, so a position grid gives the same numbers with the default, with 2³⁰ given explicitly, and with
 2³⁰ // 50. The budget is only read for data with gains or closure offsets, so the data are two nights, one with each. Both ways
-through `epoch_positions` (the coarse pass, and `coarse_nats=None`) and `broad_loglike` are run. Relative tolerance 1e-9 (the
+through `epoch_positions` and `broad_loglike` (each with the coarse pass, and `coarse_nats=None`) are run.
+Changed after the first run: the wrong version that depends on the batch size did not show in `epoch_positions`, which reports
+peaks refined outside the batches, so that control runs on `broad_loglike`, whose numbers are the grid itself (and its
+every-point path was added). Relative tolerance 1e-9 (the
 same operations in different batches). Premises asserted in the test: leaving the budget out reads `default_memory_budget`, and
 the small budget gives smaller batches.
 
