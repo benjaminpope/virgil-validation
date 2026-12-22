@@ -822,9 +822,10 @@
   evidence:
     - tests/test_oifits_two_tables.py::test_f37_reversed_baseline_shares_no_noise_between_tables
     - tests/test_oifits_two_tables.py::test_f37_missing_baseline_shares_no_noise_between_tables
-  decision: 'Found after VR-1''s first look, by the review of vv#386. Ben approved the entry on 2026-12-22: asked "The reader bug also still needs your ruling: does it go in the ledger before the freeze? I recommend yes.", Ben answered "yes". Open; fix planned for virgil 0.4.4.'
+  decision: 'The fix is scheduled for virgil 0.4.4 (listed in virgil#881); it is not in 0.4.2 or 0.4.3.'
+  note: 'Found after VR-1''s first look, by the review of vv#386. Ruling to record it, 2026-12-22: Ben quoted "The reader bug also still needs your ruling: does it go in the ledger before the freeze? I recommend yes." and answered "yes".'
   status: open
-  links: [https://github.com/benjaminpope/virgil/pull/167]
+  links: [https://github.com/benjaminpope/virgil/pull/167, https://github.com/benjaminpope/virgil/issues/881]
 
 - id: F33
   title: ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits)
