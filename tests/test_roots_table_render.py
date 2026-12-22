@@ -20,6 +20,7 @@ def _exec(spec):
 # literal paths, so the via scanner can resolve each import (a computed path is an unresolved dynamic import)
 table = _exec(importlib.util.spec_from_file_location("trust_roots_table", ROOT / "scripts" / "trust_roots_table.py"))
 trust = _exec(importlib.util.spec_from_file_location("trust", ROOT / "scripts" / "trust.py"))
+import trust_skyline as sky  # noqa: E402  (scripts/ is on sys.path once trust.py is loaded; as in test_skyline_render.py)
 
 REGISTRY = {
     "classes": {
@@ -170,12 +171,9 @@ def test_trust_page_and_method_page_carry_the_table(tmp_path):
     assert "(index.md)" in method or "[How trust is built](index.md)" in method
 
 
-def test_parts_equal_the_skyline_foundation_counts_over_parts_layers(monkeypatch):
+def test_parts_equal_the_skyline_foundation_counts_over_parts_layers():
     """The table's Parts and the skyline's per-layer counts are one number: the skyline's, summed over the
     layers of virgil (not ``references``), is the table's Parts for the same model."""
-    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    # skips only while scripts/trust_skyline.py is missing; a renamed foundation_counts then fails (AttributeError)
-    sky = pytest.importorskip("trust_skyline")
     layers = {"virgil.a": "models", "virgil.b": "inference", "virgil.c": "inference", "virgil.d": "models",
               "crosscheck.ref": "references"}
     model = {"nodes": {k: {**v, "layer": layers[k]} for k, v in MODEL["nodes"].items()}}
