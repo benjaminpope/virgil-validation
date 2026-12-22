@@ -18,16 +18,19 @@
 # lives in the `alma` env, not `mpol`: casatools wheels pin the Python (3.11 here) and are 300 MB of
 # CASA nobody needs for training. Run export_asdf.py with .venv-alma/bin/python (plus asdf, which `alma` installs).
 # CANDID (no PyPI release) has scripts/setup_candid.sh.
+# On Linux every env installs from requirements-ext-<env>.txt (all transitive dependencies, hashes; regenerate with scripts/ext_lock.sh;
+# mpol-cu126 for MPOL_TORCH_INDEX=cu126); the pins in pin() below are the top-level fallback elsewhere. Hashed into the evidence header.
 #   bash scripts/setup_external.sh [ehtim] [mpol] [fouriever] [orbitize] [alma]
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 pin() {
   case "$1" in
     ehtim) echo "ehtim==1.3.2" ;;
-    mpol) echo "mpol==0.3.1 asdf tensorboard matplotlib" ;;
+    mpol) echo "mpol==0.3.1 torch==2.14.1 torchkbnufft==1.5.2 asdf tensorboard matplotlib" ;;
     fouriever) echo "fouriever==0.4.3" ;;
     orbitize) echo "orbitize==3.4.0" ;;
-    alma) echo "casatools==6.7.0.31 casatasks==6.7.0.31 casadata==2025.9.22 casaconfig==1.5.2 visread==0.0.5 asdf numpy" ;;
+    # alma: six is imported by casatools; without it the worker env fails and the CASA tests skip (N10: a skip is not a pass). 1.17.0 = requirements-vr1.txt
+    alma) echo "casatools==6.7.0.31 casatasks==6.7.0.31 casadata==2025.9.22 casaconfig==1.5.2 visread==0.0.5 asdf numpy six==1.17.0" ;;
     *) echo "unknown package: $1" >&2; exit 1 ;;
   esac
 }
@@ -37,17 +40,31 @@ for name in "$@"; do
   py=3.12
   [ "$name" = alma ] && py=3.11
   uv venv -q --allow-existing --python "$py" "$ROOT/.venv-$name"
-  if [ "$name" = mpol ] && [ "$(uname)" = Linux ]; then
+  lockname=$name
+  tag=
+  if [ "$name" = mpol ]; then
     # MPOL_TORCH_INDEX: "cpu" (default without a GPU) or a CUDA tag such as cu126 (default with nvidia-smi).
     # The default Linux wheel brings gigabytes of CUDA libraries, so the CPU index is used on GPU-less hosts.
     tag=${MPOL_TORCH_INDEX:-$(command -v nvidia-smi >/dev/null 2>&1 && echo cu126 || echo cpu)}
-    uv pip install -q --python "$ROOT/.venv-$name/bin/python" torch --index-url "https://download.pytorch.org/whl/$tag"
+    [ "$tag" = cpu ] || lockname=mpol-$tag
   fi
-  # shellcheck disable=SC2086
-  uv pip install -q --python "$ROOT/.venv-$name/bin/python" $spec
-  if [ "$name" = mpol ]; then
-    # visread's CASA dependency is only for reading measurement sets, which `alma` does
-    uv pip install -q --python "$ROOT/.venv-$name/bin/python" --no-deps visread==0.0.5
+  lock="$ROOT/requirements-ext-$lockname.txt"
+  if [ "$(uname)" = Linux ] && [ "$(uname -m)" = x86_64 ] && [ ! -f "$lock" ]; then
+    echo "error: no lock requirements-ext-$lockname.txt for $name (MPOL_TORCH_INDEX=${tag:-unset}); the Linux install is locked or it fails (scripts/ext_lock.sh)" >&2
+    exit 1
+  fi
+  if [ "$(uname)" = Linux ] && [ "$(uname -m)" = x86_64 ]; then
+    # the whole closure, exact versions and hashes (scripts/ext_lock.sh): nothing is resolved at install time, and the venv is made exactly the lock
+    extra=()
+    [ -z "$tag" ] || extra=(--index-strategy unsafe-best-match --index "https://download.pytorch.org/whl/$tag")  # every package is hash-pinned
+    # sync, not install: a venv left by an earlier install loses what the lock does not name
+    uv pip sync -q --python "$ROOT/.venv-$name/bin/python" --require-hashes ${extra[@]+"${extra[@]}"} "$lock"
+  else
+    # no lock for this platform (the locks are Linux x86_64) or this torch index: top-level pins only, not reproducible
+    echo "warning: $name is not installed from a lock (requirements-ext-$lockname.txt, Linux only)" >&2
+    # shellcheck disable=SC2086
+    uv pip install -q --python "$ROOT/.venv-$name/bin/python" $spec
+    [ "$name" != mpol ] || uv pip install -q --python "$ROOT/.venv-$name/bin/python" --no-deps visread==0.0.5
   fi
   if [ "$name" = alma ]; then
     if [ "$(uname)" = Linux ] && command -v patchelf >/dev/null 2>&1 && command -v readelf >/dev/null 2>&1; then

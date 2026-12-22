@@ -14,16 +14,26 @@ exits (line-search failure) restart the method from its last iterate, and the ru
 
 An *objective* offers ``n``, ``flux``, ``weight``, ``data_vg(f)`` (value and gradient of the data term at the objective's current nuisances), ``hvp(v)`` (the data curvature ``T v``),
 ``diag()`` (``diag T``) and ``lipschitz()`` (largest eigenvalue of ``T``). Joint (tier B) objectives add ``theta``, ``set_theta`` and ``nuisance_gh(f)`` (gradient and dense Hessian of the
-data term in the nuisance block). ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
+data term in the nuisance block). The ``newton_cg`` and ``lbfgsb_newton`` methods run on ``virgil.newton_cg`` and need jax functions of the data term: ``vg_jax(f, theta)`` and ``hvp_jax(v, theta)`` (``T v``), and for
+``cg_precision="float32"`` ``hvp_lowprec_jax(v, theta)``; ``cg_device`` is accepted and ignored. ``CirculantObjective`` is a self-contained one for tests and tuning on the laptop.
 """
 
 import dataclasses
 import pathlib
 import time
+import weakref
 
 import numpy as np
 from scipy import linalg, optimize
 from scipy.special import xlogy
+
+def __getattr__(name):  # ``ForcingTerm`` is virgil's, re-exported lazily so that importing this module needs no jax
+    if name == "ForcingTerm":
+        from virgil.newton_cg import ForcingTerm
+
+        return ForcingTerm
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 TINY = 1e-300
 METHODS = {}  # name -> function(objective, meter, f0, **options)
@@ -31,8 +41,8 @@ METHODS = {}  # name -> function(objective, meter, f0, **options)
 DEFAULTS = {
     "lbfgsb": dict(maxcor=100),
     "lbfgs": dict(memory=20),
-    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3),
-    "newton_cg": dict(cg_tol=1e-3),
+    "lbfgsb_newton": dict(maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", cg_maxit=300, line_search="exact", cg_precision="float64", refresh=5),
+    "newton_cg": dict(cg_tol=1e-3, cg_forcing="ew", cg_maxit=300, line_search="exact", cg_precision="float64", refresh=5),
     "skilling_bryan": dict(ndir=5, radius=0.1),
     "mirror": dict(step=1.0),
     "mirror_accel": dict(step=1.0),
@@ -110,6 +120,34 @@ class CirculantObjective(Objective):
     def hvp(self, v):
         return self.gain**2 * self._T(v)
 
+    def hvp_jax(self, v, theta):
+        """``T v`` as a jax function of device arrays (``theta`` the nuisance vector), for the on-device CG."""
+        import jax.numpy as jnp
+
+        g = theta[0] if theta.size else 1.0
+        return (g * g * jnp.fft.irfft2(jnp.fft.rfft2(v.reshape(self.shape)) * jnp.asarray(self.spectrum), s=self.shape)).ravel()
+
+    def _T_jax(self, v, spectrum):
+        import jax.numpy as jnp
+
+        return jnp.fft.irfft2(jnp.fft.rfft2(v.reshape(self.shape)) * spectrum, s=self.shape).ravel()
+
+    def vg_jax(self, f, theta):
+        """The data term's value and gradient as a jax function of ``f`` (``theta`` the nuisance vector), for ``virgil.newton_cg``."""
+        import jax.numpy as jnp
+
+        g = theta[0] if theta.size else 1.0
+        r = jnp.asarray(self.r)
+        Tf = self._T_jax(f, jnp.asarray(self.spectrum))
+        return 0.5 * g * g * (f @ Tf) - g * (r @ f), g * g * Tf - g * r
+
+    def hvp_lowprec_jax(self, v, theta):
+        """``T v`` with a float32 spectrum and float32 FFTs (``theta`` arrives as a float32 copy), for the float32 CG of ``virgil.newton_cg``."""
+        import jax.numpy as jnp
+
+        g2 = jnp.asarray((theta[0] if theta.size else 1.0) ** 2, jnp.float32)
+        return g2 * self._T_jax(v.astype(jnp.float32), jnp.asarray(self.spectrum, jnp.float32))
+
     def diag(self):
         return np.full(self.n, self.gain**2 * float(self.spectrum_mean()))
 
@@ -152,6 +190,8 @@ class Meter:
         if self.out is not None:
             self.out.mkdir(parents=True, exist_ok=True)
         self.t0, self.paused, self.grads, self.hvps, self.steps = clock(), 0.0, 0, 0, 0
+        self.forcing_state = None  # Eisenstat-Walker state carried across the Newton-CG slices of one run
+        self.compile_s = 0.0  # compile time of the Newton-CG solver (kept off the clock), for the benchmark's report
         self.last, self.last_snap, self.snaps, self.deadline = None, 0.0, [], None
         self.trace = []  # (t, gradient-equivalents) at every accepted iterate
 
@@ -261,6 +301,30 @@ def _cg(matvec, b, precond, rtol, maxit, count=None):
         p = z + (rz_new / rz) * p
         rz = rz_new
     return x, maxit, False, rel
+
+
+def newton_cg_solve(obj, f, g, rtol, maxit, device=True):
+    """Solve the scaled Newton system at ``f`` by CG; ``(delta, iterations, converged, relative residual)``. On the device through ``virgil.newton_cg.cg_solve_scaled`` (one jitted
+    ``while_loop``) when ``device`` and the objective offers ``hvp_jax`` in float64, else the host-numpy ``_cg`` through ``obj.hvp``. The host path is kept on purpose: the reference
+    solves (``polish``) and the certificate's decrement (``alma_certify.newton_decrement``) do not share a code path with the optimiser they judge."""
+    if device and _device_cg_ok(obj):
+        import jax.numpy as jnp
+        from virgil.newton_cg import cg_solve_scaled
+
+        theta = jnp.asarray(np.asarray(obj.theta, float))
+        x, k, rel, ok = cg_solve_scaled(lambda v: obj.hvp_jax(v, theta), f, g, weight=obj.weight, flux=obj.flux, rtol=rtol, maxit=maxit, hessian_diag=np.asarray(obj.diag(), float))
+        return x, k, ok, rel
+    matvec, b, pre = newton_system(obj, f, g)
+    return _cg(matvec, b, pre, rtol, maxit)
+
+
+def _device_cg_ok(obj):
+    """Whether ``obj`` can run its CG on the device: it offers ``hvp_jax`` and jax is in float64."""
+    if not hasattr(obj, "hvp_jax"):
+        return False
+    import jax
+
+    return bool(jax.config.jax_enable_x64)
 
 
 def lambertw_exp(L):
@@ -387,34 +451,82 @@ def lbfgs(obj, meter, f0, memory=20, **_):
         meter.accept(x * x)
 
 
-def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300):
-    """Truncated Newton-CG in the scaled flux coordinates of the plan, fraction-to-boundary and Armijo backtracking (steps in f, then 'mapped' to sqrt f by the caller's snapshots)."""
-    J, g = meter.vg(f)
-    strikes = 0
-    while True:
-        matvec, b, pre = newton_system(obj, f, g)
-        delta, _, _, _ = _cg(matvec, b, pre, cg_tol, cg_maxit)
-        df = 2.0 * np.sqrt(f) * delta
-        if g @ df >= 0:
-            df = -f * g / np.maximum(np.max(np.abs(f * g)), TINY) * np.min(f)  # steepest entropy-metric step as a fallback
-        alpha = _boundary_step(f, df)
-        ok = False
-        for _ in range(40):
-            fn = f + alpha * df
-            Jn, gn = meter.vg(fn)
-            if Jn <= J + 1e-4 * alpha * float(g @ df):
-                ok = True
-                break
-            alpha *= 0.5
-        if not ok:
-            strikes += 1
-            if strikes >= 2:
-                raise Stalled
-            continue
-        strikes = 0
-        f, J, g = fn, Jn, gn
-        meter.accept(f)
-        # the hvps of the CG were counted through ``meter.hvp`` via obj; see ``newton_cg`` which wires that
+def _newton_problem(obj, low):
+    """``(value_and_grad, hvp, hvp_lowprec)`` of ``obj``'s data term as the jax functions ``virgil.newton_cg.newton_cg`` wants, each taking the nuisances as its traced ``context``
+    (``f, theta`` / ``v, theta``; ``hvp_lowprec`` None unless ``low``). Built once per objective and reused: virgil caches its compiled kernels on the callables' identity, so every
+    slice of a joint run (new nuisances) shares one compile."""
+    missing = [m for m in ("vg_jax", "hvp_jax") + (("hvp_lowprec_jax",) if low else ()) if not hasattr(obj, m)]
+    if missing:
+        raise TypeError(f"{type(obj).__name__} lacks {missing}: newton_cg runs on virgil.newton_cg, which needs jax functions of the data term (cg_precision='float32' needs hvp_lowprec_jax)")
+    cache = obj.__dict__.setdefault("_newton_fns", {}) if hasattr(obj, "__dict__") else {}
+    if low not in cache:
+        ref = weakref.ref(obj)  # weak: the cache lives on the objective, and a strong reference would be a cycle that outlives a ladder rung
+        cache[low] = (lambda f, theta: ref().vg_jax(f, theta)), (lambda v, theta: ref().hvp_jax(v, theta)), ((lambda v, theta: ref().hvp_lowprec_jax(v, theta)) if low else None)
+    return cache[low]
+
+
+def _newton_cg_loop(obj, meter, f, cg_tol=1e-3, cg_maxit=300, cg_forcing="fixed", line_search="exact", cg_precision="float64", refresh=5):
+    """One run of ``virgil.newton_cg.newton_cg`` from ``f`` under the meter: its budget and the slice deadline become ``time_budget_s``, the step cap its ``max_steps``, and its counters and per-step
+    trace are charged to the meter afterwards. The solver's clock excludes compilation; the rest of the call's wall time (compilation, the exact closing evaluation) is added to ``meter.paused``.
+    Snapshots are taken in the step callback (a copy of the iterate) and written once the call returns, when the counters are known: their ``geq`` is the final count scaled by step number
+    (an interpolation; ``t`` is exact). The nuisances are virgil's traced ``context`` (one compile for all slices of a joint run) and the forcing state is carried across the slices of one ``run``."""
+    import jax.numpy as jnp
+    from virgil.newton_cg import newton_cg as vnewton
+
+    meter._check()
+    theta = jnp.asarray(np.asarray(obj.theta, float))
+    vg, hv, low = _newton_problem(obj, cg_precision == "float32")
+    limit = meter.budget_s if meter.deadline is None else min(meter.budget_s, meter.deadline)
+    cap = 10**9 if meter.max_steps is None else max(meter.max_steps - meter.steps, 0)
+    snaps, anchor = [], []  # anchor: (perf_counter at the first step, seconds since the last snapshot at that point); set after the compile
+
+    def cb(step, f_, _J):
+        now = time.perf_counter()
+        if not anchor:
+            anchor.append((now, max(e0 - meter.last_snap, 0.0)))
+        if meter.out is not None and anchor[0][1] + now - anchor[0][0] >= meter.snap_every:
+            snaps.append((step, np.array(f_, float, copy=True)))
+            anchor[0] = (now, 0.0)
+
+    t_call, e0 = time.perf_counter(), meter.elapsed()
+    res = vnewton(vg, hv, f, weight=obj.weight, flux=obj.flux, prior_level=obj.q, hessian_diag=np.asarray(obj.diag(), float), hvp_lowprec=low, context=theta, forcing_state=getattr(meter, "forcing_state", None) if cg_forcing == "ew" else None, cg_tol=cg_tol, cg_forcing=cg_forcing, cg_maxit=cg_maxit,
+                  cg_precision=cg_precision, line_search=line_search, refresh=refresh, max_steps=cap, time_budget_s=max(limit - e0, 0.0), callback=cb)
+    extra = max(time.perf_counter() - t_call - res.wall, 0.0)  # compilation and the closing exact evaluation, on the solver's own (perf_counter) clock
+    meter.paused += extra
+    meter.compile_s += extra
+    meter.forcing_state = res.forcing_state  # the next slice of this run continues the forcing history
+    meter.grads += res.value_grads
+    meter.hvps += res.hvps
+    total, base = max(res.steps, 1), meter.steps
+    geq_end, call_geq = meter.geq, res.value_grads + 2 * res.hvps
+
+    def geq_at(k):  # the call's counters scaled by step number
+        return geq_end - (total - k) * call_geq // total
+
+    def scaled(end, call, k):
+        return end - (total - k) * call // total
+
+    grads_end, hvps_end = meter.grads, meter.hvps
+
+    for k, (_, wall, _J) in enumerate(res.trace, 1):
+        meter.trace.append((e0 + wall, geq_at(k)))
+    meter.steps = base + res.steps
+    meter.last = np.array(res.f, float, copy=True)
+    for step, f_ in snaps:
+        t = e0 + res.trace[step - 1][1]
+        geq = scaled(grads_end, res.value_grads, step) + 2 * scaled(hvps_end, res.hvps, step)
+        c0 = meter.clock()
+        pth = meter.out / f"snap_{len(meter.snaps):04d}.npz"
+        np.savez(pth, f=f_, theta=np.asarray(obj.theta, float), t=t, grads=scaled(grads_end, res.value_grads, step), hvps=scaled(hvps_end, res.hvps, step), geq=scaled(grads_end, res.value_grads, step) + 2 * scaled(hvps_end, res.hvps, step), steps=base + step)
+        meter.paused += meter.clock() - c0
+        meter.last_snap = t
+        meter.snaps.append(dict(path=str(pth), t=t, geq=geq, steps=base + step))
+    if res.reason == "budget":
+        raise Budget
+    if res.reason == "stalled":
+        raise Stalled
+    if meter.max_steps is not None and meter.steps >= meter.max_steps:
+        raise Cap
 
 
 class _CountedHvp:
@@ -430,12 +542,14 @@ class _CountedHvp:
         return self._meter.hvp(v)
 
 
-def newton_cg(obj, meter, f0, cg_tol=1e-3, **_):
-    """Truncated Newton-CG from ``f0`` (the plan starts it flat), CG to relative residual ``cg_tol`` on the scaled system."""
-    _newton_cg_loop(_CountedHvp(obj, meter), meter, np.array(f0, float), cg_tol=cg_tol)
+def newton_cg(obj, meter, f0, cg_tol=1e-3, cg_forcing="ew", cg_maxit=300, line_search="exact", cg_precision="float64", refresh=5, cg_device=True, **_):
+    """Truncated (inexact) Newton-CG from ``f0`` (the plan starts it flat): ``virgil.newton_cg.newton_cg`` under the meter. ``cg_forcing="ew"`` (default): Eisenstat-Walker forcing term with floor
+    ``cg_tol``; ``"fixed"``: CG to relative residual ``cg_tol`` every step. ``line_search="quadratic"``: FFT-free backtracking from one product per step (valid here, the data term is quadratic in
+    ``f``); ``cg_precision="float32"``: the products inside CG in float32 (needs ``hvp_lowprec_jax`` on the objective). ``cg_device`` is accepted and ignored (the CG is always on the device)."""
+    _newton_cg_loop(obj, meter, np.array(f0, float), cg_tol=cg_tol, cg_maxit=cg_maxit, cg_forcing=cg_forcing, line_search=line_search, cg_precision=cg_precision, refresh=refresh)
 
 
-def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, **_):
+def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, cg_forcing="fixed", cg_maxit=300, cg_device=True, line_search="exact", cg_precision="float64", refresh=5, **_):
     """L-BFGS-B for the fraction ``phase1`` of the budget, then Newton-CG polish in flux coordinates (the first draft's choice)."""
     outer = meter.deadline  # a joint slice's deadline, else None (the whole budget): phase 1 takes ``phase1`` of what is left of it
     start = meter.elapsed()
@@ -449,7 +563,7 @@ def lbfgsb_newton(obj, meter, f0, maxcor=100, phase1=0.5, cg_tol=1e-3, **_):
     finally:
         meter.deadline = outer
     f = meter.last if meter.last is not None else np.array(f0, float)
-    _newton_cg_loop(_CountedHvp(obj, meter), meter, f, cg_tol=cg_tol)
+    _newton_cg_loop(obj, meter, f, cg_tol=cg_tol, cg_maxit=cg_maxit, cg_forcing=cg_forcing, line_search=line_search, cg_precision=cg_precision, refresh=refresh)
 
 
 def skilling_bryan(obj, meter, f0, ndir=5, radius=0.1, **_):
@@ -654,9 +768,23 @@ METHODS.update(lbfgsb=lbfgsb, lbfgs=lbfgs, lbfgsb_newton=lbfgsb_newton, newton_c
 # ---------------------------------------------------------------- nuisances (tier B) and the common entry point
 
 
+def active_set(theta, g, lo, hi, rtol=1e-9):
+    """Boolean mask of the coordinates pinned at a bound of ``[lo, hi]`` (either may be ``None``; infinite entries never bind) with the gradient ``g`` pushing out of the box: the active
+    set of the bound-constrained optimum (``theta`` within ``rtol (1 + |bound|)`` of the bound)."""
+    theta, g = np.asarray(theta, float), np.asarray(g, float)
+    act = np.zeros(theta.shape, bool)
+    if lo is not None:
+        act |= np.isfinite(lo) & (theta <= lo + rtol * (1.0 + np.abs(np.where(np.isfinite(lo), lo, 0.0)))) & (g > 0)
+    if hi is not None:
+        act |= np.isfinite(hi) & (theta >= hi - rtol * (1.0 + np.abs(np.where(np.isfinite(hi), hi, 0.0)))) & (g < 0)
+    return act
+
+
 def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):
     """A damped dense Newton step (up to ``max_steps``) on the nuisance block at the image ``f``. The damped Hessian ``H + lm I`` must be positive definite (Cholesky; ``lm`` grows tenfold
-    until it is), the trial point must lie inside the objective's ``theta_bounds()`` (if it has them) before the data term is evaluated, and the data value must not rise."""
+    until it is), the trial point must lie inside the objective's ``theta_bounds()`` (if it has them) before the data term is evaluated, and the data value must not rise.
+    Coordinates pinned at a bound with the gradient pushing out (``active_set``) are held there and the step is taken on the rest: with them in the system every trial left the box,
+    no step was ever accepted, and the free nuisances (the other offsets) never moved either."""
     for _ in range(max_steps):
         g, H = obj.nuisance_gh(f)
         if not g.size:
@@ -664,14 +792,19 @@ def newton_nuisance(obj, f, *, max_steps=3, lm0=1e-9):
         v0 = obj.data_vg(f)[0]
         theta = obj.theta.copy()
         lo, hi = obj.theta_bounds() if hasattr(obj, "theta_bounds") else (None, None)
-        lm = lm0 * max(np.abs(np.diag(H)).max(), 1e-300)
+        free = ~active_set(theta, g, lo, hi)
+        if not free.any():
+            return
+        gf, Hf = g[free], H[np.ix_(free, free)]
+        lm = lm0 * max(np.abs(np.diag(Hf)).max(), 1e-300)
         for _ in range(40):
             try:
-                cf = linalg.cho_factor(H + lm * np.eye(len(g)), lower=True)
+                cf = linalg.cho_factor(Hf + lm * np.eye(len(gf)), lower=True)
             except (np.linalg.LinAlgError, linalg.LinAlgError, ValueError):
                 lm = max(lm * 10, 1e-12)
                 continue
-            trial = theta - linalg.cho_solve(cf, g)
+            trial = theta.copy()
+            trial[free] = theta[free] - linalg.cho_solve(cf, gf)
             inside = np.all(np.isfinite(trial)) and (lo is None or np.all(trial >= lo)) and (hi is None or np.all(trial <= hi))
             if inside:
                 obj.set_theta(trial)
@@ -733,7 +866,8 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
             METHODS[name](obj, meter, f, **opts)
         else:
             slice_s = meter.budget_s / int(joint_rounds)
-            reserve = 0.0  # the last nuisance step's duration: each slice stops that early, so the final nuisance step ends inside the budget
+            reserve = 0.0  # a multiple of the last nuisance step's duration: each slice stops that early, so the in-loop step and the final plain Newton step both end inside the budget
+            n_steps = 3.0 if acc is not None else 2.0  # the step before the check (one), the one after it (one, unmetered), and one of margin; without acceleration there is no final step
             while meter.elapsed() + reserve < meter.budget_s:
                 meter.deadline = min(meter.elapsed() + slice_s, meter.budget_s - reserve)
                 try:
@@ -748,7 +882,7 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
                     f = meter.last
                 t1 = meter.elapsed()
                 acc.step(obj, f) if acc is not None else newton_nuisance(obj, f)
-                reserve = max(reserve, 2.0 * (meter.elapsed() - t1))
+                reserve = max(reserve, n_steps * (meter.elapsed() - t1))
                 meter.accept(f)
             if acc is not None:  # the extrapolated nuisances are a guess at the joint optimum: end on the plain Newton step at the final image, so the returned point is stationary in the nuisances
                 newton_nuisance(obj, f)
@@ -765,9 +899,9 @@ def run(name, obj, f0, *, budget_s, out=None, snap_every=30.0, max_steps=None, j
     return RunResult(name, meter.last, reason, meter.elapsed(), meter.grads, meter.hvps, meter.geq, meter.steps, opts, meter.snaps, meter.trace, np.asarray(obj.theta, float).copy())
 
 
-def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None):
+def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None, cg_device=False):
     """Newton-CG to a tight tolerance with no budget (the reference's polish): in flux coordinates, fraction-to-boundary, Armijo; returns the polished flux and the iterations used.
-    ``decrement_tol`` (default None: off) stops once the Newton decrement of the step, ``-1/2 g.df``, is below it: the certificate's own statistic (``alma_certify.newton_decrement``).
+    ``cg_device`` (default False: the host path, so the reference solves do not share the optimiser's new code path) runs the CG on the device. ``decrement_tol`` (default None: off) stops once the Newton decrement of the step, ``-1/2 g.df``, is below it: the certificate's own statistic (``alma_certify.newton_decrement``).
     Without it the usual way out is the cap ``rounds``: the relative-step test below needs 1e-13, which a 1028^2 problem rarely reaches."""
     ob = obj
     f = np.array(f, float)
@@ -775,8 +909,7 @@ def polish(obj, f, *, rounds=60, cg_tol=1e-6, decrement_tol=None, deadline=None)
     for k in range(rounds):
         if deadline is not None and time.time() > deadline:  # wall clock (``time.time()``): the caller's budget, checked per round
             return f, k
-        matvec, b, pre = newton_system(ob, f, g)
-        delta, _, ok, _ = _cg(matvec, b, pre, cg_tol, 2000)
+        delta, _, ok, _ = newton_cg_solve(ob, f, g, cg_tol, 2000, device=cg_device)
         df = 2.0 * np.sqrt(f) * delta
         if decrement_tol is not None and ok and -0.5 * float(g @ df) < decrement_tol:
             return f, k

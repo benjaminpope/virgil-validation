@@ -1,0 +1,354 @@
+[
+  {
+    "test_id": "tests/test_pmoired_vs_virgil.py::test_rotation_is_by_position_angle_in_pmoired",
+    "compares": {
+      "verdict": "yes",
+      "reason": "The assertions compare `virgil.models.Rotated.model` squared visibilities and closure phases directly against `pmoired.oimodels.VmodelOI` outputs via `compare`, although PMOIRED has no scene-rotation operator so the rotation `pa + angle` is pre-applied by `_east_north` in the test.",
+      "cite": "tests/test_pmoired_vs_virgil.py:74-89,146-149"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both `virgil` and PMOIRED evaluate at the identical spatial-frequency `(u/wl, v/wl)` coordinates and closure-phase triangles extracted from `vlti_file` by `model_samples`.",
+      "cite": "tests/test_pmoired_vs_virgil.py:74-84"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; both packages evaluate forward-model observables at fixed parameters.",
+      "cite": "tests/test_pmoired_vs_virgil.py:146-149"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function are involved in this forward-model visibility and closure-phase evaluation.",
+      "cite": "tests/test_pmoired_vs_virgil.py:74-90"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "`model_samples` uses documented `OI.setupFit(..., auto=False)` (overriding default `auto=True` to avoid P1 NaNs), but `pm_point` encodes a point source via `ud: 0.0` (which `docs/method/pmoired.md:31` notes is an undocumented house choice) and PMOIRED has no rotation setting.",
+      "cite": "src/external_bridge/pmoired_models.py:63-65"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "The test executes a wrong-mapping control for opposite rotation sense (`pa - angle`), but includes no executed controls for angle units (degrees vs radians), East/North axis swap, or rotation of an anisotropic child component's internal PA.",
+      "cite": "tests/test_pmoired_vs_virgil.py:150-152"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "The bounds `dv2 < 1e-10`, `dcp < 1e-6`, and `control > 100 * max(dcp, 1e-8)` are bare numbers with no stated derivation or justification (and are 100-1000x looser than sibling disk-plus-point tests in the same file).",
+      "cite": "tests/test_pmoired_vs_virgil.py:149-152"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "`pmoired==26.10.1` and its full validation-environment dependency closure are pinned in `requirements-vr1.txt`.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "Because PMOIRED has no scene-rotation operator and the star at the origin is circularly symmetric, the test manually shifts one point source by `pa + angle` in Python and leaves internal component-PA rotation untested, showing only that `Rotated`'s offset rotation matches PMOIRED's `(x=East, y=North)` frame."
+  },
+  {
+    "test_id": "tests/test_external_equivalents.py::test_uniform_disk_vs_pmoired_ud",
+    "compares": {
+      "verdict": "yes",
+      "reason": "The assertion compares `|virgil.models.cvis_uniform_disk|^2` directly against PMOIRED's `VmodelOI` `V2` output, though squaring and discarding closure phases leaves the complex visibility's sign and phase uncompared.",
+      "cite": "tests/test_external_equivalents.py:218-221,234-236"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both `cvis_uniform_disk` (`s['u'] * 1e6`, `s['v'] * 1e6`) and PMOIRED evaluate on the identical 180 `(u, v)` baseline-wavelength coordinates of the `carrier` OIFITS file.",
+      "cite": "tests/test_external_equivalents.py:217-218,234-235"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; both codes evaluate forward-model visibilities at fixed diameter `3.0` mas.",
+      "cite": "tests/test_external_equivalents.py:234-236"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function are used in this forward-model visibility check.",
+      "cite": "tests/test_external_equivalents.py:234-236"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "PMOIRED is called through documented `OI.setupFit({'obs': ['V2', 'T3PHI']}, auto=False)` and `oimodels.VmodelOI` with its documented `ud` diameter parameter in mas.",
+      "cite": "src/external_bridge/pmoired_models.py:63-65"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "This test executes no controls itself; its paired `test_uniform_disk_vs_pmoired_ud_control` checks radius-vs-diameter (`1.5`, `6.0`), but no control checks the `1e6` `m/um`-to-wavelength `uv` conversion or the negative Airy-lobe sign lost by squaring `|V|^2`.",
+      "cite": "tests/test_external_equivalents.py:217-218,235,242-246"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The inline comment `# PMOIRED's Bessel is numerical` names a qualitative cause for `1e-6`, but derives no error bound and contradicts `docs/method/pmoired.md:32` and `tests/test_pmoired_conventions.py:86`, which pin PMOIRED's `ud` to `5e-13` (`< 1e-12`).",
+      "cite": "tests/test_external_equivalents.py:236"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "`pmoired==26.10.1` and its validation-environment dependency closure are pinned in `requirements-vr1.txt`.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "The test earns agreement of `|cvis_uniform_disk|^2` with PMOIRED's `ud` squared visibilities to `1e-6` at one diameter, but squaring `cvis_uniform_disk` and discarding closure phases leaves the complex visibility's sign across the first Airy null untested at a tolerance six orders looser than PMOIRED's pinned `5e-13` accuracy."
+  },
+  {
+    "test_id": "tests/test_pmoired_vs_virgil.py::test_modulation_sense_agrees_with_pmoired",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The test computes `dcp` between `virgil.models.ModulatedGaussianRim` and PMOIRED's `VmodelOI`, but discards `dv2` and asserts no absolute upper bound on `dcp`—only relative ratios `turned > 10 * dcp` and `reflected > 10 * dcp` against perturbed `virgil` calls.",
+      "cite": "tests/test_pmoired_vs_virgil.py:329-337"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both `virgil` and PMOIRED are evaluated at the exact same spatial-frequency samples and closure-phase triangles of `vlti_file` via `compare`.",
+      "cite": "tests/test_pmoired_vs_virgil.py:74-85,329"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; both models are evaluated directly at fixed rim and modulation parameters.",
+      "cite": "tests/test_pmoired_vs_virgil.py:323-333"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function exist in this forward-model closure-phase sense comparison.",
+      "cite": "tests/test_pmoired_vs_virgil.py:329-337"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "The test uses PMOIRED's documented ring `$R` `profile` expression, `Nr=3000`, and `setupFit(..., auto=False)`, but relies on PMOIRED's azimuthal modulation being in-plane, which `docs/method/pmoired.md:39` explicitly states is undocumented.",
+      "cite": "tests/test_pmoired_vs_virgil.py:253-263,329"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "At `pa = 30` deg and `pas = (120, 75)` deg, `turned` (`p + 180`) and `reflected` (`2*pa - p`) collapse to the identical `300` deg (`-60` deg mod 360) angle on `m=1` (while `p + 180` is an exact 360-deg no-op on `m=2` and `dv2` is ignored), and no control tests the `p - RIM['pa']` relative-angle offset or in-plane vs sky-plane azimuth.",
+      "cite": "tests/test_pmoired_vs_virgil.py:235,262,323,330-333"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "No absolute tolerance on `dcp` or `dv2` is asserted at all, and the relative factor `10` in `turned > 10 * dcp` and sensitivity threshold `cp_max > 30` are bare numbers without derivation from the `O(m^2 sigma^2 / r0^2)` definition difference.",
+      "cite": "tests/test_pmoired_vs_virgil.py:336-337"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "`pmoired==26.10.1` is pinned in `requirements-vr1.txt` along with its full dependency closure.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "Because the two codes define modulated rims differently at `fwhm = 1.0, diam = 6.0` (ledger D2), the test hand-feeds an analytic Bessel-`I0` profile string to PMOIRED, ignores `V2`, asserts no absolute agreement bound on closure phase, and uses partially degenerate angle controls, earning only qualitative `m=1` phase-direction consistency rather than model agreement with PMOIRED."
+  },
+  {
+    "test_id": "tests/test_alma_mpol_cv.py::test_export_fold_asdf_refuses_an_npz_that_is_not_the_asdfs_data",
+    "compares": {
+      "verdict": "no",
+      "reason": "The test validates vv's own `external_bridge.mpol_worker` (`kind='control'`), asserting only that `export_fold_asdf` raises an exception on mismatched `npz` inputs without calling any `mpol` function or comparing against any `virgil` output.",
+      "cite": "tests/test_alma_mpol_cv.py:219-229"
+    },
+    "data": {
+      "verdict": "n/a",
+      "reason": "There is no two-sided `virgil`-vs-MPoL evaluation; as a negative input-mismatch guard, the test intentionally passes `seed=99` `npz` files against `seed=5` `asdf` and `folds.npz` files into `export_fold_asdf`.",
+      "cite": "tests/test_alma_mpol_cv.py:225-228"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed in this dataset-matching guard check.",
+      "cite": "tests/test_alma_mpol_cv.py:227-229"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function exist in `export_fold_asdf`.",
+      "cite": "src/external_bridge/mpol_worker.py:440-485"
+    },
+    "settings": {
+      "verdict": "n/a",
+      "reason": "No `mpol` routine or setting is invoked by `export_fold_asdf`, which reads the ASDF tree directly via `asdf.open` and validates keys in `cv_folds.labels_for_ddid` (`mpol` is merely imported unused at module top level).",
+      "cite": "src/external_bridge/mpol_worker.py:38,454-480"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "The test is itself a negative control, but `synthetic_rows(seed=99)` changes unflagged sample counts and trips `labels_for_ddid`'s early length check under a 4-way regex alternation without exercising equal-count key-order or `(u, v, weight)` convention mismatches.",
+      "cite": "tests/test_alma_mpol_cv.py:225-228"
+    },
+    "tolerance": {
+      "verdict": "n/a",
+      "reason": "The assertions check only exception raising and output-file non-existence rather than a numerical tolerance (and `export_fold_asdf`'s internal `tol_rel=1e-6` default is not reached when sample counts differ).",
+      "cite": "tests/test_alma_mpol_cv.py:227-229"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "`mpol` (and `asdf`) is not in `requirements-vr1.txt`; `scripts/setup_external.sh` installs `mpol==0.3.1` in `.venv-mpol` with unpinned `asdf`, `torch`, and transitive dependencies.",
+      "cite": "scripts/setup_external.sh:27,45-48"
+    },
+    "overall": "This test checks input-mismatch error handling in vv's own `export_fold_asdf` / `cv_folds` bridge code without calling `mpol` or comparing against `virgil`, so it earns no claim that `virgil` agrees with MPoL."
+  },
+  {
+    "test_id": "tests/test_alma_radio.py::test_read_ms_agrees_with_our_reader_on_im_lup_at_stride_1000",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The assertions compare `virgil.radio.ComplexVisData.read_ms` outputs (`u`, `v`, `vis`, `weight`, `freq`, keys, labels), but the reference side is vv's own `alma_worker.read_ddid` Python code written over raw `casatools.table` columns rather than an independent CASA visibility-processing routine.",
+      "cite": "tests/test_alma_radio.py:93-124"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both `ComplexVisData.read_ms` and `alma_worker` `read` inspect the identical `IMLup_continuum.ms` file at `stride=1000` on the default `DATA` column (42,424 samples across 26 ddids).",
+      "cite": "tests/test_alma_radio.py:95-96,162-165"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; the test compares two Measurement Set readers.",
+      "cite": "tests/test_alma_radio.py:160-166"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function exist in this file-reader comparison.",
+      "cite": "tests/test_alma_radio.py:93-130"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "`alma_worker.read_ddid` accesses the MS using documented `casatools.table` methods (`open`, `query`, `getcol`, `iscelldefined`) on `datacolumn='DATA'`.",
+      "cite": "src/external_bridge/alma_worker.py:164-210,252-253"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "The test executes no wrong-mapping controls for any MS reader convention in play (visibility conjugation, `u, v` wavelength conversion/sign, `w1 + w2` polarization weight summing, flag cuts, or pre-flag striding; line 203's conjugation control pairs only with line 178's synthetic-MS test).",
+      "cite": "tests/test_alma_radio.py:126-130,160-166"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The `1.2e-7` bound on `vis` (and implicitly `weight`) is justified inline by `alma_worker`'s float32 `.npz` storage round-off (`~6e-8` relative), whereas `1e-9` on float64 `uv` and `1e-12` on `freq` are bare numbers without derivation.",
+      "cite": "tests/test_alma_radio.py:126-129"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "`requirements-vr1.txt` pins `casatools==6.7.6.14` for `virgil`'s `.venv`, whereas the validating `.venv-alma` worker runs a different version (`casatools==6.7.0.31` with unpinned `numpy`) from `scripts/setup_external.sh` that is not in the lock file.",
+      "cite": "requirements-vr1.txt:22"
+    },
+    "overall": "Because both sides rely on `casatools.table` solely for raw column I/O while all convention choices on the reference side are vv's own `alma_worker.read_ddid` implementation—with no wrong-mapping controls here and skipping in CI where `IMLup_continuum.ms` is absent—the test checks consistency between two house `casatools.table` wrappers rather than agreement with independent CASA logic."
+  },
+  {
+    "test_id": "tests/test_alma_mpol_ref.py::test_exported_image_axes_are_the_sky_the_forward_model_sees",
+    "compares": {
+      "verdict": "no",
+      "reason": "The test never imports or calls `virgil` (`tests/test_alma_mpol_ref.py:7`); it is a `kind='reference'` check of `external_bridge.mpol_worker` comparing MPoL's `Net` NuFFT visibilities of a single-pixel spike against an analytic point-source phase formula and `5.0067 * 0.005**2`.",
+      "cite": "tests/test_alma_mpol_ref.py:7,147-175"
+    },
+    "data": {
+      "verdict": "n/a",
+      "reason": "`virgil` is absent from the test, while MPoL's `objective` task and the analytic phase formula evaluate the same 40 synthetic `(u, v)` coordinates.",
+      "cite": "tests/test_alma_mpol_ref.py:163-170"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; `make_checkpoint` writes a fixed synthetic base-cube spike and evaluates one forward pass.",
+      "cite": "tests/test_alma_mpol_ref.py:155,168"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "Although `mpol_worker.objective` is called to extract raw model visibilities (`vis_raw_re`, `vis_raw_im`), no priors or objective values are compared.",
+      "cite": "tests/test_alma_mpol_ref.py:168-171"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "`mpol_worker` uses `mpol.coordinates.GridCoords`, `mpol.utils.packed_cube_to_sky_cube`, and the pinned IM Lup example's `Net`, but overrides PyTorch/MPoL's float32 default with `torch.set_default_dtype(torch.float64)`, injects `MagicMock` modules into `sys.modules`, and reduces `npix` from 1028 to 128.",
+      "cite": "src/external_bridge/mpol_worker.py:44,65-78"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "The test executes a wrong-mapping control only for an East-West flip (`-u * l + v * m`), omitting executed controls for a North-South flip (`u * l - v * m`), row/column transpose, `arcsec`-vs-`mas` units, and the `N/2` vs `(N-1)/2` half-pixel centre convention.",
+      "cite": "tests/test_alma_mpol_ref.py:172-173"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The docstring qualitatively attributes `resid < 1e-2` rad to NuFFT accuracy, but neither `1e-2` (against MPoL's `6e-4` smooth-image NuFFT error) nor `rel=1e-3` against the rounded `5.0067` `softplus(5)` literal is quantitatively derived.",
+      "cite": "tests/test_alma_mpol_ref.py:153,171,175"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "`mpol` is absent from `requirements-vr1.txt`; `scripts/setup_external.sh` installs `mpol==0.3.1` in `.venv-mpol` with unpinned `torch`, `asdf`, and transitive `torchkbnufft`.",
+      "cite": "scripts/setup_external.sh:27,45-48"
+    },
+    "overall": "This test is a bridge-only reference check that never imports or calls `virgil`, verifying only `mpol_worker.export_checkpoint`'s sky-axis orientation against MPoL's own NuFFT forward model, so it neither tests nor earns `virgil` agreement with MPoL."
+  },
+  {
+    "test_id": "tests/test_orbitize.py::test_state_vector_orbit_matches_orbitize",
+    "compares": {
+      "verdict": "yes",
+      "reason": "The assertions directly compare `virgil.orbits.StateVectorOrbit` sky positions (`pos`), sky velocities (`vel`), and line-of-sight velocities (`vz`) against `orbitize.kepler.calc_orbit` ephemerides, finite differences, and relative RVs (plus checking `mu` against a formula and `to_kepler` against mapped inputs, which `orbitize!` does not expose).",
+      "cite": "tests/test_orbitize.py:384-386,406-423"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both `virgil` and `orbitize!` evaluate the exact same mapped orbital elements (using `orbitize!`'s periods and `t_ref = 58849.0`) at identical epochs (`47 x 121` epochs for positions and `t = REF` on the 31 `ecc <= 0.6` orbits for velocities).",
+      "cite": "tests/test_orbitize.py:158-160,232-238,402-409"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; both packages evaluate deterministic orbital ephemerides and element conversions.",
+      "cite": "tests/test_orbitize.py:190-200,399-423"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function are used in this forward-model ephemeris and state-vector comparison.",
+      "cite": "tests/test_orbitize.py:399-423"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "`orbitize.kepler.calc_orbit` and `orbitize.basis.Period` are called via their documented APIs, setting the documented `tolerance=1e-14` keyword (instead of default `1e-9`) so Kepler-solver truncation does not mask float64 errors.",
+      "cite": "src/external_bridge/orbitize_bridge.py:53-56,64-68"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "This test executes no controls of its own; sibling `test_wrong_mappings_fail` controls `(omega, Omega, inc)` on `KeplerOrbit` sky positions, leaving `StateVectorOrbit`-specific conventions (`vz`/`dz` LOS sign, `mas/yr` Julian-year velocity/`mu` units, `1000/plx` scaling, and 3D `Omega` vs `Omega + 180` node disambiguation) without executed controls.",
+      "cite": "tests/test_orbitize.py:300-316,404-414"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "`TOL_POS = 1e-12`, `TOL_RV = 1e-12`, and `vel < 1e-6` are derived in the module docstring from the `1e-14` Kepler-solve tolerance, float64 rounding, and 5-point `h = P/2000` stencil truncation, whereas `mu < 1e-13` and `el_err < 1e-9` have no stated derivation.",
+      "cite": "tests/test_orbitize.py:16-24,421-423"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "`orbitize` is absent from `requirements-vr1.txt`; `scripts/setup_external.sh` installs `orbitize==3.4.0` in `.venv-orbitize` without locking its transitive dependency closure.",
+      "cite": "scripts/setup_external.sh:29,48"
+    },
+    "overall": "The test substantively earns agreement of `virgil.orbits.StateVectorOrbit` sky positions and reference-epoch 3D velocities with `orbitize!`'s `calc_orbit`, qualified by missing wrong-mapping controls on `StateVectorOrbit`-specific conventions (`vz` sign, Julian-year units, 3D node disambiguation) and an unlocked `.venv-orbitize` dependency closure."
+  },
+  {
+    "test_id": "tests/test_orbitize.py::test_f16_state_vector_round_trip_keeps_float64_precision",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The first conjunct (`np.max(pos) < TOL_POS`) verbatim repeats `test_state_vector_orbit_matches_orbitize`'s comparison of `StateVectorOrbit.relative` against `orbitize!` on `GRID`, while the F16 reproducer (`abs(float(o.inc) - 0.01) < 1e-10`) is a pure `virgil` `from_kepler`/`to_kepler` self-consistency round trip compared against the input literal `0.01` (leaving `inc` from `_state_errors` unused).",
+      "cite": "tests/test_orbitize.py:384-386,435-439"
+    },
+    "data": {
+      "verdict": "partial",
+      "reason": "Both codes share the 47 mapped orbits and 121 epochs of `GRID` for `pos`, but the F16 reproducer orbit `(1000, 100, 0.3, 0.01, 30, 60, 100)` is evaluated only in `virgil` and never sent to `orbitize!`.",
+      "cite": "tests/test_orbitize.py:232-238,435-436"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; the test checks deterministic ephemerides and an analytic state-vector round trip.",
+      "cite": "tests/test_orbitize.py:435-439"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function exist in this coordinate-conversion and ephemeris check.",
+      "cite": "tests/test_orbitize.py:435-439"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "For the `GRID` positions, `orbitize.kepler.calc_orbit` is called via its documented API with `tolerance=1e-14` so solver error stays below float64 position tolerances.",
+      "cite": "src/external_bridge/orbitize_bridge.py:53-56"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "The test executes no controls itself; sibling `test_wrong_mappings_fail` checks `(omega, Omega, inc)` only on a `35`-deg `KeplerOrbit`, with no wrong-mapping controls on near-face-on `StateVectorOrbit.to_kepler` conventions.",
+      "cite": "tests/test_orbitize.py:300-316,435-439"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "`TOL_POS = 1e-12` is derived in the module docstring, whereas the `1e-10` deg bound on `o.inc` is an un-derived number four orders of magnitude looser than the docstring's stated `~1e-16 rad` (`~6e-15` deg) angular-momentum precision.",
+      "cite": "tests/test_orbitize.py:16-20,429-430,439"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "`orbitize` is not in `requirements-vr1.txt`; `scripts/setup_external.sh` pins `orbitize==3.4.0` in `.venv-orbitize` with an unlocked dependency closure.",
+      "cite": "scripts/setup_external.sh:29,48"
+    },
+    "overall": "Its `orbitize!` position assertion merely duplicates `test_state_vector_orbit_matches_orbitize` on `GRID` (ignoring the returned `inc` errors), while the actual F16 near-face-on inclination check (`0.01` deg) is a `virgil`-only round trip that never calls `orbitize!`, adding no independent validation of F16's inclination recovery against `orbitize!`."
+  }
+]

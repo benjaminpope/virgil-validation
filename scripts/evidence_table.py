@@ -37,6 +37,10 @@ def main(src, dst, virgil_src=None):
         for obj in t["objects"]:
             for root in t["roots"]:
                 cells[(obj, root)][(tag, t["outcome"])] += 1
+    ring_skipped = any(
+        t["outcome"] == "skipped" and "virgil.metrics.ring_features" in t["objects"] and "test_m87_rings" in t["test"]
+        for t in tests
+    )
     objects = sorted({o for o, _ in cells}, key=lambda o: (not o.startswith("virgil"), o))
     roots = [r for r in STRONG + ["self-consistency"] if any((o, r) in cells for o in objects)]
     roots += sorted({r for _, r in cells} - set(roots))
@@ -79,6 +83,17 @@ def main(src, dst, virgil_src=None):
         "Each cell counts the tests that check the object against that root of",
         "trust (see [How trust is built](method/index.md)); negative controls and checks of our own",
         "references are included under the object they concern.",
+        *(
+            [
+                "",
+                "The M87\\* ring-feature campaign (`tests/test_m87_rings.py`, stage 1 of "
+                "the M87\\* replication plan) is not part of this run: the installed virgil has no "
+                "`virgil.metrics.ring_features`, so its tests skip. That evidence is main-only and is not evidence for "
+                "this release.",
+            ]
+            if ring_skipped
+            else []
+        ),
         "",
         "| object | " + " | ".join(roots) + " |",
         "| --- | " + " | ".join("---" for _ in roots) + " |",

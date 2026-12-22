@@ -38,7 +38,10 @@ from . import alma_gp as vg
 # pooled latent_rms band (0.7, 1.3) from the gate (it is now a reported diagnostic). The pooled rms mixes the data-pulled m = 0 column (rms 1.63 at the pilot)
 # with prior-shrunk harmonics (0.17-0.71), so it is not a calibration test. Of the calibration checks only the GD injections (known truth) can fail; the
 # sigma0 evidence grid ranks cells of one model and cannot. Recorded as a "yes" row in the plan's "Change log" (virgil-paper, reports/dsharp-gp-multipole-plan.md, 2026-12-03).
-GP_CERT = dict(grad_inf=1e-4, decrement=1e-5)
+# 2026-12-08 (Ben, option 1 of the ALMA final-round post-mortem): the absolute test grad_inf < 1e-4 is replaced by the scale-aware g_s = max_i |g_i| / sqrt(G_ii) < 2e-3
+# (each latent's own Newton step in units of its conditional posterior sigma, independent of sigma0, m_max and the number of visibilities). grad_inf measured the float floor,
+# which grows with sigma0 and data size, and failed 13 converged full-size fits; by Cauchy-Schwarz g_s <= sqrt(2 decrement), so the decrement test already bounds it.
+GP_CERT = dict(grad_scaled=2e-3, decrement=1e-5)
 BLOCK = 8  # directions per block of a dense build (plan section 4: blocks of 8 are at most 27 GB on an A100 by #314's estimate; the pilot probe measures 1, 4, 8)
 BANDS = (2.5, 16.0, 50.0, 84.0, 97.5)  # percentiles: the 68% and 95% bands and the median
 
@@ -253,12 +256,13 @@ def certify(obj, z, *, nuisance=None, block=None, cert=GP_CERT, m_max=None):
         dec = float("inf")  # G = I + A'TA is positive definite; a failed factor is a numerical fault, so the test fails
     H = obj.dense_hessian(z, block)
     eig_min = float(linalg.eigvalsh(H, subset_by_index=[0, 0])[0])
+    g_scaled = float(np.max(np.abs(g) / np.sqrt(np.diag(G))))
     rms = float(np.sqrt(np.mean(z**2)))
     Dn, nn = (nuisance() if callable(nuisance) else nuisance) if nuisance is not None else (0.0, 0)
-    rec = dict(J=J, chi2=obj.chi2(z), grad_inf=float(np.max(np.abs(g))), decrement=dec, hessian_eig_min=eig_min, latent_rms=rms, nuisance_decrement=float(Dn),
+    rec = dict(J=J, chi2=obj.chi2(z), grad_inf=float(np.max(np.abs(g))), grad_scaled=g_scaled, decrement=dec, hessian_eig_min=eig_min, latent_rms=rms, nuisance_decrement=float(Dn),
                n_nuisance=int(nn), n_latent=int(z.size), cert=dict(cert))
     rec["tests"] = dict(
-        gradient=rec["grad_inf"] < cert["grad_inf"],
+        gradient=g_scaled < cert["grad_scaled"],
         decrement=dec < cert["decrement"],
         hessian_pd=eig_min > 0.0,
         nuisance=bool(Dn < cert["decrement"]) if nn else True,

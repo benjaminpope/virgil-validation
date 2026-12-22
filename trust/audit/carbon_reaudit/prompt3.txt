@@ -1,0 +1,26 @@
+You are an independent auditor. Task: audit 8 tests in the repository at /Users/benpope/code/virgil-validation/.claude/worktrees/carbon-reaudit-tree (a read-only checkout; read any file in it). Write exactly ONE output file: /Users/benpope/code/virgil-validation/.claude/worktrees/carbon-reaudit-tree/.carbon_out/batch3.json. Do not modify anything else. Do NOT open or search for any file named external_fairness.md or anything under trust/audit/; your reading must be independent. Do not run the tests; read the code.
+
+Context: each test below declares a root of code written by other people (an external package such as pmoired, ehtim, mpol, orbitize, fouriever, candid, casa, dLux, oimodeler, frank, astropy) in its `validates` marker or pytestmark. The question is whether the test is a FAIR comparison of the package under test (virgil) against that external code. For each test read the test, its helpers and bridges (src/external_bridge/, tests helpers), any docs under docs/ it cites, trust/roots.yml, and requirements-vr1.txt / scripts/setup_external.sh for versions.
+
+Tests:
+- tests/test_pmoired_vs_virgil.py::test_rotation_is_by_position_angle_in_pmoired
+- tests/test_external_equivalents.py::test_uniform_disk_vs_pmoired_ud
+- tests/test_pmoired_vs_virgil.py::test_modulation_sense_agrees_with_pmoired
+- tests/test_alma_mpol_cv.py::test_export_fold_asdf_refuses_an_npz_that_is_not_the_asdfs_data
+- tests/test_alma_radio.py::test_read_ms_agrees_with_our_reader_on_im_lup_at_stride_1000
+- tests/test_alma_mpol_ref.py::test_exported_image_axes_are_the_sky_the_forward_model_sees
+- tests/test_orbitize.py::test_state_vector_orbit_matches_orbitize
+- tests/test_orbitize.py::test_f16_state_vector_round_trip_keeps_float64_precision
+
+For each test give a verdict in each of eight columns. Verdict is one of yes / partial / no / n/a, plus a one-sentence reason and a file:line citation:
+1. compares: does the assertion compare against the package's (virgil's) output, rather than merely calling it, or comparing the external code with itself, with a formula, or with an input?
+2. data: do both sides see the same data?
+3. start: do both sides start from the same starting point (n/a if no fit)?
+4. priors_objective: are priors or the objective matched between the two sides (n/a if none)?
+5. settings: are the external package's documented settings used?
+6. controls: is there a wrong-mapping control for EACH convention in play (a case that would fail if the mapping were wrong, e.g. sign, units, angle origin)? Executed controls only; a comment does not count.
+7. tolerance: is there a stated basis for the tolerance (derived or justified, not a bare number)?
+8. lock: is the external package's validating version held in the lock file (requirements-vr1.txt)?
+Also give "overall": one sentence on whether the test earns the claim "virgil agrees with <external package>".
+
+Output JSON: a list of 8 objects {"test_id": ..., "compares": {"verdict":..., "reason":..., "cite":...}, "data": {...}, "start": {...}, "priors_objective": {...}, "settings": {...}, "controls": {...}, "tolerance": {...}, "lock": {...}, "overall": "..."}. Be adversarial and exact; cite real lines. Write the file when finished, then stop.
