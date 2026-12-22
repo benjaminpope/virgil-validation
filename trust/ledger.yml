@@ -788,6 +788,30 @@
   status: fixed
   links: [https://github.com/benjaminpope/virgil/pull/770, https://github.com/benjaminpope/virgil/pull/749]
 
+- id: F39
+  title: 'unscalable_nuisances lists a block that holds no data, although the errors can be rescaled'
+  objects: [virgil.imaging.unscalable_nuisances]
+  ruling: virgil
+  referee: 'mathematics (a block with no samples adds no residual, so multiplying every error by s divides chi-squared by s^2; the docstring says the list is empty if the errors can be rescaled)'
+  kind: 'bug (a visphi block whose line window holds no channel, with a finite prior_width or nuisance modes, is listed although chi-squared rescales exactly; measured at v0.4.2 (1ef68e71) and c24a2026.)'
+  evidence:
+    - tests/test_unscalable_empty_block.py::test_f39_a_block_with_no_data_is_not_listed
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open.'
+  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block.'
+  status: open
+
+- id: F40
+  title: 'The epoch_positions docstring says data with gains or closure offsets are refused; they are accepted'
+  objects: [virgil.epochs.epoch_positions]
+  ruling: virgil
+  referee: 'virgil documentation (behaviour at v0.4.2 (1ef68e71) and c24a2026 against the docstring of the data parameter)'
+  kind: 'documentation (the data parameter of virgil.epochs.epoch_positions says "gains, offsets and model-dependent covariances are refused"; data with gains and data with closure offsets are accepted. Nothing is claimed here about model-dependent covariances, which were not tested)'
+  evidence: []
+  pending: 'no test: the fix is to the wording, which a test of behaviour cannot follow. That such data are accepted is shown by tests/test_default_memory_budget.py::test_a_grid_does_not_depend_on_the_budget'
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open.'
+  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three".'
+  status: open
+
 - id: F35
   title: kkt_report on an lm fit applies the Uniform prior's value-space bounds to the unconstrained coordinate, so a stationary Uniform nuisance reports grad_norm = |z| + lower (1.35) instead of ~0 and converged = False from a nearby start
   objects: [virgil.fitting.kkt_report]
@@ -812,6 +836,20 @@
     - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit
   decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail.'
   status: open
+
+- id: F37
+  title: 'read_oifits can lend a closure-phase leg the baseline of another instrument table, so OIData.cp_noise gives independent closure phases of two tables a correlation of 1/3'
+  objects: [virgil.oifits.read_oifits]
+  ruling: virgil
+  referee: 'mathematics (two INSNAME tables at the same times and identical wavelengths with independent errors share no measurement, so the correlation between their closure phases is 0; virgil''s docs/oifits_files.md says the two polarizations "are independent and may be read together")'
+  kind: 'bug (OIData.cp_noise gives closure phases of the two tables correlation 1/3 when they are independent, if one table stores a V² baseline reversed or has no V² row for it. Cause: _BaselineLookup.find in src/virgil/oifits.py borrows a row from another table of the same array and wavelengths before it looks for the reversed row in its own; a table with no row for the baseline at all borrows too, and the borrowed leg also puts the two tables in one OIData.frame (virgil PR 167, 2026-10-04; present at v0.3.0 and v0.4.2). Scan: none of the readable files on two of Ben''s computers triggers it; the 104 candidates (3 + 101, all GRAVITY split polarization) are not independent observations; files that exist only on OzSTAR were not scanned. A separate point, not the cause: ClosureNoise.from_indices called directly, with two tables in one frame, also pairs across tables. Fix planned for virgil 0.4.4. Not covered by the two findings, measured at v0.4.2 and the CI pin: the same change in both tables also gives 1/3; a second table with OI_T3 and no OI_VIS2 gives 1, which letting only a table with no visibilities of its own borrow does not change; and the findings assert the correlation, not the shared frame. So they can pass while part of this remains)'
+  evidence:
+    - tests/test_oifits_two_tables.py::test_f37_reversed_baseline_shares_no_noise_between_tables
+    - tests/test_oifits_two_tables.py::test_f37_missing_baseline_shares_no_noise_between_tables
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2 and 0.4.3, with a known-issue note; no scanned file triggers it (files only on OzSTAR were not scanned). The fix is scheduled for virgil 0.4.4 (virgil#881).'
+  note: 'Found after VR-1''s first look, by the review of vv#386. Ruling to record it, 2026-12-22: Ben quoted "The reader bug also still needs your ruling: does it go in the ledger before the freeze? I recommend yes." and answered "yes". Ruling to accept it, the same day: asked "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?", Ben answered "Yes to all three"; the message with the question gave the reason and said the fix is due in 0.4.4.'
+  status: open
+  links: [https://github.com/benjaminpope/virgil/pull/167, https://github.com/benjaminpope/virgil/issues/881]
 
 - id: F33
   title: ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits)
@@ -840,6 +878,18 @@
   evidence: [tests/test_alma_gp_fit.py::test_f34_log_evidence_takes_radio_visibilities]
   decision: 'found while building the DSHARP GP multipole gate GA (vv#315); the coordinating session approved the substitute oracle and Ben makes the final call at merge (2026-12-02).'
   status: open
+
+- id: F38
+  title: 'Weights built on imaging.log_evidence disagree with joint NUTS on one simulated AMI scene: 0.59 of their mass is at the shortest correlation length of the box (16.4 mas, below the 20.9 mas pixel), where NUTS has almost none; which is right there is not established'
+  objects: [virgil.imaging.log_evidence]
+  ruling: virgil
+  kind: 'numerics, cause not established (the ruling virgil here means suspected in virgil, not established; it keeps log_evidence from verifying on purpose. virgil 89628a43, evidence_weights on a 41 x 41 grid of log_evidence. The pre-registered criterion, six quantiles within 0.15 nat, failed on all six: weights minus NUTS -0.31, -0.61, -0.92 in ln sigma and -2.01, -2.50, -2.69 in ln length, NUTS Monte Carlo errors 0.014 to 0.021. log_evidence has the same code in 0.4.2; evidence_weights is not in 0.4.2. Exploratory, after the result: NUTS chains started at sub-pixel length left it during warm-up and none was there in sampling; at the point the weights favour, the slope of the evidence in ln length is +1.9 +- 3.4 from NUTS and about -20 from log_evidence. The NUTS slope is from two chains whose means differ by about their error; the log_evidence slope is a one-sided finite difference at the box edge, jagged between steps. This suggests that log_evidence is too high at sub-pixel length, but does not establish it or measure by how much. The Laplace approximation is also poor where NUTS puts its mass: draws from it have a median chi2 per datum of 282 there and 104 at the sub-pixel point, against 0.95 and 0.93 at the MAP. The main NUTS run hit the tree-depth cap, needed the registered 8-block extension to reach R-hat below 1.01 (1.02 on the first 4 blocks), and had 3 divergences near the sigma = 16 box edge)'
+  referee: 'statistics (joint NUTS over latents, flux, sigma and length; both arms use virgil''s own model, likelihood and priors, so only the marginalization is tested)'
+  evidence: []
+  pending: 'no test pins this; the record is design/gp_hyper_weights_vs_nuts.yml and results/gp_hyper_weights_vs_nuts/. Needed: the evidence difference between a sub-pixel point and the NUTS median, without the Laplace approximation'
+  note: 'recorded on Ben''s ruling of 2026-12-22 ("Yes, record it"); whether virgil changes is not decided'
+  status: open
+  links: [https://github.com/benjaminpope/virgil-validation/pull/383]
 
 # Ported from review/integration (506359da) for VR-1 package V08a; its id there was C3.
 - id: C4
