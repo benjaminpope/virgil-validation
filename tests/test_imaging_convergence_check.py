@@ -610,14 +610,41 @@ def test_a_weight_that_misses_the_chi2_tolerance_is_flagged(monkeypatch):
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="guard")
-def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch):
+@pytest.mark.parametrize("success", [False, True])
+def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):
     def stuck(fun, x, **_):
-        return SimpleNamespace(x=x, fun=fun(x)[0], success=False, message="ABNORMAL")
+        return SimpleNamespace(x=x, fun=fun(x)[0], success=success, message="ABNORMAL")
 
     monkeypatch.setattr(morozov, "minimize", stuck)
     prob = problem(radio_data())
     with pytest.raises(morozov.SolveFailed, match="ABNORMAL"):
         morozov.morozov_weight(prob.response, "mem", np.full(prob.n, 1.0 / prob.n))
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_the_weight_comes_from_a_minimum_not_a_stalled_restart(monkeypatch):
+    """A 4-telescope track, point and disc, 32x32, from a start of half a beam: L-BFGS-B stalls there."""
+    npix, solves, minimize = 32, [], morozov.minimize
+
+    def spy(fun, x, **options):
+        out = minimize(fun, x, **options)
+        solves.append((out.x * out.x / out.x.size, np.abs(fun(out.x)[1]).max()))
+        return out
+
+    monkeypatch.setattr(morozov, "minimize", spy)
+    stations = np.array([[0.0, 0.0], [-16.0, -48.0], [40.0, -30.0], [88.0, 40.0]])
+    layout = simulate.track_layout(stations, np.linspace(-3, 3, 6), -30.0, -24.6, [1.6e-6, 1.7e-6, 1.8e-6])
+    unit = D.lambda_over_bmax_mas(D.OIData(*layout[:4], None, None, None, None, *layout[4:]))
+    scene = [{"type": "point", "flux": 0.4}, {"type": "disc", "flux": 0.6, "diam": 3.0}]
+    rng = simulate.rng(101, 1, 0, 4, 0, npix)
+    data = simulate.simulate_oi(layout, simulate.scene(scene, unit), 5e-3, np.deg2rad(0.5), rng)
+    response = D.Response(data, npix, unit / 4)
+    start = morozov.moments_image(npix, unit / 4, 0.5 * unit)
+    try:
+        out = morozov.morozov_weight(response, "mem", start, beam_mas=unit)
+    except morozov.SolveFailed:
+        return
+    assert min(gradient for image, gradient in solves if np.array_equal(image, out.image)) < 1.0
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
@@ -627,13 +654,13 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch):
 def test_the_optimum_keeps_no_false_positive_pixel(npix, kind, weight):
     prob = problem(radio_data(), kind, weight, "linear", npix=npix)
     ref = reference.reference_optimum(prob)
-    g = prob.model_system(ref.b)[1]
-    scale = np.abs(g).max()
+    H, g = prob.model_system(ref.b)
+    in_sigma = g / np.sqrt(np.diag(H))  # a pixel's own Newton step, in its own width
     # optimality of a convex problem: no gradient left on a lit pixel, none pointing into the box
-    assert np.abs(g[ref.b > 0]).max() < 1e-8 * scale
-    assert g[ref.b == 0].min() > -1e-8 * scale
+    assert np.abs(in_sigma[ref.b > 0]).max() < 1e-6
+    assert in_sigma[ref.b == 0].min(initial=0.0) > -1e-6
     # the face, and so the widths, are those of the multipliers
-    assert np.all(np.isinf(ref.sigma[(ref.b == 0) & (g > 1e-6 * scale)]))
+    assert np.all(np.isinf(ref.sigma[(ref.b == 0) & (in_sigma > 1e-4)]))
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
