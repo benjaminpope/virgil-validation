@@ -72,11 +72,14 @@ def nights():
 
 def numbers(nights, path, budget):
     """The numbers of one way through a grid: ``path`` is epoch_positions or broad_loglike, with its default coarse pass or
-    ("full") every point scored in full. broad_loglike returns the grid's own mean; epoch_positions returns refined peaks, which
+    ("full") every point scored in full or ("narrow") a 2-nat cut, under which points that keep their coarse score
+    still count in the result. broad_loglike returns the grid's own mean; epoch_positions returns refined peaks, which
     depend on the grid through the choice of peaks."""
     kw = {} if budget is None else {"memory_budget": budget}
     if path.endswith("full"):
         kw["coarse_nats"] = None
+    if path.endswith("narrow"):
+        kw.update(coarse_nats=2.0, coarse_margin=0)
     if path.startswith("broad"):
         return {"broad": np.asarray(ve.broad_loglike(
             list(nights.values()), [np.ones(2)] * 2, a_max=6.0, flux_range=(0.05, 0.2), step=1.5, n_flux=3, **kw))}
@@ -149,7 +152,7 @@ def test_the_cpu_default_is_the_documented_gibibyte():
 
 
 @pytest.mark.validates(NODE, roots=ROOTS)
-@pytest.mark.parametrize("path", ["positions", "positions full", "broad", "broad full"])
+@pytest.mark.parametrize("path", ["positions", "positions full", "broad", "broad full", "broad narrow"])
 def test_a_grid_does_not_depend_on_the_budget(monkeypatch, nights, path):
     check_grid(monkeypatch, nights, path)
 
@@ -183,4 +186,4 @@ def test_a_coarse_pass_that_depends_on_the_batch_size_fails(monkeypatch, nights)
 
     monkeypatch.setattr(ve, "_grid_fixed", depends)
     with pytest.raises(AssertionError):
-        check_grid(monkeypatch, nights, "broad")
+        check_grid(monkeypatch, nights, "broad narrow")
