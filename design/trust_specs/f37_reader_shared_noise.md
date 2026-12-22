@@ -63,10 +63,22 @@ share a baseline, so the largest |correlation| within each table is **1/3** (equ
 baseline). If it is not, the test raises `RuntimeError`, so a lost noise model fails and is not taken for the finding being
 fixed. Tolerance 1e-12, as above.
 
-**Why the passing case is marked `control`.** It is the control of the two findings: the same file and measure with nothing
-changed. It is deliberately not a `check`, so this module adds no agreement to `virgil.oifits.read_oifits` in the Trust graph.
+**The premise applies the same change** (second read of the version above, which rejected it). A virgil that dropped the noise
+model only where a baseline is reversed or missing would pass a premise read from an unchanged file. So the four-telescope file
+gets the same change as the case it guards, and the premise is on every pair: within one table, two closure phases of the same
+frame and channel share exactly one baseline and have |correlation| 1/3, and all others have 0. The 1/3 follows from
+independent noise of equal size on each of the three baselines of a triangle, as `crosscheck.simulate` draws it.
 
-**A case these tests do not cover** (found by review, then measured by a probe at v0.4.2 and the CI pin; no test). If the second
-table has `OI_T3` and no `OI_VIS2` at all, every leg takes the first table's rows and the correlation between tables is 1. The
-expected value is 0 there too. The patch named under "Wrong version" leaves it at 1, so the three cases above passing does not
-show that the bug is gone. Recorded in ledger F37.
+**The passing case is a `check`**, not a `control` as first written: AGENTS.md keeps `control` for a wrong mapping that must
+fail, and this is a positive case. It adds no verified part, since `read_oifits` has the open F37.
+
+**What these tests do not cover** (found by review, then measured by a probe at v0.4.2 and the CI pin; no test).
+
+- The same change in both tables (both store (1, 3) reversed, or neither has it) also gives 1/3 between the tables.
+- A second table with `OI_T3` and no `OI_VIS2` at all takes every leg from the first, and the correlation between tables is 1.
+  The patch named under "Wrong version" leaves it at 1.
+- A borrowed leg also puts the two tables in one `OIData.frame` (2 frames instead of 4). The findings assert the correlation
+  only.
+
+In all of these the expected values are the same as above: no correlation between tables, and no shared frame. So the three
+tests passing would not show that the whole bug is gone. Recorded in ledger F37.
