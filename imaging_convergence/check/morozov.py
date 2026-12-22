@@ -138,10 +138,9 @@ def morozov_weight(
         root = brentq(excess, min(a, b), max(a, b), xtol=1e-4)
         excess(root)
     else:
-        ends = (lo, hi)
-        for end in ends:
-            excess(end)
-        root = min(ends, key=lambda x: abs(np.expm1(seen[x][1])))
+        # the walk stopped at an end; chi^2 rises with the weight, so that is the end nearest 1, and the
+        # other one, which may have no solve at all, is not tried
+        root = b
     _, value, image = seen[root]
     # Brent also closes on a jump between two minima, where there is no root
     flagged = bool(not abs(value) <= tolerance)

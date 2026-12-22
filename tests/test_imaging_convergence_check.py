@@ -610,6 +610,22 @@ def test_a_weight_that_misses_the_chi2_tolerance_is_flagged(monkeypatch):
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="guard")
+@pytest.mark.parametrize("chi2, end, unsolvable", [(400.0, 1e-4, 1e9), (25.0, 1e10, 1e-3)])
+def test_without_a_root_the_far_end_is_not_solved(monkeypatch, chi2, end, unsolvable):
+    """chi^2 / N of 4 or 0.25 at every weight: the near end is returned though the far one cannot be solved."""
+
+    def solve(response, penalty, start, max_iter):
+        far = penalty.weight >= unsolvable if end < 1.0 else penalty.weight <= unsolvable
+        return morozov.Solve(np.ones(1), 0.0, not far, "ABNORMAL" if far else "")
+
+    monkeypatch.setattr(morozov, "solve", solve)
+    data = SimpleNamespace(kind="radio", n_independent=100)
+    response = SimpleNamespace(data=data, npix=NPIX, pixel_mas=1.0, chi2=lambda *_: chi2)
+    out = morozov.morozov_weight(response, "mem", np.ones(NPIX * NPIX))
+    assert out.flagged and out.weight == pytest.approx(end) and out.chi2_red == pytest.approx(chi2 / 100)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="guard")
 @pytest.mark.parametrize("success", [False, True])
 def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):
     def stuck(fun, x, **_):
