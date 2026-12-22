@@ -2,15 +2,15 @@
 
 Stages, in order: ``manifest`` (at submission), ``prepare`` (datasets and w_D), ``fit`` (run 1's
 arms; the ``baseline`` arm in a virgil 0.4.2 environment), ``rereport`` (the new report and objective
-of the 0.4.2 fits), ``h2`` and ``score``. A pilot also has ``starts`` and ``starts-report``, which
+of the 0.4.2 fits), ``h2``, ``check`` (H1a on each fit; long, and sharded) and ``score``. A pilot also has ``starts`` and ``starts-report``, which
 compare start widths. Every stage skips what is already written, so that a lost task is rerun by
 running it again.
 """
 
 import argparse
 import os
-import pathlib
 import platform
+import re
 import resource
 import signal
 import subprocess
@@ -21,10 +21,9 @@ import traceback
 import numpy as np
 
 from . import cases, commits, h2, starts
+from .cases import ROOT, planned, planned_optima
 from .check.morozov import SolveFailed
 from .records import Run, read_json, write_arrays, write_json
-
-ROOT = pathlib.Path(__file__).parents[1]
 
 
 def bridge():
@@ -32,23 +31,6 @@ def bridge():
     from virgil_bridge import imaging_convergence
 
     return imaging_convergence
-
-
-def planned(manifest, table, arms=cases.ARMS_RUN1):
-    """The fits of a run: all of the arms', or a pilot's selection."""
-    fits = cases.all_fits(table, arms)
-    if manifest.get("only"):
-        fits = [fit for fit in fits if fit.name in manifest["only"]]
-    return fits
-
-
-def planned_optima(manifest, table):
-    """H2's 360 optima, or the cells of a pilot's selected radio fits."""
-    optima = cases.h2_optima(table)
-    if manifest.get("only"):
-        chosen = {(f.dataset.data, f.dataset.morphology, f.reg, f.factor, f.dataset.seed) for f in planned(manifest, table)}
-        optima = [o for o in optima if (o[0].data, o[0].morphology, o[1], o[2], o[0].seed) in chosen]
-    return optima
 
 
 def shard(items, text):
@@ -73,6 +55,9 @@ def make_manifest(args):
     if (run.root / "manifest.json").exists():
         raise commits.Refused(f"{run.root} already has a manifest")
     if args.held_out:
+        shas = (args.virgil_commit, args.baseline_commit)
+        if not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in shas):
+            raise commits.Refused(f"a held-out run names each virgil by its full sha, not {shas}")
         if args.only:
             raise commits.Refused("a held-out run has no selection of fits")
         manifest = commits.held_out(args.virgil_repo, ROOT, args.criteria_commit)
@@ -95,7 +80,7 @@ def make_manifest(args):
 def prepare(args):
     run, table = open_run(args.out)
     manifest = run.manifest
-    wanted = {(fit.dataset, fit.reg) for fit in planned(manifest, table)}
+    wanted = {(fit.dataset, fit.reg) for fit in planned(manifest, table, cases.ARMS)}  # polish too, when selected
     wanted |= {(spec, reg) for spec, reg, _ in planned_optima(manifest, table)}
     wanted = sorted(wanted, key=lambda x: (x[0].name, x[1]))
     failed = []
@@ -132,24 +117,22 @@ def one(args):
         raise commits.Refused(f"virgil {env['virgil']} has no certificate")
     commits.same_virgil(manifest, env, baseline)
     record = {"name": fit.name, **provenance(manifest, env, baseline)}
+    # outside the try: a missing dataset or weight, a checker fault or a full disk is not virgil's failure
+    run.w_d(table, fit.dataset, fit.reg)
+    problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, fit.image)
     try:
         call = fit_call(run, table, virgil, fit)
         result, seconds = virgil.timed_fit(call)
         b, scale = call.image_and_flux(result.values)
-        problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, fit.image)
+        report = None if baseline else call.report(result)
+    except Exception as err:  # noqa: BLE001 - criteria: an exception counts as uncertified
+        record.update(status="error", error=f"{type(err).__name__}: {err}"[:2000], traceback=traceback.format_exc()[-4000:])
+    else:
         info = {k: v for k, v in result.info.items() if k not in ("loss_history",)}
-        record.update(
-            status="ok",
-            seconds=seconds,
-            info=info,
-            chi2_red_raw=problem.chi2_red(b, scale),
-            report=None if baseline else call.report(result),
-        )
+        record.update(status="ok", seconds=seconds, info=info, chi2_red_raw=problem.chi2_red(b, scale), report=report)
         if width is not None:
             record.update(width=width, checker_J=problem.value(b, scale))
         write_arrays(run.root / folder / f"{key}.npz", **result.values)
-    except Exception as err:  # noqa: BLE001 - criteria: an exception counts as uncertified
-        record.update(status="error", error=f"{type(err).__name__}: {err}"[:2000], traceback=traceback.format_exc()[-4000:])
     record["peak_rss_gb"] = peak_rss_gb()
     write_json(run.record_path(key, folder), record)
     print(key, record["status"], record.get("seconds"), flush=True)
@@ -238,6 +221,8 @@ def fit_in_process(run, table, name, broken, width=None):
         note(attempts, "timeout")
         if count(attempts, "timeout") >= 2:
             uncertified(run, key, folder, "time-limit")
+        else:
+            broken.append((key, "timeout"))
         return
     if code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
         uncertified(run, key, folder, "killed")
@@ -310,7 +295,10 @@ def run_h2(args):
     run, table = open_run(args.out)
     optima = planned_optima(run.manifest, table)
     virgil = bridge()
-    commits.same_virgil(run.manifest, virgil.environment(), False)
+    env = virgil.environment()
+    if not env["certifies"]:
+        raise commits.Refused(f"virgil {env['virgil']} has no certificate")
+    commits.same_virgil(run.manifest, env, False)
     summary = h2.prepare(run, table, optima)
     by_name = {h2.optimum_name(o): o for o in optima}
     for kind, entry in summary.items():
@@ -330,8 +318,22 @@ def run_h2(args):
                 report = call.report(call.result_at(call.init))
             except Exception as err:  # noqa: BLE001 - recorded, and failed by the scorer
                 report = {"error": f"{type(err).__name__}: {err}"[:500]}
-            write_json(path, report)
+            write_json(path, report | {"environment": env})
         print("h2", kind, len(entry["trials"]), "trials", flush=True)
+
+
+def check(args):
+    """H1a on each recorded fit, saved for ``score``: the exact decrement is too slow to do in one process."""
+    from . import score as scorer
+
+    run, table = open_run(args.out)
+    for fit, rereport_of in shard(scorer.to_check(planned(run.manifest, table)), args.shard):
+        name = f"rereport/{fit.name}" if rereport_of else fit.name
+        if not run.record_path(fit.name, "rereport" if rereport_of else "fits").exists():
+            print("no record yet", name)
+            continue
+        out = scorer.checked(run, table, fit, rereport_of)
+        print("checked", name, "" if out is None else len(out["failures"]), flush=True)
 
 
 def score(args):
@@ -376,6 +378,7 @@ def parser():
     compare.add_argument("--out", required=True, nargs="+", help="pilot runs' directories")
     stage("rereport", rereport, sharded=True)
     stage("h2", run_h2)
+    stage("check", check, sharded=True)
     stage("score", score).add_argument("--run", type=int, choices=(1, 2), required=True)
     return p
 

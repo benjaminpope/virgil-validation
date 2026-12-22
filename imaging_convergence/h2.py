@@ -70,7 +70,7 @@ def perturb(problem, b, kind, rng):
 
 
 def prepare(run, table, optima):
-    """Draw and save every trial of each type, once; returns each type's number of optima and its trials."""
+    """Draw and save every trial of each type, once; returns each type's pool, eligible count and trials."""
     entropy = run.manifest["entropy"]
     summary = {}
     for kind in trials.TYPES:
@@ -80,21 +80,26 @@ def prepare(run, table, optima):
             continue
         own = [k for k, (_, reg, _) in enumerate(optima) if kind != "ln_b" or reg == "mem"]
         rng = trials.generator(entropy, kind)
-        images = {}
+        images, found = {}, {}
 
-        def eligible(i, kind=kind, own=own, rng=rng, images=images):
+        def eligible(i, kind=kind, own=own, rng=rng, images=images, found=found):
             spec, reg, factor = optima[own[i]]
             problem = problem_of(run, table, spec, reg, factor, image_of(reg))
             out = perturb(problem, solve_optimum(run, table, optima[own[i]]), kind, rng)
-            if out is not None:
+            found[i] = out is not None
+            if found[i]:
                 images[optimum_name(optima[own[i]])] = out
-            return out is not None
+            return found[i]
 
         drawn = trials.draw(rng, len(own), eligible)
         names = [optimum_name(optima[own[i]]) for i in drawn]
+        # the draw stops at the trials it needs; the criteria report how many optima were eligible in all
+        for i in range(len(own)):
+            if i not in found:
+                eligible(i)
         if names:
             write_arrays(run.root / "h2" / f"{kind}.npz", **{name: images[name] for name in names})
-        summary[kind] = {"optima": len(own), "trials": names}
+        summary[kind] = {"pool": len(own), "eligible": sum(found.values()), "trials": names}
         write_json(run.root / "h2" / f"{kind}.json", summary[kind])
     return summary
 

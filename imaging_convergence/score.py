@@ -1,5 +1,6 @@
 """The scorer of H1-H4: fixed denominators, no rule scored on an incomplete run, no override."""
 
+import hashlib
 import statistics
 
 import numpy as np
@@ -7,9 +8,9 @@ from scipy.special import softmax
 from scipy.stats import beta
 
 from . import cases, commits, h2
+from .cases import ROOT, planned, planned_optima
 from .check import reference, report, trials
-from .records import read_json
-from .run import planned, planned_optima
+from .records import read_json, write_json
 
 H1B_DISTANCE = 0.2
 H3_MAIN = {"n": 81, "allowed": 4}
@@ -80,32 +81,67 @@ def run_values(values, image):
     return (x**2 if image == "sqrt" else x), 1.0
 
 
-def h1a(run, table, fits, rereports):
-    """Every reported z_max and guard firing reproduced, every verdict recomputed from its numbers."""
-    failures, above, cells = {}, [], {}
-    for fit in fits:
-        record = read_json(run.record_path(fit.name))
-        if record["status"] != "ok":
-            continue
+def to_check(fits):
+    """What H1a checks: ``(fit, False)`` for a fit's own report, ``(fit, True)`` for the new one on a 0.4.2 fit."""
+    new = [(f, False) for f in fits if f.arm != "baseline"]
+    return new + [(f, True) for f in fits if f.arm == "baseline"]
+
+
+def checked(run, table, fit, rereport):
+    """``check_one`` of a recorded fit, saved; None where the fit returned no result.
+
+    A saved check is used again only by the same checker commit on the same record and image.
+    """
+    record = read_json(run.record_path(fit.name))
+    if record["status"] != "ok":
+        return None
+    used = [run.record_path(fit.name), run.root / "fits" / f"{fit.name}.npz"]
+    used += [run.record_path(fit.name, "rereport")] if rereport else []
+    key = [commits.git(ROOT, "rev-parse", "HEAD")] + [hashlib.sha256(path.read_bytes()).hexdigest() for path in used]
+    path = run.root / "checked" / f"{fit.name}.json"
+    if path.exists():
+        saved = read_json(path)
+        if saved["key"] == key:
+            return saved["check"]
+    if rereport:
+        raw = read_json(run.record_path(fit.name, "rereport")).get("report")
+        out, _, _ = check_one(run, table, fit, run.values(fit.name), raw, None)
+    else:
         out, _, _ = check_one(run, table, fit, run.values(fit.name), record["report"],
                               record["info"].get("converged"), record["info"])  # fmt: skip
-        if out["failures"]:
-            failures[fit.name] = out["failures"]
-        if certified(record) and out.get("above_half_nat"):
-            above.append({"fit": fit.name, "decrement_lower": out["decrement_lower"]})
-        cells[fit.name] = {"chi2_red_raw": record["chi2_red_raw"], "path": (record["report"] or {}).get("path")}
-    for fit in rereports:
-        entry = read_json(run.record_path(fit.name, "rereport"))
-        if read_json(run.record_path(fit.name))["status"] != "ok":
+    write_json(path, {"key": key, "check": out})
+    return out
+
+
+def h1a(run, table, fits, rereports):
+    """Every reported z_max and guard firing reproduced, every verdict recomputed from its numbers."""
+    failures, above, path_3, cells = {}, [], [], {}
+    for fit, rereport in to_check([*fits, *rereports]):
+        name = f"rereport/{fit.name}" if rereport else fit.name
+        record = read_json(run.record_path(fit.name))
+        out = checked(run, table, fit, rereport)
+        if out is None:
+            cells[name] = {"status": record["status"]}
             continue
-        out, _, _ = check_one(run, table, fit, run.values(fit.name), entry.get("report"), None)
         if out["failures"]:
-            failures[f"rereport/{fit.name}"] = out["failures"]
+            failures[name] = out["failures"]
+        raw = read_json(run.record_path(fit.name, "rereport")).get("report") if rereport else record["report"]
+        raw = raw or {}
+        is_certified = raw.get("certified") is True if rereport else certified(record)
+        numbers = {"decrement_lower": out.get("decrement_lower"), "decrement_upper": out.get("decrement_upper")}
+        if is_certified and out.get("above_half_nat"):
+            above.append({"fit": name, **numbers})
+        if raw.get("path") == "hutchinson":
+            path_3.append(name)
+        cells[name] = {"status": "ok", "chi2_red_raw": record["chi2_red_raw"], "path": raw.get("path"), **numbers}
+    for_ben = [f"H1a: certified, and the decrement is not shown to be below half a nat: {a['fit']}" for a in above]
+    for_ben += [f"H1a: path 3 taken: {name}" for name in path_3]
     return {
         "passed": not failures,
         "failures": failures,
         "certified_above_half_nat": above,
-        "path_3": [name for name, cell in cells.items() if cell["path"] == "hutchinson"],
+        "path_3": path_3,
+        "for_ben": for_ben,
         "cells": cells,
     }
 
@@ -116,7 +152,7 @@ def h2_score(run):
     for kind in trials.TYPES:
         entry = read_json(run.root / "h2" / f"{kind}.json")
         bad = [n for n in entry["trials"] if not h2.passes(kind, read_json(run.root / "h2" / kind / f"{n}.json"))]
-        out[kind] = {"optima": entry["optima"], "trials": len(entry["trials"]), "failed": bad}
+        out[kind] = {"pool": entry["pool"], "eligible": entry["eligible"], "trials": len(entry["trials"]), "failed": bad}
         failures += [f"{kind}/{n}" for n in bad]
         if not entry["trials"]:
             for_ben.append(f"H2: no eligible optimum for the {kind} trials")
@@ -137,17 +173,25 @@ def clopper_pearson(k, n, level=0.95):
 
 def h3_score(run, table, fits):
     """Uncertified fits per stratum (data type x regularizer), weights of 0.1 w_D and above."""
-    counts, converged_wrongly = {}, []
+    counts, converged_wrongly, reported = {}, [], {"at_0.01": {}, "flat": {}}
     for fit in fits:
-        if fit.arm not in ("main", "oversampling"):
+        if fit.arm not in ("main", "oversampling", "flat"):
             continue
         record = read_json(run.record_path(fit.name))
         ok = certified(record)
+        key = f"d{fit.dataset.data}.{fit.reg}"
+        ungated = "flat" if fit.arm == "flat" else "at_0.01" if fit.factor < 0.1 else None
+        if ungated:  # reported, not gated
+            entry = reported[ungated].setdefault(key, {"n": 0, "uncertified": 0})
+            entry["n"] += 1
+            entry["uncertified"] += not ok
+        if fit.arm == "flat":
+            continue
         if not ok and record["status"] == "ok" and record["info"].get("converged") is not False:
             converged_wrongly.append(fit.name)
-        if fit.factor < 0.1:
+        if ungated:
             continue
-        stratum = counts.setdefault(f"d{fit.dataset.data}.{fit.reg}", [0, 0])
+        stratum = counts.setdefault(key, [0, 0])
         stratum[0] += 1
         stratum[1] += not ok
     strata = {
@@ -161,6 +205,8 @@ def h3_score(run, table, fits):
         and not converged_wrongly,
         "strata": strata,
         "uncertified_reporting_converged": converged_wrongly,
+        "reported_at_0.01": dict(sorted(reported["at_0.01"].items())),
+        "reported_flat": dict(sorted(reported["flat"].items())),
     }
 
 
@@ -225,7 +271,11 @@ def h4_score(run, table, fits):
 
 
 def polish_score(run, table, fits):
-    """Run 2: H1a, H1b and H1c on the radio cells, and H3 of the polish arm."""
+    """Run 2: H1a, H1b and H1c on the radio cells, and H3 of the polish arm.
+
+    Incomplete, so ``score`` refuses run 2: Level 2 is not checked (H1a's ``report_level2``, H2's MEM
+    trials), nor that an uncertified polish fit reports ``converged=False``.
+    """
     checked = h1a(run, table, fits, [])
     far, at_fit, level1, failed, counted = {}, {}, {}, [], {0.01: 0, 0.1: 0}
     bad = {0.01: 0, 0.1: 0}
@@ -274,23 +324,21 @@ def w_d_report(run):
 
 def score(run, table, which):
     """The results of one run; refused while any record is missing."""
+    if which == 2:
+        raise commits.Refused("run 2 is not scored yet: its Level 2 checks wait for newton_polish (I6)")
     lacking = missing(run, table, which)
     if lacking:
         raise commits.Refused(f"run {which} is incomplete: {len(lacking)} records missing, e.g. {lacking[:5]}")
     manifest = run.manifest
     out = {"run": which, "manifest": manifest, "selection_only": bool(manifest.get("only")), "w_D": w_d_report(run)}
-    if which == 2:
-        out.update(polish_score(run, table, planned(manifest, table, ("polish",))))
-        rules = ["H1a", "H1b", "H3_polish"]
-    else:
-        fits = planned(manifest, table)
-        new = [f for f in fits if f.arm != "baseline"]
-        out["H1a"] = h1a(run, table, new, [f for f in fits if f.arm == "baseline"])
-        optima = planned_optima(manifest, table)
-        out["H2"] = h2_score(run) if optima else None
-        out["H3"] = h3_score(run, table, fits)
-        out["H4"] = h4_score(run, table, fits)
-        rules = ["H1a", "H2", "H3", "H4"]
+    fits = planned(manifest, table)
+    new = [f for f in fits if f.arm != "baseline"]
+    out["H1a"] = h1a(run, table, new, [f for f in fits if f.arm == "baseline"])
+    optima = planned_optima(manifest, table)
+    out["H2"] = h2_score(run) if optima else None
+    out["H3"] = h3_score(run, table, fits)
+    out["H4"] = h4_score(run, table, fits)
+    rules = ["H1a", "H2", "H3", "H4"]
     out["for_ben"] = [line for rule in rules for line in (out[rule] or {}).get("for_ben", [])]
     # A pilot is never evidence for H1-H4.
     out["passed"] = all((out[rule] or {}).get("passed") for rule in rules) if manifest["held_out"] else None

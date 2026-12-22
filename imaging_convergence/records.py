@@ -1,7 +1,7 @@
 """The files of one run: written whole or not at all, so that a lost task is simply rerun.
 
 Layout under the run's directory: ``manifest.json``, ``datasets/``, ``wd/``, ``fits/``,
-``rereport/``, ``h2/`` and ``score.json``.
+``rereport/``, ``h2/``, ``checked/`` and ``score.json``.
 """
 
 import json

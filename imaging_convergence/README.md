@@ -70,6 +70,7 @@ Where the file leaves a choice, the check does this.
 | `fit --out D --arms baseline [--shard i/N]` | virgil 0.4.2 | the H4 baselines |
 | `rereport --out D [--shard i/N]` | new virgil | the new report on the 0.4.2 fits, and both objectives |
 | `h2 --out D` | new virgil | b*, the trials and their reports |
+| `check --out D [--shard i/N]` | NumPy | H1a on each fit, saved for `score`; the slow part of scoring |
 | `score --out D --run 1` | NumPy | H1-H4; refused while a record is missing; also lists each w_D's flag and failed solves |
 | `starts --out D [--shard i/N]` | new virgil | pilot only: each main-arm fit from start widths 1.5 and 2, and the check's best objective |
 | `starts-report --out D [D ...]` | NumPy | pilot only: certified, stalled and chi^2/N by width, beside that best |
@@ -99,4 +100,5 @@ The polish arm refuses to run until `newton_polish` exists. It needs, from virgi
   exception or `None`).
 
 The runner will then write `fits/<name>.before.npz` (the L-BFGS-B pixels, for H1c) and the record's
-`report_level2`, which `score --run 2` reads.
+`report_level2`. `score --run 2` refuses until that package also adds the Level 2 checks: H1a on
+`report_level2`, H2 on the MEM trials, and `converged=False` on every uncertified polish fit.

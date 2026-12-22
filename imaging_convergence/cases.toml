@@ -1,7 +1,8 @@
 # Frozen inputs of virgil's held-out imaging test (virgil design/imaging_convergence_criteria.md).
 # Lengths of the sky ("units") are in lambda/B_max of each dataset: its smallest over the samples.
 # No value here was chosen or changed by looking at whether virgil's fits certify.
-# After the pilot, the commit of this file is written in the criteria's "Case-table commit" line.
+# After the pilot, the commit of this file is written in the criteria's "Case-table commit" line: the
+# full sha of `git log -1 --format=%H -- imaging_convergence/cases.toml`, which is what the runner compares.
 
 [grid]
 npix = 64                    # criteria: every fit

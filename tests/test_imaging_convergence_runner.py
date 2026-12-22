@@ -208,6 +208,16 @@ def test_h3_counts_against_fixed_denominators(table, tmp_path):
     assert result["uncertified_reporting_converged"] == [stratum[4].name]
     short = score.h3_score(out, table, [f for f in fits if f is not stratum[5]])
     assert short["strata"]["d1.tv"]["n"] == 80 and not short["strata"]["d1.tv"]["passed"]
+    # the ungated fits are counted beside the gate, not in it
+    flat = cases.all_fits(table, ("flat",))
+    for fit in flat:
+        write_json(out.record_path(fit.name), {"status": "error"})
+    weak = [f for f in fits if f.factor < 0.1 and f.dataset.data == 0 and f.reg == "mem"]
+    write_json(out.record_path(weak[0].name), {"status": "error"})
+    result = score.h3_score(out, table, fits + flat)
+    assert result["reported_at_0.01"]["d0.mem"] == {"n": len(weak), "uncertified": 1}
+    assert sum(entry["uncertified"] for entry in result["reported_flat"].values()) == len(flat) == 360
+    assert result["strata"]["d1.tv"]["n"] == 81
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
@@ -220,7 +230,7 @@ def test_failed_weight_solves_are_counted_in_the_results(tmp_path):
     assert "2 failed solves above the best objective, in 1 of 2 cells; 1 cells flagged" in lines
 
 
-@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+@pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="reference")
 def test_clopper_pearson_matches_its_closed_form_at_no_failures():
     low, high = score.clopper_pearson(0, 81)
     assert low == 0.0 and high == pytest.approx(1.0 - 0.025 ** (1.0 / 81), rel=1e-10)
@@ -434,3 +444,76 @@ def test_the_installed_virgil_is_read_from_its_own_checkout(tmp_path, monkeypatc
     (outside / "__init__.py").write_text("")
     monkeypatch.setattr(bridge.virgil, "__file__", str(outside / "__init__.py"))
     assert bridge.installed_commit() == (None, None)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1a_lists_what_goes_to_ben_and_checks_a_record_once(table, tmp_path, monkeypatch):
+    out, fit, record = h1a_case(table, tmp_path)
+    calls = []
+    real = score.check_one
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        found, problem, image = real(*args, **kwargs)
+        return found | {"above_half_nat": True}, problem, image
+
+    monkeypatch.setattr(score, "check_one", counted)
+    listed = record | {"report": record["report"] | {"path": "hutchinson"},
+                       "info": {"converged": False, "certificate": {"certified": True}}}  # fmt: skip
+    write_json(out.record_path(fit.name), listed)
+    result = score.h1a(out, table, [fit], [])
+    assert score.h1a(out, table, [fit], [])["for_ben"] == result["for_ben"] and len(calls) == 1
+    assert result["path_3"] == [fit.name] == [a["fit"] for a in result["certified_above_half_nat"]]
+    assert len(result["for_ben"]) == 2 and result["cells"][fit.name]["decrement_upper"] is not None
+    # a changed record or image is checked again
+    write_json(out.record_path(fit.name), record)
+    score.h1a(out, table, [fit], [])
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16))
+    score.h1a(out, table, [fit], [])
+    assert len(calls) == 3
+    write_json(out.record_path(fit.name), {"status": "time-limit"})
+    assert score.h1a(out, table, [fit], [])["cells"][fit.name] == {"status": "time-limit"}
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h2_reports_every_eligible_optimum_not_only_the_drawn(table, tmp_path, monkeypatch):
+    out = pilot_run(tmp_path)
+    optima = cases.h2_optima(table)[:150]
+    monkeypatch.setattr(h2, "problem_of", lambda *args: None)
+    monkeypatch.setattr(h2, "solve_optimum", lambda run, table, optimum: np.full(4, float(optima.index(optimum))))
+    # an optimum in four is not eligible for any type but the optimum itself
+    monkeypatch.setattr(h2, "perturb", lambda problem, b, kind, rng: None if kind != "optimum" and b[0] % 4 == 0 else b)
+    summary = h2.prepare(out, table, optima)
+    assert summary["optimum"]["pool"] == summary["optimum"]["eligible"] == 150
+    assert summary["zeroed"]["eligible"] == 112 and len(summary["zeroed"]["trials"]) == 100
+    with np.load(tmp_path / "h2" / "zeroed.npz") as saved:
+        assert sorted(saved.files) == sorted(summary["zeroed"]["trials"])
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_first_timeout_leaves_the_shard_failed_and_a_second_is_recorded(table, tmp_path, monkeypatch):
+    out = pilot_run(tmp_path)
+    name = "main.d3.m0.n4.s0.mem.w1"
+
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired("one", 1)
+
+    monkeypatch.setattr(run.subprocess, "run", slow)
+    broken = []
+    run.fit_in_process(out, table, name, broken)
+    assert broken == [(name, "timeout")] and not out.record_path(name).exists()
+    run.fit_in_process(out, table, name, broken)
+    assert len(broken) == 1 and read_json(out.record_path(name))["status"] == "time-limit"
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_run_2_is_not_scored_before_its_level_2_checks(table, tmp_path):
+    with pytest.raises(commits.Refused, match="Level 2"):
+        score.score(pilot_run(tmp_path), table, 2)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_the_check_and_the_scorer_do_not_reach_virgil_through_the_bridge():
+    independent = [*(ROOT / "imaging_convergence" / "check").rglob("*.py"), ROOT / "imaging_convergence" / "score.py"]
+    assert len(independent) > 5
+    assert not [p.name for p in independent if "virgil_bridge" in p.read_text()]

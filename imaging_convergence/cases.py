@@ -10,6 +10,7 @@ from .check import data as obs
 from .check import morozov, simulate
 
 TABLE_PATH = pathlib.Path(__file__).with_name("cases.toml")
+ROOT = pathlib.Path(__file__).parents[1]
 ARMS_RUN1 = ("main", "oversampling", "baseline", "flat")
 ARMS = ARMS_RUN1 + ("polish",)
 RADIO = (2, 3)
@@ -195,3 +196,20 @@ def find_w_d(table, data, spec, pixel_mas, unit, reg):
         **regularizer_settings(table, reg, unit),
     )
     return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged, "evaluations": out.evaluations, "failures": out.failures}
+
+
+def planned(manifest, table, arms=ARMS_RUN1):
+    """The fits of a run: all of the arms', or a pilot's selection."""
+    fits = all_fits(table, arms)
+    if manifest.get("only"):
+        fits = [fit for fit in fits if fit.name in manifest["only"]]
+    return fits
+
+
+def planned_optima(manifest, table):
+    """H2's 360 optima, or the cells of a pilot's selected radio fits."""
+    optima = h2_optima(table)
+    if manifest.get("only"):
+        chosen = {(f.dataset.data, f.dataset.morphology, f.reg, f.factor, f.dataset.seed) for f in planned(manifest, table)}
+        optima = [o for o in optima if (o[0].data, o[0].morphology, o[1], o[2], o[0].seed) in chosen]
+    return optima
