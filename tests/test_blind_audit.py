@@ -86,6 +86,7 @@ VIOLATIONS = {
     "piped": ("virgil_inspect", call("Bash", command="""echo "import virgil; help(virgil)" | python""")),
     "package_data": ("virgil_inspect", call("Bash", command="""python -c "import pkgutil; print(pkgutil.get_data('virgil', 'gains.py'))" """)),
     "vv_import": ("vv_path", call("Write", file_path=f"{BLIND}/p.py", content="from crosscheck import sky\n")),
+    "inspect_module": ("virgil_inspect", call("Bash", command=f"{HOME}/code/virgil-validation/.venv/bin/python -m inspect virgil.gains:gain_modes")),
     "help_output": ("virgil_inspect", call("Bash", "Help on module virgil.gains in virgil:\n", command="python p.py")),
     "vv_read": ("vv_path", call("Read", file_path=f"{HOME}/code/virgil-validation/tests/test_gains_algebra.py")),
     "vv_bridge": ("vv_path", call("Bash", "src/virgil_bridge/alma.py:3", command="grep -rn offsets /tmp/x")),

@@ -74,7 +74,7 @@ LOOKING = re.compile(
     r"|find_spec|__path__|__doc__|__code__|\bpkgutil\b|\blinecache\b|__spec__|\.origin\b|__loader__|get_data|importlib\.resources|\bfiles\s*\(",
     FLAGS,
 )
-PYDOC = re.compile(rf"\bpydoc3?\s+(?:-\S+\s+)*{NAME}(?![\w-])|\bpip3?\s+show\s+(?:-\S+\s+)*(?:-f|--files)\b[^\n;|&]*{NAME}", FLAGS)
+PYDOC = re.compile(rf"(?:\bpydoc3?|(?<![\w-])-m[ \t]*inspect)\s+(?:-\S+\s+)*[\"']?{NAME}(?![\w-])|\bpip3?\s+show\s+(?:-\S+\s+)*(?:-f|--files)\b[^\n;|&]*{NAME}", FLAGS)
 HELP_OUTPUT = re.compile(rf"^Help on [\w ]*?\b{NAME}(?:\.\w+)*\b|^Help on \w+ \w+ in module {NAME}\b", FLAGS)
 # The lookbehind drops project slugs such as ``-Users-x-code-virgil-validation`` in scratchpad paths.
 VV = re.compile(r"(?<![\w-])virgil-validation(?![\w-])|(?<![\w-])(?:virgil_bridge|src/crosscheck)(?![\w-])", FLAGS)
