@@ -82,13 +82,17 @@ def decrement(H, g, b, fixed_flux):
     Hs = H / np.outer(scale, scale)
     gs = g / scale
     a = 1.0 / scale if fixed_flux else None
-    factor_H = cho_factor(Hs, check_finite=False)
+    try:
+        factor_H = cho_factor(Hs, check_finite=False)
+    except LinAlgError:  # numerically semidefinite: a feasible bound, and no dual one
+        factor_H = None
 
-    y, _ = _equality_solve(factor_H, -gs, a)
-    y = y / scale
-    if np.all(b + y >= 0.0):
-        value = _value(H, g, y)
-        return Solution(y, value, value)
+    if factor_H is not None:
+        y, _ = _equality_solve(factor_H, -gs, a)
+        y = y / scale
+        if np.all(b + y >= 0.0):
+            value = _value(H, g, y)
+            return Solution(y, value, value)
 
     total = float(b.sum())
     kappa = max(1e-3, float(np.sqrt(np.mean(gs**2))))
@@ -98,11 +102,15 @@ def decrement(H, g, b, fixed_flux):
     def feasible(x):
         x = np.maximum(x, 0.0)
         if fixed_flux:
+            if not x.sum() > 0.0:
+                return np.zeros_like(b)
             x = x * (total / x.sum())
         return x - b
 
-    best = feasible(xs / scale)
-    lower = _value(H, g, best)
+    best, lower = np.zeros_like(b), 0.0  # staying put is feasible
+    candidate = feasible(xs / scale)
+    if _value(H, g, candidate) > lower:
+        best, lower = candidate, _value(H, g, candidate)
 
     # the face the interior point found, solved exactly
     free = xs > zs
@@ -126,6 +134,8 @@ def decrement(H, g, b, fixed_flux):
             pass
 
     # dual bound: H y = -(g - z + nu 1), in scaled variables
+    if factor_H is None:
+        return Solution(best, lower, np.inf)
     r = gs - zs + (0.0 if a is None else nu * a)
     upper = float(0.5 * r @ cho_solve(factor_H, r, check_finite=False) + zs @ (scale * b))
     return Solution(best, lower, max(upper, lower))

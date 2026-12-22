@@ -30,6 +30,11 @@ Where the file leaves a choice, the check does this.
   lower bound to 1e-6; the dual upper bound does not count.
 - **Floor.** Derivatives of softmax and sqrt images are at `b + 1e-12 max b`, in the certificate,
   the decrement and the marginal widths.
+- **Level 2 upper bound.** A `decrement_upper` below a feasible point that itself exceeds 0.005 nats fails:
+  the bound that certified is false. A lower bound above the checker's dual bound is only flagged.
+- **Path 3.** A Hutchinson `z_max` is not reproduced (the criteria ask it of paths 1 and 2); the fit is
+  marked unchecked and listed.
+- **Off the face of b\*** there is no marginal width; any change there makes the distance infinite.
 - **Softest mode, MEM.** "H at b*" is the Hessian at b* itself, `w/(F0 b)`, not floored: the floor
   would give faint pixels components that take them to their bound at once, and no optimum would be
   eligible.

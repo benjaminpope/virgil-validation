@@ -93,7 +93,8 @@ def certificate(problem, b, scale=1.0):
     b = np.asarray(b, float)
     r, J, ju, g, gu = problem.linearize(b, scale)
     H = np.einsum("ij,ij->j", J, J)  # J b = 0 for a unit image, so this is also along e_j - b/F
-    d = g - (b @ g) / b.sum() if problem.fixed_flux else g
+    # at fixed flux g is the derivative through the normalization at the floored image, so mu is already out
+    d = g
     with np.errstate(divide="ignore", invalid="ignore"):
         step = b - np.clip(b - d / H, 0.0, np.inf)
         z = step * np.sqrt(H)

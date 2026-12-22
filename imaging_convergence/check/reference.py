@@ -76,6 +76,18 @@ def _mem(problem, max_iter):
     return np.exp(u)
 
 
+def mem_factor(problem, b):
+    """``x, M`` with ``H^-1 = X M^-1 X``, ``X = diag(x)``, for MEM's Hessian at the floored ``b``.
+
+    ``M = X G X + (w / F0) I`` is well conditioned where ``H``, whose diagonal spans many decades, is not.
+    """
+    _, J, _, _, _ = problem.linearize(b)
+    x = np.sqrt(problem.floored(b))
+    M = (J.T @ J) * np.outer(x, x)
+    M[np.diag_indices_from(M)] += problem.penalty.weight / problem.reference_flux
+    return x, M
+
+
 def _projected_newton(problem, max_iter):
     b = np.full(problem.n, problem.reference_flux / problem.n)
     now = problem.value(b)
@@ -103,10 +115,14 @@ def reference_optimum(problem, max_iter=200):
         raise ValueError("b* is defined on convex cells: radio data on a LinearImage")
     b = _mem(problem, max_iter) if problem.penalty.kind == "mem" else _projected_newton(problem, max_iter)
     H, g = problem.model_system(b)
-    face = np.ones(problem.n, bool) if problem.penalty.kind == "mem" else b > 0.0
-    sigma = np.full(problem.n, np.inf)
-    sub = H[np.ix_(face, face)]
-    d = np.sqrt(np.diag(sub))
-    inverse = cho_solve(cho_factor(sub / np.outer(d, d), check_finite=False), np.eye(len(d)))
-    sigma[face] = np.sqrt(np.diag(inverse)) / d
+    if problem.penalty.kind == "mem":
+        x, M = mem_factor(problem, b)
+        sigma = x * np.sqrt(np.diag(cho_solve(cho_factor(M, check_finite=False), np.eye(problem.n))))
+    else:
+        face = b > 0.0
+        sigma = np.full(problem.n, np.inf)
+        sub = H[np.ix_(face, face)]
+        d = np.sqrt(np.diag(sub))
+        inverse = cho_solve(cho_factor(sub / np.outer(d, d), check_finite=False), np.eye(len(d)))
+        sigma[face] = np.sqrt(np.diag(inverse)) / d
     return Reference(b, sigma, decrement(H, g, b, False).lower)
