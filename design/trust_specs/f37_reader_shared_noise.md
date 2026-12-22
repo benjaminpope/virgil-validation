@@ -65,3 +65,8 @@ fixed. Tolerance 1e-12, as above.
 
 **Why the passing case is marked `control`.** It is the control of the two findings: the same file and measure with nothing
 changed. It is deliberately not a `check`, so this module adds no agreement to `virgil.oifits.read_oifits` in the Trust graph.
+
+**A case these tests do not cover** (found by review, then measured by a probe at v0.4.2 and the CI pin; no test). If the second
+table has `OI_T3` and no `OI_VIS2` at all, every leg takes the first table's rows and the correlation between tables is 1. The
+expected value is 0 there too. The patch named under "Wrong version" leaves it at 1, so the three cases above passing does not
+show that the bug is gone. Recorded in ledger F37.
