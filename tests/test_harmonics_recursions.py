@@ -8,6 +8,8 @@ Every check returns the largest error divided by its tolerance. Round trips thro
 reference, as extra evidence only.
 """
 
+import ast
+import pathlib
 import warnings
 
 import jax
@@ -29,33 +31,6 @@ THETAS = np.array([0.3, -2.5, 0.0, 0.7, 8.0, -0.4, 3.0, 1.1])
 
 
 # ------------------------------------------------------------------ helpers
-
-
-@pytest.fixture(scope="module", autouse=True)
-def reference_agrees_with_closed_forms():
-    """The reference against closed forms and plain quadrature, at fixed inputs (no random draws), before anything is
-    compared with it: a convention that slips in ``_harmonics_reference.py`` fails every test here."""
-    k1, k2 = 0.3 + 0.4j, -0.2 + 0.5j
-    k, h = np.array([k1, k2]), np.array([1.0, k1 + k2 * np.conj(k1), k2])
-    close(reference.h_from_k(k), h, 1e-15)
-    close(reference.k_from_h(h), k, 1e-14)
-    close(reference.k_from_h_toeplitz(h), k, 1e-14)
-    close(reference.k_from_w(np.array([3 + 4j])), np.array([(0.6 + 0.8j) * np.tanh(5.0)]), 1e-15)
-    close(reference.w_from_k(np.array([(0.6 + 0.8j) * np.tanh(5.0)])), np.array([3 + 4j]), 1e-11)
-    b = 0.5 - 0.3j
-    close(reference.I_from_h(np.array([1.0, b])), np.array([1.0, b / (1 + abs(b) ** 2)]), 1e-15)
-    image = np.array([1.0, 0.1 + 0.2j])
-    c, s = reference.cs_from_I(image)
-    close(c, np.array([0.2]), 1e-15)
-    close(s, np.array([-0.4]), 1e-15)
-    close(reference.I_from_cs(c, s), image, 1e-15)
-    theta = 2 * np.pi * np.arange(256) / 256  # von Mises: the mean of f(theta) exp(-i m theta) over a fine grid
-    f = np.exp(3.0 * np.cos(theta - 1.1))
-    quadrature = np.array([np.mean(f * np.exp(-1j * m * theta)) for m in range(40)]) / f.mean()
-    close(reference.von_mises_I(3.0, 1.1, 39), quadrature, 1e-14)
-    assert reference.truncation_degree(3.0, 1e-6) == np.max(np.nonzero(np.abs(quadrature) >= 1e-6)[0])
-    close(reference.h_from_I(reference.I_from_h(h)), h, 1e-13)
-    close(reference.h_from_I(np.append(reference.I_from_h(h), [0, 0])), np.append(h, [0, 0]), 1e-13)
 
 
 def close(got, want, tol):
@@ -85,6 +60,56 @@ def near_circle(k, angle=1.9):
     """A minimum-phase polynomial of degree ``len(k)`` with one root at |z| = 1.01: the reference's polynomial of the first
     ``len(k) - 1`` coefficients times (1 - z/z_0)."""
     return np.convolve(reference.h_from_k(k[:-1]), [1.0, -np.exp(-1j * angle) / 1.01])
+
+
+# ------------------------------------------------------------- reference
+
+
+@pytest.mark.validates(
+    "virgil.harmonics.reflection_coefficients",
+    "virgil.harmonics.latents_from_reflection",
+    "virgil.harmonics.step_up",
+    "virgil.harmonics.step_down",
+    "virgil.harmonics.image_harmonics_from_h",
+    "virgil.harmonics.linear_from_image",
+    "virgil.harmonics.image_from_linear",
+    "virgil.harmonics.von_mises_image_harmonics",
+    "virgil.harmonics.auto_von_mises_degree",
+    "virgil.harmonics.spectral_factor",
+    roots=ROOT,
+    kind="reference",
+)
+def test_the_reference_matches_closed_forms_and_imports_only_numpy_and_scipy():
+    """The reference against closed forms and plain quadrature, at fixed inputs (no random draws), and its imports: it
+    stands outside ``src/crosscheck``, which is all that ``test_independence.py`` looks at."""
+    imported = set()
+    for node in ast.walk(ast.parse(pathlib.Path(reference.__file__).read_text())):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or ".").split(".")[0])
+    assert imported == {"numpy", "scipy"}
+    k1, k2 = 0.3 + 0.4j, -0.2 + 0.5j
+    k, h = np.array([k1, k2]), np.array([1.0, k1 + k2 * np.conj(k1), k2])
+    close(reference.h_from_k(k), h, 1e-15)
+    close(reference.k_from_h(h), k, 1e-14)
+    close(reference.k_from_h_toeplitz(h), k, 1e-14)
+    close(reference.k_from_w(np.array([3 + 4j])), np.array([(0.6 + 0.8j) * np.tanh(5.0)]), 1e-15)
+    close(reference.w_from_k(np.array([(0.6 + 0.8j) * np.tanh(5.0)])), np.array([3 + 4j]), 1e-11)
+    b = 0.5 - 0.3j
+    close(reference.I_from_h(np.array([1.0, b])), np.array([1.0, b / (1 + abs(b) ** 2)]), 1e-15)
+    image = np.array([1.0, 0.1 + 0.2j])
+    c, s = reference.cs_from_I(image)
+    close(c, np.array([0.2]), 1e-15)
+    close(s, np.array([-0.4]), 1e-15)
+    close(reference.I_from_cs(c, s), image, 1e-15)
+    theta = 2 * np.pi * np.arange(256) / 256  # von Mises: the mean of f(theta) exp(-i m theta) over a fine grid
+    f = np.exp(3.0 * np.cos(theta - 1.1))
+    quadrature = np.array([np.mean(f * np.exp(-1j * m * theta)) for m in range(40)]) / f.mean()
+    close(reference.von_mises_I(3.0, 1.1, 39), quadrature, 1e-14)
+    assert reference.truncation_degree(3.0, 1e-6) == np.max(np.nonzero(np.abs(quadrature) >= 1e-6)[0])
+    close(reference.h_from_I(reference.I_from_h(h)), h, 1e-13)
+    close(reference.h_from_I(np.append(reference.I_from_h(h), [0, 0])), np.append(h, [0, 0]), 1e-13)
 
 
 # ----------------------------------------------- reflection coefficients
@@ -278,6 +303,7 @@ def check_von_mises(function, degree):
         want = np.stack([reference.von_mises_I(k, t, degree) for k, t in zip(np.ravel(kappa), np.ravel(angle))], axis=-1)
         worst = max(worst, close(image, want.reshape((degree + 1, *np.shape(kappa))), 1e-12))
         assert np.shape(dropped) == np.shape(kappa)
+        assert np.all(np.isfinite(dropped)), "the dropped power is not finite"
         some = np.ravel(kappa) > 0  # at kappa = 0 the documented ratio is 0/0
         want_dropped = np.array([dropped_power(k, degree) for k in np.ravel(kappa)[some]])
         worst = max(worst, close(np.ravel(dropped)[some], want_dropped, 1e-12))
@@ -431,62 +457,93 @@ def von_mises_one_order_down(kappa, theta0, degree, n_fft):
     return np.concatenate([image[:1], image[2:]]), dropped
 
 
-WRONG = {
-    "step_up: missing conjugate": ("step_up", lambda: check_step_up(step_up_without_conjugate, 5, ())),
-    "step_down: missing conjugate": ("step_down", lambda: check_step_down(step_down_without_conjugate, 5)),
-    "image_harmonics_from_h: missing conjugate": (
-        "image_harmonics_from_h",
+STEP_UP = pytest.mark.validates("virgil.harmonics.step_up", roots=ROOT, kind="control")
+STEP_DOWN = pytest.mark.validates("virgil.harmonics.step_down", roots=ROOT, kind="control")
+IMAGE = pytest.mark.validates("virgil.harmonics.image_harmonics_from_h", roots=ROOT, kind="control")
+LINEAR = pytest.mark.validates("virgil.harmonics.linear_from_image", roots=ROOT, kind="control")
+FROM_LINEAR = pytest.mark.validates("virgil.harmonics.image_from_linear", roots=ROOT, kind="control")
+SPECTRAL = pytest.mark.validates("virgil.harmonics.spectral_factor", roots=ROOT, kind="control")
+VON_MISES = pytest.mark.validates("virgil.harmonics.von_mises_image_harmonics", roots=ROOT, kind="control")
+AUTO_DEGREE = pytest.mark.validates("virgil.harmonics.auto_von_mises_degree", roots=ROOT, kind="control")
+
+
+def wrong(name, mark, check):
+    return pytest.param(check, id=name, marks=mark)
+
+
+# these draw their inputs from a seeded generator
+WRONG_ON_RANDOM_INPUTS = [
+    wrong("step_up: missing conjugate", STEP_UP, lambda: check_step_up(step_up_without_conjugate, 5, ())),
+    wrong("step_down: missing conjugate", STEP_DOWN, lambda: check_step_down(step_down_without_conjugate, 5)),
+    wrong(
+        "image_harmonics_from_h: missing conjugate",
+        IMAGE,
         lambda: check_image_harmonics_from_h(harmonics_without_conjugate, 5, ()),
     ),
-    "image_harmonics_from_h: off by one order": (
-        "image_harmonics_from_h",
+    wrong(
+        "image_harmonics_from_h: off by one order",
+        IMAGE,
         lambda: check_image_harmonics_from_h(lambda h: one_order_down(harmonics.image_harmonics_from_h(h)), 5, ()),
     ),
-    "linear_from_image: sine sign": ("linear_from_image", lambda: check_linear_from_image(linear(1, -1), 5, ())),
-    "linear_from_image: missing factor 2": ("linear_from_image", lambda: check_linear_from_image(linear(0.5, 0.5), 5, ())),
-    "linear_from_image: off by one order": (
-        "linear_from_image",
+    wrong("linear_from_image: sine sign", LINEAR, lambda: check_linear_from_image(linear(1, -1), 5, ())),
+    wrong("linear_from_image: missing factor 2", LINEAR, lambda: check_linear_from_image(linear(0.5, 0.5), 5, ())),
+    wrong(
+        "linear_from_image: off by one order",
+        LINEAR,
         # keeps I_0 and drops I_M, instead of the reverse
         lambda: check_linear_from_image(lambda i: harmonics.linear_from_image(np.concatenate([i[:1], i[:-1]])), 5, ()),
     ),
-    "image_from_linear: sine sign": (
-        "image_from_linear",
+    wrong(
+        "image_from_linear: sine sign",
+        FROM_LINEAR,
         lambda: check_image_from_linear(lambda c, s: harmonics.image_from_linear(c, -s), 5, ()),
     ),
-    "image_from_linear: missing factor 2": (
-        "image_from_linear",
+    wrong(
+        "image_from_linear: missing factor 2",
+        FROM_LINEAR,
         lambda: check_image_from_linear(lambda c, s: harmonics.image_from_linear(2 * c, 2 * s), 5, ()),
     ),
-    "image_from_linear: off by one order": (
-        "image_from_linear",
+    wrong(
+        "image_from_linear: off by one order",
+        FROM_LINEAR,
         lambda: check_image_from_linear(lambda c, s: one_order_up(harmonics.image_from_linear(c, s)), 5, ()),
     ),
-    "von_mises: exp(+i m theta0)": (
-        "von_mises_image_harmonics",
+    wrong("spectral_factor: roots inside the circle", SPECTRAL, lambda: check_spectral_factor(roots_inside, 5)),
+]
+
+# these have fixed inputs
+WRONG_ON_FIXED_INPUTS = [
+    wrong(
+        "von_mises: exp(+i m theta0)",
+        VON_MISES,
         lambda: check_von_mises(lambda k, t, m, n: harmonics.von_mises_image_harmonics(k, -t, m, n), 5),
     ),
-    "von_mises: off by one order": ("von_mises_image_harmonics", lambda: check_von_mises(von_mises_one_order_down, 5)),
-    "auto degree: one order low": (
-        "auto_von_mises_degree",
+    wrong("von_mises: off by one order", VON_MISES, lambda: check_von_mises(von_mises_one_order_down, 5)),
+    wrong(
+        "auto degree: one order low",
+        AUTO_DEGREE,
         lambda: check_auto_degree(lambda k, **given: harmonics.auto_von_mises_degree(k, **given) - 1),
     ),
-    "auto degree: one order high": (
-        "auto_von_mises_degree",
+    wrong(
+        "auto degree: one order high",
+        AUTO_DEGREE,
         lambda: check_auto_degree(lambda k, **given: harmonics.auto_von_mises_degree(k, **given) + 1),
     ),
-    "spectral_factor: roots inside the circle": ("spectral_factor", lambda: check_spectral_factor(roots_inside, 5)),
-}
+]
 
 
-@pytest.mark.parametrize(
-    "check",
-    [
-        pytest.param(check, id=name, marks=pytest.mark.validates(f"virgil.harmonics.{node}", roots=ROOT, kind="control"))
-        for name, (node, check) in WRONG.items()
-    ],
-)
-def test_a_wrong_version_is_rejected(check):
-    """Control: the node's own check, with the wrong version in the function's place, fails on the numbers: on the
-    comparison of values ("largest error", from ``close``) or of degrees ("wrong degree"), not on a shape or a premise."""
+def rejected(check):
+    """The node's own check, with the wrong version in the function's place, fails on the numbers: on the comparison of
+    values ("largest error", from ``close``) or of degrees ("wrong degree"), not on a shape or a premise."""
     with pytest.raises(AssertionError, match="largest error|wrong degree"):
         check()
+
+
+@pytest.mark.parametrize("check", WRONG_ON_RANDOM_INPUTS)
+def test_a_wrong_version_is_rejected(check):
+    rejected(check)
+
+
+@pytest.mark.parametrize("check", WRONG_ON_FIXED_INPUTS)
+def test_a_wrong_von_mises_version_is_rejected(check):
+    rejected(check)
