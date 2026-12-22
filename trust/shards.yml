@@ -120,6 +120,7 @@ files:
   tests/test_nrm_calibrated.py: 106.3
   tests/test_nrm_injection.py: 135.5
   tests/test_observables_io.py: 3.3
+  tests/test_offsets_noise_three_telescopes.py: 127.1
   tests/test_oidb_fits.py: 512.4
   tests/test_oidb_manifest.py: 1.7
   tests/test_oifits_leg_matching.py: 2.7
