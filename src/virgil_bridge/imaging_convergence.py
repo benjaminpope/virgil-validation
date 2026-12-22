@@ -1,0 +1,150 @@
+"""The virgil calls of the held-out imaging test: ``fit``, ``kkt_report`` and the public models.
+
+Also runs on virgil 0.4.2 (the baselines of H4), whose ``fit`` has no ``certify`` and whose results
+carry no certificate.
+"""
+
+import inspect
+import time
+
+import jax
+
+jax.config.update("jax_enable_x64", True)
+
+import numpy as np  # noqa: E402
+import virgil  # noqa: E402
+from scipy.special import softmax  # noqa: E402
+from virgil import fitting, imaging, models, radio  # noqa: E402
+from virgil.oidata import OIData  # noqa: E402
+
+BASELINE_VERSION = "0.4.2"
+
+
+def environment():
+    return {
+        "virgil": virgil.__version__,
+        "virgil_path": virgil.__file__,
+        "jax": jax.__version__,
+        "x64": bool(jax.config.jax_enable_x64),
+        "device": jax.devices()[0].device_kind,
+        "certifies": certifies(),
+    }
+
+
+def certifies():
+    """Whether this virgil's ``fit`` has the certificate."""
+    return "certify" in inspect.signature(fitting.fit).parameters
+
+
+def to_virgil(data):
+    """The checker's saved arrays as virgil's data object."""
+    if data.kind == "radio":
+        return radio.ComplexVisData.from_arrays(data.u, data.v, data.vis, data.weight, data.freq)
+    return OIData(
+        {
+            "u": data.u, "v": data.v, "wavel": data.wavel, "frame": data.frame,
+            "vis": data.vis2, "d_vis": data.d_vis2, "phi": data.cp, "d_phi": data.d_cp,
+            "i_cps1": data.i1, "i_cps2": data.i2, "i_cps3": data.i3,
+        }
+    )  # fmt: skip
+
+
+def regularizer(name, weight, settings):
+    cls = {"mem": imaging.MaxEntropy, "tsv": imaging.TSV, "tv": imaging.TV}[name]
+    return cls(weight, **settings)
+
+
+class Call:
+    """The arguments of one fit and of the report on it.
+
+    ``image`` is "softmax", "sqrt" or "linear"; ``flux`` is the starting image, unit sum for a
+    softmax image and flux per pixel on a ``LinearImage``.
+    """
+
+    def __init__(self, data, pixel_mas, reg, weight, settings, image, flux, reference_flux=None):
+        self.image, self.radio = image, data.kind == "radio"
+        observed = to_virgil(data)
+        if image == "softmax":
+            self.name, value = "log_brightness", np.log(flux)
+            template = models.Image(value, pixel_scale_mas=pixel_mas)
+        else:
+            self.name, value = "pixels", np.sqrt(flux) if image == "sqrt" else np.asarray(flux, float)
+            template = models.LinearImage(
+                value, pixel_scale_mas=pixel_mas, parametrization=image, reference_flux=reference_flux
+            )
+        self.template = template
+        self.priors = dict(imaging.image_priors(template))
+        self.init = {self.name: value}
+        self.regularizers = [regularizer(reg, weight, settings)]
+        self.model, self.data, self.likelihoods = template, observed, ()
+        if self.radio:
+            flux_fit = {} if image == "softmax" else {"fit_flux": False}  # a LinearImage carries its own flux
+            nuisance = radio.CalibrationNuisance(
+                observed, gains=False, offsets=False, sigmas=False, alpha=False, **flux_fit
+            )
+            self.priors.update(nuisance.priors())
+            self.init.update(nuisance.defaults())
+            name = self.name
+
+            def scene(values):
+                return template.set(name, values[name])
+
+            self.scene, self.data = scene, ()
+            self.likelihoods = (observed.term(scene, nuisance),)
+            if image == "softmax":
+                self.model = lambda **values: scene(values)
+
+    def fit(self, init=None, **kwargs):
+        """virgil's default method (L-BFGS-B for linear pixels) and step limit, in float64."""
+        if self.image == "linear":
+            kwargs.setdefault("method", "lbfgsb")
+        return fitting.fit(
+            self.model,
+            self.priors,
+            self.data,
+            self.regularizers,
+            init=self.init if init is None else init,
+            likelihoods=list(self.likelihoods),
+            dtype="float64",
+            **kwargs,
+        )
+
+    def objective(self, values):
+        """J at ``values``: the loss of a fit that takes no step."""
+        kwargs = {"certify": False} if certifies() else {}
+        return float(self.fit(init=values, max_steps=0, **kwargs).info["loss"])
+
+    def report(self, result):
+        """What ``kkt_report`` says of a result, or why it could not."""
+        try:
+            raw = imaging.kkt_report(
+                result, self.priors, self.data, self.regularizers, likelihoods=list(self.likelihoods)
+            )
+        except Exception as err:  # noqa: BLE001 - recorded, and failed by the scorer
+            return {"error": f"{type(err).__name__}: {err}"[:500]}
+        keys = ("certified", "converged", "z_max", "guard", "decrement_lower", "decrement_upper",
+                "path", "approximate", "level", "guard_convex", "kappa_est")  # fmt: skip
+        out = {key: raw.get(key) for key in keys}
+        out["dead_fraction"] = max((image["dead_fraction"] for image in raw["images"].values()), default=None)
+        return out
+
+    def result_at(self, values):
+        """A result at given values, for reports on images no fit returned (H2 and the 0.4.2 fits)."""
+        method = "lbfgsb" if self.image == "linear" else "lbfgs"
+        model = self.template.set(self.name, values[self.name])
+        return fitting.FitResult(model=model, values=values, info={"method": method})
+
+    def image_and_flux(self, values):
+        """``(b, scale)`` as the checker takes them: flux per pixel, and ``cal.flux`` where fitted."""
+        x = np.asarray(values[self.name], np.float64)
+        if self.image == "softmax":
+            return softmax(x.ravel()), float(values.get("cal.flux", 1.0))
+        return (x.ravel() ** 2 if self.image == "sqrt" else x.ravel().copy()), 1.0
+
+
+def timed_fit(call):
+    """``(result, seconds)`` of the ``fit`` call, compilation included."""
+    start = time.perf_counter()
+    result = call.fit()
+    jax.block_until_ready(result.values)
+    return result, time.perf_counter() - start

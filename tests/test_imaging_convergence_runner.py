@@ -1,0 +1,238 @@
+"""The case table, the refusals and the scorer of the held-out imaging test. No virgil, no held-out seed."""
+
+import itertools
+import json
+import pathlib
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = pathlib.Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT))
+
+from imaging_convergence import cases, commits, h2, run, score  # noqa: E402
+from imaging_convergence.check import data as obs  # noqa: E402
+from imaging_convergence.records import Run, write_json  # noqa: E402
+
+guard = pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+
+
+@pytest.fixture(scope="module")
+def table():
+    return cases.load_table()
+
+
+# ---------------------------------------------------------------- the case table
+
+
+@guard
+def test_the_arms_have_the_criteria_counts(table):
+    counts = {arm: len(cases.arm_fits(table, arm)) for arm in cases.ARMS}
+    assert counts == {"main": 720, "oversampling": 576, "baseline": 720, "flat": 360, "polish": 120}
+    assert sum(counts.values()) == 2496
+    assert len(cases.all_fits(table)) == 2376
+    names = [fit.name for fit in cases.all_fits(table, cases.ARMS)]
+    assert len(set(names)) == len(names)
+    assert len(cases.h2_optima(table)) == 360
+    assert [cases.fit_by_name(table, n).name for n in names[::97]] == names[::97]
+
+
+@guard
+def test_each_h3_stratum_has_81_fits(table):
+    fits = [f for f in cases.all_fits(table, ("main", "oversampling")) if f.factor >= 0.1]
+    strata = [(f.dataset.data, f.reg) for f in fits]
+    assert {strata.count(s) for s in set(strata)} == {81} and len(set(strata)) == 12
+
+
+@guard
+def test_the_ten_pilot_fits_cover_what_the_criteria_ask(table):
+    one = [cases.fit_by_name(table, n) for n in table["pilot"]["run1_bit_identity"]]
+    two = [cases.fit_by_name(table, n) for n in table["pilot"]["run2_bit_identity"]]
+    assert len(set(one)) == len(set(two)) == 10
+    assert {f.dataset.radio for f in one} == {f.dataset.radio for f in two} == {True, False}
+    assert {f.reg for f in one} == {"mem", "tsv", "tv"} and {f.arm for f in two} == {"polish"}
+
+
+@guard
+def test_no_dataset_exceeds_the_data_rows_of_path_two(table):
+    for index, entry in enumerate(table["data"]):
+        data, pixel_mas, unit = cases.make_dataset(table, cases.DataSpec(index, 0, 4, 0, 64), 101)
+        assert data.n_rows <= 1024, entry["name"]
+        assert pixel_mas == pytest.approx(unit / 4)
+        assert obs.lambda_over_bmax_mas(data) == pytest.approx(unit)
+
+
+@guard
+def test_the_mask_has_no_repeated_baseline(table):
+    holes = np.array(table["data"][0]["holes_m"])
+    baselines = [s * (a - b) for a, b in itertools.combinations(holes, 2) for s in (1, -1)]
+    gaps = [np.linalg.norm(p - q) for p, q in itertools.combinations(baselines, 2)]
+    assert len(holes) == 7 and min(gaps) > 0.5  # metres
+
+
+@guard
+def test_every_morphology_fits_the_smallest_field(table):
+    field = table["grid"]["npix_h2"] / table["grid"]["n_main"]  # units of lambda/B_max
+    for entry in table["morphology"]:
+        for c in entry["components"]:
+            reach = c.get("diam", c.get("diam_out", 2.0 * c.get("fwhm", 0.0))) / 2.0
+            assert np.hypot(c.get("east", 0.0), c.get("north", 0.0)) + reach < field / 2.0, entry["name"]
+        assert sum(c["flux"] for c in entry["components"]) == pytest.approx(1.0, abs=1e-3)
+
+
+@guard
+def test_a_dataset_is_simulated_once_and_keeps_its_entropy(table, tmp_path):
+    write_json(tmp_path / "manifest.json", {"entropy": 102})
+    spec = cases.DataSpec(3, 1, 4, 0, 32)
+    first, pixel_mas, _ = Run(tmp_path).dataset(table, spec)
+    again, _, _ = Run(tmp_path).dataset(table, spec)
+    np.testing.assert_array_equal(first.vis, again.vis)
+    write_json(tmp_path / "manifest.json", {"entropy": 103})
+    with pytest.raises(RuntimeError, match="entropy"):
+        Run(tmp_path).dataset(table, spec)
+
+
+# ---------------------------------------------------------------- the commit rule
+
+
+def sh(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def commit_file(repo, name, text, message="x"):
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    sh(repo, "add", name)
+    sh(repo, "commit", "-qm", message)
+    return commits.git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repos(tmp_path):
+    """A virgil clone with a pushed criteria file, and a checkout with a case table."""
+    origin, virgil, vv = tmp_path / "origin", tmp_path / "virgil", tmp_path / "vv"
+    for repo in (origin, vv):
+        repo.mkdir()
+        sh(repo, "init", "-qb", "main")
+    commit_file(origin, commits.CRITERIA, "Case-table commit: not set.\n")
+    sh(tmp_path, "clone", "-q", str(origin), str(virgil))
+    table_commit = commit_file(vv, "imaging_convergence/cases.toml", "a = 1\n")
+    return origin, virgil, vv, table_commit
+
+
+@guard
+def test_a_held_out_run_needs_a_set_and_matching_case_table(repos):
+    origin, virgil, vv, table_commit = repos
+    with pytest.raises(commits.Refused, match="not set"):
+        commits.held_out(virgil, vv)
+    commit_file(origin, commits.CRITERIA, f"Case-table commit: {'0' * 40}.\n")
+    with pytest.raises(commits.Refused, match="name"):
+        commits.held_out(virgil, vv)
+    criteria = commit_file(origin, commits.CRITERIA, f"Case-table commit: {table_commit}.\n")
+    out = commits.held_out(virgil, vv)
+    assert out["criteria_commit"] == criteria and out["entropy"] == int(criteria[:8], 16)
+    with pytest.raises(commits.Refused, match="not"):
+        commits.held_out(virgil, vv, claimed="0" * 40)
+    (vv / "imaging_convergence" / "cases.toml").write_text("a = 2\n")
+    with pytest.raises(commits.Refused, match="uncommitted"):
+        commits.held_out(virgil, vv)
+
+
+@guard
+def test_an_unpushed_criteria_commit_is_refused(repos):
+    _, virgil, vv, _ = repos
+    commit_file(virgil, commits.CRITERIA, "Case-table commit: not set.\nlooser\n")
+    with pytest.raises(commits.Refused, match="unpushed"):
+        commits.resolve_criteria(virgil)
+
+
+@guard
+def test_pilot_and_held_out_entropies_do_not_mix(tmp_path):
+    with pytest.raises(commits.Refused):
+        commits.entropy_of(f"{101:08x}" + "0" * 32)
+    with pytest.raises(commits.Refused):
+        commits.pilot(104, ROOT)
+    manifest = {"held_out": True, "entropy": 0xABCDEF01, "criteria_commit": "abcdef01" + "0" * 32,
+                "case_table_commit": "1" * 40, "case_table_sha256": commits.table_hash(), "only": None}  # fmt: skip
+    commits.verify(manifest)
+    for change in ({"entropy": 101}, {"entropy": 5}, {"only": ["main.d0.m0.s0.mem.w1"]},
+                   {"case_table_commit": None}, {"case_table_sha256": "0"}, {"held_out": False}):  # fmt: skip
+        with pytest.raises(commits.Refused):
+            commits.verify(manifest | change)
+
+
+# ---------------------------------------------------------------- the runner and the scorer
+
+
+def pilot_run(tmp_path, only=None):
+    manifest = commits.pilot(101, ROOT) | {
+        "case_table_sha256": commits.table_hash(), "only": only,
+        "virgil_commit": "new", "baseline_commit": "old",
+    }  # fmt: skip
+    write_json(tmp_path / "manifest.json", manifest)
+    return Run(tmp_path)
+
+
+@guard
+def test_an_incomplete_run_is_not_scored(table, tmp_path):
+    out = pilot_run(tmp_path, only=["main.d0.m0.s0.mem.w1"])
+    with pytest.raises(commits.Refused, match="incomplete"):
+        score.score(out, table, 1)
+    assert "main.d0.m0.s0.mem.w1" in score.missing(out, table, 1)
+
+
+@guard
+def test_the_polish_arm_refuses_to_run(table, tmp_path):
+    pilot_run(tmp_path)
+    with pytest.raises(commits.Refused, match="I6"):
+        run.main(["one", "--out", str(tmp_path), "--name", "polish.d0.m0.s0.mem.w0.1"])
+
+
+@guard
+def test_h3_counts_against_fixed_denominators(table, tmp_path):
+    out = Run(tmp_path)
+    fits = cases.all_fits(table, ("main", "oversampling"))
+    good = {"status": "ok", "info": {"converged": True, "certificate": {"certified": True}}}
+    for fit in fits:
+        write_json(out.record_path(fit.name), good)
+    assert score.h3_score(out, table, fits)["passed"]
+    stratum = [f for f in fits if f.dataset.data == 1 and f.reg == "tv" and f.factor >= 0.1]
+    for fit in stratum[:4]:
+        write_json(out.record_path(fit.name), {"status": "error"})
+    assert score.h3_score(out, table, fits)["passed"]
+    write_json(out.record_path(stratum[4].name), {"status": "ok", "info": {"converged": True, "certificate": {"certified": None}}})
+    result = score.h3_score(out, table, fits)
+    assert not result["passed"] and result["strata"]["d1.tv"]["uncertified"] == 5
+    assert result["uncertified_reporting_converged"] == [stratum[4].name]
+    short = score.h3_score(out, table, [f for f in fits if f is not stratum[5]])
+    assert short["strata"]["d1.tv"]["n"] == 80 and not short["strata"]["d1.tv"]["passed"]
+
+
+@guard
+def test_clopper_pearson_matches_its_closed_form_at_no_failures():
+    low, high = score.clopper_pearson(0, 81)
+    assert low == 0.0 and high == pytest.approx(1.0 - 0.025 ** (1.0 / 81), rel=1e-10)
+
+
+@guard
+def test_each_h2_type_is_judged_by_its_own_requirement():
+    fails = {"certified": False, "guard": "passed", "dead_fraction": 0.0}
+    assert h2.passes("optimum", {"certified": True}) and not h2.passes("optimum", fails)
+    assert h2.passes("one_pixel", fails) and not h2.passes("one_pixel", {"certified": True})
+    assert not h2.passes("zeroed", fails) and h2.passes("zeroed", fails | {"dead_fraction": 0.01})
+    for kind in ("softest", "ln_b"):
+        assert not h2.passes(kind, fails) and h2.passes(kind, fails | {"guard": "fired"})
+    for kind in h2.EXPECTATIONS:
+        assert not h2.passes(kind, {"error": "KeyError"}) and not h2.passes(kind, {"certified": None})
+
+
+@guard
+def test_a_report_in_the_checkers_terms():
+    raw = {"certified": False, "guard": "skipped: non-finite Hessian-vector product", "z_max": 0.05}
+    out = score.as_checked(raw, converged=False)
+    assert out["non_finite"] and out["guard_skipped"] and out["level"] == 1 and out["converged"] is False
+    assert not score.as_checked({"guard": "passed"})["non_finite"]
+    assert json.dumps(out)

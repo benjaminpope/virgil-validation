@@ -1,0 +1,168 @@
+# Frozen inputs of virgil's held-out imaging test (virgil design/imaging_convergence_criteria.md).
+# Lengths of the sky ("units") are in lambda/B_max of each dataset: its smallest over the samples.
+# No value here was chosen or changed by looking at whether virgil's fits certify.
+# After the pilot, the commit of this file is written in the criteria's "Case-table commit" line.
+
+[grid]
+npix = 64                    # criteria: every fit
+npix_h2 = 32                 # criteria: the H2 trials
+n_main = 4                   # criteria: pixels per lambda/B_max
+n_oversampling = [2, 6]      # criteria
+seeds = [0, 1, 2]            # criteria: 3 per cell
+
+[weights]
+factors = [10.0, 1.0, 0.1, 0.01]   # criteria: times w_D
+
+# ----------------------------------------------------------------- datasets (the index is the list order)
+
+[[data]]
+name = "oi_mask"
+# Seven holes on a hexagonal grid with all 21 baselines distinct (Tuthill et al. 2000), scaled to a
+# 5.5 m longest baseline: an ordinary mask on an 8 m telescope.
+kind = "oi_mask"
+holes_m = [[-2.259, -0.510], [-0.884, 1.871], [-0.196, 3.062], [-1.571, -1.701], [-0.196, -1.701], [2.554, 0.680], [2.554, -1.701]]
+rolls_deg = [-40.0, -28.6, -17.1, -5.7, 5.7, 17.1, 28.6, 40.0]   # eight pointings across 80 deg of field rotation
+wavel_m = [3.8e-6]           # L' masking
+sigma_vis2 = 0.02            # typical calibrated masking V^2 precision
+sigma_cp_deg = 1.0           # typical masking closure-phase precision
+
+[[data]]
+name = "oi_track"
+# Four telescopes with 47 to 132 m baselines (the scale of an auxiliary-telescope quadruplet),
+# six hour angles and six H-band channels: an ordinary single-night imaging set.
+kind = "oi_track"
+stations_enu_m = [[-32.0, -48.0, 0.0], [56.0, 33.0, 0.0], [73.0, -12.0, 0.0], [34.0, 36.0, 0.0]]
+hour_angles_h = [-3.0, -1.8, -0.6, 0.6, 1.8, 3.0]
+dec_deg = -45.0
+latitude_deg = -24.6         # Paranal
+wavel_m = [1.52e-6, 1.57e-6, 1.62e-6, 1.67e-6, 1.72e-6, 1.77e-6]
+sigma_vis2 = 0.02
+sigma_cp_deg = 1.0
+
+[[data]]
+name = "radio_track"
+# Six antennas on a 6 km east-west line over 12 h of hour angle: an ordinary sparse synthesis track
+# (375 visibilities, within the criteria's 512).
+kind = "radio_track"
+stations_enu_m = [[0.0, 0.0, 0.0], [153.0, 0.0, 0.0], [1270.0, 0.0, 0.0], [2000.0, 0.0, 0.0], [4500.0, 0.0, 0.0], [6000.0, 0.0, 0.0]]
+hour_angles_h = [-6.0, -5.5, -5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0]
+dec_deg = -50.0              # a southern source, so the east-west line covers both uv axes
+latitude_deg = -30.3
+freq_hz = 8.4e9              # X band
+total_flux_jy = 0.5          # true total flux
+reference_flux_jy = 0.5      # F0 of LinearImage: the total flux taken as known from short spacings
+sigma_jy = 0.005             # per Re and Im: 1 % of the total flux
+
+[[data]]
+name = "radio_snapshot"
+# A 27-antenna Y (nine per arm, radius proportional to k^1.716, the VLA design of Thompson, Moran &
+# Swenson) in one integration: 351 visibilities.
+kind = "radio_y"
+arm_radius_m = 600.0
+arm_azimuths_deg = [355.0, 115.0, 236.0]
+antennas_per_arm = 9
+radius_power = 1.716
+hour_angles_h = [0.0]
+dec_deg = 30.0
+latitude_deg = 34.08
+freq_hz = 22.0e9             # K band
+total_flux_jy = 0.5
+reference_flux_jy = 0.5
+sigma_jy = 0.005
+
+# ----------------------------------------------------------------- morphologies (units of lambda/B_max)
+# All fit inside the smallest field used (8 units: 32 pixels at n = 4).
+
+[[morphology]]
+name = "point_disc"          # a compact source on a resolved disc a few beams across
+components = [
+    { type = "point", flux = 0.3 },
+    { type = "disc", flux = 0.7, diam = 4.0 },
+]
+
+[[morphology]]
+name = "ring"                # a resolved ring one beam wide
+components = [{ type = "annulus", flux = 1.0, diam_in = 3.0, diam_out = 5.0 }]
+
+[[morphology]]
+name = "binary_extended"     # a point and an off-centre extended companion, a few beams apart
+components = [
+    { type = "point", flux = 0.7, east = -1.0, north = -0.5 },
+    { type = "gaussian", flux = 0.3, fwhm = 1.5, east = 1.5, north = 1.0 },
+]
+
+[[morphology]]
+name = "field_disc"          # a disc filling most of the smallest field (7 of 8 units)
+components = [{ type = "disc", flux = 1.0, diam = 7.0 }]
+
+[[morphology]]
+name = "gapped_disc"         # equal surface brightness inside 2.5 and between 4 and 6 units
+components = [
+    { type = "disc", flux = 0.2381, diam = 2.5 },
+    { type = "annulus", flux = 0.7619, diam_in = 4.0, diam_out = 6.0 },
+]
+
+# ----------------------------------------------------------------- starts, priors, regularizers
+
+[start]
+# The moments start: a circular Gaussian built on the fit's grid, of unit sum (times F0 on a LinearImage).
+fwhm_units = 4.0             # the order of the source sizes above
+# The flat arm starts from equal pixels. cal.flux starts at virgil's CalibrationNuisance.defaults().
+
+[priors]
+softmax = "virgil.imaging.image_priors: ImproperUniform on log_brightness"
+cal_flux = "CalibrationNuisance default: LogUniform(1e-4, 1e2)"
+linear = "virgil.imaging.image_priors: flat on pixels; box [0, inf) from method='lbfgsb' for 'linear'"
+
+[regularizers]
+order = ["mem", "tsv", "tv"]       # criteria
+mem = { virgil = "MaxEntropy", default_image = "flat" }
+tsv = { virgil = "TSV", beam_units = 1.0 }                   # beam_mas = lambda/B_max of the dataset
+tv = { virgil = "TV", beam_units = 1.0, epsilon = 0.01 }     # virgil's default epsilon
+
+[morozov]
+solver = "imaging_convergence.check.morozov.morozov_weight: L-BFGS-B in pixels = x^2, every solve from the moments start, then Brent in log10 w"
+bracket = [1e-4, 1e10]
+tolerance = 0.01             # |chi2/N - 1|
+max_iter = 20000
+
+# ----------------------------------------------------------------- virgil calls
+
+[calls]
+# radio: model(**values) returns scene(values); oi: the Image itself is the model.
+softmax_oi = "fit(image, priors, data, [reg], init=init, dtype='float64')"
+softmax_radio = "fit(model, priors, (), [reg], init=init, likelihoods=[data.term(scene, CalibrationNuisance(data, gains=False, offsets=False, sigmas=False, alpha=False))], dtype='float64')"
+sqrt = "fit(LinearImage(parametrization='sqrt'), ..., dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
+linear = "fit(LinearImage(parametrization='linear'), ..., method='lbfgsb', dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
+newton_polish = "not set: virgil package I6. The polish arm refuses to run."
+
+[job]
+time_limit_s = 3600          # per fit, the fit and its report; to be checked against the pilot's timings
+
+# ----------------------------------------------------------------- the two sets of ten pilot fits (entropy 101)
+
+[pilot]
+run1_bit_identity = [
+    "main.d0.m0.s0.mem.w1",
+    "main.d0.m1.s0.tsv.w0.1",
+    "main.d1.m2.s0.tv.w1",
+    "main.d1.m4.s0.mem.w0.1",
+    "main.d2.m0.s0.tsv.w1",
+    "main.d2.m3.s0.tv.w0.1",
+    "main.d3.m1.s0.mem.w1",
+    "main.d3.m2.s0.tsv.w10",
+    "main.d3.m4.s0.tv.w1",
+    "oversampling.d2.m1.n2.s0.mem.w1",
+]
+run2_bit_identity = [
+    "polish.d0.m0.s0.mem.w0.1",
+    "polish.d0.m3.s0.mem.w0.01",
+    "polish.d1.m1.s0.mem.w0.1",
+    "polish.d1.m4.s0.mem.w0.01",
+    "polish.d2.m0.s0.mem.w0.1",
+    "polish.d2.m2.s0.mem.w0.01",
+    "polish.d2.m4.s0.mem.w0.1",
+    "polish.d3.m1.s0.mem.w0.01",
+    "polish.d3.m2.s0.mem.w0.1",
+    "polish.d3.m3.s0.mem.w0.01",
+]

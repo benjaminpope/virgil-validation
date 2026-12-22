@@ -1,0 +1,326 @@
+"""The runner of virgil's held-out imaging test. ``python -m imaging_convergence.run --help``.
+
+Stages, in order: ``manifest`` (at submission), ``prepare`` (datasets and w_D), ``fit`` (run 1's
+arms; the ``baseline`` arm in a virgil 0.4.2 environment), ``rereport`` (the new report and objective
+of the 0.4.2 fits), ``h2`` and ``score``. Every stage skips what is already written, so that a lost
+task is rerun by running it again.
+"""
+
+import argparse
+import os
+import pathlib
+import platform
+import resource
+import signal
+import subprocess
+import sys
+import time
+import traceback
+
+import numpy as np
+
+from . import cases, commits, h2
+from .records import Run, read_json, write_arrays, write_json
+
+ROOT = pathlib.Path(__file__).parents[1]
+
+
+def bridge():
+    """The virgil calls, imported only by the stages that need them."""
+    from virgil_bridge import imaging_convergence
+
+    return imaging_convergence
+
+
+def planned(manifest, table, arms=cases.ARMS_RUN1):
+    """The fits of a run: all of the arms', or a pilot's selection."""
+    fits = cases.all_fits(table, arms)
+    if manifest.get("only"):
+        fits = [fit for fit in fits if fit.name in manifest["only"]]
+    return fits
+
+
+def planned_optima(manifest, table):
+    """H2's 360 optima, or the cells of a pilot's selected radio fits."""
+    optima = cases.h2_optima(table)
+    if manifest.get("only"):
+        chosen = {(f.dataset.data, f.dataset.morphology, f.reg, f.factor, f.dataset.seed) for f in planned(manifest, table)}
+        optima = [o for o in optima if (o[0].data, o[0].morphology, o[1], o[2], o[0].seed) in chosen]
+    return optima
+
+
+def shard(items, text):
+    index, count = (int(x) for x in text.split("/"))
+    if not 0 <= index < count:
+        raise commits.Refused(f"shard {text}")
+    return items[index::count]
+
+
+def open_run(out):
+    run = Run(out)
+    commits.verify(run.manifest)
+    return run, cases.load_table()
+
+
+# ----------------------------------------------------------------- stages
+
+
+def make_manifest(args):
+    run = Run(args.out)
+    if (run.root / "manifest.json").exists():
+        raise commits.Refused(f"{run.root} already has a manifest")
+    if args.held_out:
+        if args.only:
+            raise commits.Refused("a held-out run has no selection of fits")
+        manifest = commits.held_out(args.virgil_repo, ROOT, args.criteria_commit)
+    else:
+        manifest = commits.pilot(args.pilot, ROOT)
+    manifest.update(
+        virgil_commit=args.virgil_commit,
+        baseline_commit=args.baseline_commit,
+        case_table_sha256=commits.table_hash(),
+        only=args.only.split(",") if args.only else None,
+    )
+    table = cases.load_table()
+    for name in manifest["only"] or []:
+        cases.fit_by_name(table, name)
+    write_json(run.root / "manifest.json", manifest)
+    commits.verify(manifest)
+    print(manifest)
+
+
+def prepare(args):
+    run, table = open_run(args.out)
+    manifest = run.manifest
+    wanted = {(fit.dataset, fit.reg) for fit in planned(manifest, table)}
+    wanted |= {(spec, reg) for spec, reg, _ in planned_optima(manifest, table)}
+    wanted = sorted(wanted, key=lambda x: (x[0].name, x[1]))
+    for spec, reg in shard(wanted, args.shard):
+        out = run.w_d(table, spec, reg)
+        print(spec.name, reg, f"w_D={out['w_D']:.6g} chi2/N={out['chi2_red']:.4f} flagged={out['flagged']}", flush=True)
+
+
+def one(args):
+    """One fit and its report, in this process."""
+    run, table = open_run(args.out)
+    manifest = run.manifest
+    fit = cases.fit_by_name(table, args.name)
+    if fit.arm == "polish":
+        raise commits.Refused("the polish arm is declared but refuses to run: newton_polish is not settled (I6)")
+    virgil = bridge()
+    env = virgil.environment()
+    baseline = fit.arm == "baseline"
+    if baseline and (env["virgil"] != virgil.BASELINE_VERSION or env["certifies"]):
+        raise commits.Refused(f"the baselines run on virgil {virgil.BASELINE_VERSION}, not {env['virgil']}")
+    if not baseline and not env["certifies"]:
+        raise commits.Refused(f"virgil {env['virgil']} has no certificate")
+    record = {"name": fit.name, **provenance(manifest, env, baseline)}
+    try:
+        call = fit_call(run, table, virgil, fit)
+        result, seconds = virgil.timed_fit(call)
+        b, scale = call.image_and_flux(result.values)
+        problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, fit.image)
+        info = {k: v for k, v in result.info.items() if k not in ("loss_history",)}
+        record.update(
+            status="ok",
+            seconds=seconds,
+            info=info,
+            chi2_red_raw=problem.chi2_red(b, scale),
+            report=None if baseline else call.report(result),
+        )
+        write_arrays(run.root / "fits" / f"{fit.name}.npz", **result.values)
+    except Exception as err:  # noqa: BLE001 - criteria: an exception counts as uncertified
+        record.update(status="error", error=f"{type(err).__name__}: {err}"[:2000], traceback=traceback.format_exc()[-4000:])
+    record["peak_rss_gb"] = peak_rss_gb()
+    write_json(run.record_path(fit.name), record)
+    print(fit.name, record["status"], record.get("seconds"), flush=True)
+
+
+def fit_call(run, table, virgil, fit):
+    """The virgil call of one fit, from its saved dataset and w_D."""
+    spec = fit.dataset
+    data, pixel_mas, unit = run.dataset(table, spec)
+    weight = fit.factor * run.w_d(table, spec, fit.reg)["w_D"]
+    flux = cases.start_image(table, spec, pixel_mas, unit, fit.start)
+    reference = h2.reference_flux(table, spec) if spec.radio else 1.0
+    if fit.image != "softmax":
+        flux = flux * reference
+    settings = cases.regularizer_settings(table, fit.reg, unit)
+    return virgil.Call(data, pixel_mas, fit.reg, weight, settings, fit.image, flux, reference)
+
+
+def provenance(manifest, env, baseline):
+    return {
+        "criteria_commit": manifest["criteria_commit"],
+        "case_table_commit": manifest["case_table_commit"],
+        "vv_commit": manifest["vv_commit"],
+        "virgil_commit": manifest["baseline_commit" if baseline else "virgil_commit"],
+        "environment": env,
+        "node_type": os.environ.get("SLURM_JOB_PARTITION", platform.machine()),
+        "node": platform.node(),
+        "container": os.environ.get("APPTAINER_CONTAINER", os.environ.get("SINGULARITY_CONTAINER")),
+    }
+
+
+def peak_rss_gb():
+    scale = 1.0 if sys.platform == "darwin" else 1024.0
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale / 1e9
+
+
+def fit_many(args):
+    """Each fit of a shard in its own process, so that every ``fit`` call includes its compilation."""
+    run, table = open_run(args.out)
+    fits = planned(run.manifest, table, tuple(args.arms.split(",")))
+    limit = table["job"]["time_limit_s"]
+    broken = []
+    for fit in shard(fits, args.shard):
+        if run.record_path(fit.name).exists():
+            continue
+        attempts = run.root / "fits" / f"{fit.name}.attempts"
+        if count(attempts, "timeout") >= 2:
+            uncertified(run, fit, "time-limit")
+            continue
+        command = [sys.executable, "-m", "imaging_convergence.run", "one", "--out", str(run.root), "--name", fit.name]
+        try:
+            code = subprocess.run(command, timeout=limit).returncode
+        except subprocess.TimeoutExpired:
+            note(attempts, "timeout")
+            if count(attempts, "timeout") >= 2:
+                uncertified(run, fit, "time-limit")
+            continue
+        if code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
+            uncertified(run, fit, "killed")
+        elif code != 0:
+            note(attempts, "crash")
+            if count(attempts, "crash") >= 2 and code < 0:
+                uncertified(run, fit, "crash")
+            else:
+                broken.append((fit.name, code))
+    if broken:
+        raise SystemExit(f"{len(broken)} fits left no record; rerun them: {broken[:10]}")
+
+
+def note(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as f:
+        f.write(f"{text} {time.time():.0f}\n")
+
+
+def count(path, kind):
+    return sum(line.startswith(kind) for line in path.read_text().splitlines()) if path.exists() else 0
+
+
+def uncertified(run, fit, status):
+    write_json(run.record_path(fit.name), {"name": fit.name, "status": status})
+
+
+def rereport(args):
+    """The new ``kkt_report`` of each 0.4.2 fit, and both objectives by the new virgil."""
+    run, table = open_run(args.out)
+    virgil = bridge()
+    if not virgil.certifies():
+        raise commits.Refused("rereport needs the new virgil")
+    fits = planned(run.manifest, table, ("baseline",))
+    for fit in shard(fits, args.shard):
+        path = run.record_path(fit.name, "rereport")
+        if path.exists():
+            continue
+        new = "main" + fit.name.removeprefix("baseline")
+        if not (run.record_path(fit.name).exists() and run.record_path(new).exists()):
+            print("waiting on", fit.name, new)
+            continue
+        old_record, new_record = read_json(run.record_path(fit.name)), read_json(run.record_path(new))
+        out = {"name": fit.name, "new": new, "environment": virgil.environment()}
+        call = fit_call(run, table, virgil, cases.FitSpec("main", fit.dataset, fit.reg, fit.factor))
+        for label, name, record in (("old", fit.name, old_record), ("new", new, new_record)):
+            if record["status"] != "ok":
+                out[f"{label}_objective"] = None
+                continue
+            values = run.values(name)
+            try:
+                out[f"{label}_objective"] = call.objective(values)
+                if label == "old":
+                    out["report"] = call.report(call.result_at(values))
+            except Exception as err:  # noqa: BLE001 - recorded; a missing objective counts as worse
+                out[f"{label}_objective"] = None
+                out[f"{label}_error"] = f"{type(err).__name__}: {err}"[:500]
+        write_json(path, out)
+        print(fit.name, out.get("old_objective"), out.get("new_objective"), flush=True)
+
+
+def run_h2(args):
+    """Solve the optima, draw the trials, and call ``kkt_report`` on each."""
+    run, table = open_run(args.out)
+    optima = planned_optima(run.manifest, table)
+    virgil = bridge()
+    summary = h2.prepare(run, table, optima)
+    by_name = {h2.optimum_name(o): o for o in optima}
+    for kind, entry in summary.items():
+        for name in entry["trials"]:
+            path = run.root / "h2" / kind / f"{name}.json"
+            if path.exists():
+                continue
+            spec, reg, factor = by_name[name]
+            data, pixel_mas, unit = run.dataset(table, spec)
+            with np.load(run.root / "h2" / f"{kind}.npz") as f:
+                b = f[name].reshape(spec.npix, spec.npix)
+            weight = factor * run.w_d(table, spec, reg)["w_D"]
+            settings = cases.regularizer_settings(table, reg, unit)
+            image = h2.image_of(reg)
+            call = virgil.Call(data, pixel_mas, reg, weight, settings, image, b, h2.reference_flux(table, spec))
+            try:
+                report = call.report(call.result_at(call.init))
+            except Exception as err:  # noqa: BLE001 - recorded, and failed by the scorer
+                report = {"error": f"{type(err).__name__}: {err}"[:500]}
+            write_json(path, report)
+        print("h2", kind, len(entry["trials"]), "trials", flush=True)
+
+
+def score(args):
+    from . import score as scorer
+
+    run, table = open_run(args.out)
+    result = scorer.score(run, table, args.run)
+    write_json(run.root / "score.json", result)
+    print(scorer.summary(result))
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="imaging_convergence.run", description=__doc__.split("\n")[0])
+    stages = p.add_subparsers(required=True)
+
+    def stage(name, function, sharded=False):
+        s = stages.add_parser(name)
+        s.set_defaults(function=function)
+        s.add_argument("--out", required=True, help="the run's directory")
+        if sharded:
+            s.add_argument("--shard", default="0/1", help="index/count")
+        return s
+
+    m = stage("manifest", make_manifest)
+    kind = m.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--held-out", action="store_true")
+    kind.add_argument("--pilot", type=int, help="101, 102 or 103")
+    m.add_argument("--virgil-repo", help="a virgil checkout, to resolve the criteria commit")
+    m.add_argument("--criteria-commit", help="refused unless it is the commit the rule gives")
+    m.add_argument("--virgil-commit", required=True, help="the virgil under test")
+    m.add_argument("--baseline-commit", required=True, help="virgil 0.4.2")
+    m.add_argument("--only", help="pilot only: comma-separated fit names")
+    stage("prepare", prepare, sharded=True)
+    stage("fit", fit_many, sharded=True).add_argument("--arms", required=True, help="e.g. main,oversampling,flat")
+    stage("one", one).add_argument("--name", required=True)
+    stage("rereport", rereport, sharded=True)
+    stage("h2", run_h2)
+    stage("score", score).add_argument("--run", type=int, choices=(1, 2), required=True)
+    return p
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    if getattr(args, "held_out", False) and not args.virgil_repo:
+        raise commits.Refused("a held-out manifest needs --virgil-repo")
+    args.function(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,8 +1,8 @@
 # Held-out test of virgil's image-fit certificate
 
 The pass rules are virgil's `design/imaging_convergence_criteria.md` (binding; nothing here
-changes them). This folder holds the independent check, and will hold the case table and the
-runner. Results stay in this repository.
+changes them). This folder holds the independent check (`check/`), the case table and the runner.
+Results stay in this repository.
 
 ## `check/`: the independent check
 
@@ -37,3 +37,37 @@ Where the file leaves a choice, the check does this.
 - **chi^2** includes the closure-phase wrap-penalty rows; N counts V^2 and independent closure phases.
 - **w_D** is found with a unit-flux image (and a free total flux in radio data) for every dataset,
   including the 32x32 datasets of the H2 trials, always from the fixed starting image.
+
+## The case table and the runner
+
+`cases.toml` holds the frozen inputs, each with its reason; `cases.py` reads it. Only
+`src/virgil_bridge/imaging_convergence.py` calls virgil. Stages, each skipping what is already written:
+
+| Command (`python -m imaging_convergence.run ...`) | Where | What |
+|---|---|---|
+| `manifest --out D (--held-out --virgil-repo R \| --pilot 101) --virgil-commit A --baseline-commit B` | at submission | the criteria commit, seeds and case table, or a refusal |
+| `prepare --out D [--shard i/N]` | NumPy | every dataset once, and its w_D |
+| `fit --out D --arms main,oversampling,flat [--shard i/N]` | new virgil | one process per fit, with its `kkt_report` |
+| `fit --out D --arms baseline [--shard i/N]` | virgil 0.4.2 | the H4 baselines |
+| `rereport --out D [--shard i/N]` | new virgil | the new report on the 0.4.2 fits, and both objectives |
+| `h2 --out D` | new virgil | b*, the trials and their reports |
+| `score --out D --run 1` | NumPy | H1-H4; refused while a record is missing |
+
+A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
+case table's time limit twice, or is killed for memory, is recorded as uncertified.
+
+The polish arm refuses to run until `newton_polish` exists. It needs, from virgil package I6:
+
+- a call that takes a fit's result with the arguments it was fitted with (the model or function, priors,
+  data, regularizer and likelihood terms) and returns a `FitResult` whose `values`, `info["converged"]`,
+  `info["stop"]`, `info["steps"]` and `info["certificate"]` describe the polished point, in float64,
+  without changing the input;
+- for a lone `MaxEntropy` on a `LinearImage(parametrization="sqrt")` with free flux, on OI data and on
+  radio data with `CalibrationNuisance(fit_flux=False)`;
+- a Level 2 report of the polished point from `kkt_report` (`level=2`, `decrement_upper` in nats, with
+  `certified` meaning Level 2), beside the Level 1 report;
+- an explicit, deterministic result when it cannot bound the decrement (`certified=False`, never an
+  exception or `None`).
+
+The runner will then write `fits/<name>.before.npz` (the L-BFGS-B pixels, for H1c) and the record's
+`report_level2`, which `score --run 2` reads.
