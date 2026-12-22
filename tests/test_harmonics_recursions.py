@@ -1,0 +1,460 @@
+"""Ten ``virgil.harmonics`` nodes against a blind reference (design/trust_specs/tc4_harmonics.md).
+
+The expected values come from ``_harmonics_reference.py``, written from the TC4 reference spec alone: direct routes (the defining
+order update, dense solves, quadrature, ``numpy.roots``, ``scipy.special.ive``). Each node has one check, which takes the function
+under test as an argument, so that the controls can put a wrong version in its place and require the same check to fail.
+
+Every check returns the largest error divided by its tolerance. Round trips through virgil come after the comparison with the
+reference, as extra evidence only.
+"""
+
+import warnings
+
+import jax
+import numpy as np
+import pytest
+
+import _harmonics_reference as reference
+from evidence.plugin import record
+from virgil import harmonics
+
+pytestmark = pytest.mark.x64
+
+ROOT = ["mathematics"]
+DEGREES = (1, 2, 5, 20)
+BATCHES = ((), (2, 3))  # trailing batch shape
+N_FFT = 512  # von Mises: the documented aliasing error I_{512-m}/I_0 is negligible for m <= 100 and kappa <= 200
+KAPPAS = np.array([0.0, 1e-3, 0.5, 1.0, 5.0, 20.0, 50.0, 200.0])
+THETAS = np.array([0.3, -2.5, 0.0, 0.7, 8.0, -0.4, 3.0, 1.1])
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def close(got, want, tol):
+    """Assert ``|got - want| <= tol`` elementwise; return the largest error over its tolerance."""
+    got, want = np.asarray(got), np.asarray(want)
+    assert got.shape == want.shape, f"shape {got.shape}, not {want.shape}"
+    error, tol = np.abs(got - want), np.broadcast_to(tol, want.shape)
+    assert np.all(error <= tol), f"largest error {np.max(error):.3g}, tolerance there {tol.flat[np.argmax(error)]:.3g}"
+    return float(np.max(error / np.where(tol > 0, tol, 1.0), initial=0.0))
+
+
+def random_complex(rng, shape, largest):
+    """Modulus uniform up to ``largest``, phase uniform."""
+    return rng.uniform(0, largest, shape) * np.exp(2j * np.pi * rng.uniform(size=shape))
+
+
+def columns(function, *arrays):
+    """The reference's 1-D ``function`` applied down the first axis, for any trailing batch shape."""
+    batch = arrays[0].shape[1:]
+    if not batch:
+        return function(*arrays)
+    out = [function(*(a[(slice(None), *i)] for a in arrays)) for i in np.ndindex(batch)]
+    return np.stack(out, axis=-1).reshape(out[0].shape + batch)
+
+
+def near_circle(k, angle=1.9):
+    """A minimum-phase polynomial of degree ``len(k)`` with one root at |z| = 1.01: the reference's polynomial of the first
+    ``len(k) - 1`` coefficients times (1 - z/z_0)."""
+    return np.convolve(reference.h_from_k(k[:-1]), [1.0, -np.exp(-1j * angle) / 1.01])
+
+
+# ----------------------------------------------- reflection coefficients
+
+
+def check_reflection_coefficients(function, degree, batch):
+    rng = np.random.default_rng(100 + degree)
+    small = np.array([0, 1e-12, 1e-8, 1e-4, 0.0099, 0.0101, 0.1, 5.0]) * np.exp(2j * np.pi * rng.uniform(size=8))
+    worst = 0.0
+    for w in (random_complex(rng, (degree, *batch), 5.0), small):
+        want = reference.k_from_w(w)
+        worst = max(worst, close(function(w.real, w.imag), want, 1e-12 * np.abs(want)))
+    # k = w (1 - |w|^2 / 3 + ...), so at w = 0: dk/d(re w) = 1 and dk/d(im w) = i.
+    slope = jax.jacfwd(lambda p: function(p[0], p[1]))(np.zeros(2))
+    return max(worst, close(slope, np.array([1.0, 1.0j]), 1e-15))
+
+
+@pytest.mark.validates("virgil.harmonics.reflection_coefficients", roots=ROOT)
+@pytest.mark.parametrize("batch", BATCHES, ids=["single", "batch"])
+@pytest.mark.parametrize("degree", DEGREES)
+def test_reflection_coefficients(degree, batch):
+    record("error_over_tolerance", check_reflection_coefficients(harmonics.reflection_coefficients, degree, batch))
+
+
+def check_latents_from_reflection(function, degree, batch):
+    rng = np.random.default_rng(200 + degree)
+    w = random_complex(rng, (degree, *batch), 3.0)
+    k = np.abs(np.tanh(np.abs(w))) * np.exp(1j * np.angle(w))
+    small = np.array([0, 1e-13, 1e-11, 1e-6, np.tanh(3.0)]) * np.exp(2j * np.pi * rng.uniform(size=5))
+    worst = 0.0
+    for x in (k, small):
+        want = reference.w_from_k(x)
+        worst = max(worst, close(function(x), want, 1e-12 * np.abs(want)))
+    there_and_back = function(harmonics.reflection_coefficients(w.real, w.imag))
+    return max(worst, close(there_and_back, w, 1e-11 * np.abs(w)))
+
+
+@pytest.mark.validates("virgil.harmonics.latents_from_reflection", roots=ROOT)
+@pytest.mark.parametrize("batch", BATCHES, ids=["single", "batch"])
+@pytest.mark.parametrize("degree", DEGREES)
+def test_latents_from_reflection(degree, batch):
+    record("error_over_tolerance", check_latents_from_reflection(harmonics.latents_from_reflection, degree, batch))
+
+
+# ------------------------------------------------------- step up and down
+
+
+def check_step_up(function, degree, batch):
+    k = random_complex(np.random.default_rng(300 + degree), (degree, *batch), 0.9)
+    want = columns(reference.h_from_k, k)
+    return close(function(k), want, 1e-12 * np.sum(np.abs(want), axis=0, keepdims=True))
+
+
+@pytest.mark.validates("virgil.harmonics.step_up", roots=ROOT)
+@pytest.mark.parametrize("batch", BATCHES, ids=["single", "batch"])
+@pytest.mark.parametrize("degree", DEGREES)
+def test_step_up(degree, batch):
+    record("error_over_tolerance", check_step_up(harmonics.step_up, degree, batch))
+
+
+def step_down_tolerance(k):
+    """The backward recursion divides by 1 - |k_j|^2 at every order, so this is how much a rounding error can grow."""
+    return max(1e-12, 1e-15 * np.prod((1 + np.abs(k)) / (1 - np.abs(k))))
+
+
+def step_down_cases(degree):
+    """(h, the k that made it or None): random |k| <= 0.6, the same with h_0 != 1, and a root at |z| = 1.01."""
+    k = random_complex(np.random.default_rng(400 + degree), (degree,), 0.6)
+    h = reference.h_from_k(k)
+    return [(h, k), ((1.7 - 0.4j) * h, k), (near_circle(k), None)]
+
+
+def check_step_down(function, degree):
+    worst = 0.0
+    for h, made_from in step_down_cases(degree):
+        unit = h / h[0]
+        want = reference.k_from_h(unit)
+        tol = step_down_tolerance(want)
+        k, clipped = function(h)
+        assert not clipped, "clipped a minimum-phase polynomial"
+        for expected in (want, reference.k_from_h_toeplitz(unit), made_from):
+            if expected is not None:
+                worst = max(worst, close(k, expected, tol))
+    return worst
+
+
+def check_step_down_clips(function):
+    """A top coefficient on or outside the unit circle is pulled to modulus 1 - clip with its phase, and flagged."""
+    rng = np.random.default_rng(450)
+    worst = 0.0
+    for degree, modulus, clip in [(1, 1.5, 1e-6), (1, 1.0, 1e-6), (5, 1.3, 1e-6), (5, 1.0, 1e-6), (3, 0.95, 0.1)]:
+        k = random_complex(rng, (degree,), 0.6)
+        k[-1] = modulus * np.exp(0.7j)
+        got, clipped = function(reference.h_from_k(k), clip=clip)
+        assert clipped, f"|k_{degree}| = {modulus} was not flagged"
+        worst = max(worst, close(got[-1], (1 - clip) * np.exp(0.7j), 1e-12))
+    return worst
+
+
+@pytest.mark.validates("virgil.harmonics.step_down", roots=ROOT)
+@pytest.mark.parametrize("degree", DEGREES)
+def test_step_down(degree):
+    record("error_over_tolerance", check_step_down(harmonics.step_down, degree))
+    k = random_complex(np.random.default_rng(460 + degree), (degree,), 0.6)
+    close(harmonics.step_down(harmonics.step_up(k))[0], k, step_down_tolerance(k))
+
+
+@pytest.mark.validates("virgil.harmonics.step_down", roots=ROOT)
+def test_step_down_clips_and_says_so():
+    record("error_over_tolerance", check_step_down_clips(harmonics.step_down))
+
+
+# ------------------------------------------------------- image harmonics
+
+
+def check_image_harmonics_from_h(function, degree, batch):
+    rng = np.random.default_rng(500 + degree)
+    k = random_complex(rng, (degree,), 0.6)
+    worst = 0.0
+    for h in (random_complex(rng, (degree + 1, *batch), 2.0), reference.h_from_k(k), near_circle(k)):
+        worst = max(worst, close(function(h), columns(reference.I_from_h, h), 1e-12))
+    return worst
+
+
+@pytest.mark.validates("virgil.harmonics.image_harmonics_from_h", roots=ROOT)
+@pytest.mark.parametrize("batch", BATCHES, ids=["single", "batch"])
+@pytest.mark.parametrize("degree", DEGREES)
+def test_image_harmonics_from_h(degree, batch):
+    record("error_over_tolerance", check_image_harmonics_from_h(harmonics.image_harmonics_from_h, degree, batch))
+
+
+def random_image(rng, degree, batch):
+    image = random_complex(rng, (degree + 1, *batch), 1.0)
+    image[0] = 1.0
+    return image
+
+
+def check_linear_from_image(function, degree, batch):
+    image = random_image(np.random.default_rng(600 + degree), degree, batch)
+    want_c = columns(lambda x: reference.cs_from_I(x)[0], image)
+    want_s = columns(lambda x: reference.cs_from_I(x)[1], image)
+    c, s = function(image)
+    tol = 1e-14 * max(np.abs(want_c).max(), np.abs(want_s).max())
+    return max(close(c, want_c, tol), close(s, want_s, tol))
+
+
+@pytest.mark.validates("virgil.harmonics.linear_from_image", roots=ROOT)
+@pytest.mark.parametrize("batch", BATCHES, ids=["single", "batch"])
+@pytest.mark.parametrize("degree", DEGREES)
+def test_linear_from_image(degree, batch):
+    record("error_over_tolerance", check_linear_from_image(harmonics.linear_from_image, degree, batch))
+
+
+def check_image_from_linear(function, degree, batch):
+    rng = np.random.default_rng(700 + degree)
+    c, s = rng.uniform(-2, 2, (degree, *batch)), rng.uniform(-2, 2, (degree, *batch))
+    want = columns(reference.I_from_cs, c, s)
+    image = function(c, s)
+    worst = close(image, want, 1e-14 * np.abs(want).max())
+    for got, expected in zip(harmonics.linear_from_image(image), (c, s)):
+        worst = max(worst, close(got, expected, 1e-14 * np.abs(expected).max()))
+    return worst
+
+
+@pytest.mark.validates("virgil.harmonics.image_from_linear", roots=ROOT)
+@pytest.mark.parametrize("batch", BATCHES, ids=["single", "batch"])
+@pytest.mark.parametrize("degree", DEGREES)
+def test_image_from_linear(degree, batch):
+    record("error_over_tolerance", check_image_from_linear(harmonics.image_from_linear, degree, batch))
+
+
+# -------------------------------------------------------------- von Mises
+
+
+def dropped_power(kappa, degree):
+    """The documented sum_{m > M} |I_m|^2 / sum_{m != 0} |I_m|^2, from the Bessel ratios."""
+    power = np.abs(reference.von_mises_I(kappa, 0.0, 600)[1:]) ** 2
+    return np.sum(power[degree:]) / np.sum(power)
+
+
+def check_von_mises(function, degree):
+    worst = 0.0
+    # all kappa at once, one kappa and theta0, and a two-dimensional batch with one theta0 broadcast against it
+    for kappa, theta0 in [(KAPPAS, THETAS), (np.float64(5.0), np.float64(-7.0)), (KAPPAS.reshape(2, 4), np.float64(2.0))]:
+        image, dropped = function(kappa, theta0, degree, N_FFT)
+        angle = np.broadcast_to(theta0, np.shape(kappa))
+        want = np.stack([reference.von_mises_I(k, t, degree) for k, t in zip(np.ravel(kappa), np.ravel(angle))], axis=-1)
+        worst = max(worst, close(image, want.reshape((degree + 1, *np.shape(kappa))), 1e-12))
+        assert np.shape(dropped) == np.shape(kappa)
+        some = np.ravel(kappa) > 0  # at kappa = 0 the documented ratio is 0/0
+        want_dropped = np.array([dropped_power(k, degree) for k in np.ravel(kappa)[some]])
+        worst = max(worst, close(np.ravel(dropped)[some], want_dropped, 1e-12))
+    return worst
+
+
+@pytest.mark.validates("virgil.harmonics.von_mises_image_harmonics", roots=ROOT)
+@pytest.mark.parametrize("degree", [*DEGREES, 100])
+def test_von_mises_image_harmonics(degree):
+    record("error_over_tolerance", check_von_mises(harmonics.von_mises_image_harmonics, degree))
+
+
+def expected_degree(kappa, tol):
+    """The reference's degree, at least 1 (the signature's default ``minimum``); no |I_m| may sit so close to ``tol`` that
+    rounding decides."""
+    size = np.abs(reference.von_mises_I(kappa, 0.0, 600))
+    assert np.min(np.abs(size / tol - 1.0)) > 1e-6, (kappa, tol)
+    return max(reference.truncation_degree(kappa, tol), 1)
+
+
+def check_auto_degree(function):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # nothing here is truncated
+        for kappa in KAPPAS:
+            want = expected_degree(kappa, 1e-6)
+            assert function(float(kappa)) == want, (kappa, want)  # the default tol and cap
+            assert function(float(kappa), cap=None) == want
+            assert function(float(kappa), cap=want) == want
+            for tol in (1e-3, 1e-9):
+                assert function(float(kappa), tol=tol) == expected_degree(kappa, tol), (kappa, tol)
+        several = np.array([[0.5, 50.0], [5.0, 1.0]])
+        assert function(several) == expected_degree(50.0, 1e-6)  # the largest
+    return 0.0
+
+
+@pytest.mark.validates("virgil.harmonics.auto_von_mises_degree", roots=ROOT)
+def test_auto_von_mises_degree():
+    check_auto_degree(harmonics.auto_von_mises_degree)
+
+
+@pytest.mark.validates("virgil.harmonics.auto_von_mises_degree", roots=ROOT)
+@pytest.mark.parametrize("kappa, cap, given", [(200.0, 10, {"cap": 10}), (1e4, 256, {})], ids=["cap=10", "default cap"])
+def test_auto_von_mises_degree_warns_at_the_cap(kappa, cap, given):
+    assert reference.truncation_degree(kappa, 1e-6) > cap
+    with pytest.warns(UserWarning):
+        assert harmonics.auto_von_mises_degree(kappa, **given) == cap
+
+
+# ---------------------------------------------------- spectral factor
+
+
+def spectral_cases(degree):
+    """(image, h): from random |k| <= 0.6 and from a root at |z| = 1.01, each also with I_0 != 1 and with three more orders
+    than the true degree."""
+    k = random_complex(np.random.default_rng(800 + degree), (degree,), 0.6)
+    cases = []
+    for h in (reference.h_from_k(k), near_circle(k)):
+        image = reference.I_from_h(h)
+        cases += [(image, h), (3.7 * image, h), (np.append(image, np.zeros(3)), np.append(h, np.zeros(3)))]
+    return cases
+
+
+def check_spectral_factor(function, degree):
+    worst = 0.0
+    for image, h in spectral_cases(degree):
+        got = function(image)
+        tol = 1e-8 * np.abs(h).max()
+        worst = max(worst, close(got, reference.h_from_I(image), tol), close(got, h, tol))
+        worst = max(worst, close(harmonics.image_harmonics_from_h(got), image / image[0], 1e-8))
+    return worst
+
+
+@pytest.mark.validates("virgil.harmonics.spectral_factor", roots=ROOT)
+@pytest.mark.parametrize("degree", DEGREES)
+def test_spectral_factor(degree):
+    record("error_over_tolerance", check_spectral_factor(harmonics.spectral_factor, degree))
+
+
+@pytest.mark.validates("virgil.harmonics.spectral_factor", roots=ROOT)
+@pytest.mark.parametrize(
+    "image",
+    [[1.0, 0.6 * np.exp(0.4j)], [1.0, 0.5005], [0.0, 0.1], [-1.0, 0.1]],
+    ids=["min -0.2", "min -0.001", "I_0 = 0", "I_0 < 0"],
+)
+def test_spectral_factor_refuses(image):
+    with pytest.raises(ValueError):
+        harmonics.spectral_factor(np.array(image, dtype=complex))
+
+
+# ------------------------------------------------------------- controls
+
+
+def step_up_without_conjugate(k):
+    h = np.ones((1, *k.shape[1:]), dtype=complex)
+    for kj in k:
+        prev = np.concatenate([h, np.zeros_like(h[:1])])
+        h = prev + kj * prev[::-1]
+    return h
+
+
+def step_down_without_conjugate(h):
+    current = h / h[0]
+    k = np.zeros(len(h) - 1, dtype=complex)
+    for j in range(len(h) - 1, 0, -1):
+        k[j - 1] = current[j]
+        lower = (current[:j] - current[j] * current[j:0:-1]) / (1 - np.abs(current[j]) ** 2)
+        current = lower / lower[0]
+    return k, False
+
+
+def harmonics_without_conjugate(h):
+    norm = np.sum(np.abs(h) ** 2, axis=0)
+    return np.stack([np.sum(h[m:] * h[: len(h) - m], axis=0) / norm if m else np.ones_like(norm) for m in range(len(h))])
+
+
+def one_order_down(image):
+    """I_m returned in the place of I_{m-1}; the top order is left empty and I_0 is kept."""
+    image = np.asarray(image)
+    return np.concatenate([image[:1], image[2:], np.zeros_like(image[:1])])
+
+
+def one_order_up(image):
+    """I_{m-1} returned in the place of I_m, for m >= 2; order 1 is left empty."""
+    image = np.asarray(image)
+    return np.concatenate([image[:1], np.zeros_like(image[:1]), image[1:-1]])
+
+
+def roots_inside(image):
+    """The factor built from the M roots inside the unit circle: the same |h|^2 up to scale, but maximum phase."""
+    image = np.asarray(image, dtype=complex)
+    image = image / image[0]
+    top = len(image) - 1
+    roots = np.roots(np.concatenate([np.conj(image[:0:-1]), image])[::-1])
+    h = np.ones(1, dtype=complex)
+    for root in roots[np.argsort(np.abs(roots))[:top]]:
+        h = np.convolve(h, [1.0, -1.0 / root])
+    return h
+
+
+def linear(c_factor, s_factor):
+    def wrong(image):
+        c, s = harmonics.linear_from_image(image)
+        return c_factor * np.asarray(c), s_factor * np.asarray(s)
+
+    return wrong
+
+
+def von_mises_one_order_down(kappa, theta0, degree, n_fft):
+    image, dropped = harmonics.von_mises_image_harmonics(kappa, theta0, degree + 1, n_fft)
+    image = np.asarray(image)
+    return np.concatenate([image[:1], image[2:]]), dropped
+
+
+WRONG = {
+    "step_up: missing conjugate": ("step_up", lambda: check_step_up(step_up_without_conjugate, 5, ())),
+    "step_down: missing conjugate": ("step_down", lambda: check_step_down(step_down_without_conjugate, 5)),
+    "image_harmonics_from_h: missing conjugate": (
+        "image_harmonics_from_h",
+        lambda: check_image_harmonics_from_h(harmonics_without_conjugate, 5, ()),
+    ),
+    "image_harmonics_from_h: off by one order": (
+        "image_harmonics_from_h",
+        lambda: check_image_harmonics_from_h(lambda h: one_order_down(harmonics.image_harmonics_from_h(h)), 5, ()),
+    ),
+    "linear_from_image: sine sign": ("linear_from_image", lambda: check_linear_from_image(linear(1, -1), 5, ())),
+    "linear_from_image: missing factor 2": ("linear_from_image", lambda: check_linear_from_image(linear(0.5, 0.5), 5, ())),
+    "linear_from_image: off by one order": (
+        "linear_from_image",
+        # keeps I_0 and drops I_M, instead of the reverse
+        lambda: check_linear_from_image(lambda i: harmonics.linear_from_image(np.concatenate([i[:1], i[:-1]])), 5, ()),
+    ),
+    "image_from_linear: sine sign": (
+        "image_from_linear",
+        lambda: check_image_from_linear(lambda c, s: harmonics.image_from_linear(c, -s), 5, ()),
+    ),
+    "image_from_linear: missing factor 2": (
+        "image_from_linear",
+        lambda: check_image_from_linear(lambda c, s: harmonics.image_from_linear(2 * c, 2 * s), 5, ()),
+    ),
+    "image_from_linear: off by one order": (
+        "image_from_linear",
+        lambda: check_image_from_linear(lambda c, s: one_order_up(harmonics.image_from_linear(c, s)), 5, ()),
+    ),
+    "von_mises: exp(+i m theta0)": (
+        "von_mises_image_harmonics",
+        lambda: check_von_mises(lambda k, t, m, n: harmonics.von_mises_image_harmonics(k, -t, m, n), 5),
+    ),
+    "von_mises: off by one order": ("von_mises_image_harmonics", lambda: check_von_mises(von_mises_one_order_down, 5)),
+    "auto degree: one order low": (
+        "auto_von_mises_degree",
+        lambda: check_auto_degree(lambda k, **given: harmonics.auto_von_mises_degree(k, **given) - 1),
+    ),
+    "auto degree: one order high": (
+        "auto_von_mises_degree",
+        lambda: check_auto_degree(lambda k, **given: harmonics.auto_von_mises_degree(k, **given) + 1),
+    ),
+    "spectral_factor: roots inside the circle": ("spectral_factor", lambda: check_spectral_factor(roots_inside, 5)),
+}
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        pytest.param(check, id=name, marks=pytest.mark.validates(f"virgil.harmonics.{node}", roots=ROOT, kind="control"))
+        for name, (node, check) in WRONG.items()
+    ],
+)
+def test_a_wrong_version_is_rejected(check):
+    """Control: the node's own check, with the wrong version in the function's place, fails on the numbers."""
+    with pytest.raises(AssertionError):
+        check()
