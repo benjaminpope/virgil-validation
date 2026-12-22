@@ -316,9 +316,16 @@ def test_the_reference_optimum_is_stationary_and_beats_another_optimizer(kind, w
         options={"maxiter": 20000, "ftol": 1e-15, "gtol": 1e-10},
     )  # fmt: skip
     assert prob.value(ref.b) <= other.fun + 1e-7
-    face = ref.b > 0 if kind != "mem" else np.ones(prob.n, bool)
-    H = prob.model_system(ref.b)[0][np.ix_(face, face)]
-    np.testing.assert_allclose(ref.sigma[face], np.sqrt(np.diag(np.linalg.inv(H))), rtol=1e-6)
+    if kind == "mem":  # the entropy's own Hessian, w / (F0 b), with no floor
+        _, J, _, _, _ = prob.linearize(ref.b)
+        x = np.sqrt(ref.b)
+        M = J.T @ J * np.outer(x, x) + weight / prob.reference_flux * np.eye(prob.n)
+        np.testing.assert_allclose(ref.sigma, x * np.sqrt(np.diag(np.linalg.inv(M))), rtol=1e-6)
+        assert np.all(ref.sigma <= ref.sigma_floored * (1 + 1e-9))
+    else:
+        face = ref.b > 0
+        H = prob.model_system(ref.b)[0][np.ix_(face, face)]
+        np.testing.assert_allclose(ref.sigma[face], np.sqrt(np.diag(np.linalg.inv(H))), rtol=1e-6)
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics", "statistics"], kind="reference")
@@ -374,7 +381,7 @@ def optimum(request):
 
 
 def honest(prob, b, **change):
-    """The report a correct certificate would give at ``b``."""
+    """The report a correct certificate, with virgil's floored Hessian, would give at ``b``."""
     out = cert.certificate(prob, b)
     H, g = prob.model_system(b)
     low = decrement(H, g, b, False).lower
@@ -446,13 +453,14 @@ def test_a_correct_report_passes(optimum):
     out = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b))
     assert out["failures"] == [] and out["verdict_from_report"] and not out["above_half_nat"]
     assert report.distance(ref.b, ref) == 0.0
-    H, d = prob.model_system(ref.b)[0], np.sqrt(cert.certificate(prob, ref.b)["H_data"])
+    H, d = prob.model_system(ref.b)[0], np.sqrt(cert.certificate(prob, ref.b)["H_data"])  # floored
     free = ref.b > 0
     S = (H / np.outer(d, d))[np.ix_(free, free)]
     if prob.penalty.kind != "mem":
         assert report.kappa_s(prob, ref.b) == pytest.approx(np.linalg.cond(S), rel=1e-4)
     else:  # S itself is too ill conditioned for a dense eigensolver: check the bound its diagonal gives
-        assert report.kappa_s(prob, ref.b) >= np.diag(S).max() / np.diag(S).min() * (1 - 1e-9)
+        assert report.kappa_s(prob, ref.b, floored=True) >= np.diag(S).max() / np.diag(S).min() * (1 - 1e-9)
+        assert report.kappa_s(prob, ref.b) >= report.kappa_s(prob, ref.b, floored=True) * (1 - 1e-6)
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
@@ -505,6 +513,17 @@ def test_false_bounds_missing_numbers_and_non_booleans_are_caught(optimum):
         assert report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, **change))["failures"], change
     third = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, path="hutchinson", z_max=0.05))
     assert third["failures"] == [] and not third["z_checked"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_the_two_mem_decrements_agree_where_no_pixel_is_faint_and_differ_where_one_is():
+    prob = problem(radio_data(), "mem", 2.0, "sqrt")
+    b = random_image()
+    out = report.check_fit(prob, b, 1.0, honest(prob, b))
+    assert out["unfloored"]["relative_difference"] < 1e-6 and not out["unfloored"]["changes_verdict"]
+    ref = reference.reference_optimum(prob)  # pixels down to 1e-140 of the peak: the floor sets their curvature
+    out = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b))
+    assert out["unfloored"]["relative_difference"] > 1e-6 and not out["unfloored"]["changes_verdict"]
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
