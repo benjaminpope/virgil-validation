@@ -78,6 +78,9 @@ def test_the_held_out_test_code_does_not_import_virgil():
     assert len(modules) > 8
     bad = {str(p.relative_to(ROOT)): lines for p in modules if (lines := offences(p.read_text()))}
     assert not bad, bad
+    # the check and the scorer do not reach virgil through the runner's bridge either
+    independent = [*(ROOT / "imaging_convergence" / "check").rglob("*.py"), ROOT / "imaging_convergence" / "score.py"]
+    assert not [p.name for p in independent if "virgil_bridge" in p.read_text()]
 
 
 # ---------------------------------------------------------------- forward models

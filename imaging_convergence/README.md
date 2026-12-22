@@ -74,6 +74,11 @@ Where the file leaves a choice, the check does this.
 | `starts --out D [--shard i/N]` | new virgil | pilot only: each main-arm fit from start widths 1.5 and 2, and the check's best objective |
 | `starts-report --out D [D ...]` | NumPy | pilot only: certified, stalled and chi^2/N by width, beside that best |
 
+Each stage refuses a virgil whose installed commit is not the manifest's full sha, or has uncommitted
+changes; a held-out run also refuses one with no commit to read, and any stage of it run from other or
+edited checker code. H4 gates on virgil's J, as the criteria say; pairs where the check's J orders old and
+new differently are listed beside it.
+
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.
 

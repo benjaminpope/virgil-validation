@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT))
 
 from imaging_convergence import cases, commits, h2, run, score, starts  # noqa: E402
 from imaging_convergence.check import data as obs  # noqa: E402
-from imaging_convergence.check import morozov  # noqa: E402
-from imaging_convergence.records import Run, write_json  # noqa: E402
+from imaging_convergence.check import certificate, decrement, morozov  # noqa: E402
+from imaging_convergence.records import Run, read_json, write_arrays, write_json  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -314,3 +314,123 @@ def test_the_checks_best_is_the_lowest_of_its_solves(table, tmp_path):
     _, pixel_mas, unit = out.dataset(table, fit.dataset)
     start = cases.start_image(table, fit.dataset, pixel_mas, unit).ravel()
     assert best["J"] < problem.value(start, 0.5)  # the solves moved downhill from the start at the known flux
+
+
+# ---------------------------------------------------------------- the commits that run, H1a and H4
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_the_virgil_and_checker_that_run_are_the_manifests(monkeypatch):
+    held = {"held_out": True, "virgil_commit": "a" * 40, "baseline_commit": "b" * 40, "vv_commit": "c" * 40}
+    env = {"virgil_commit_installed": "a" * 40, "virgil_dirty": False}
+    commits.same_virgil(held, env, False)
+    commits.same_virgil(held, env | {"virgil_commit_installed": "b" * 40}, True)
+    unknown = {"virgil_commit_installed": None, "virgil_dirty": None}
+    commits.same_virgil(held | {"held_out": False}, unknown, False)
+    for bad, baseline in ((unknown, False), (env | {"virgil_dirty": True}, False), (env, True)):
+        with pytest.raises(commits.Refused):
+            commits.same_virgil(held, bad, baseline)
+    monkeypatch.setattr(commits, "checkout", lambda repo: "c" * 40)
+    commits.same_code(held, ROOT)
+    with pytest.raises(commits.Refused, match="not this checkout"):
+        commits.same_code(held | {"vv_commit": "d" * 40}, ROOT)
+
+
+def h1a_case(table, tmp_path):
+    """One 16-pixel radio fit at a flat image, with the report the check itself would give."""
+    out = pilot_run(tmp_path)
+    fit = cases.FitSpec("main", cases.DataSpec(3, 0, 4, 0, 16), "mem", 1.0)
+    write_json(tmp_path / "wd" / f"{fit.dataset.name}.mem.json", {"w_D": 100.0})
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.zeros((16, 16)))
+    problem = h2.problem_of(out, table, fit.dataset, "mem", 1.0, "softmax")
+    b = np.full(256, 1.0 / 256)
+    z_max = certificate.certificate(problem, b)["z_max"]
+    H, g = problem.model_system(b)
+    low = decrement.decrement(H, g, b, True).lower
+    raw = {"certified": False, "level": 1, "path": "exact", "z_max": z_max, "guard": "passed",
+           "decrement_lower": low, "decrement_upper": None}  # fmt: skip
+    info = {"converged": False, "certificate": {"certified": False}}
+    return out, fit, {"status": "ok", "info": info, "chi2_red_raw": 1.0, "report": raw}
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1a_fails_a_missing_report_and_a_fit_that_disagrees_with_it(table, tmp_path):
+    out, fit, record = h1a_case(table, tmp_path)
+
+    def judge(**change):
+        write_json(out.record_path(fit.name), record | change)
+        return score.h1a(out, table, [fit], [])
+
+    assert judge()["passed"], judge()["failures"]
+    for report in (None, {"error": "NotImplementedError: flux coordinates"}):
+        failed = judge(report=report)
+        assert not failed["passed"] and "cannot be checked" in failed["failures"][fit.name][0]
+    claimed = judge(info={"converged": False, "certificate": {"certified": True}})
+    assert not claimed["passed"] and any("fit says certified=True" in f for f in claimed["failures"][fit.name])
+
+
+def h4_case(table, tmp_path):
+    """One 0.4.2 pair in each of the twelve strata, every new objective equal to the old."""
+    out = Run(tmp_path)
+    fits = [cases.FitSpec("baseline", cases.DataSpec(d, 0, 4, 0, 64), reg, 1.0)
+            for d in range(4) for reg in cases.regularizers(table)]  # fmt: skip
+    record = {"status": "ok", "seconds": 1.0, "chi2_red_raw": 1.0, "node_type": "n", "environment": {"jax": "1"}}
+    for fit in fits:
+        new = "main" + fit.name.removeprefix("baseline")
+        write_json(out.record_path(fit.name), record)
+        write_json(out.record_path(new), record)
+        write_json(out.record_path(fit.name, "rereport"), {
+            "new": new, "report": {"certified": True}, "old_objective": 10.0, "new_objective": 10.0,
+            "checker_old_J": 10.0, "checker_new_J": 10.0,
+        })  # fmt: skip
+    return out, fits
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+@pytest.mark.parametrize(
+    "stratum, change, key, passed",
+    [
+        (None, {}, None, True),
+        ("d2.mem", {"new_objective": 10.009}, None, True),
+        ("d2.mem", {"new_objective": 10.02}, "worse_radio", False),
+        ("d2.mem", {"new_objective": None}, "worse_radio", False),
+        ("d0.tv", {"new_objective": 10.02}, "worse_oi", False),
+        ("d1.tsv", {"report": {"error": "x"}}, "undetermined", False),
+        ("d3.tv", {"report": {"certified": False}}, "for_ben", False),
+        ("d2.tsv", {"checker_new_J": 11.0}, "checker_disagrees", True),  # reported, not gated
+    ],
+)
+def test_h4_on_each_of_its_branches(table, tmp_path, stratum, change, key, passed):
+    out, fits = h4_case(table, tmp_path)
+    for fit in fits:
+        if f"d{fit.dataset.data}.{fit.reg}" == stratum:
+            path = out.record_path(fit.name, "rereport")
+            write_json(path, read_json(path) | change)
+    result = score.h4_score(out, table, fits)
+    assert result["passed"] is passed
+    assert (len(result[key]) == 1) if key else not result["for_ben"]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h4_needs_one_node_type_and_jax(table, tmp_path):
+    out, fits = h4_case(table, tmp_path)
+    new = "main" + fits[0].name.removeprefix("baseline")
+    write_json(out.record_path(new), read_json(out.record_path(new)) | {"environment": {"jax": "2"}})
+    result = score.h4_score(out, table, fits)
+    assert not result["passed"] and len(result["not_like_for_like"]) == 1
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_the_installed_virgil_is_read_from_its_own_checkout(tmp_path, monkeypatch):
+    bridge = run.bridge()
+    sh(tmp_path, "init", "-q")
+    commit = commit_file(tmp_path, "src/virgil/__init__.py", "")
+    monkeypatch.setattr(bridge.virgil, "__file__", str(tmp_path / "src" / "virgil" / "__init__.py"))
+    assert bridge.installed_commit() == (commit, False)
+    (tmp_path / "src" / "virgil" / "__init__.py").write_text("changed = 1\n")
+    assert bridge.installed_commit() == (commit, True)
+    outside = tmp_path / "site-packages" / "virgil"  # untracked, inside a repository that is not virgil's
+    outside.mkdir(parents=True)
+    (outside / "__init__.py").write_text("")
+    monkeypatch.setattr(bridge.virgil, "__file__", str(outside / "__init__.py"))
+    assert bridge.installed_commit() == (None, None)

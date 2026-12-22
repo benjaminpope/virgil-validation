@@ -5,7 +5,11 @@ carry no certificate.
 """
 
 import dataclasses
+import importlib.metadata
 import inspect
+import json
+import pathlib
+import subprocess
 import time
 
 import jax
@@ -21,8 +25,31 @@ from virgil.oidata import OIData  # noqa: E402
 BASELINE_VERSION = "0.4.2"
 
 
+def installed_commit():
+    """``(commit, dirty)`` of the virgil imported here; ``(None, None)`` where neither git nor pip says."""
+    folder = pathlib.Path(virgil.__file__).parent
+    git = ["git", "-C", str(folder)]
+    # tracked: an install inside some other repository must not take that repository's commit
+    if not subprocess.run([*git, "ls-files", "--error-unmatch", "__init__.py"], capture_output=True).returncode:
+        head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+        changes = subprocess.run([*git, "status", "--porcelain", "--", "."], capture_output=True, text=True, check=True)
+        return head.stdout.strip(), bool(changes.stdout.strip())
+    try:
+        installed = importlib.metadata.distribution("virgil-astro")
+    except importlib.metadata.PackageNotFoundError:
+        return None, None
+    # only of the package imported: a PYTHONPATH can put another virgil in front of it
+    if pathlib.Path(installed.locate_file("virgil")).resolve() != folder.resolve():
+        return None, None
+    commit = json.loads(installed.read_text("direct_url.json") or "{}").get("vcs_info", {}).get("commit_id")
+    return (commit, False) if commit else (None, None)  # pip built it from that commit
+
+
 def environment():
+    commit, dirty = installed_commit()
     return {
+        "virgil_commit_installed": commit,
+        "virgil_dirty": dirty,
         "virgil": virgil.__version__,
         "virgil_path": virgil.__file__,
         "jax": jax.__version__,

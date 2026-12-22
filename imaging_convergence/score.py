@@ -167,6 +167,7 @@ def h3_score(run, table, fits):
 def h4_score(run, table, fits):
     """No new objective worse than a certified 0.4.2 one, on the main arm's pairs."""
     pairs, worse_radio, worse_oi, unknown, ratios, mismatched = {}, [], [], [], [], []
+    disagrees = []  # the criteria gate on virgil's J; the check's own is reported beside it
     for fit in fits:
         if fit.arm != "baseline":
             continue
@@ -190,6 +191,10 @@ def h4_score(run, table, fits):
             unknown.append(f"{fit.name}: no old objective")
         elif new is None or not np.isfinite(new) or new > old + H4_NATS:
             (worse_radio if fit.dataset.radio else worse_oi).append({"fit": entry["new"], "old": old, "new": new})
+        ours = entry.get("checker_old_J"), entry.get("checker_new_J")
+        theirs = old, new
+        if None not in ours + theirs and (ours[1] > ours[0] + H4_NATS) != (theirs[1] > theirs[0] + H4_NATS):
+            disagrees.append({"fit": entry["new"], "virgil": theirs, "checker": ours})
         if new_record["status"] == "ok":
             ratios.append(new_record["seconds"] / old_record["seconds"])
             same = ("node_type",), ("environment", "jax")
@@ -212,6 +217,7 @@ def h4_score(run, table, fits):
         "worse_radio": worse_radio,
         "worse_oi": worse_oi,
         "undetermined": unknown,
+        "checker_disagrees": disagrees,
         "not_like_for_like": mismatched,
         "median_runtime_ratio": median,
         "for_ben": for_ben,

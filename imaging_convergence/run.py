@@ -61,6 +61,7 @@ def shard(items, text):
 def open_run(out):
     run = Run(out)
     commits.verify(run.manifest)
+    commits.same_code(run.manifest, ROOT)
     return run, cases.load_table()
 
 
@@ -129,6 +130,7 @@ def one(args):
         raise commits.Refused(f"the baselines run on virgil {virgil.BASELINE_VERSION}, not {env['virgil']}")
     if not baseline and not env["certifies"]:
         raise commits.Refused(f"virgil {env['virgil']} has no certificate")
+    commits.same_virgil(manifest, env, baseline)
     record = {"name": fit.name, **provenance(manifest, env, baseline)}
     try:
         call = fit_call(run, table, virgil, fit)
@@ -171,6 +173,7 @@ def provenance(manifest, env, baseline):
         "criteria_commit": manifest["criteria_commit"],
         "case_table_commit": manifest["case_table_commit"],
         "vv_commit": manifest["vv_commit"],
+        "vv_head": commits.git(ROOT, "rev-parse", "HEAD"),
         "virgil_commit": manifest["baseline_commit" if baseline else "virgil_commit"],
         "environment": env,
         "node_type": os.environ.get("SLURM_JOB_PARTITION", platform.machine()),
@@ -271,6 +274,7 @@ def rereport(args):
     virgil = bridge()
     if not virgil.certifies():
         raise commits.Refused("rereport needs the new virgil")
+    commits.same_virgil(run.manifest, virgil.environment(), False)
     fits = planned(run.manifest, table, ("baseline",))
     for fit in shard(fits, args.shard):
         path = run.record_path(fit.name, "rereport")
@@ -283,11 +287,13 @@ def rereport(args):
         old_record, new_record = read_json(run.record_path(fit.name)), read_json(run.record_path(new))
         out = {"name": fit.name, "new": new, "environment": virgil.environment()}
         call = fit_call(run, table, virgil, cases.FitSpec("main", fit.dataset, fit.reg, fit.factor))
+        problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, "softmax")
         for label, name, record in (("old", fit.name, old_record), ("new", new, new_record)):
             if record["status"] != "ok":
                 out[f"{label}_objective"] = None
                 continue
             values = run.values(name)
+            out[f"checker_{label}_J"] = problem.value(*call.image_and_flux(values))
             try:
                 out[f"{label}_objective"] = call.objective(values)
                 if label == "old":
@@ -304,6 +310,7 @@ def run_h2(args):
     run, table = open_run(args.out)
     optima = planned_optima(run.manifest, table)
     virgil = bridge()
+    commits.same_virgil(run.manifest, virgil.environment(), False)
     summary = h2.prepare(run, table, optima)
     by_name = {h2.optimum_name(o): o for o in optima}
     for kind, entry in summary.items():
@@ -332,6 +339,7 @@ def score(args):
 
     run, table = open_run(args.out)
     result = scorer.score(run, table, args.run)
+    result["vv_head"] = commits.git(ROOT, "rev-parse", "HEAD")
     write_json(run.root / "score.json", result)
     print(scorer.summary(result))
 

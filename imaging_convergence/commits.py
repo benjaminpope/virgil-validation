@@ -71,6 +71,25 @@ def checkout(vv_repo):
     return git(vv_repo, "rev-parse", "HEAD")
 
 
+def same_code(manifest, vv_repo):
+    """A held-out run's every stage runs the code its manifest was made with, unedited."""
+    if manifest["held_out"] and checkout(vv_repo) != manifest["vv_commit"]:
+        raise Refused(f"the manifest was made with virgil-validation {manifest['vv_commit']}, not this checkout")
+
+
+def same_virgil(manifest, env, baseline):
+    """The virgil that runs is the one the manifest names (full shas); a held-out run must be able to tell."""
+    claimed = manifest["baseline_commit" if baseline else "virgil_commit"]
+    installed = env["virgil_commit_installed"]
+    if installed is None:
+        if manifest["held_out"]:
+            raise Refused("the installed virgil has no commit to hold to the manifest")
+        return
+    if installed != claimed or env["virgil_dirty"]:
+        state = " with uncommitted changes" if env["virgil_dirty"] else ""
+        raise Refused(f"the manifest names virgil {claimed}; {installed}{state} is installed")
+
+
 def held_out(virgil_repo, vv_repo, claimed=None):
     """The criteria, seeds and case-table commit of a held-out run, or a refusal."""
     commit, text = resolve_criteria(virgil_repo, claimed)
