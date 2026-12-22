@@ -1,9 +1,13 @@
 # TC3: `virgil.gains.offsets_noise`
 
-The first version was written and committed before the test first ran against virgil. These parts came later, each committed
-before the tests it describes first ran: the corrected sizes under "Tolerances", "The premises hold at any seed", "Changes after
-review of the pull request", "The second file" and "Changes after the second review". The note on the fourth wrong version was
-also rewritten in the last of these.
+The first version was written and committed before the test first ran against virgil. These parts came later:
+
+- the corrected sizes under "Tolerances": after the first run;
+- "Changes after review of the pull request": committed together with the test changes it lists;
+- "The premises hold at any seed", with the file's errors, jitter and model steps under "Data": committed before the commit of
+  the test change it describes;
+- "The second file", "Changes after the second review" and the rewritten note on the fourth wrong version: committed before
+  their tests first ran.
 
 ## Node
 
@@ -84,7 +88,8 @@ These bounds do not cover how far a wrong version is from the reference. That is
 A note on the fourth, rewritten after the second review. The returned structure holds group indices and 1×1 factors, not
 stations or wavelengths. virgil uses stations, frames and wavelengths only to pair a sample (a, b) with the sample (b, a) of the
 same frame and wavelength, which is the first's negated phase. An `offsets_noise` that only *forgets* to pass them on changes no
-likelihood for any three-telescope file. One that passes *wrong* ones does, on a file with a baseline stored reversed: pairing a
+likelihood for a three-telescope file with one instrument table and one closure phase per frame and channel, as both files here
+are. One that passes *wrong* ones does, on a file with a baseline stored reversed: pairing a
 sample with another frame's or another channel's puts closure phases that are independent into one group. The first file stores
 every baseline forward, so it cannot tell. The second file can, and has a control for wrong frame labels and one for wrong
 wavelength labels inside `offsets_noise`. The two earlier controls, labels lost in the data a later selection reads, stay.
