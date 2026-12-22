@@ -147,6 +147,10 @@ time_limit_s = 3600          # per fit, the fit and its report; to be checked ag
 # ----------------------------------------------------------------- the two sets of ten pilot fits (entropy 101)
 
 [pilot]
+# The fit start widths the pilot compares on its main-arm fits (runner stages `starts`, `starts-report`): one
+# runner-test cell stalled from 2 and not from 1.5, too little to choose on. Ben sees the table before the
+# case table is frozen.
+fit_start_widths_units = [1.5, 2.0]
 run1_bit_identity = [
     "main.d0.m0.s0.mem.w1",
     "main.d0.m1.s0.tsv.w0.1",

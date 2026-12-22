@@ -2,8 +2,9 @@
 
 Stages, in order: ``manifest`` (at submission), ``prepare`` (datasets and w_D), ``fit`` (run 1's
 arms; the ``baseline`` arm in a virgil 0.4.2 environment), ``rereport`` (the new report and objective
-of the 0.4.2 fits), ``h2`` and ``score``. Every stage skips what is already written, so that a lost
-task is rerun by running it again.
+of the 0.4.2 fits), ``h2`` and ``score``. A pilot also has ``starts`` and ``starts-report``, which
+compare start widths. Every stage skips what is already written, so that a lost task is rerun by
+running it again.
 """
 
 import argparse
@@ -19,7 +20,7 @@ import traceback
 
 import numpy as np
 
-from . import cases, commits, h2
+from . import cases, commits, h2, starts
 from .check.morozov import SolveFailed
 from .records import Run, read_json, write_arrays, write_json
 
@@ -115,6 +116,12 @@ def one(args):
     fit = cases.fit_by_name(table, args.name)
     if fit.arm == "polish":
         raise commits.Refused("the polish arm is declared but refuses to run: newton_polish is not settled (I6)")
+    key, folder, width = fit.name, "fits", args.start_width
+    if width is not None:
+        starts.refuse_held_out(manifest)
+        if fit.arm != "main":
+            raise commits.Refused("start widths are compared on the main arm")
+        table, key, folder = starts.at_width(table, width), starts.key(fit, width), starts.FOLDER
     virgil = bridge()
     env = virgil.environment()
     baseline = fit.arm == "baseline"
@@ -136,12 +143,14 @@ def one(args):
             chi2_red_raw=problem.chi2_red(b, scale),
             report=None if baseline else call.report(result),
         )
-        write_arrays(run.root / "fits" / f"{fit.name}.npz", **result.values)
+        if width is not None:
+            record.update(width=width, checker_J=problem.value(b, scale))
+        write_arrays(run.root / folder / f"{key}.npz", **result.values)
     except Exception as err:  # noqa: BLE001 - criteria: an exception counts as uncertified
         record.update(status="error", error=f"{type(err).__name__}: {err}"[:2000], traceback=traceback.format_exc()[-4000:])
     record["peak_rss_gb"] = peak_rss_gb()
-    write_json(run.record_path(fit.name), record)
-    print(fit.name, record["status"], record.get("seconds"), flush=True)
+    write_json(run.record_path(key, folder), record)
+    print(key, record["status"], record.get("seconds"), flush=True)
 
 
 def fit_call(run, table, virgil, fit):
@@ -179,31 +188,65 @@ def fit_many(args):
     """Each fit of a shard in its own process, so that every ``fit`` call includes its compilation."""
     run, table = open_run(args.out)
     fits = planned(run.manifest, table, tuple(args.arms.split(",")))
-    limit = table["job"]["time_limit_s"]
     broken = []
     for fit in shard(fits, args.shard):
-        if run.record_path(fit.name).exists():
-            continue
-        attempts = run.root / "fits" / f"{fit.name}.attempts"
-        if count(attempts, "timeout") >= 2:
-            uncertified(run, fit, "time-limit")
-            continue
-        command = [sys.executable, "-m", "imaging_convergence.run", "one", "--out", str(run.root), "--name", fit.name]
+        fit_in_process(run, table, fit.name, broken)
+    stop_if(broken)
+
+
+def fit_starts(args):
+    """A pilot's main-arm fits from each compared start width, and the check's best objective of each."""
+    run, table = open_run(args.out)
+    starts.refuse_held_out(run.manifest)
+    broken = []
+    for fit in shard(planned(run.manifest, table, ("main",)), args.shard):
+        for width in starts.widths(table):
+            fit_in_process(run, table, fit.name, broken, width)
         try:
-            code = subprocess.run(command, timeout=limit).returncode
-        except subprocess.TimeoutExpired:
-            note(attempts, "timeout")
-            if count(attempts, "timeout") >= 2:
-                uncertified(run, fit, "time-limit")
-            continue
-        if code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
-            uncertified(run, fit, "killed")
-        elif code != 0:
-            note(attempts, "crash")
-            if count(attempts, "crash") >= 2 and code < 0:
-                uncertified(run, fit, "crash")
-            else:
-                broken.append((fit.name, code))
+            starts.best(run, table, fit)
+        except SolveFailed as error:  # no w_D for this cell; its fits have no record either
+            broken.append((fit.name, str(error)))
+    stop_if(broken)
+
+
+def starts_report(args):
+    runs, table = [], cases.load_table()
+    for out in args.out:
+        runs.append(open_run(out)[0])
+    print(starts.report(starts.planned_rows(runs, table, planned)))
+
+
+def fit_in_process(run, table, name, broken, width=None):
+    """One fit in its own process, unless recorded; a fit that leaves no record is added to ``broken``."""
+    fit = cases.fit_by_name(table, name)
+    key, folder, extra = name, "fits", []
+    if width is not None:
+        key, folder, extra = starts.key(fit, width), starts.FOLDER, ["--start-width", str(width)]
+    if run.record_path(key, folder).exists():
+        return
+    attempts = run.root / folder / f"{key}.attempts"
+    if count(attempts, "timeout") >= 2:
+        uncertified(run, key, folder, "time-limit")
+        return
+    command = [sys.executable, "-m", "imaging_convergence.run", "one", "--out", str(run.root), "--name", name, *extra]
+    try:
+        code = subprocess.run(command, timeout=table["job"]["time_limit_s"]).returncode
+    except subprocess.TimeoutExpired:
+        note(attempts, "timeout")
+        if count(attempts, "timeout") >= 2:
+            uncertified(run, key, folder, "time-limit")
+        return
+    if code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
+        uncertified(run, key, folder, "killed")
+    elif code != 0:
+        note(attempts, "crash")
+        if count(attempts, "crash") >= 2 and code < 0:
+            uncertified(run, key, folder, "crash")
+        else:
+            broken.append((key, code))
+
+
+def stop_if(broken):
     if broken:
         raise SystemExit(f"{len(broken)} fits left no record; rerun them: {broken[:10]}")
 
@@ -218,8 +261,8 @@ def count(path, kind):
     return sum(line.startswith(kind) for line in path.read_text().splitlines()) if path.exists() else 0
 
 
-def uncertified(run, fit, status):
-    write_json(run.record_path(fit.name), {"name": fit.name, "status": status})
+def uncertified(run, key, folder, status):
+    write_json(run.record_path(key, folder), {"name": key, "status": status})
 
 
 def rereport(args):
@@ -316,7 +359,13 @@ def parser():
     m.add_argument("--only", help="pilot only: comma-separated fit names")
     stage("prepare", prepare, sharded=True)
     stage("fit", fit_many, sharded=True).add_argument("--arms", required=True, help="e.g. main,oversampling,flat")
-    stage("one", one).add_argument("--name", required=True)
+    single = stage("one", one)
+    single.add_argument("--name", required=True)
+    single.add_argument("--start-width", type=float, help="pilot only: the moments start's width, lambda/B_max")
+    stage("starts", fit_starts, sharded=True)
+    compare = stages.add_parser("starts-report")
+    compare.set_defaults(function=starts_report)
+    compare.add_argument("--out", required=True, nargs="+", help="pilot runs' directories")
     stage("rereport", rereport, sharded=True)
     stage("h2", run_h2)
     stage("score", score).add_argument("--run", type=int, choices=(1, 2), required=True)

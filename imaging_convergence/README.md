@@ -71,6 +71,8 @@ Where the file leaves a choice, the check does this.
 | `rereport --out D [--shard i/N]` | new virgil | the new report on the 0.4.2 fits, and both objectives |
 | `h2 --out D` | new virgil | b*, the trials and their reports |
 | `score --out D --run 1` | NumPy | H1-H4; refused while a record is missing; also lists each w_D's flag and failed solves |
+| `starts --out D [--shard i/N]` | new virgil | pilot only: each main-arm fit from start widths 1.5 and 2, and the check's best objective |
+| `starts-report --out D [D ...]` | NumPy | pilot only: certified, stalled and chi^2/N by width, beside that best |
 
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.

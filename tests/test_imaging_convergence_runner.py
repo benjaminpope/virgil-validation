@@ -12,7 +12,7 @@ import pytest
 ROOT = pathlib.Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
 
-from imaging_convergence import cases, commits, h2, run, score  # noqa: E402
+from imaging_convergence import cases, commits, h2, run, score, starts  # noqa: E402
 from imaging_convergence.check import data as obs  # noqa: E402
 from imaging_convergence.check import morozov  # noqa: E402
 from imaging_convergence.records import Run, write_json  # noqa: E402
@@ -264,3 +264,53 @@ def test_every_start_has_defined_closure_phases_on_the_largest_field():
             morozov.check_start(response, start)
     with pytest.raises(ValueError, match="closure phases are undefined"):
         morozov.check_start(response, morozov.moments_image(spec.npix, pixel_mas, 4.0 * unit).ravel())
+
+
+# ---------------------------------------------------------------- the pilot's start widths
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_held_out_run_has_one_start_width(table, tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "open_run", lambda out: (Run(out), table))
+    write_json(tmp_path / "manifest.json", {"held_out": True, "entropy": 5})
+    for argv in (["starts"], ["starts-report"], ["one", "--name", "main.d0.m0.s0.mem.w1", "--start-width", "1.5"]):
+        with pytest.raises(commits.Refused, match="one start width"):
+            run.main([*argv, "--out", str(tmp_path)])
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_another_width_changes_the_start_and_not_the_table(table):
+    spec = cases.DataSpec(2, 0, 4, 0, 32)
+    wide, narrow = (cases.start_image(starts.at_width(table, w), spec, 0.25, 1.0) for w in (2.0, 1.0))
+    assert np.allclose(wide, cases.start_image(table, spec, 0.25, 1.0)) and narrow.max() > 3.0 * wide.max()
+    assert table["start"]["fwhm_units"] == 2.0 and starts.widths(table) == [1.5, 2.0]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_the_width_report_sets_each_fit_beside_the_checks_best(table, tmp_path):
+    out, name = pilot_run(tmp_path, only=["main.d0.m0.s0.mem.w1"]), "main.d0.m0.s0.mem.w1"
+    fit = cases.fit_by_name(table, name)
+    write_json(tmp_path / "starts" / f"{name}.best.json", {"J": 10.0, "chi2_red": 1.0, "converged": True})
+    info = {"stop": "stalled", "converged": False, "certificate": {"certified": False}}
+    write_json(out.record_path(starts.key(fit, 2.0), "starts"),
+               {"status": "ok", "info": info, "chi2_red_raw": 11.0, "checker_J": 2010.0})  # fmt: skip
+    missing, stalled = starts.planned_rows([out], table, run.planned)
+    assert (missing["width"], missing["status"], stalled["width"]) == (1.5, "missing", 2.0)
+    assert stalled["above_best"] == 2000.0 and stalled["stalled"] and not stalled["certified"]
+    text = starts.report([missing, stalled])
+    assert "width 1.5: of 1 fits, 0 certified, 0 stalled, 0 converged, 1 missing" in text
+    assert "width 2: of 1 fits, 0 certified, 1 stalled, 0 converged, 0 missing" in text
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_the_checks_best_is_the_lowest_of_its_solves(table, tmp_path):
+    out = pilot_run(tmp_path)
+    fit = cases.FitSpec("main", cases.DataSpec(2, 0, 4, 0, 16), "tsv", 1.0)
+    write_json(tmp_path / "wd" / f"{fit.dataset.name}.tsv.json", {"w_D": 10.0})
+    best = starts.best(out, table, fit)
+    assert set(best["solves"]) == {"1", "1.5", "2"}
+    assert best["J"] == min(s["J"] for s in best["solves"].values())
+    problem = h2.problem_of(out, table, fit.dataset, "tsv", 1.0, "softmax")
+    _, pixel_mas, unit = out.dataset(table, fit.dataset)
+    start = cases.start_image(table, fit.dataset, pixel_mas, unit).ravel()
+    assert best["J"] < problem.value(start, 0.5)  # the solves moved downhill from the start at the known flux
