@@ -97,6 +97,7 @@ files:
   tests/test_gravity_darkened_independent.py: 13.8
   tests/test_grids.py: 5.7
   tests/test_grids_limits.py: 26.7
+  tests/test_harmonics_recursions.py: 53.1
   tests/test_helpers.py: 7.7
   tests/test_imaging_regularisers.py: 35.7
   tests/test_independence.py: 1.6
