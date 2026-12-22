@@ -23,7 +23,8 @@ import pytest
 
 radio = pytest.importorskip("virgil.radio")
 
-import virgil_bridge.alma as vba  # noqa: E402  (sets CASASITECONFIG before casatools loads)
+import _casa_site  # noqa: E402,F401  (sets CASASITECONFIG before casatools loads)
+
 from crosscheck import alma, sky  # noqa: E402
 from evidence.plugin import record  # noqa: E402
 from external_bridge import _subprocess as sp  # noqa: E402
@@ -597,6 +598,8 @@ def test_sigma_fit_on_casa_noise_is_one_and_matches_the_successive_difference_es
     agrees with `crosscheck.alma.successive_difference_sigma` within the errors of both."""
     from virgil import fit
 
+    import virgil_bridge.alma as vba
+
     ms, tmp = ms_noisy
     zs = _load(_worker({"task": "read", "path": ms, "out": str(tmp / "ours")})["files"])
     data = vba.load_npz(zs)
@@ -720,6 +723,8 @@ def _free_image_fit(data, nuis, nu0, brightness, truth, sigma, init):
     from virgil import fit
     from virgil.imaging import MaxEntropy
 
+    import virgil_bridge.alma as vba
+
     scene = vba.image_scene(IM_PIXEL)
     priors = nuis.priors(offset=OFFSET_BOUND)
     priors["log_brightness"] = dist.Normal(0.0, 3.0)
@@ -749,6 +754,8 @@ def test_nuisances_are_recovered_within_three_sigma_on_im_lups_uv_coverage():
     import time
 
     from virgil import fit
+
+    import virgil_bridge.alma as vba
 
     z = im_lup_points()
     n = len(z["u"])

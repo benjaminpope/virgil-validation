@@ -25,7 +25,8 @@ import pytest
 radio = pytest.importorskip("virgil.radio")
 rc = pytest.importorskip("virgil.radio_clean")
 
-import virgil_bridge.alma as vba  # noqa: E402,F401  (sets CASASITECONFIG before casatools loads)
+import _casa_site  # noqa: E402,F401  (sets CASASITECONFIG before casatools loads)
+
 from crosscheck import alma_clean as ac  # noqa: E402
 from evidence.plugin import record  # noqa: E402
 from external_bridge import _subprocess as sp  # noqa: E402
