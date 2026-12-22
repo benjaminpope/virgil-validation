@@ -64,3 +64,13 @@ same operations in different batches). Premises asserted in the test: leaving th
 the small budget gives smaller batches.
 
 **Wrong versions** (not named in the brief): a default of 2³³ or 10⁹ on the CPU; a grid whose numbers depend on the batch size.
+
+## Change after the first run: the data of `unscalable_nuisances`
+
+The first run had every empty-list case passing and 11 of the 12 nuisance cases below the 1 % threshold: scaling did fail, but
+by less (two of the cases shown in the output: 0.07 % and 0.06 % at s = 0.5). The design was wrong, not the expectation. With a
+Gaussian prior on a nuisance, χ²(s) is close to R/s² + c, with c the prior term (residual / prior width)² of what the nuisance
+absorbs, so the departure is c (s² − 1) / (R + c). The first data gave a large R (a model of 1.2 mas against data of 1.0 mas,
+and every nuisance's residual in every case) and a small c (residuals no larger than the prior widths). Now the data are the
+model's own disk plus a sin pattern of one error, each nuisance case adds only the residual of its own shape, and that
+residual is several prior widths. The threshold, the scales and the wrong versions are unchanged.
