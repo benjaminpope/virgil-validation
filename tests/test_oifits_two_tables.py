@@ -72,6 +72,7 @@ def between_tables(path, **change):
     require(data.phi.size == 2 * N_PHASE and len(first) == len(second) == N_PHASE,
             f"both tables were not read: {data.phi.size} closure phases, {len(first)} and {len(second)} by table")
     largest = 0.0 if correlation is None else float(np.abs(correlation[np.ix_(first, second)]).max())
+    require(np.isfinite(largest), f"virgil's correlation between tables is not finite: {largest}")
     record("correlation between tables", largest)
     return largest
 
