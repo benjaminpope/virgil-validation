@@ -232,7 +232,9 @@ def test_each_h2_type_is_judged_by_its_own_requirement():
 def test_a_report_in_the_checkers_terms():
     raw = {"certified": False, "guard": "skipped: non-finite Hessian-vector product", "z_max": 0.05}
     out = score.as_checked(raw, converged=False)
-    assert out["non_finite"] and out["guard_skipped"] and out["level"] == 1 and out["converged"] is False
+    assert out["non_finite"] and out["guard_skipped"] and out["converged"] is False
+    assert "level" not in out and "path" not in out  # absent stays absent, for check_fit to fail
+    assert score.as_checked(raw | {"level": 1, "path": "linear"})["level"] == 1
     assert not score.as_checked({"guard": "passed"})["non_finite"]
     assert json.dumps(out)
 

@@ -13,6 +13,10 @@ import numpy as np
 from scipy.linalg import LinAlgError, cho_factor, cho_solve
 
 
+class Unconverged(RuntimeError):
+    """A number the check would need is not settled."""
+
+
 class Solution(NamedTuple):
     y: np.ndarray
     lower: float  # the decrease at the feasible point b + y

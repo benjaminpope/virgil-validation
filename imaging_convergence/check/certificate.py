@@ -71,9 +71,9 @@ class Problem:
             g = g + gp / self.reference_flux
         return r, J, ju, g, float(ju @ r)
 
-    def penalty_hessian(self, b, floored=True):
+    def penalty_hessian(self, b):
         """The penalty's Hessian in pixel flux. For a softmax image it holds on directions of zero net flux."""
-        bf = self.floored(b) if floored else np.asarray(b, float)
+        bf = self.floored(b)
         unit = bf.sum() if self.image == "softmax" else self.reference_flux
         return self.penalty.hessian(self._beta(bf)) / unit**2
 

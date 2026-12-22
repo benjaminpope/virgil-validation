@@ -131,13 +131,16 @@ class Call:
             return {"error": f"{type(err).__name__}: {err}"[:500]}
         keys = ("certified", "converged", "z_max", "guard", "decrement_lower", "decrement_upper",
                 "path", "approximate", "level", "guard_convex", "kappa_est")  # fmt: skip
-        out = {key: raw.get(key) for key in keys}
+        out = {key: raw[key] for key in keys if key in raw}
         out["dead_fraction"] = max((image["dead_fraction"] for image in raw["images"].values()), default=None)
         return out
 
-    def result_at(self, values):
-        """A result at given values, for reports on images no fit returned (H2 and the 0.4.2 fits)."""
-        method = "lbfgsb" if self.image == "linear" else "lbfgs"
+    def result_at(self, values, method=None):
+        """A result at given values, for reports on images no fit returned (H2 and the 0.4.2 fits).
+
+        ``kkt_report`` takes the coordinate of ``cal.flux`` from the method, so a saved fit passes its own.
+        """
+        method = method or ("lbfgsb" if self.image == "linear" else "lbfgs")
         model = self.template.set(self.name, values[self.name])
         return fitting.FitResult(model=model, values=values, info={"method": method})
 

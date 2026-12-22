@@ -20,6 +20,7 @@ import traceback
 import numpy as np
 
 from . import cases, commits, h2
+from .check.morozov import SolveFailed
 from .records import Run, read_json, write_arrays, write_json
 
 ROOT = pathlib.Path(__file__).parents[1]
@@ -95,9 +96,16 @@ def prepare(args):
     wanted = {(fit.dataset, fit.reg) for fit in planned(manifest, table)}
     wanted |= {(spec, reg) for spec, reg, _ in planned_optima(manifest, table)}
     wanted = sorted(wanted, key=lambda x: (x[0].name, x[1]))
+    failed = []
     for spec, reg in shard(wanted, args.shard):
-        out = run.w_d(table, spec, reg)
+        try:
+            out = run.w_d(table, spec, reg)
+        except SolveFailed as error:  # the other cells still get theirs
+            failed.append(f"{spec.name} {reg}: {error}")
+            continue
         print(spec.name, reg, f"w_D={out['w_D']:.6g} chi2/N={out['chi2_red']:.4f} flagged={out['flagged']}", flush=True)
+    if failed:
+        raise SystemExit("no w_D: " + "; ".join(failed))
 
 
 def one(args):
@@ -240,7 +248,7 @@ def rereport(args):
             try:
                 out[f"{label}_objective"] = call.objective(values)
                 if label == "old":
-                    out["report"] = call.report(call.result_at(values))
+                    out["report"] = call.report(call.result_at(values, record["info"].get("method")))
             except Exception as err:  # noqa: BLE001 - recorded; a missing objective counts as worse
                 out[f"{label}_objective"] = None
                 out[f"{label}_error"] = f"{type(err).__name__}: {err}"[:500]

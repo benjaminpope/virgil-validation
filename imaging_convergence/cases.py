@@ -194,4 +194,4 @@ def find_w_d(table, data, spec, pixel_mas, unit, reg):
         max_iter=settings["max_iter"],
         **regularizer_settings(table, reg, unit),
     )
-    return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged, "evaluations": out.evaluations}
+    return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged, "evaluations": out.evaluations, "failures": out.failures}
