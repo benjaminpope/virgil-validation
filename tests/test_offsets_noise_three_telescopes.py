@@ -5,12 +5,14 @@ one to whiten closure-phase offsets with. It must hold every closure phase as a 
 Gaussian density are a blind reference (``_offsets_noise_reference.py``, written from the TC3 reference spec alone); the model
 closure phases are computed from ``crosscheck.sky``.
 
-The checks, on a simulated three-station file (four frames on two nights, five channels, a different error on every phase):
+The checks, on a simulated three-station file (four frames on two nights, five channels, a different error on every phase), and
+on a second one with a V² baseline stored reversed and some closure phases flagged:
 
 * the structure itself: every closure phase its own group, unit correlation, whitening by its own σ;
 * the covariance it gives with closure offsets (triangle and baseline widths), frame by frame;
 * differences in log likelihood between models with small closure residuals, through ``OIData.with_closure_offsets``;
-* the same on a subset of frames and of channels, selected before and after the offsets are added.
+* the same on a subset of frames and of channels, selected before and after the offsets are added;
+* on the second file, the difference in log likelihood between two offset widths, and both widths given at once.
 
 virgil's documented likelihood for these data is a small-offset form (sines of the residuals in the Gaussian, plus a periodic
 penalty), so it differs from the Gaussian reference at fourth order in the residuals: see ``small_residual_bound``.
@@ -18,10 +20,15 @@ penalty), so it differs from the Gaussian reference at fourth order in the resid
 The reference's own checks run here too, so that it is checked on every pull request.
 
 The controls require the checks to fail for each wrong version the spec lists. For the first three, ``offsets_noise`` itself is
-replaced (and, for merged frames, the frame labels as well). The fourth cannot be done that way: an ``offsets_noise`` that only
-forgets to pass stations and wavelengths on gives the same likelihood on every three-telescope file (there is no second phase to
-alias into a group). Its two controls therefore leave ``offsets_noise`` alone and lose the labels in the data that a later
-selection and the offsets read.
+replaced (and, for merged frames, the frame labels as well). The fourth, lost stations or wavelengths, takes two forms. An
+``offsets_noise`` that only forgets to pass them on changes no likelihood on these files, but one that passes wrong ones does
+where virgil has reversed baselines to pair, which only the second file does: two controls there replace ``offsets_noise``. Two
+more leave it alone and lose the labels in the data that a later selection and the offsets read.
+
+What these tests don't cover: virgil's OIFITS reader beyond the files used here. It reads them, one instrument table each, and
+the baseline indices it assigns are taken as given (the controls hand them to ``ClosureNoise.from_indices`` themselves). In
+particular, not a file with two tables at the same times and wavelengths, such as GRAVITY's two polarizations, where virgil
+0.4.2's reader can give triangle legs of both tables the same baseline sample.
 """
 
 import ast
@@ -55,6 +62,9 @@ WIDTHS = {"triangle": dict(triangle=TAU), "baseline": dict(baseline=B)}
 MODELS = [(1.5, 0.05, 6.0, -4.0), (1.5, 0.05065, 6.0, -4.0), (1.5, 0.05, 6.01, -3.99)]
 SIGMA_DEG = np.linspace(0.8, 2.5, 20)  # one closure-phase error each, in a seeded order
 JITTER = 5e-5  # bound of the closure-phase jitter, radians
+REVERSED = (1, 3)  # the V² baseline the second file stores as (3, 1)
+FLAGGED = ((0, 1), (2, 0), (2, 3), (3, 2))  # (frame, channel) of the second file's flagged closure phases
+NARROW = {"triangle": dict(triangle=0.02), "baseline": dict(baseline=0.008)}  # against WIDTHS, for the log determinant
 NIGHT2 = (2, 3)  # frames kept by the frame selection
 CHANNELS = (1, 3, 4)  # channels kept by the channel selection
 
@@ -76,10 +86,11 @@ def virgil_model(params):
     return vm.System(star=vm.UniformDisk(diam), comp=vm.PointSource(flux, dra, ddec))
 
 
-def make_file(path, n_tel):
+def make_file(path, n_tel, reversed_pair=None, flagged=()):
     """Our simulator's noise-free file, then: an error of its own, 0.8 to 2.5 degrees, on every closure phase, jitter within
     ``JITTER`` on the closure phases, four frames on two nights, and V² errors so large that V² says nothing about the model.
-    The bounds are what make the premises of ``check_loglike`` hold at any seed (the spec has the argument)."""
+    The bounds are what make the premises of ``check_loglike`` hold at any seed (the spec has the argument). ``reversed_pair``
+    stores that V² baseline as (b, a) with u and v negated; ``flagged`` is (frame, channel) of the closure phases to flag."""
     simulate.observe(path, visibility(MODELS[0]), UTS[:n_tel], hour_angles_h=HOUR_ANGLES, wavelengths=WL, dec_deg=-50.0,
                      sigma_v2=0.01, sigma_cp_deg=1.0)
     rng = np.random.default_rng(11)
@@ -94,7 +105,19 @@ def make_file(path, n_tel):
         t3["T3PHIERR"] = rng.permutation(errors).reshape(shape)
         t3["T3PHI"] = t3["T3PHI"] + np.rad2deg(rng.uniform(-JITTER, JITTER, shape))
         h["OI_VIS2"].data["VIS2ERR"] = 1e6
-    return ours.load(path), OIData(str(path))
+        if reversed_pair is not None:
+            v2 = h["OI_VIS2"].data
+            rows = np.all(v2["STA_INDEX"] == reversed_pair, axis=1)
+            assert rows.sum() == len(MJDS)
+            v2["STA_INDEX"][rows] = v2["STA_INDEX"][rows][:, ::-1]
+            v2["UCOORD"][rows] *= -1.0
+            v2["VCOORD"][rows] *= -1.0
+        for row, channel in flagged:  # one OI_T3 row per frame
+            t3["FLAG"][row, channel] = True
+        flags = np.array(t3["FLAG"], bool)
+    d = ours.load(path)
+    d["flagged"] = flags  # our loader does not read FLAG
+    return d, OIData(str(path))
 
 
 @pytest.fixture(scope="module")
@@ -105,12 +128,37 @@ def obs(tmp_path_factory):
     return d, data
 
 
+@pytest.fixture(scope="module")
+def second(tmp_path_factory):
+    """The file with a reversed baseline and flagged phases."""
+    d, data = make_file(tmp_path_factory.mktemp("offsets_noise") / "second.fits", 3, reversed_pair=REVERSED, flagged=FLAGGED)
+    pairs = {tuple(p) for p in np.asarray(data.stations).tolist()}
+    assert {REVERSED, REVERSED[::-1]} <= pairs  # the premise: virgil holds both orientations, so its pairing code acts
+    assert data.cp_noise is None and data.phi.size == 20 - len(FLAGGED)
+    return d, data
+
+
+@pytest.fixture(scope="module", params=["forward", "second"])
+def either(request):
+    return request.getfixturevalue({"forward": "obs", "second": "second"}[request.param])
+
+
+def one_width(width):
+    """(kind, value) of the reference's offset. Independent triangle and baseline offsets add in the covariance, a baseline one
+    three times over (H·H), so both together are one triangle offset."""
+    if len(width) == 2:
+        return "triangle", float(np.hypot(width["triangle"], np.sqrt(3.0) * width["baseline"]))
+    ((kind, value),) = width.items()
+    return kind, value
+
+
 class Truth:
-    """Our side, one entry per closure phase in the file's order (row, channel)."""
+    """Our side, one entry per closure phase in the file's order (row, channel), flagged ones included but never selected."""
 
     def __init__(self, d):
         n_row, n_channel = d["cp"].shape
         self.sigma = d["dcp"].ravel()
+        self.flagged = d["flagged"].ravel()
         self.frame = np.repeat(np.searchsorted(np.unique(d["t3_mjd"]), d["t3_mjd"]), n_channel)
         self.channel = np.tile(np.arange(n_channel), n_row)
         residuals = []
@@ -122,7 +170,7 @@ class Truth:
         self.residuals = np.array(residuals)
 
     def subset(self, frames=None, channels=None):
-        keep = np.ones(self.sigma.size, bool)
+        keep = ~self.flagged
         if frames is not None:
             keep &= np.isin(self.frame, frames)
         if channels is not None:
@@ -130,13 +178,13 @@ class Truth:
         return np.flatnonzero(keep)
 
     def covariance(self, index, **width):
-        ((kind, value),) = width.items()
+        kind, value = one_width(width)
         covariance = {"triangle": reference.covariance_closure_offset, "baseline": reference.covariance_baseline_offset}[kind]
         return covariance(self.frame[index], self.sigma[index], value)
 
     def loglikes(self, index, **width):
         """The reference's log density of each model's residuals (data minus model)."""
-        ((kind, value),) = width.items()
+        kind, value = one_width(width)
         density = {"triangle": reference.log_density_closure_offset, "baseline": reference.log_density_baseline_offset}[kind]
         return np.array([density(-r[index], self.frame[index], self.sigma[index], value) for r in self.residuals])
 
@@ -260,8 +308,8 @@ SELECTIONS = {
 
 @pytest.mark.parametrize("selection", list(SELECTIONS))
 @pytest.mark.validates(NODE, roots=["mathematics"], headline="max_rel_dcov")
-def test_every_closure_phase_is_its_own_group(obs, selection):
-    d, data = obs
+def test_every_closure_phase_is_its_own_group(either, selection):
+    d, data = either
     truth = Truth(d)
     select, kept = SELECTIONS[selection]
     sub = select(data)
@@ -276,8 +324,8 @@ def test_every_closure_phase_is_its_own_group(obs, selection):
 @pytest.mark.parametrize("selection, order", [("all", "select_then_offsets")] + [
     (name, order) for name in SELECTIONS if name != "all" for order in ("select_then_offsets", "offsets_then_select")])
 @pytest.mark.validates(NODE, roots=["mathematics"], headline="ddloglike_over_tolerance")
-def test_likelihood_differences_match_the_dense_gaussian(obs, selection, kind, order):
-    d, data = obs
+def test_likelihood_differences_match_the_dense_gaussian(either, selection, kind, order):
+    d, data = either
     truth = Truth(d)
     select, kept = SELECTIONS[selection]
     width = WIDTHS[kind]
@@ -294,6 +342,36 @@ def test_likelihood_differences_match_the_dense_gaussian(obs, selection, kind, o
     check_loglike(used, truth, index, width)
 
 
+@pytest.mark.parametrize("kind", list(WIDTHS))
+@pytest.mark.validates(NODE, roots=["mathematics"], headline="ddloglike_over_tolerance")
+def test_the_log_likelihood_between_two_offset_widths(second, kind):
+    """One model at two widths: the offsets' log determinant, which differences between models cancel."""
+    d, data = second
+    truth = Truth(d)
+    index = truth.subset()
+    widths = (WIDTHS[kind], NARROW[kind])
+    theirs = [float(model_loglike(virgil_model(MODELS[1]), with_offsets(data, w))) for w in widths]
+    mine = [truth.loglikes(index, **w)[1] for w in widths]
+    tolerance = 2.0 * small_residual_bound(truth.residuals[1][index], truth.sigma[index]) + 1e-10
+    difference, expected = theirs[0] - theirs[1], mine[0] - mine[1]
+    record("abs_ddloglike", abs(difference - expected))
+    record("tolerance", tolerance)
+    record("ddloglike_over_tolerance", abs(difference - expected) / tolerance)
+    assert abs(expected) > 100.0 * tolerance
+    assert abs(difference - expected) < tolerance
+
+
+@pytest.mark.validates(NODE, roots=["mathematics"], headline="ddloglike_over_tolerance")
+def test_both_offset_widths_at_once(second):
+    d, data = second
+    truth = Truth(d)
+    index = truth.subset()
+    width = dict(triangle=TAU, baseline=B)
+    used = with_offsets(data, width)
+    check_covariance(used, truth, index, width)
+    check_loglike(used, truth, index, width)
+
+
 @pytest.mark.validates(NODE, roots=["self-consistency"])
 def test_four_telescopes_hand_back_the_data_s_own_structure(tmp_path):
     _, data = make_file(tmp_path / "four.fits", 4)
@@ -306,7 +384,9 @@ def test_four_telescopes_hand_back_the_data_s_own_structure(tmp_path):
 @pytest.mark.validates(NODE, roots=["mathematics"], kind="reference")
 def test_the_reference_passes_its_own_checks_and_does_not_import_virgil():
     """The reference's self-checks (Monte Carlo of the offsets as drawn on the baselines, limits, closed form), and its imports:
-    it stands outside ``src/crosscheck``, which is all that ``test_independence.py`` looks at."""
+    it stands outside ``src/crosscheck``, which is all that ``test_independence.py`` looks at.
+
+    The Monte Carlo checks ask for |z| < 5, which can fail by chance: about 3e-5 per seed."""
     imported = set()
     for x in ast.walk(ast.parse(pathlib.Path(reference.__file__).read_text())):
         if isinstance(x, ast.Import):
@@ -398,6 +478,29 @@ def test_control_two_merged_frames_are_rejected(obs, monkeypatch):
     merged = eqx.tree_at(lambda x: x.frame, data, np.where(frame == 1, 0, frame))
     err = record("max_rel_dcov_merged_labels", covariance_error(merged, truth, truth.subset(), WIDTHS["triangle"]))
     assert err > 100 * 1e-12
+
+
+def relabelled(name, relabel):
+    """A wrong structure: virgil's builder given wrong ``name`` labels, so that it pairs a sample with one that is not its
+    reverse."""
+
+    def wrong(data):
+        labels = dict(stations=data.stations, frame=data.frame, wavel=data.wavel)
+        labels[name] = relabel(np.asarray(labels[name]))
+        return gains.ClosureNoise.from_indices(data.i_cps1, data.i_cps2, data.i_cps3, force=True, **labels)
+
+    return wrong
+
+
+LOST = {"frame": np.zeros_like, "wavel": lambda wavel: np.full_like(wavel, wavel.ravel()[0])}
+
+
+@pytest.mark.parametrize("name", list(LOST))
+@pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
+def test_control_labels_lost_inside_offsets_noise_are_rejected(second, monkeypatch, name):
+    d, data = second
+    patch(monkeypatch, relabelled(name, LOST[name]))
+    assert_rejected(data, Truth(d))
 
 
 @pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
