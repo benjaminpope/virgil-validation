@@ -179,9 +179,9 @@ def test_a_wrong_model_fails_the_correct_harness(name):
     base = model(name)
     wrong_sign = model(name, offset=(OFFSET[0] - D[0], OFFSET[1] - D[1]))  # the base moved by -d
     assert I.shift(base, wrong_sign, QU, QV, *D) > WRONG
-    # sizes and offset scaled by S, held against V(q) in place of V(S q)
-    scaled = model(name, size=S * s0, offset=(S * OFFSET[0], S * OFFSET[1]))
-    assert I.similarity(base, scaled, QU, QV, 1.0) > WRONG
+    # the image scaled the wrong way, by 1/S; the point has no size, so only its offset moves
+    wrong_scale = model(name, size=s0 / S, offset=(OFFSET[0] / S, OFFSET[1] / S))
+    assert I.similarity(base, wrong_scale, QU, QV, S) > WRONG
     wrong_way = model(name, offset=I.rotate_offsets(*OFFSET, -THETA))
     assert I.rotation(base, wrong_way, QU, QV, THETA) > WRONG
     assert I.hermitian(lambda u, v: 1j * base(u, v), QU, QV) > WRONG  # an imaginary brightness

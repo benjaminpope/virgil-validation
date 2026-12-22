@@ -77,3 +77,10 @@ absorbs, so the departure is c (s² − 1) / (R + c). The first data gave a larg
 and every nuisance's residual in every case) and a small c (residuals no larger than the prior widths). Now the data are the
 model's own disk plus a sin pattern of one error, each nuisance case adds only the residual of its own shape, and that
 residual is several prior widths. The threshold, the scales and the wrong versions are unchanged.
+
+## Change after review: roots and one wrong model
+
+The memory budget checks compare virgil with its own documentation and with itself. Nothing outside virgil enters, so their
+root is `self-consistency`, not `mathematics`, and they cannot make the node verified on their own. The wrong model for the
+similarity check was the right model given a wrong `s`; it is now an image scaled by 1/S, held against the true S. Expected
+values and tolerances are unchanged.

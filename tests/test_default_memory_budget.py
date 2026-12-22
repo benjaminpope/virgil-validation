@@ -19,7 +19,7 @@ from virgil.oidata import OIData
 pytestmark = pytest.mark.x64
 
 NODE = "virgil.epochs.default_memory_budget"
-ROOTS = ["mathematics"]
+ROOTS = ["self-consistency"]  # virgil against its own docs and against itself: nothing outside virgil
 CPU_BYTES = 2**30  # "1 GiB on a CPU" (virgil docs/pipeline.md at v0.4.2)
 SMALL = CPU_BYTES // 50
 TOL = 1e-9  # the same operations in different batches
