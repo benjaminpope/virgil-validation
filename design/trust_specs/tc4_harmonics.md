@@ -80,3 +80,48 @@ Each is put in place of the node's function, and the same check must fail.
 
 `reflection_coefficients` and `latents_from_reflection` have no named wrong version: none of the six can occur in a real map of
 one complex number onto another (there is no conjugate, order or coefficient pairing in k = w tanh\|w\|/\|w\| to get wrong).
+
+## Changes after review of the pull request, and for the seed rule
+
+Added after the first run against virgil. Everything above is as committed before it. VR-1 reruns every test that builds a
+random generator at 20 seed offsets nobody chooses, so the file has to pass at any seed; a study over many seeds and two
+reviews of the pull request led to these changes. No tolerance and no random input changed.
+
+- **Reference.** `h_from_I` rejected some valid profiles whose top I_m are zero or at rounding level (its final root test
+  divided by the top coefficient, about 1e-34). Its writer was sent that objection, with a reproduction built from the
+  reference's own functions and the test's inputs, and no virgil code or output. Its new version is copied unchanged; it also
+  changes the root test of `k_from_h_toeplitz` in the same way. The writer's own self-check
+  (`python tests/_harmonics_reference.py`) passes with its fixed seeds but failed at 2 of 4 other seeds tried, so the suite
+  does not run it.
+- **`step_down`.** The reference's Toeplitz route is compared only where its docstring says it applies (every root more than
+  about 1e-5 outside the circle; the test asks for 2e-5). In 5 of 2000 seeds, random |k| ≤ 0.6 at degree 20 came closer and
+  the route raised. The comparisons with the reference's step-down and with the k that made h always run.
+- **Reference test.** The reference against closed forms and quadrature at fixed inputs, and its imports (NumPy and SciPy
+  only), with `kind="reference"`.
+- **Controls.** Each must fail on a comparison of values or of degrees, not on any assertion. Their markers carry literal node
+  names, and the controls on fixed inputs are a separate test.
+- **`von_mises_image_harmonics`.** The dropped power must be finite at κ = 0.
+
+A review suggested smaller |k| and better separated roots at degree 20, and a separate tolerance for the Toeplitz route. The
+inputs are kept, because smaller |k| would test easier polynomials and the measured rate below is small; inside its domain the
+Toeplitz route stays within the `step_down` tolerance with room to spare (largest error over tolerance at degree 20: 0.0015).
+
+## Seeds
+
+Premises that hold by construction:
+
+- `reflection_coefficients`: |w| ≤ 5 and a relative tolerance; the errors are rounding and the series below |w| = 0.01, whose
+  next term is about 5e-14.
+- `latents_from_reflection`: |w| ≤ 3, so |k| ≤ tanh 3 < 1 and dw/dk ≤ cosh² 3 ≈ 101; times rounding, about 1e-14.
+- `linear_from_image`, `image_from_linear`: a factor of 2 and a sign.
+- `image_harmonics_from_h`: |I_m| ≤ 1 for any h ≠ 0, so the errors are rounding only.
+- `step_down` clipping: the top coefficient is set, not drawn, and lies above 1 − clip.
+- `von_mises_image_harmonics`, `auto_von_mises_degree`, the reference test: no random input.
+
+Statistical margins: `step_up`, `step_down` and `spectral_factor`. Their tolerances are not proven bounds for every draw (with
+all phases aligned, Π(1 + |k|)/(1 − |k|) reaches 4^20 at degree 20). The test's own check functions were run with their seeds
+replaced as the sweep replaces them (seed XOR a hash, source `tc4-margin`), 2000 seeds each: no failure. So each of these tests
+fails by chance at fewer than 1.5e-3 of seeds (95% confidence). The largest error over tolerance was 2.4e-4 for `step_up`,
+0.075 for `step_down` and 0.44 for `spectral_factor` (degree 20), which is the one thin margin.
+
+The controls on random inputs rejected their wrong version at all of 300 seeds.
