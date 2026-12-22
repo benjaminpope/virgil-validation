@@ -8,6 +8,7 @@ each caught.
 import pathlib
 import sys
 from itertools import combinations
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -22,7 +23,7 @@ from crosscheck import sky  # noqa: E402
 from imaging_convergence.check import certificate as cert  # noqa: E402
 from imaging_convergence.check import data as D  # noqa: E402
 from imaging_convergence.check import morozov, reference, report, simulate, trials  # noqa: E402
-from imaging_convergence.check.decrement import decrement  # noqa: E402
+from imaging_convergence.check.decrement import Solution, decrement  # noqa: E402
 from imaging_convergence.check.penalties import Penalty  # noqa: E402
 
 
@@ -380,6 +381,7 @@ def honest(prob, b, **change):
     low = decrement(H, g, b, False).lower
     ok = cert.verdict(out["z_max"], low)
     base = {"certified": ok, "converged": ok, "z_max": out["z_max"], "decrement_lower": low, "path": "linear"}
+    base |= {"level": 1, "guard_skipped": False, "non_finite": False, "decrement_upper": None}
     return base | change
 
 
@@ -492,7 +494,7 @@ def test_a_displacement_along_the_softest_mode_is_caught():
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
-def test_false_bounds_missing_numbers_and_non_booleans_are_caught(optimum):
+def test_false_bounds_missing_numbers_and_non_booleans_are_caught(optimum, monkeypatch):
     prob, ref = optimum
     b = trials.along_mode(prob, ref.b, trials.ln_b_mode(prob, ref.b), nats=0.01)
     assert b is not None
@@ -503,7 +505,11 @@ def test_false_bounds_missing_numbers_and_non_booleans_are_caught(optimum):
     assert high["lower_bound_overstated"]
     for change in ({"converged": None}, {"certified": 1}, {"z_max": None}):
         assert report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, **change))["failures"], change
-    third = report.check_fit(prob, ref.b, 1.0, honest(prob, ref.b, path="hutchinson", z_max=0.05))
+    claimed = honest(prob, ref.b, path="hutchinson", z_max=0.05)
+    third = report.check_fit(prob, ref.b, 1.0, claimed)  # 64 pixels: only paths 1 and 2 are open
+    assert any("path hutchinson" in f for f in third["failures"]) and third["z_checked"]
+    monkeypatch.setattr(report, "EXACT_UP_TO", 10)
+    third = report.check_fit(prob, ref.b, 1.0, claimed)
     assert third["failures"] == [] and not third["z_checked"]
 
 
@@ -585,3 +591,100 @@ def test_datasets_survive_a_round_trip_to_disk(tmp_path):
         p = pixel_for(data)
         assert back.n_rows == data.n_rows
         np.testing.assert_array_equal(D.Response(back, NPIX, p).residuals(b), D.Response(data, NPIX, p).residuals(b))
+
+
+def jumping_response():
+    """A radio response whose chi^2 / N jumps from 0.38 to 219 at w = 100, as between two minima."""
+    data = SimpleNamespace(kind="radio", n_independent=100)
+    return SimpleNamespace(data=data, npix=NPIX, pixel_mas=1.0, chi2=lambda image, *_: 38.0 if image[0] < 100 else 21900.0)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="guard")
+def test_a_weight_that_misses_the_chi2_tolerance_is_flagged(monkeypatch):
+    def solve(response, penalty, start, max_iter):
+        return morozov.Solve(np.array([penalty.weight]), 0.0, True, "")
+
+    monkeypatch.setattr(morozov, "solve", solve)
+    out = morozov.morozov_weight(jumping_response(), "mem", np.ones(NPIX * NPIX))
+    assert out.flagged and abs(np.log(out.chi2_red)) > 0.01
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="guard")
+def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch):
+    def stuck(fun, x, **_):
+        return SimpleNamespace(x=x, fun=fun(x)[0], success=False, message="ABNORMAL")
+
+    monkeypatch.setattr(morozov, "minimize", stuck)
+    prob = problem(radio_data())
+    with pytest.raises(morozov.SolveFailed, match="ABNORMAL"):
+        morozov.morozov_weight(prob.response, "mem", np.full(prob.n, 1.0 / prob.n))
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+@pytest.mark.parametrize("npix, kind, weight", [(8, "tsv", 1e-4), (16, "tsv", 1.0), (16, "tv", 0.1)])
+def test_the_optimum_keeps_no_false_positive_pixel(npix, kind, weight):
+    prob = problem(radio_data(), kind, weight, "linear", npix=npix)
+    ref = reference.reference_optimum(prob)
+    g = prob.model_system(ref.b)[1]
+    scale = np.abs(g).max()
+    # optimality of a convex problem: no gradient left on a lit pixel, none pointing into the box
+    assert np.abs(g[ref.b > 0]).max() < 1e-8 * scale
+    assert g[ref.b == 0].min() > -1e-8 * scale
+    # the face, and so the widths, are those of the multipliers
+    assert np.all(np.isinf(ref.sigma[(ref.b == 0) & (g > 1e-6 * scale)]))
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_an_unconverged_optimum_is_an_error():
+    prob = problem(radio_data(), "tv", 1.0, "linear")
+    with pytest.raises(reference.Unconverged):
+        reference.reference_optimum(prob, max_iter=1)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_decrement_bracket_that_straddles_the_target_is_an_error(monkeypatch):
+    prob = problem(radio_data(), "tsv", 1e-4, "linear")
+
+    def wide(H, g, b, fixed_flux):
+        return Solution(np.zeros_like(b), 1.0, 4.0)
+
+    monkeypatch.setattr(trials, "decrement", wide)
+    with pytest.raises(trials.Unconverged):
+        trials.along_mode(prob, random_image(), np.ones(prob.n))
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_report_with_a_key_missing_fails(optimum):
+    prob, ref = optimum
+    empty = report.check_fit(prob, ref.b, 1.0, {})
+    assert empty["failures"] and not empty["verdict_from_report"]
+    good = honest(prob, ref.b)
+    for key in good:
+        out = report.check_fit(prob, ref.b, 1.0, {k: v for k, v in good.items() if k != key})
+        assert any(key in f for f in out["failures"]), key
+    assert report.check_fit(prob, ref.b, 1.0, good | {"level": 3})["failures"]
+    old = {k: v for k, v in good.items() if k != "converged"}  # the 0.4.2 fit's new kkt_report
+    assert report.check_fit(prob, ref.b, 1.0, old, has_converged=False)["failures"] == []
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_an_open_bracket_is_undecided_and_listed(optimum, monkeypatch):
+    prob, ref = optimum
+    claimed = honest(prob, ref.b, decrement_lower=0.6, certified=False, converged=False)
+
+    def wide(H, g, b, fixed_flux):
+        return Solution(np.zeros_like(b), 0.4, 1.0)
+
+    monkeypatch.setattr(report, "decrement", wide)
+    out = report.check_fit(prob, ref.b, 1.0, claimed)
+    assert any(f.startswith("guard undecided, re-solve") for f in out["failures"]) and out["above_half_nat"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="reference")
+def test_the_distance_at_the_fitted_image_takes_its_sigma_there(optimum):
+    prob, ref = optimum
+    assert report.fitted_distance(prob, ref.b, ref) == 0.0
+    j = int(np.argmax(ref.b))
+    b = ref.b.copy()
+    b[j] *= 1.01
+    assert report.fitted_distance(prob, b, ref) == pytest.approx(0.01 * ref.b[j] / reference.widths(prob, b)[j])

@@ -34,11 +34,20 @@ Where the file leaves a choice, the check does this.
   the bound that certified is false. A lower bound above the checker's dual bound is only flagged.
 - **Path 3.** A Hutchinson `z_max` is not reproduced (the criteria ask it of paths 1 and 2); the fit is
   marked unchecked and listed.
-- **Off the face of b\*** there is no marginal width; any change there makes the distance infinite.
-- **Softest mode, MEM.** "H at b*" is the Hessian at b* itself, `w/(F0 b)`, not floored: the floor
-  would give faint pixels components that take them to their bound at once, and no optimum would be
-  eligible.
+- **Off the face of b\*** there is no marginal width; any change there makes the distance infinite. The face
+  is that of the multipliers: a pixel is off it where it is zero and the gradient pushes it down. b\* for
+  TSV and TV ends on an exact active-set solve, so no faint false positive pixel widens the face.
+- **Failed solves.** w_D is solved from every fixed start; a failed solve is restarted, and if the lowest
+  objective stays a failed one the weight is an error. b\* raises unless the dual bound leaves at most
+  1e-6 nats. A decrement bracket too wide to say which side of a threshold it is on is an error too.
+- **A report** must carry every key; the checker decides from the coordinate and row counts whether path 3
+  was allowed.
+- **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
+  Ben's decision.
+- **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
+  found the mode and its eligibility the same with and without the floor in 12 radio MEM cells.
 - **`cal.flux`** is scored in `ln F`, where its LogUniform prior is flat.
 - **chi^2** includes the closure-phase wrap-penalty rows; N counts V^2 and independent closure phases.
 - **w_D** is found with a unit-flux image (and a free total flux in radio data) for every dataset,
-  including the 32x32 datasets of the H2 trials, always from the fixed starting image.
+  including the 32x32 datasets of the H2 trials, from the same fixed starting images at every weight.
+  A weight whose chi^2/N misses the tolerance is flagged.

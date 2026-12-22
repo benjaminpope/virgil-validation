@@ -9,7 +9,7 @@ from scipy.linalg import eigh
 from scipy.optimize import brentq
 
 from .certificate import certificate
-from .decrement import decrement
+from .decrement import Unconverged, decrement
 
 TYPES = ("optimum", "one_pixel", "zeroed", "softest", "ln_b")  # types 0 to 4
 TRIALS_PER_TYPE = 100
@@ -124,7 +124,10 @@ def along_mode(problem, b, v, nats=DECREMENT_NATS, rtol=1e-6):
     def offered(s):
         trial = b + s * v
         H, g = problem.model_system(trial)
-        return decrement(H, g, trial, False).lower
+        out = decrement(H, g, trial, False)
+        if out.lower < nats <= out.upper and out.upper - out.lower > rtol * nats:
+            raise Unconverged(f"the decrement is only known to lie in [{out.lower:.6g}, {out.upper:.6g}] nats")
+        return out.lower
 
     # where the quadratic model at b* would put it
     H, _ = problem.model_system(b)
