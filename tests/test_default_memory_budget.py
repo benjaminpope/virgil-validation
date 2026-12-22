@@ -1,10 +1,10 @@
 """``virgil.epochs.default_memory_budget`` (design/trust_specs/tc6_small_nodes.md).
 
 On the CPU the default is the 1 GiB of virgil's ``docs/pipeline.md``, and a budget only sets batch sizes, so the position grids
-give the same numbers with it and with one 50 times smaller. The budget is read only for data with gains or closure offsets,
+give the same numbers with it and with 10^6 bytes. The budget is read only for data with gains or closure offsets,
 so the data are two nights, one with each. No random inputs.
 
-The value on an accelerator (virgil's code has a second one) cannot be checked on CI, which has no accelerator, and is not.
+virgil documents the CPU value. The value off the CPU cannot be checked on CI, which has no accelerator, and is not.
 """
 
 import jax
@@ -21,7 +21,8 @@ pytestmark = pytest.mark.x64
 NODE = "virgil.epochs.default_memory_budget"
 ROOTS = ["self-consistency"]  # virgil against its own docs and against itself: nothing outside virgil
 CPU_BYTES = 2**30  # "1 GiB on a CPU" (virgil docs/pipeline.md at v0.4.2)
-SMALL = CPU_BYTES // 50
+SMALL = 10**6  # small enough to split every pass
+POINTS = 243  # of the grid
 TOL = 1e-9  # the same operations in different batches
 
 MAS = np.pi / 180.0 / 3600.0 / 1000.0
@@ -129,12 +130,13 @@ def check_value(function):
 
 def check_grid(monkeypatch, nights, path):
     plain, big_batches, asked = watched(monkeypatch, nights, path, None)
-    explicit, _, unasked = watched(monkeypatch, nights, path, CPU_BYTES)
+    explicit, explicit_batches, unasked = watched(monkeypatch, nights, path, CPU_BYTES)
     small, small_batches, _ = watched(monkeypatch, nights, path, SMALL)
     # premises: leaving the budget out reads the default, and the small budget gives smaller batches
     assert asked > 0 and unasked == 0
-    assert len(big_batches) == len(small_batches)
+    assert big_batches == explicit_batches and len(big_batches) == len(small_batches)
     assert all(s <= b for s, b in zip(small_batches, big_batches)) and min(small_batches) < min(big_batches)
+    assert max(small_batches) < POINTS, small_batches
     record("smallest_batch", min(small_batches))
     worst = max(differences(plain, explicit), differences(plain, small))
     record("max_rel_diff", worst)
@@ -153,7 +155,7 @@ def test_a_grid_does_not_depend_on_the_budget(monkeypatch, nights, path):
 
 
 @pytest.mark.validates(NODE, roots=ROOTS, kind="control")
-@pytest.mark.parametrize("wrong", [2**33, 10**9], ids=["the accelerator value", "a decimal gigabyte"])
+@pytest.mark.parametrize("wrong", [2**33, 10**9], ids=["eight gibibytes", "a decimal gigabyte"])
 def test_another_default_fails_the_value_check(wrong):
     with pytest.raises(AssertionError):
         check_value(lambda: wrong)
@@ -170,3 +172,15 @@ def test_a_grid_that_depends_on_the_batch_size_fails(monkeypatch, nights):
     monkeypatch.setattr(ve, "_grid_scores", depends)
     with pytest.raises(AssertionError):
         check_grid(monkeypatch, nights, "broad full")
+
+
+@pytest.mark.validates(NODE, roots=ROOTS, kind="control")
+def test_a_coarse_pass_that_depends_on_the_batch_size_fails(monkeypatch, nights):
+    fixed = ve._grid_fixed
+
+    def depends(points, data, surface, batch_size, *args):
+        return fixed(points, data, surface, batch_size, *args) * (1 + 1e-7 * batch_size)
+
+    monkeypatch.setattr(ve, "_grid_fixed", depends)
+    with pytest.raises(AssertionError):
+        check_grid(monkeypatch, nights, "broad")

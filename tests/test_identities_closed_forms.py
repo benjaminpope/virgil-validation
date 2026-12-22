@@ -28,6 +28,7 @@ QV = 0.25 / MAS * (_K / 40) * np.sin(2.399963 * _K)
 DIAM, FWHM = 3.0, 2.0  # mas
 OFFSET = (6.3, -3.1)  # mas East, North
 D = (-1.7, 2.2)  # a further shift
+OTHER = (2.0, 5.5)  # a second offset, not along OFFSET
 S, THETA = 1.3, 37.0
 
 
@@ -132,10 +133,28 @@ def test_the_helpers_are_their_definitions():
         x, y = I.rotate_offsets(*OFFSET, pa)
         turned = np.arctan2(x, y) - np.arctan2(*OFFSET) - np.deg2rad(pa)
         assert abs(np.angle(np.exp(1j * turned))) < TOL_EXACT and abs(np.hypot(x, y) - np.hypot(*OFFSET)) < TOL_EXACT
+    for pa in (37.0, 217.0):  # East goes to position angle 90 + pa, North to pa: a rotation, not a reflection
+        for start, offset in ((90.0, (1.0, 0.0)), (0.0, (0.0, 1.0))):
+            want = np.sin(np.deg2rad(start + pa)), np.cos(np.deg2rad(start + pa))
+            assert np.max(np.abs(np.subtract(I.rotate_offsets(*offset, pa), want))) < TOL_EXACT
     r, w = I.gauss_legendre(1.5, 4.0, 4)  # exact up to degree 7, on an interval away from [0, 1]
-    assert abs(np.sum(w * r**7) - (4.0**8 - 1.5**8) / 8) < 1e-9  # the integral is 8e3
+    for k in range(8):
+        exact = (4.0 ** (k + 1) - 1.5 ** (k + 1)) / (k + 1)
+        assert abs(np.sum(w * r**k) / exact - 1) < TOL_EXACT, k
     a, wa = I.periodic_nodes(12)
     assert abs(wa.sum() - 2 * np.pi) < TOL_EXACT and abs(np.sum(wa * np.cos(a - 0.4) ** 2) - np.pi) < TOL_EXACT
+
+
+def rotation_residual(name, offset):
+    sep, pa = np.hypot(*offset), np.arctan2(*offset) + np.deg2rad(THETA)
+    rotated = model(name, offset=(sep * np.sin(pa), sep * np.cos(pa)))
+    return I.rotation(model(name, offset=offset), rotated, QU, QV, THETA)
+
+
+@pytest.mark.validates(NODE, roots=ROOTS, kind="reference")
+@pytest.mark.parametrize("name", list(FORMS))
+def test_rotation_holds_at_a_second_offset(name):
+    assert rotation_residual(name, OTHER) < TOL_EXACT
 
 
 # --- controls ---------------------------------------------------------------------------------------------------------
@@ -197,3 +216,17 @@ def test_a_coarse_rule_shows_in_its_bound(name):
     _, bound = I.quadrature_agreement(lambda n: cells(name, n), model(name), QU, QV, 2)
     record("coarse_bound", bound)
     assert bound > 1e3 * TOL_QUAD
+
+
+@pytest.mark.validates(NODE, roots=ROOTS, kind="control")
+@pytest.mark.parametrize("name", list(FORMS))
+def test_a_reflection_for_a_rotation_fails_at_the_second_offset(monkeypatch, name):
+    """The reflection across position angle psi + THETA / 2 sends OFFSET where the rotation does, so one offset cannot see it."""
+    a = 2 * np.arctan2(*OFFSET) + np.deg2rad(THETA)
+
+    def reflect(qu, qv, theta, conv=I.DEFAULT):
+        return -np.cos(a) * qu + np.sin(a) * qv, np.sin(a) * qu + np.cos(a) * qv
+
+    monkeypatch.setattr(I, "rotate_uv", reflect)
+    assert rotation_residual(name, OFFSET) < TOL_EXACT  # the premise
+    assert rotation_residual(name, OTHER) > WRONG

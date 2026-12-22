@@ -144,6 +144,14 @@ ALL = {"signal": ("gain", "offset", "slope", "curve", "level")}
 GAIN, OFFSET, LEVEL = ({"signal": (name,)} for name in ("gain", "offset", "level"))
 SLOPE, CURVE, BOTH = ({"signal": names} for names in (("slope",), ("curve",), ("slope", "curve")))
 
+def four(path):
+    """Gains, closure offsets, normalized flux and a differential-phase prior together."""
+    d = phi_block(path, ("nflux", "visphi"), prior_width=0.05)
+    return d.with_gains(telescope=0.03, baseline=0.03).with_closure_offsets(triangle=0.05)
+
+
+FOUR = {"signal": ("gain", "offset", "level", "slope")}
+
 # name -> (build(path), file settings)
 EMPTY = {
     "plain": (load, ALL),
@@ -168,6 +176,7 @@ NUISANCE = {
     "visphi prior width": (lambda p: phi_block(p, prior_width=0.05), SLOPE),
     "visphi modes": (lambda p: phi_block(p, modes=True), CURVE),
     "visphi both": (lambda p: phi_block(p, prior_width=0.05, modes=True), BOTH),
+    "four together": (four, FOUR),
     "plain block before a nuisance": (lambda p: phi_block(p, ("visamp", "visphi"), prior_width=0.05), SLOPE),
 }
 
@@ -228,7 +237,7 @@ def _without_blocks(left_out):
 
 
 def _marginalized(b):
-    return b.model_dependent_covariance
+    return b.kind in ("flux", "nflux", "corrflux")
 
 
 def _prior_width(b):
@@ -263,3 +272,19 @@ def test_a_list_that_leaves_a_kind_out_fails_the_check(files, name):
 def test_a_list_that_is_never_empty_fails_the_check(files):
     with pytest.raises(AssertionError):
         check(files, "plain", empty=True, function=lambda d: ["anything"])
+
+
+def check_every_entry(files, function=unscalable_nuisances):
+    reasons = function(four(files(1.0, **FOUR)))
+    assert len(reasons) == len(set(reasons)) == 4, reasons
+
+
+@pytest.mark.validates(NODE, roots=ROOTS)
+def test_each_of_four_nuisances_is_listed(files):
+    check_every_entry(files)
+
+
+@pytest.mark.validates(NODE, roots=ROOTS, kind="control")
+def test_a_list_cut_to_its_first_entry_fails(files):
+    with pytest.raises(AssertionError):
+        check_every_entry(files, lambda d: unscalable_nuisances(d)[:1])
