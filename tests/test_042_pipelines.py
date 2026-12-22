@@ -218,7 +218,7 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):
         n_flux=12,
         limit_bins=6,
         num_warmup=250,
-        num_samples=300,
+        num_samples=1200,
         num_chains=2,
         seed=1,
         quicklook_execute=False,
@@ -264,7 +264,7 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):
     assert "axes" in loaded.grid()
     samples = loaded.samples()
     assert len(samples) > 0
-    assert np.asarray(samples["flux"]).size == 600
+    assert np.asarray(samples["flux"]).size == 2400
     assert len(loaded.sample_stats()) > 0
     assert loaded.fit_result() is not None
 
@@ -300,6 +300,7 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):
     )
 
     by_name = {c.name: c.status for c in loaded.checks}
+    value_of = {c.name: c.value for c in loaded.checks}
 
     record("sep_err_mas", sep_err_mas)
     record("pa_err_deg", pa_diff)
@@ -319,7 +320,7 @@ def test_binary_pipeline_recovery_resume_and_load_roundtrip(tmp_path):
     assert by_name["detection"] == "pass"
     assert by_name["chi2"] == "pass"
     for k in ("r_hat", "ess", "divergences", "prior_bound"):
-        assert by_name[k] != "fail"
+        assert by_name[k] != "fail", f"check {k} is {by_name[k]} with value {value_of[k]}"
     assert loaded.summary["worst_check"] != "fail"
     jax.clear_caches()
     gc.collect()
