@@ -3,7 +3,6 @@ vocabulary cannot silently clear a known bug, every upstream or finding test
 is cited by an unfixed entry, and an entry with no test says why."""
 
 import ast
-import builtins
 import io
 import pathlib
 import re
@@ -16,6 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 LEDGER = yaml.safe_load((ROOT / "trust" / "ledger.yml").read_text())
 STATUSES = {"open", "to-raise", "raised", "documented", "fixed"}
 UNFIXED = {"open", "to-raise", "raised"}
+# the only builtins a data helper may name (nothing that can reach a marker: no getattr, eval or globals)
+DATA_BUILTINS = {"dict", "enumerate", "float", "int", "len", "list", "range", "set", "sorted", "str", "tuple", "zip"}
 
 
 KIND_LITERAL = re.compile(r"""["'](upstream|finding)["']""")
@@ -72,15 +73,15 @@ def _kind_tests():
 
 def _data_helpers(source):
     """Module-level functions that only build data: they never mention validates, read nothing but their
-    own arguments and locals and builtins, and call nothing but builtins and methods of their locals, so
+    own arguments and locals and DATA_BUILTINS, and call nothing but those and methods of their locals, so
     they cannot be wrapping an alias of the marker. A kind= passed to one of them is data, not a marker."""
     def builds_data(fn):
         names = [n for n in ast.walk(fn) if isinstance(n, ast.Name)]
         local = {n.id for n in names if isinstance(n.ctx, ast.Store)}
         own = local | {a.arg for a in ast.walk(fn) if isinstance(a, ast.arg)}
-        reads_own = all(n.id in own or hasattr(builtins, n.id) for n in names if isinstance(n.ctx, ast.Load))
+        reads_own = all(n.id in own | DATA_BUILTINS for n in names if isinstance(n.ctx, ast.Load))
         return reads_own and all(
-            (isinstance(f, ast.Name) and hasattr(builtins, f.id))
+            (isinstance(f, ast.Name) and f.id in DATA_BUILTINS)
             or (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in local)
             for f in (n.func for n in ast.walk(fn) if isinstance(n, ast.Call)))
 

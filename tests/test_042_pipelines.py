@@ -401,7 +401,7 @@ def test_star_pipeline_recovers_uniform_disk_angular_diameter(tmp_path):
         n_scan=250,
         max_lobes=3,
         num_warmup=250,
-        num_samples=300,
+        num_samples=1200,
         num_chains=2,
         seed=3,
         quicklook_execute=False,
@@ -410,6 +410,7 @@ def test_star_pipeline_recovers_uniform_disk_angular_diameter(tmp_path):
     diam_fit = float(loaded.summary["star"]["diam_mas"])
     diam_err_mas = abs(diam_fit - true_diam)
     by_name = {c.name: c.status for c in loaded.checks}
+    value_of = {c.name: c.value for c in loaded.checks}
 
     assert isinstance(loaded.model("uniform"), UniformDisk)
     assert isinstance(loaded.model("limb_darkened"), QuadraticLimbDarkenedDisk)
@@ -432,7 +433,7 @@ def test_star_pipeline_recovers_uniform_disk_angular_diameter(tmp_path):
     assert by_name["chi2_uniform"] == "pass"
     assert by_name["chi2_limb_darkened"] == "pass"
     for k in ("r_hat", "ess", "divergences", "prior_bound"):
-        assert by_name[k] != "fail"
+        assert by_name[k] != "fail", f"check {k} is {by_name[k]} with value {value_of[k]}"
     assert loaded.summary["worst_check"] != "fail"
     jax.clear_caches()
     gc.collect()
