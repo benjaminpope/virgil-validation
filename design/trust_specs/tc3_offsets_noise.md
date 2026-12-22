@@ -31,9 +31,32 @@ spec of the TC3 brief alone (NumPy and SciPy only). It has not seen virgil. The 
 ## Data
 
 `crosscheck.simulate.observe`: three stations, four frames (two nights of two frames), five channels, so 20 closure phases.
-Afterwards the file's `T3PHIERR` is set to errors drawn between 0.8° and 2.5° (different for every phase), and `T3PHI` to the true
-closure phase plus jitter of about 2 mrad, so that residuals have parts that are and are not common to a frame's channels.
-Offsets: triangle τ = 0.05 rad, baseline b = 0.02 rad, both comparable with σ.
+Afterwards the file's `T3PHIERR` is set to 20 values evenly spaced from 0.8° to 2.5°, in a seeded order (so every phase has its
+own error, and any two differ by 1.6e-3 rad), and `T3PHI` to the true closure phase plus bounded jitter, uniform within
+±5e-5 rad. The models compared with the truth (diameter 1.5 mas, companion flux 0.05 at (6.00, −4.00) mas) are a flux of
+0.05065 and a position of (6.01, −3.99) mas. Offsets: triangle τ = 0.05 rad, baseline b = 0.02 rad, both comparable with σ.
+
+## The premises hold at any seed
+
+Changed after review of the pull request: the first fixture had Gaussian jitter of 2 mrad and errors drawn at random, so a seed
+sweep could break the two premises of the likelihood comparison. They are now bounded from the file's geometry alone. Write J for
+the jitter (|J_i| ≤ 5e-5) and δ for a model's closure phases minus the truth's, which no seed changes.
+
+1. **Small residuals.** A residual is J − δ, and max |δ| is below 1.5e-3, so no residual exceeds 1.6e-3, against the 6e-3 that
+   the test asserts.
+2. **Each difference is at least 100 times its tolerance.** The reference's difference is b = δᵀC⁻¹J − ½δᵀC⁻¹δ. By
+   Cauchy–Schwarz, |b| ≥ r(½r − j) with r² = δᵀC⁻¹δ and j² = JᵀC⁻¹J, and the right side grows with r for r > j.
+   - In each frame C = diag(σ²) + v 11ᵀ, with v = τ² or 3b², is at most σ_max² I + v 11ᵀ, so
+     r² ≥ Σ_frames [Σ(δ − δ̄)²/σ_max² + n δ̄²/(σ_max² + n v)].
+   - C is at least diag(σ²), so j² ≤ (5e-5)² Σ 1/σ² over the n largest of the 20 values of 1/σ².
+   - The tolerance is at most (7/24) n [(max|δ| + 5e-5)⁴ + (5e-5)⁴]/σ_min² + 1e-10.
+
+   Evaluated for both pairs of models, the four selections and both widths, the lower bound on |b| is at least 10 times
+   100 × tolerance. The worst case is the flux pair on the selection of frames and channels, with the triangle width:
+   |b| ≥ 1.25e-5 against a tolerance of 1.25e-8.
+
+The steps are half those of the first fixture, not larger: b grows as the step squared and the tolerance as its fourth power.
+These bounds do not cover how far a wrong version is from the reference. That is measured, at 20 seed offsets.
 
 ## Tolerances
 
@@ -43,9 +66,8 @@ Offsets: triangle τ = 0.05 rad, baseline b = 0.02 rad, both comparable with σ.
   penalty (1 − cos Δ)/s with s ≥ σ. The covariance is at least diag(σ²), |sin Δ − Δ| ≤ |Δ|³/6 and 1 − cos Δ ≤ Δ²/2, so for n
   phases one model's log likelihood differs from the reference by at most (7/24) n max|Δ|⁴ / min σ². The tolerance for a
   difference between two models is the sum of their two bounds plus 1e-10 for rounding. The test asserts that each compared
-  difference is at least 100 times its tolerance. (Corrected after the first run: this file first guessed the tolerance at 1e-6 or
-  less and the differences at 0.01 to 1. The formula and the factor 100 are unchanged; the measured values are tolerances of 6e-7 to
-  3e-5, differences of 1e-3 to 8e-3, and virgil within 2e-9 to 6e-8 of the reference.)
+  difference is at least 100 times its tolerance. (This file first guessed the sizes of the tolerance and the differences
+  wrongly; the formula and the factor 100 have not changed.)
 - The absolute normalization is not compared (virgil documents that with three telescopes it differs from data without offsets).
 
 ## Wrong versions that must be rejected
@@ -69,3 +91,6 @@ controls for the fourth version.
 - The reference's own checks and its imports are now a `reference` test, so that they run on every pull request.
 - The two controls for the fourth wrong version are unchanged; their docstrings now say that they change the data, not
   `offsets_noise`.
+- The headline of the likelihood comparison is the larger, over the two pairs of models, of error divided by tolerance.
+- With offsets added, the structure and covariance are also read from the data's own `cp_noise` and `phase_offsets`, so that
+  selecting after adding the offsets checks the objects virgil subsets.
