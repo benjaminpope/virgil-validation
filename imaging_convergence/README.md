@@ -53,6 +53,9 @@ Where the file leaves a choice, the check does this.
 | `h2 --out D` | new virgil | b*, the trials and their reports |
 | `score --out D --run 1` | NumPy | H1-H4; refused while a record is missing |
 
+The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
+with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.
+
 A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
 case table's time limit twice, or is killed for memory, is recorded as uncertified.
 

@@ -4,6 +4,7 @@ Also runs on virgil 0.4.2 (the baselines of H4), whose ``fit`` has no ``certify`
 carry no certificate.
 """
 
+import dataclasses
 import inspect
 import time
 
@@ -115,8 +116,14 @@ class Call:
         return float(self.fit(init=values, max_steps=0, **kwargs).info["loss"])
 
     def report(self, result):
-        """What ``kkt_report`` says of a result, or why it could not."""
+        """What ``kkt_report`` says of a result, or why it could not.
+
+        A softmax image fitted through a function (radio, with ``cal.flux``) is reported with that
+        function as the result's model, as ``kkt_report`` asks.
+        """
         try:
+            if self.model is not self.template:
+                result = dataclasses.replace(result, model=self.model)
             raw = imaging.kkt_report(
                 result, self.priors, self.data, self.regularizers, likelihoods=list(self.likelihoods)
             )
