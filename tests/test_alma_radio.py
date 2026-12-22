@@ -598,7 +598,7 @@ def test_sigma_fit_on_casa_noise_is_one_and_matches_the_successive_difference_es
     agrees with `crosscheck.alma.successive_difference_sigma` within the errors of both."""
     from virgil import fit
 
-    import virgil_bridge.alma as vba
+    import virgil_bridge.alma as vba  # the bridge: load_npz, point_scene
 
     ms, tmp = ms_noisy
     zs = _load(_worker({"task": "read", "path": ms, "out": str(tmp / "ours")})["files"])
@@ -723,7 +723,7 @@ def _free_image_fit(data, nuis, nu0, brightness, truth, sigma, init):
     from virgil import fit
     from virgil.imaging import MaxEntropy
 
-    import virgil_bridge.alma as vba
+    import virgil_bridge.alma as vba  # the bridge: image_scene
 
     scene = vba.image_scene(IM_PIXEL)
     priors = nuis.priors(offset=OFFSET_BOUND)
@@ -755,7 +755,7 @@ def test_nuisances_are_recovered_within_three_sigma_on_im_lups_uv_coverage():
 
     from virgil import fit
 
-    import virgil_bridge.alma as vba
+    import virgil_bridge.alma as vba  # the bridge: ring_and_blob, fixed_image_scene
 
     z = im_lup_points()
     n = len(z["u"])
