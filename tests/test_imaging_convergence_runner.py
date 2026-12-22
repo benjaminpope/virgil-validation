@@ -493,7 +493,7 @@ def test_h2_reports_every_eligible_optimum_not_only_the_drawn(table, tmp_path, m
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_a_first_timeout_leaves_the_shard_failed_and_a_second_is_recorded(table, tmp_path, monkeypatch):
     out = pilot_run(tmp_path)
-    name = "main.d3.m0.n4.s0.mem.w1"
+    name = "main.d3.m0.s0.mem.w1"
 
     def slow(*args, **kwargs):
         raise subprocess.TimeoutExpired("one", 1)
