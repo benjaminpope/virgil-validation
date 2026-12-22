@@ -31,6 +31,33 @@ THETAS = np.array([0.3, -2.5, 0.0, 0.7, 8.0, -0.4, 3.0, 1.1])
 # ------------------------------------------------------------------ helpers
 
 
+@pytest.fixture(scope="module", autouse=True)
+def reference_agrees_with_closed_forms():
+    """The reference against closed forms and plain quadrature, at fixed inputs (no random draws), before anything is
+    compared with it: a convention that slips in ``_harmonics_reference.py`` fails every test here."""
+    k1, k2 = 0.3 + 0.4j, -0.2 + 0.5j
+    k, h = np.array([k1, k2]), np.array([1.0, k1 + k2 * np.conj(k1), k2])
+    close(reference.h_from_k(k), h, 1e-15)
+    close(reference.k_from_h(h), k, 1e-14)
+    close(reference.k_from_h_toeplitz(h), k, 1e-14)
+    close(reference.k_from_w(np.array([3 + 4j])), np.array([(0.6 + 0.8j) * np.tanh(5.0)]), 1e-15)
+    close(reference.w_from_k(np.array([(0.6 + 0.8j) * np.tanh(5.0)])), np.array([3 + 4j]), 1e-11)
+    b = 0.5 - 0.3j
+    close(reference.I_from_h(np.array([1.0, b])), np.array([1.0, b / (1 + abs(b) ** 2)]), 1e-15)
+    image = np.array([1.0, 0.1 + 0.2j])
+    c, s = reference.cs_from_I(image)
+    close(c, np.array([0.2]), 1e-15)
+    close(s, np.array([-0.4]), 1e-15)
+    close(reference.I_from_cs(c, s), image, 1e-15)
+    theta = 2 * np.pi * np.arange(256) / 256  # von Mises: the mean of f(theta) exp(-i m theta) over a fine grid
+    f = np.exp(3.0 * np.cos(theta - 1.1))
+    quadrature = np.array([np.mean(f * np.exp(-1j * m * theta)) for m in range(40)]) / f.mean()
+    close(reference.von_mises_I(3.0, 1.1, 39), quadrature, 1e-14)
+    assert reference.truncation_degree(3.0, 1e-6) == np.max(np.nonzero(np.abs(quadrature) >= 1e-6)[0])
+    close(reference.h_from_I(reference.I_from_h(h)), h, 1e-13)
+    close(reference.h_from_I(np.append(reference.I_from_h(h), [0, 0])), np.append(h, [0, 0]), 1e-13)
+
+
 def close(got, want, tol):
     """Assert ``|got - want| <= tol`` elementwise; return the largest error over its tolerance."""
     got, want = np.asarray(got), np.asarray(want)
@@ -138,7 +165,11 @@ def check_step_down(function, degree):
         tol = step_down_tolerance(want)
         k, clipped = function(h)
         assert not clipped, "clipped a minimum-phase polynomial"
-        for expected in (want, reference.k_from_h_toeplitz(unit), made_from):
+        # The reference's second route needs every root more than about 1e-5 outside the circle (its docstring); random
+        # |k| <= 0.6 at degree 20 comes closer in a few draws in a thousand. np.roots(h) gives the reciprocal roots.
+        in_domain = np.max(np.abs(np.roots(unit))) < 1 - 2e-5
+        second = reference.k_from_h_toeplitz(unit) if in_domain else None
+        for expected in (want, second, made_from):
             if expected is not None:
                 worst = max(worst, close(k, expected, tol))
     return worst
@@ -272,13 +303,13 @@ def check_auto_degree(function):
         warnings.simplefilter("error")  # nothing here is truncated
         for kappa in KAPPAS:
             want = expected_degree(kappa, 1e-6)
-            assert function(float(kappa)) == want, (kappa, want)  # the default tol and cap
-            assert function(float(kappa), cap=None) == want
-            assert function(float(kappa), cap=want) == want
+            assert function(float(kappa)) == want, f"wrong degree at kappa={kappa}, not {want}"  # the default tol and cap
+            assert function(float(kappa), cap=None) == want, f"wrong degree at kappa={kappa}, cap=None"
+            assert function(float(kappa), cap=want) == want, f"wrong degree at kappa={kappa}, cap={want}"
             for tol in (1e-3, 1e-9):
-                assert function(float(kappa), tol=tol) == expected_degree(kappa, tol), (kappa, tol)
+                assert function(float(kappa), tol=tol) == expected_degree(kappa, tol), f"wrong degree at kappa={kappa}, tol={tol}"
         several = np.array([[0.5, 50.0], [5.0, 1.0]])
-        assert function(several) == expected_degree(50.0, 1e-6)  # the largest
+        assert function(several) == expected_degree(50.0, 1e-6), "wrong degree for several kappa"  # the largest
     return 0.0
 
 
@@ -455,6 +486,7 @@ WRONG = {
     ],
 )
 def test_a_wrong_version_is_rejected(check):
-    """Control: the node's own check, with the wrong version in the function's place, fails on the numbers."""
-    with pytest.raises(AssertionError):
+    """Control: the node's own check, with the wrong version in the function's place, fails on the numbers: on the
+    comparison of values ("largest error", from ``close``) or of degrees ("wrong degree"), not on a shape or a premise."""
+    with pytest.raises(AssertionError, match="largest error|wrong degree"):
         check()

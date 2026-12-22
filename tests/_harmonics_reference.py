@@ -138,6 +138,19 @@ def reflections_from_autocorrelation(r):
     return k
 
 
+def _max_reciprocal_root(h):
+    """Largest |1/z_j| over the roots z_j of h (h ascending, h[0] = 1); 0 if none.
+
+    < 1 exactly when all roots of h are outside the unit circle.  numpy.roots(h)
+    roots the reversed polynomial w^M h(1/w), whose leading coefficient is
+    h[0] = 1, so zero or rounding-level top coefficients of h only add roots
+    near w = 0.  (numpy.roots(h[::-1]) would divide by h[M] instead and can
+    then report roots that are not there.)
+    """
+    w = np.roots(h)
+    return float(np.max(np.abs(w))) if w.size else 0.0
+
+
 def k_from_h_toeplitz(h):
     """(2, independent route) k from the Toeplitz normal equations.
 
@@ -161,11 +174,11 @@ def k_from_h_toeplitz(h):
     """
     h = np.asarray(h, dtype=complex)
     M = h.size - 1
-    roots = np.roots(h[::-1])
-    rmin = np.min(np.abs(roots)) if roots.size else np.inf
-    if rmin <= 1:
+    rmax = _max_reciprocal_root(h)
+    if rmax >= 1:
         raise ValueError("h has a root on or inside the unit circle")
-    need = max(4096, 8 * (M + 1), int(np.ceil(45 / np.log(rmin))))
+    decay = int(np.ceil(45 / -np.log(rmax))) if rmax > 0 else 0
+    need = max(4096, 8 * (M + 1), decay)
     if need > 2**22:
         raise ValueError("root too close to the unit circle for the quadrature")
     N = 2 ** int(np.ceil(np.log2(need)))
@@ -292,9 +305,11 @@ def h_from_I(I):
     Route: (a) numpy.roots of z^M sum_{m=-M..M} I_m z^m (leading terms below
     1e-15 I_0 dropped for this step), keep the roots outside the circle, form
     h(z) = prod(1 - z/z_j) from its values at roots of unity; (b) polish with
-    Newton steps (dense real solve) on sum_l a_{l+m} conj(a_l) = I_m.
-    ValueError if f is not positive on the test grid or the residual stays
-    above 1e-8 I_0.
+    Newton steps (dense real solve) on sum_l a_{l+m} conj(a_l) = I_m.  If the
+    result fails the tests, (a) is repeated dropping terms below 1e-12, then
+    1e-9, as a different seed for (b).
+    ValueError if f is not positive on the test grid, or the residual stays
+    above 1e-8 I_0, or a root is not outside the circle.
 
     Float64 limits.  The error grows with how close f comes to 0.  Isolated or
     well separated roots at |z| = 1.01 are accurate.  Clusters of several
@@ -322,50 +337,56 @@ def h_from_I(I):
     if f.min() <= 0:
         raise ValueError(f"profile is not positive (min f / I_0 = {f.min():.3g})")
 
-    big = np.nonzero(np.abs(target) > 1e-15)[0]
-    deg = int(big[-1])
-    h = np.zeros(M + 1, dtype=complex)
-    h[0] = 1
-    if deg:
-        p = np.concatenate([target[deg:0:-1], [1.0], np.conj(target[1: deg + 1])])
-        z = np.roots(p)
-        z = z[np.argsort(-np.abs(z))][:deg]
-        N = 2 ** int(np.ceil(np.log2(2 * (deg + 1))))
-        unit = np.exp(2j * np.pi * np.arange(N) / N)
-        values = np.prod(1 - unit[:, None] / z[None, :], axis=1)
-        h[: deg + 1] = (np.fft.fft(values) / N)[: deg + 1]
-        h[0] = 1
-
-    a = h * np.sqrt(1 / np.sum(np.abs(h) ** 2))
-
     def unpack(x):
         return np.concatenate([x[:1], x[1: M + 1] + 1j * x[M + 1:]])
 
     def flatten(r):
         return np.concatenate([r.real, r[1:].imag])
 
-    x = np.concatenate([a.real, a[1:].imag])
     goal = flatten(target)
-    res = flatten(_autocorr(a, a)) - goal
     basis = [unpack(e) for e in np.eye(2 * M + 1)]
-    for _ in range(30):
+    tried = set()
+    # Rounding-level top I_m make numpy.roots(p) badly scaled and the seed can
+    # pick a wrong root, so a failed attempt is repeated dropping more of them.
+    # Only the seed changes: Newton and the tests always use every I_m.
+    for drop in (1e-15, 1e-12, 1e-9):
+        deg = int(np.nonzero(np.abs(target) > drop)[0][-1])
+        if deg in tried:
+            continue
+        tried.add(deg)
+        h = np.zeros(M + 1, dtype=complex)
+        h[0] = 1
+        if deg:
+            p = np.concatenate([target[deg:0:-1], [1.0], np.conj(target[1: deg + 1])])
+            z = np.roots(p)
+            z = z[np.argsort(-np.abs(z))][:deg]
+            N = 2 ** int(np.ceil(np.log2(2 * (deg + 1))))
+            unit = np.exp(2j * np.pi * np.arange(N) / N)
+            values = np.prod(1 - unit[:, None] / z[None, :], axis=1)
+            h[: deg + 1] = (np.fft.fft(values) / N)[: deg + 1]
+            h[0] = 1
+
+        a = h * np.sqrt(1 / np.sum(np.abs(h) ** 2))
+        x = np.concatenate([a.real, a[1:].imag])
+        res = flatten(_autocorr(a, a)) - goal
+        for _ in range(30):
+            a = unpack(x)
+            jac = np.array([flatten(_autocorr(e, a) + _autocorr(a, e))
+                            for e in basis]).T
+            try:
+                trial = x - np.linalg.solve(jac, res)
+            except np.linalg.LinAlgError:
+                break
+            b = unpack(trial)
+            new = flatten(_autocorr(b, b)) - goal
+            if not np.max(np.abs(new)) < np.max(np.abs(res)):
+                break
+            x, res = trial, new
         a = unpack(x)
-        jac = np.array([flatten(_autocorr(e, a) + _autocorr(a, e)) for e in basis]).T
-        try:
-            trial = x - np.linalg.solve(jac, res)
-        except np.linalg.LinAlgError:
-            break
-        b = unpack(trial)
-        new = flatten(_autocorr(b, b)) - goal
-        if not np.max(np.abs(new)) < np.max(np.abs(res)):
-            break
-        x, res = trial, new
-    a = unpack(x)
-    h = a / a[0]
-    roots = np.roots(h[::-1])
-    if np.max(np.abs(res)) > 1e-8 or (roots.size and np.min(np.abs(roots)) <= 1):
-        raise ValueError("spectral factorisation failed (profile too close to 0)")
-    return h
+        h = a / a[0]
+        if np.max(np.abs(res)) <= 1e-8 and _max_reciprocal_root(h) < 1:
+            return h
+    raise ValueError("spectral factorisation failed (profile too close to 0)")
 
 
 # ================================================================ self-checks
@@ -514,6 +535,74 @@ def _self_check():
         print(f"  truncated kappa=50 series correctly rejected: {err}")
     else:
         raise AssertionError("non-positive profile was accepted")
+
+    print("(7)/(2) lower true degree than M: zero or rounding-level top entries")
+    k = [0.09716706954714013 - 0.05678548328585965j,
+         -0.3480015043988099 + 0.2851967329879123j,
+         -0.05812037813118326 - 0.4803048747493961j,
+         -0.08512234647055832 + 0.21769604669352266j,
+         -0.12859492401932165 + 0.13930490622386277j]
+    h = np.convolve(h_from_k(k[:-1]), [1, -e(-1.9j) / 1.01])
+    I = np.append(I_from_h(h), [0, 0, 0])
+    _check("reported case: 3 zero degrees", _max(h_from_I(I) - np.append(h, [0, 0, 0])),
+           1e-12)
+    pads = np.random.default_rng(1)
+    for tail, bound in [(0, 1e-10), (1e-300, 1e-10), (1e-100, 1e-10), (1e-34, 1e-10),
+                        (1e-18, 1e-10), (2e-15, 1e-9), (1e-14, 1e-8)]:
+        worst = 0.0
+        for draw in range(100):
+            n = int(pads.integers(1, 16))
+            h = h_from_k(k_from_w(_random_w(pads, n, 0.5)))
+            if draw % 2:                       # add a root at |z| = 1.01
+                h = np.convolve(h, [1, -e(2j * np.pi * pads.uniform()) / 1.01])
+            pad = int(pads.integers(1, 12))
+            top = tail * (pads.normal(size=pad) + 1j * pads.normal(size=pad))
+            got = h_from_I(np.append(I_from_h(h), top))     # must not raise
+            worst = max(worst, _max(got - np.append(h, np.zeros(pad))))
+        _check(f"h_from_I, 100 padded draws, top I_m ~ {tail:g}", worst, bound)
+    for tail in [0, 1e-34]:
+        worst = 0.0
+        for draw in range(100):
+            n = int(pads.integers(1, 16))
+            k = k_from_w(_random_w(pads, n, 0.5))
+            pad = int(pads.integers(1, 8))
+            want = np.append(k, tail * np.ones(pad))
+            worst = max(worst, _max(k_from_h_toeplitz(h_from_k(want)) - want))
+        _check(f"k_from_h_toeplitz, 100 padded draws, top k = {tail:g}", worst, 1e-9)
+    # ill-conditioned draws (min f down to ~1e-12) with noisy top I_m: one of
+    # these (draw 83) has a positive profile whose first seed picks a wrong root
+    hard = np.random.default_rng(3)
+    worst = 0.0
+    for draw in range(84):
+        n = int(hard.integers(1, 26))
+        h = h_from_k(k_from_w(_random_w(hard, n, [0.3, 0.5, 1.0][draw % 3])))
+        for _ in range(draw % 3):
+            h = np.convolve(h, [1, -e(2j * np.pi * hard.uniform()) / 1.01])
+        I = I_from_h(h)
+        try:
+            h_from_I(I)
+        except ValueError:
+            continue
+        pad = int(hard.integers(1, 20))
+        tail = [0, 1e-34, 9e-16, 1.1e-15, 3e-15, 1e-14, 1e-13][draw % 7]
+        I = np.append(I, tail * (hard.normal(size=pad) + 1j * hard.normal(size=pad)))
+        got = h_from_I(I)                                   # must not raise
+        a = got * np.sqrt(1 / np.sum(np.abs(got) ** 2))
+        worst = max(worst, _max(_autocorr(a, a) - I))
+        assert _max_reciprocal_root(got) < 1
+    _check("ill-conditioned padded draws: autocorrelation residual", worst, 1e-9)
+    bad = [("dips below zero", [1, 0.6]),
+           ("touches zero", [1, 0.5]),
+           ("dips below zero, degree 2", [1, 0.2j, 0.45])]
+    for name, I in bad:
+        for top in [np.zeros(4), np.full(4, 1e-34)]:
+            try:
+                h_from_I(np.append(I, top))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"accepted non-positive profile: {name}")
+    print("  padded non-positive profiles still rejected")
 
     print("LIMITS (measured, not asserted)")
     print("  k_from_h(h_from_k(k)) worst |dk| over 200 draws:")
