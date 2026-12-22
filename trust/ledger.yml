@@ -822,8 +822,8 @@
   evidence:
     - tests/test_oifits_two_tables.py::test_f37_reversed_baseline_shares_no_noise_between_tables
     - tests/test_oifits_two_tables.py::test_f37_missing_baseline_shares_no_noise_between_tables
-  decision: 'The fix is scheduled for virgil 0.4.4 (listed in virgil#881); it is not in 0.4.2 or 0.4.3.'
-  note: 'Found after VR-1''s first look, by the review of vv#386. Ruling to record it, 2026-12-22: Ben quoted "The reader bug also still needs your ruling: does it go in the ledger before the freeze? I recommend yes." and answered "yes".'
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2 and 0.4.3, with a known-issue note; no scanned file triggers it (files only on OzSTAR were not scanned). The fix is scheduled for virgil 0.4.4 (virgil#881).'
+  note: 'Found after VR-1''s first look, by the review of vv#386. Ruling to record it, 2026-12-22: Ben quoted "The reader bug also still needs your ruling: does it go in the ledger before the freeze? I recommend yes." and answered "yes". Ruling to accept it, the same day: asked "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?", Ben answered "Yes to all three"; the message with the question gave the reason and said the fix is due in 0.4.4.'
   status: open
   links: [https://github.com/benjaminpope/virgil/pull/167, https://github.com/benjaminpope/virgil/issues/881]
 
