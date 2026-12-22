@@ -1,6 +1,9 @@
 # TC3: `virgil.gains.offsets_noise`
 
-Written and committed before the test first ran against virgil.
+The first version was written and committed before the test first ran against virgil. These parts came later, each committed
+before the tests it describes first ran: the corrected sizes under "Tolerances", "The premises hold at any seed", "Changes after
+review of the pull request", "The second file" and "Changes after the second review". The note on the fourth wrong version was
+also rewritten in the last of these.
 
 ## Node
 
@@ -53,7 +56,8 @@ the jitter (|J_i| ≤ 5e-5) and δ for a model's closure phases minus the truth'
 
    Evaluated for both pairs of models, the four selections and both widths, the lower bound on |b| is at least 10 times
    100 × tolerance. The worst case is the flux pair on the selection of frames and channels, with the triangle width:
-   |b| ≥ 1.25e-5 against a tolerance of 1.25e-8.
+   |b| ≥ 1.25e-5 against a tolerance of 1.25e-8. The max |δ| in that tolerance is over the selected phases, as the test takes it;
+   with max |δ| over all 20 phases the margin would be 2.5, not 10.
 
 The steps are half those of the first fixture, not larger: b grows as the step squared and the tolerance as its fourth power.
 These bounds do not cover how far a wrong version is from the reference. That is measured, at 20 seed offsets.
@@ -77,13 +81,34 @@ These bounds do not cover how far a wrong version is from the reference. That is
 3. Two frames are merged.
 4. Stations or wavelengths are lost, so that a later selection picks the wrong phases.
 
-A note on the fourth, from the definitions and before any run. The returned structure holds group indices and 1×1 factors, not
-stations or wavelengths. virgil uses those two only to alias a baseline stored in reverse, and with one closure phase per frame
-and channel there is nothing to alias into another group. So an `offsets_noise` that only forgets to pass them on should give the
-same likelihood for every three-telescope file, and no data can reject it. What can be rejected is the loss itself in the data
-that the later selection reads: wavelength labels scrambled within each frame (the selection then keeps other phases), and station
-labels that differ between channels (the triangle offset then stops being common to a frame's channels). These two are the
-controls for the fourth version.
+A note on the fourth, rewritten after the second review. The returned structure holds group indices and 1×1 factors, not
+stations or wavelengths. virgil uses stations, frames and wavelengths only to pair a sample (a, b) with the sample (b, a) of the
+same frame and wavelength, which is the first's negated phase. An `offsets_noise` that only *forgets* to pass them on changes no
+likelihood for any three-telescope file. One that passes *wrong* ones does, on a file with a baseline stored reversed: pairing a
+sample with another frame's or another channel's puts closure phases that are independent into one group. The first file stores
+every baseline forward, so it cannot tell. The second file can, and has a control for wrong frame labels and one for wrong
+wavelength labels inside `offsets_noise`. The two earlier controls, labels lost in the data a later selection reads, stay.
+
+## The second file
+
+The first file with two edits. The V² rows of baseline (1, 3) are stored as (3, 1), with u and v negated, so the data hold both
+(3, 1) from `OI_VIS2` and (1, 3) from the closing leg of `OI_T3`. Four closure phases are flagged, at (frame, channel) (0, 1),
+(2, 0), (2, 3) and (3, 2), so the frames have 4, 5, 3 and 4 channels (the reviewer's pattern, which keeps the bounds below). Our
+loader does not read flags, so the test reads which phases are flagged from the file and leaves them out on our side.
+
+Every positive check of the first file is run on it too: structure and covariance of each selection, and the likelihood
+differences, before and after the offsets are added. In addition, on this file:
+
+- **Two offset widths, one model.** log L at width w₁ minus log L at width w₂, for the flux model, with the triangle width 0.05
+  against 0.02 and the baseline width 0.02 against 0.008. This compares the offsets' log determinant, which differences between
+  models cancel. Tolerance, derived before running: each log L is within (7/24) n max|Δ|⁴ / min σ² of the reference's by the
+  argument under "Tolerances", which holds at any width since C is at least diag(σ²); so the tolerance is twice that bound plus
+  1e-10. From the geometry alone the difference is at least 1.7 and the tolerance at most 2.7e-7.
+- **Both widths at once.** Triangle 0.05 and baseline 0.02 together. The two offsets are independent, so their variances add:
+  the reference is its closure-offset form with τ² + 3b². Covariance and likelihood differences between models.
+
+The bounds of "The premises hold at any seed", recomputed for this file with its flagged phases left out of each selection and
+with v = τ² + 3b² for both widths, give a lower bound on |b| of at least 12 times 100 × tolerance.
 
 ## Changes after review of the pull request
 
@@ -94,3 +119,10 @@ controls for the fourth version.
 - The headline of the likelihood comparison is the larger, over the two pairs of models, of error divided by tolerance.
 - With offsets added, the structure and covariance are also read from the data's own `cp_noise` and `phase_offsets`, so that
   selecting after adding the offsets checks the objects virgil subsets.
+
+## Changes after the second review
+
+- The second file, the checks on it and its two controls, as above.
+- The reference's Monte Carlo self-checks ask for |z| < 5, which can fail by chance, about 3e-5 per seed. Its docstring says so;
+  the reference is unchanged.
+- Not tested: `scale_penalty=False`.
