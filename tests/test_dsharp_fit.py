@@ -11,6 +11,7 @@ import sys
 
 import numpy as np
 import pytest
+from _newton_cg_guard import needs_newton_cg
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MAS = np.pi / 180.0 / 3600.0 / 1000.0
@@ -283,6 +284,7 @@ def test_the_engines_agree_on_a_tiny_problem_at_the_pinned_virgil():
     assert e["engine_toeplitz"] == "toeplitz" and e["engine_direct"] == "direct" and e["pass_loss"] and e["pass_grad"]
 
 
+@needs_newton_cg
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 @pytest.mark.parametrize("name", ["newton_cg", "lbfgsb_newton"])
 def test_a_rung_runs_through_the_driver_with_g2s_optimisers_and_certifies_on_a_tiny_problem(name):
@@ -347,6 +349,7 @@ def test_the_shift_error_is_calibrated_and_conjugate_baselines_share_cells():
     assert est["shift_mas"] == pytest.approx(list(shift), abs=4 * max(est["error_mas"]))
 
 
+@needs_newton_cg
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_a_ladder_releases_each_rungs_problem_and_executables_before_the_next(monkeypatch):
     """S3's IM Lup ladder died at its fifth rung in CUDA_ERROR_OUT_OF_MEMORY because every rung's problem and compiled executable (data baked in as constants) stayed alive. On a tiny problem, the

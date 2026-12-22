@@ -54,6 +54,9 @@ CONFIGS = ("matched", "tight", "native", "matched-coarse", "matched-truthstart",
 FLAGS = (
     "noisy", "threads_not_held", "single_run", "mem_children_not_summed", "warm_recompiled",
     "corrections_on", "likelihood_mismatch", "swapped",
+    # IM Lup ALMA task (alma/imlup_lib.build_row): the matched target was set by the worse code's run still descending when its budget ended (time to
+    # target is then conditioned on the budget), or is not a valid matched target (a code never went below the start, or the evaluator check failed)
+    "target_set_by_budget", "target_invalid",
 )
 PACKAGES = (
     "virgil-astro", "jax", "jaxlib", "numpyro", "pmoired", "ehtim", "numpy", "scipy", "arviz", "astropy",

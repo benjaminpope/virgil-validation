@@ -110,9 +110,10 @@ def test_published_images_reproduce_table1_ring_diameter_and_orientation():
 def test_virgil_ring_features_on_the_published_images():
     """1c on their images: virgil against our extraction."""
     summary = _summary()
+    # ring_features is main-only (virgil#715), not in 0.4.2: this campaign is main's evidence, skipped on a virgil without it
+    stamp_campaign(summary, requires="virgil.metrics.ring_features")
     if not any("1c" in d for d in summary["days"].values()):
         pytest.skip("stage 1 ran without virgil.metrics.ring_features")
-    stamp_campaign(summary)
     for day, d in summary["days"].items():
         record(f"{day}_diameter_diff_uas", d["V"]["diameter"] - d["X"]["diameter"])
     failed = {day: d["1c"] for day, d in summary["days"].items() if not all(d["1c"].values())}

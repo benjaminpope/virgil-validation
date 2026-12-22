@@ -1,0 +1,249 @@
+# Pre-registered criteria: virgil's provisional evidence weights against joint NUTS
+# for the Gaussian-process hyperparameters (virgil#850 tip 89628a43c1fb327af444f189fe480c26fb4cc112).
+# Registered by committing this file before the production run. Change it only by a new
+# commit with a stated reason, then rerun; never after seeing NUTS results to make arms agree.
+# scripts/gp_hyper_weights_vs_nuts.py reads every number below.
+#
+# Question: do evidence_weights over a Gauss-Newton Laplace evidence grid reproduce the
+# (sigma, length) posterior that NUTS gets from the same model and the same priors?
+# W-dense versus NUTS isolates the Laplace error (quadrature and truncation are removed);
+# W-coarse versus W-dense isolates the grid error. The outcome is a finding either way.
+
+scene:
+  # Part 3 scene of virgil's notebooks/imaging_gp.ipynb, verbatim: ami_grid_record(4.8e-6, -6.9),
+  # 64 pixel ring truth (62 x 62 field after starting_image), GaussianField with order=2 fixed,
+  # float64, JAX latest (results must not depend on the JAX version; the version is recorded).
+  npix: 64
+  pixel_scale_mas: 20.0
+
+priors:
+  # Identical in both arms. Flux: the coordinator's brief and EnsembleSpec's evidence_grid use
+  # LogUniform(1e-4, 1e3); the tutorial itself fits with LogUniform(1e-3, 2.0). The flux
+  # prior bounds only add a constant to the evidence, so the choice cannot move the weights.
+  flux: [1.0e-4, 1.0e+3]
+  # Latents: image_priors(scene), standard normal (whitened field).
+  # sigma and length_mas: log-uniform over ONE box (below), in both arms.
+
+box:
+  # EnsembleSpec defaults (what hyper_weights declares): sigma in gp_sigma_limits = (0.25, 16);
+  # length in gp_length_limits = (0.125, 8) x the beam's minor axis (131.17 mas), i.e. about
+  # 16.4 to 1049 mas. Fixed before any NUTS production run.
+  source: EnsembleSpec defaults
+  # Widening rule: a pilot dense grid with more than 5% of its weight on an edge row or column
+  # may widen the box ONCE, before NUTS runs, with the reason stated in the commit that sets
+  # `widened` below; both arms then use the new box. Never move it after seeing NUTS.
+  edge_mass_limit: 0.05
+  widened: null   # decided 2026-12-18, before any NUTS run: NOT widened (see revision 1 below)
+
+weights:
+  # Arm W-dense: log_evidence on a geometric grid whose end points are the box edges (so the
+  # trapezoid rule integrates the whole box), dense_points x dense_points, then evidence_weights.
+  dense_points: 41
+  # Arm W-coarse, for the record: the tutorial's 4 x 4 grid (sigma 1, 2, 4, 8; length 0.25, 0.5,
+  # 1, 2 x beam minor) and virgil's _refine_grid for two rounds (gp_refine = 2), as in #850's docs.
+  # Quantiles of a weight table: the marginal cell masses over the log axis, cdf = cumsum - half
+  # a cell, interpolated linearly in log value (the rule printed in the tutorial).
+
+primary:
+  # For each of log sigma and log length: the 16th, 50th and 84th percentiles from W-dense agree
+  # with NUTS within max(abs_tol_nat, mcse_multiple x the Monte Carlo standard error of that NUTS
+  # quantile). All six must hold, AND the NUTS run must meet its requirements, for a pass. MCSE:
+  # Vehtari et al. (2021) Beta rule on the quantile indicator, using its bulk ESS over chains.
+  quantiles: [0.15866, 0.5, 0.84134]
+  abs_tol_nat: 0.15
+  mcse_multiple: 3.0
+
+nuts:
+  # Joint NUTS over the latents, flux, sigma and length (virgil's numpyro_model path as in
+  # imaging_sampling, flat_coordinates=True, diagonal mass adapted in warm-up, no gauss_newton_mass
+  # because its matrix is wrong once sigma and length move). Four chains, dispersed starts: the
+  # MAP fit at four points of the box (25% and 75% in log of each axis).
+  # Requirements for the run to count (bulk ESS: numpyro effective_sample_size on log values;
+  # R-hat: numpyro split_gelman_rubin): both hold for log sigma and log length.
+  rhat_max: 1.01
+  ess_min: 400
+  target_accept_prob: 0.95   # as virgil's tests/test_sampling.py, which found 0.8 can diverge for moving sigma, length
+  max_tree_depth: 10
+  warmup: 1000
+  block_draws: 500
+  n_blocks: 8                # 4000 draws per chain on disk
+  primary_blocks: 4          # 2000 draws per chain are the registered run; if its diagnostics fail the
+                             # analysis reports them and then uses all 8 blocks (one extension, both reported)
+  seed_base: 1000
+  starts:
+    - {sigma: 0.7071067811865476, length_factor: 0.35355339059327373}   # 0.25*64^(1/4), 0.125*64^(1/4)
+    - {sigma: 0.7071067811865476, length_factor: 2.8284271247461903}   # 0.25*64^(1/4), 0.125*64^(3/4)
+    - {sigma: 5.656854249492381,  length_factor: 0.35355339059327373}  # 0.25*64^(3/4), 0.125*64^(1/4)
+    - {sigma: 5.656854249492381,  length_factor: 2.8284271247461903}   # 0.25*64^(3/4), 0.125*64^(3/4)
+  # No thinning, no ad hoc reparametrization, no narrowing of the box to meet the requirements:
+  # if they are not met, that is the reported result. One prior-only run (likelihood off, same
+  # settings, four chains) checks that the sampler returns the log-uniform box (KS statistic
+  # on the log coordinate, descriptive).
+
+images:
+  # hyper_samples on the W-dense grid, n_draws draws, rendered as flux x env render (flux: the
+  # fit's MAP flux), against NUTS rendered the same way with each draw's own flux.
+  n_draws: 1000
+  seed: 2026
+
+descriptive:
+  # No thresholds. Total-variation distance between W-dense weights and NUTS mass in the same
+  # (Voronoi, geometric-midpoint) cells; the six quantile differences for the 4x4 and refined
+  # grids and for the dense grid subsampled every 2nd and 3rd point; posterior mean image and pixel
+  # standard deviation from hyper_samples against NUTS in units of the NUTS pixel standard
+  # deviation (median and maximum over pixels above image_mask_fraction of the NUTS mean's peak);
+  # Laplace log-evidence differences between neighbouring grid points against NUTS log mass ratios
+  # of the same cells where both cells hold at least min_cell_count NUTS draws.
+  min_cell_count: 200
+  image_mask_fraction: 0.01
+
+# Revision 1 (2026-12-18, after a pilot 16 x 16 dense grid and a pilot strip of fits below the box,
+# before any NUTS production run; both runs cost seconds per fit and are not results):
+#  - The pilot 16 x 16 grid put 0.89 of its weight on the lowest-length row (16.4 mas, below the
+#    20.9 mas pixel scale) and 0.77 on one cell. The widening rule allows one widening; it is NOT
+#    used. Reason: a strip of fits at lengths 0.5 to 40 mas shows the Laplace evidence saturating
+#    below about 2 mas (the field is white noise on the pixel grid) and jagged between 3 and 14 mas
+#    (neighbouring fits differ by up to 10 nat), so a lower edge anywhere in the plateau makes the
+#    weights depend on where the box ends: widening cannot remove the box's influence, only move it.
+#    The box stays the EnsembleSpec default that hyper_weights declares; both arms use it.
+#  - dense_points 16 -> 41 (spacing 0.104 nat in log): at 0.28 nat the evidence changes by 4.5 nat
+#    between the two lowest-length rows, too coarse for the trapezoid rule. A fit takes about 1 s,
+#    so the denser grid costs minutes.
+
+# Change log (added with the exploratory addendum; one row per commit that touched this file)
+#
+# | commit   | what changed                                                              | changed after seeing a result | note |
+# |----------|---------------------------------------------------------------------------|-------------------------------|------|
+# | be11d46e | registered the criteria                                                   | no                            | before any run |
+# | 241e26a7 | revision 1: dense_points 16 -> 41; box not widened                        | yes (W-arm pilot seen, NUTS not run) | the 16 x 16 pilot grid is the W arm itself; the decision preceded every NUTS draw |
+# | (this)   | exploratory addendum below: tests 1-3 and the post hoc length cut         | yes (primary result seen)     | adds diagnostics only; the primary criterion, box, priors and verdict above are unchanged |
+
+# ----------------------------------------------------------------------------------------------
+# EXPLORATORY ADDENDUM (2026-12-18): outside the pre-registered design, no pass/fail gate.
+# Written and committed BEFORE any of these tests was run. The primary criterion above failed;
+# this section asks why. Same scene, model, priors, box and virgil commit
+# (89628a43c1fb327af444f189fe480c26fb4cc112) as the main run. Nothing is tuned and the primary
+# verdict is not revisited whatever these tests show.
+#
+# Hypotheses
+#   H-Laplace: the Gauss-Newton Laplace evidence is biased high for rough fields. A dark pixel has
+#     almost no Jacobian at the MAP, so it counts as free over the whole prior width, while the data
+#     exclude it brightening by a few sigma (the field is exponentiated). The bias grows with the
+#     number of independent prior-dominated modes, so it is worst at sub-pixel length.
+#   H-mode: joint NUTS missed a real narrow mode at sub-pixel length.
+#
+# Points (rules fixed here; the chosen indices are written to the output)
+#   A: the dense-grid point of largest weight on the lowest-length row (sigma ~4, length 16.4 mas).
+#   B: the dense-grid point nearest the NUTS median, Euclidean distance on (ln sigma, ln length),
+#      the NUTS median being that of the 8-block pooled draws of the main run (ln sigma 2.016,
+#      ln length 5.353).
+#   C (test 2 only): the largest-weight point on rows with length < 1 pixel (20.9 mas) whose
+#      ln sigma differs from A's by at least 0.5.
+#   All use the stored fits (MAP latents and flux of grid/pt_II_JJ.npz).
+#
+# Test 1  Laplace-draw log-weights at A and at B. Posterior: the Gaussian over (latents z, flux f)
+#   with precision H = diag(I, 0) + J^T J, J the whitened-residual Jacobian at the stored MAP with
+#   respect to (z, f), exactly as log_evidence and laplace_samples use it; draws are z0 + L^-T e with
+#   H = L L^T. The target is the joint conditional density at fixed (sigma, ell):
+#       log p(z, f) = model_loglike - |z|^2 / 2 + log LogUniform(f)        (f > 0, else -inf)
+#   The log-weight of a draw is  w = [log p(draw) - log p(MAP)] + (1/2) d^T H d,  d = draw - MAP,
+#   the true log density relative to the MAP minus the Gaussian's. First, a consistency check: the
+#   stored log_z minus [log p(MAP) - (1/2) logdet H + (1/2) log 2 pi] must agree between A and B
+#   (it is a data-only constant) to 1e-6, else the reuse of the factorization is wrong and nothing
+#   below is reported. 20000 draws per point, seed 20261218. Reported per point: mean, median,
+#   5/95% of w; the split of w into (i) the likelihood remainder
+#   [Delta log L + r^T J d + |J d|^2 / 2], (ii) the prior remainder [-log(f/f0)] and (iii) the
+#   MAP stationarity residual [-(r^T J) d - z0 . dz]; the PSIS k-hat (Zhang & Stephens GPD fit to the
+#   largest min(0.2 N, 3 sqrt N) weights, as in Vehtari et al. 2024); the importance-sampling effective
+#   sample size; and log mean exp(w), the IS correction to log Z, reported as an estimate ONLY if
+#   k-hat <= 0.7, else as a lower-quality diagnostic marked as such. H-Laplace predicts w at A far more
+#   negative than at B (tens to hundreds of nat) and a larger |log mean exp(w)| at A; H-mode predicts
+#   small shortfalls at both.
+#
+# Test 2  Joint NUTS started in the low-length region. Identical joint model, priors, box and NUTS
+#   settings (target_accept 0.95, max_tree_depth 10, warmup 1000, diagonal mass) as the main run,
+#   initialised at the stored fit of A (chains 0 and 1, seeds 3000 and 3001) and of C (chain 2,
+#   seed 3002), each with its grid (sigma, length) as the starting hyperparameters. 2000 post-warmup
+#   draws per chain (4 blocks of 500); the warmup draws are kept too. Control: chain 3 reruns main
+#   chain 3 (same start and seed, so the draws should reproduce the stored first 2000) with the
+#   potential energy recorded. Reported: traces of ln length and ln sigma (warmup and sampling), the
+#   unnormalised joint log density (minus the potential energy, in the sampled flat coordinates, the
+#   same model in every chain) against the control chain's range, the draw at which each chain first
+#   leaves length < 1 pixel (20.9 mas) and whether it returns, and R-hat across all chains (not a
+#   criterion). H-mode predicts the low-length chains stay at length < 1 pixel with comparable or
+#   higher joint density; H-Laplace predicts they leave and join the control's region.
+#
+# Test 3  Evidence gradient. In whitened coordinates the prior on (z, f) does not depend on sigma or
+#   length, so d log Z / d theta = E_posterior[ d log L(z, f; theta) / d theta ] at fixed
+#   hyperparameters, theta = ln sigma, ln length. Joint NUTS over (z, f) with sigma and length fixed at
+#   A and at B (control): 2 chains each, warmup 1000, 1000 draws per block, at most 3 blocks, same
+#   NUTS settings; the gradient of model_loglike with respect to ln sigma and ln length at each draw
+#   by autodiff, averaged; its Monte Carlo standard error from the chains' ESS. R-hat and ESS of the
+#   draws' log L and of the gradient are reported. Compared with the finite-difference gradient of the
+#   stored Laplace log Z in the dense grid at the same point: central over +-1 grid step in ln length
+#   and ln sigma (one-sided at A, whose row is the box edge), and +-2 steps. H-Laplace predicts
+#   agreement at B and, at A, a NUTS gradient in ln length much more positive than Laplace's. If
+#   fixed-hyperparameter NUTS at A does not mix (R-hat > 1.05 or ESS < 100 on log L) within about 2 h
+#   of Pro time, that is reported and the test stops; it is not rescued.
+#
+# Post hoc, stored outputs only: the six quantile differences (as in the primary table, without
+#   tolerances) and the TV distance with both arms restricted to length >= 2 pixels (41.8 mas) and
+#   again to length >= the beam's minor axis (131.17 mas), W renormalised over the rows whose centre
+#   is at or above the cut, NUTS over its draws at or above the lower cell edge of the first kept
+#   row, so both cover the same region. Labelled post hoc: the cut is chosen after the result.
+exploratory:
+  points:
+    seed_images: 2026
+  test1: {draws: 20000, seed: 20261218, consistency_tol: 1.0e-6, khat_ok: 0.7}
+  test2:
+    blocks: 4
+    seeds: {A0: 3000, A1: 3001, C: 3002}
+    control_chain: 3
+    leave_length_mas: 20.916          # 1 pixel
+  test3:
+    chains: 2
+    max_blocks: 3
+    block_draws: 1000
+    warmup: 1000
+    seed_base: 4000
+    fd_steps: [1, 2]
+  post_hoc:
+    cuts_mas: [41.832, 131.17]        # 2 pixels, the beam minor axis
+
+# EXPLORATORY ADDENDUM 2 (2026-12-18), written after test 1 returned and before this test ran.
+# Change-log row: "(this) | test 1b below | yes (test 1 seen) | diagnostic only; no gate".
+# Test 1 found log-weights of -4e4 (A) and -1e5 (B) in median: the Gaussian is a poor global approximation
+# at both points, B worse than A, so test 1 does not discriminate H-Laplace's A-versus-B prediction. Test 1b asks
+# where the shortfall comes from, at A and B, with flux held at its MAP (the Gaussian over the latents alone,
+# precision A = I + J_z^T J_z):
+#   (a) scaling: the weight at the points z0 + s d, d a draw of the Gaussian, for s = 0.001, 0.01, 0.1, 0.3, 1,
+#       2000 draws each. A correct Taylor expansion gives w -> 0 as s -> 0 (as s^3 or s^4); a code error would not.
+#   (b) subspace split: with J_z = U S V^T, a draw d = d_data + d_prior with d_data = V (1 + S^2)^-1/2 e1 (the
+#       directions the data constrain) and d_prior = (I - V V^T) e2 (those the prior alone controls); the weight
+#       of d_data alone, of d_prior alone and of their sum (2000 draws; same noise for the three).
+#   H-Laplace's mechanism (prior-dominated modes whose second-order likelihood response the Gaussian ignores)
+#   predicts the d_prior-only weight carries most of the shortfall and grows with the number of such modes
+#   (3844 - rank J_z, the same at A and B) times a response that grows with sigma and falls with length. If the
+#   d_data-only weight carries it instead, the Gauss-Newton curvature in the data-constrained directions is wrong.
+exploratory_1b:
+  draws: 2000
+  seed: 20261219
+  scales: [0.001, 0.01, 0.1, 0.3, 1.0]
+
+# EXPLORATORY ADDENDUM 3 (2026-12-18), requested by the coordinating session after the interim report; written
+# before it ran. Change-log row: "(this) | test 1c below | yes (tests 1 and posthoc seen) | numbers only; no gate".
+# Test 1c: do Laplace posterior draws fit the data at all at these hyperparameters? For points A, B and T
+#   (A, B as above; T = the dense-grid point nearest (sigma 4, length 131.17 mas = the beam's minor axis) in
+#   (ln sigma, ln length), the tutorial's evidence-chosen region; A added by me as context) report chi-squared per
+#   datum, chi2 = sum r^2 / N with r = whitened_residuals on the QUOTED errors (raw, not rescaled; N = number of
+#   whitened residuals, 588): the MAP's value, and the median and 5/95% over 2000 draws of
+#     (i)   the test 1 Gaussian over (latents, flux), the draw's flux included;
+#     (ii)  the same draws with the flux put back at its MAP value (the latents only);
+#     (iii) virgil's own laplace_samples(model, data, n, key, priors=...) at T (and at A, B), latents only with the
+#           flux at its MAP value, to confirm that (ii) and (iii) agree (same Gaussian, different code).
+#   No outcome is pre-assigned: the numbers say whether Laplace draws are consistent with the data (chi2 per datum
+#   near the MAP's) or far worse, and whether (ii) and (iii) agree (medians within the draws' own scatter).
+exploratory_1c:
+  draws: 2000
+  seed: 20261220
+  target: {sigma: 4.0, length_mas: 131.17}
