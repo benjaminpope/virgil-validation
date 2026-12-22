@@ -8,7 +8,7 @@ import numpy as np
 from . import cases
 from .check import certificate, data, reference, trials
 from .check.penalties import Penalty
-from .records import write_arrays, write_json
+from .records import read_json, write_arrays, write_json
 
 #: What each trial type needs of the report, at Level 1.
 EXPECTATIONS = {
@@ -70,10 +70,14 @@ def perturb(problem, b, kind, rng):
 
 
 def prepare(run, table, optima):
-    """Draw and save every trial of each type; returns the numbers of optima, eligible draws and trials."""
+    """Draw and save every trial of each type, once; returns each type's number of optima and its trials."""
     entropy = run.manifest["entropy"]
     summary = {}
     for kind in trials.TYPES:
+        saved = run.root / "h2" / f"{kind}.json"
+        if saved.exists():  # written after its images, so both are whole
+            summary[kind] = read_json(saved)
+            continue
         own = [k for k, (_, reg, _) in enumerate(optima) if kind != "ln_b" or reg == "mem"]
         rng = trials.generator(entropy, kind)
         images = {}
