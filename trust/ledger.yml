@@ -789,22 +789,22 @@
   links: [https://github.com/benjaminpope/virgil/pull/770, https://github.com/benjaminpope/virgil/pull/749]
 
 - id: F39
-  title: 'unscalable_nuisances lists a block that holds no data, so error_scale refuses data whose errors can be rescaled'
+  title: 'unscalable_nuisances lists a block that holds no data, although the errors can be rescaled'
   objects: [virgil.imaging.unscalable_nuisances]
   ruling: virgil
   referee: 'mathematics (a block with no samples adds no residual, so multiplying every error by s divides chi-squared by s^2; the docstring says the list is empty if the errors can be rescaled)'
-  kind: 'bug (a visphi block whose line window holds no channel, with a finite prior_width or nuisance modes, is listed although chi-squared rescales exactly; measured at v0.4.2 (1ef68e71) and c24a2026. virgil.imaging.error_scale then raises ValueError; with the same empty block projected instead it returns the value it gives with no extra block)'
+  kind: 'bug (a visphi block whose line window holds no channel, with a finite prior_width or nuisance modes, is listed although chi-squared rescales exactly; measured at v0.4.2 (1ef68e71) and c24a2026.)'
   evidence:
     - tests/test_unscalable_empty_block.py::test_f39_a_block_with_no_data_is_not_listed
   decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open.'
-  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three".'
+  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block.'
   status: open
 
 - id: F40
   title: 'The epoch_positions docstring says data with gains or closure offsets are refused; they are accepted'
   objects: [virgil.epochs.epoch_positions]
   ruling: virgil
-  referee: 'mathematics (behaviour at v0.4.2 (1ef68e71) and c24a2026 against the docstring of the data parameter)'
+  referee: 'virgil documentation (behaviour at v0.4.2 (1ef68e71) and c24a2026 against the docstring of the data parameter)'
   kind: 'documentation (the data parameter of virgil.epochs.epoch_positions says "gains, offsets and model-dependent covariances are refused"; data with gains and data with closure offsets are accepted. Nothing is claimed here about model-dependent covariances, which were not tested)'
   evidence: []
   pending: 'no test: the fix is to the wording, which a test of behaviour cannot follow. That such data are accepted is shown by tests/test_default_memory_budget.py::test_a_grid_does_not_depend_on_the_budget'
