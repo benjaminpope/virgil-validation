@@ -952,3 +952,11 @@
   reason: "Made after VR-1's first look. tests/test_ledger_consistency.py: the text cross-check counted kind= text that is not a validates marker (two data rows in test_validation_release.py, one string in test_seed_sweep.py; 20 against 23 in weekly run 50718725712). This hunk: the guard compares with the token count, and a new parametrized control shows that forms the scan misses are still counted and that strings, comments and data helpers are not. The token count reads this file too. No assertion is loosened. Known and not present in the tests: a data helper returning a kwargs dict that is unpacked into validates is counted by neither."
   second_reader: "Gemini 4 Carbon (gemini-4-carbon-high, read-only headless run, not an author), independent read 2026-12-22"
   ledger: null
+- commit: f6346fa1bfc150422f633232ba5dbe1d1e90a7a3
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "240b96466122cb3299358ee9dd936196b68599959b260170757031c511016983"
+  reason: "F39 and F40 ledger entries: a new module pinning F39 as a strict xfail finding (raises=AssertionError, premises raising RuntimeError), with a passing check beside it. No existing test changes."
+  second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted the module and both entries"
+  ledger: F39
