@@ -1,0 +1,354 @@
+[
+  {
+    "test_id": "tests/test_alma_maxent.py::test_r1_the_r_objective_equals_2n_times_mpols_loss",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The data term calls virgil.radio.ComplexVisData.model (assembled into -ln L by virgil_bridge.alma.per_point rather than ComplexVisData.term.loglike) and compares against NumPy formula_nll on MPoL's sparse-NuFFT visibilities, while the entropy term MPoLEntropy (mpol_entropy_jax) is implemented entirely in virgil_bridge/alma.py rather than in virgil.",
+      "cite": "tests/test_alma_maxent.py:194-243"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both _mpol_side and _virgil_side evaluate on the identical pts arrays (u, v, complex vis, weights w, and the 26-ddid to 7-observation mapping) from subsample_points(None).",
+      "cite": "tests/test_alma_maxent.py:188-206"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is run; the test evaluates the static objective at a single random parameter state theta mapped via virgil_bridge.mpol.virgil_values.",
+      "cite": "tests/test_alma_maxent.py:223-228"
+    },
+    "priors_objective": {
+      "verdict": "partial",
+      "reason": "The evaluated expression -ln L + 2 N lam_M S_M matches MPoL's per-sample loss scaled by 2N (with s = g s_M, 30 mas taper, prior=1e-4, and f_tot=0.253), but it is summed manually in the test outside virgil.fit (omitting virgil's CalibrationNuisance priors and MPoL sgd.py's default AdamW weight_decay=0.01, while manually flooring MPoL's image at 1e-30).",
+      "cite": "tests/test_alma_maxent.py:194-200"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "The worker uses MPoL's documented GridCoords, Net (FWHM=0.03, cell_size=0.005), NuFFT(sparse_matrices=True), and mpol.losses.entropy, but forces torch.float64 at npix=128, mocks sgd.py imports, clips MPoL's image at 1e-30 and divides tot_flux=1.0 by 0.253 in Python, and computes -ln L with NumPy formula_nll instead of mpol.losses.neg_log_likelihood_avg.",
+      "cite": "tests/test_alma_maxent.py:190-196"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "A companion tier-B control checks replacing S_M with virgil's MaxEntropy, dropping the 30 mas taper, or perturbing prior and f_tot (and test_alma_mpol.py controls pixel flips, half-pixel centring, and s = g s_M), but test_r1 itself runs no controls and no MPoL control checks the cal.offset sign/arcsec-to-mas factor or the factor of 2 in lam_R = 2 N lam_M.",
+      "cite": "tests/test_alma_maxent.py:252-275"
+    },
+    "tolerance": {
+      "verdict": "yes",
+      "reason": "Both the 1e-7 entropy bound (from MPoL's float32 GaussConvFourier taper_2D buffer, ~3.5e-8, ledger P12) and RTOL_R1 = 1e-5 on the constant-subtracted chi2 and objective terms (from MPoL's sparse-matrix NuFFT accuracy against virgil's 1e-12 NUFFT) are explicitly justified.",
+      "cite": "tests/test_alma_maxent.py:233-243"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "mpol is absent from requirements-vr1.txt and is instead installed into a separate .venv-mpol by scripts/setup_external.sh (mpol==0.3.1 alongside unpinned torch, torchkbnufft, asdf, tensorboard, and matplotlib).",
+      "cite": "scripts/setup_external.sh:27"
+    },
+    "overall": "The test only partially earns the claim that virgil agrees with MPoL: it confirms virgil.radio.ComplexVisData.model and nuisance scaling against MPoL's sparse-NuFFT Net visibilities on shared IM Lup subsample data, but the tapered entropy term (MPoLEntropy) and -ln L assembly live in virgil_bridge.alma rather than virgil, MPoL's -ln L is recomputed via NumPy in forced float64, and mpol is not locked in requirements-vr1.txt."
+  },
+  {
+    "test_id": "tests/test_mpol_target.py::test_net_nuisance_layout_fixes_the_reference_eb",
+    "compares": {
+      "verdict": "no",
+      "reason": "The test never imports or calls virgil (it is marked kind='reference' on external_bridge.mpol_target), instead comparing the MPoL example's Net.adjust_amplitudes and ddid2obsid against an inline 10**x Python formula and the bridge's layout dict.",
+      "cite": "tests/test_mpol_target.py:124-156"
+    },
+    "data": {
+      "verdict": "n/a",
+      "reason": "There is no virgil side or dataset in this test; only MPoL's Net.adjust_amplitudes is evaluated on synthetic unit vectors torch.ones(n_ddid).",
+      "cite": "tests/test_mpol_target.py:135-137"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is performed; deterministic values from torch.linspace(0.01, 0.05, n_obs - 1) are copied into net.log10_amp_factors under torch.no_grad().",
+      "cite": "tests/test_mpol_target.py:133-138"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "Neither priors nor an objective function are evaluated; the test checks only parameter tensor shapes, ddid2obsid indexing, and amplitude scaling.",
+      "cite": "tests/test_mpol_target.py:130-143"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "It instantiates MPoL's GridCoords and the MPoL-dev/examples Net class via its obsid_dict, fixed_amp_index, and fixed_position_index arguments, but loads sgd.py using MagicMock stubs in forced torch.float64 at npix=64 rather than calling a public mpol API at default settings.",
+      "cite": "src/external_bridge/mpol_worker.py:53-87"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "No wrong-mapping control is executed against MPoL's Net (or virgil), while NET_CHECK discards the weight-rescaling output of adjust_amplitudes and never executes adjust_positions to verify fixed_position_index functionally.",
+      "cite": "tests/test_mpol_target.py:132-143"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "The 1e-12 bound in abs(g - w_) < 1e-12 is a bare literal with no comment or docstring deriving or justifying it.",
+      "cite": "tests/test_mpol_target.py:142"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "mpol (and MPoL-dev/examples) is absent from requirements-vr1.txt and is installed in .venv-mpol via scripts/setup_external.sh with unpinned torch and torchkbnufft.",
+      "cite": "scripts/setup_external.sh:27"
+    },
+    "overall": "The test does not earn any claim that virgil agrees with MPoL because virgil is never imported or called anywhere in the test, which serves solely as an internal bridge reference check on MPoL-dev/examples's Net nuisance indexing with mpol unlocked in requirements-vr1.txt."
+  },
+  {
+    "test_id": "tests/test_rotator_convention.py::test_gravity_darkened_star_pole_pa_matches_pmoired_rotastar",
+    "compares": {
+      "verdict": "yes",
+      "reason": "The assertions directly compare virgil.models.GravityDarkenedStar.model's squared visibilities and closure phases against pmoired.oimodels.VmodelOI's native rotastar (Vrota) outputs.",
+      "cite": "tests/test_rotator_convention.py:156-165"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "PMOIRED evaluates on the 2.2 um synthetic OIFITS carrier file and returns the exact (u, v) baseline and closure-triangle coordinates at which GravityDarkenedStar.model is then evaluated.",
+      "cite": "tests/test_rotator_convention.py:125-141"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; both rapid-rotator models are evaluated forward at fixed physical parameters.",
+      "cite": "tests/test_rotator_convention.py:114-127"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "Neither priors nor a fitting objective are used; the test compares forward-model V^2 and closure-phase observables directly.",
+      "cite": "tests/test_rotator_convention.py:127-146"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "PMOIRED's rotastar model is called through OI.setupFit({'obs': ['V2', 'T3PHI']}, auto=False) and oimodels.VmodelOI using its documented parameter keys (diameq, dist, Tpole, mass, omega, incl, projang, beta=0.25) and default surface grid (with auto=False documented to avoid single-channel NaN bug P1).",
+      "cite": "tests/test_rotator_convention.py:101-111"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "Executed controls in test_gravity_darkened_star_wrong_pole_pa_fails_against_pmoired_rotastar reject pa + 90, pa + 180, and -pa by > 50 deg, but no executed controls test wrong mappings for the Roche-to-Keplerian rotation-rate conversion _pmoired_to_elr_omega (0.95 -> 0.750), equatorial versus polar diameter, or inclination origin.",
+      "cite": "tests/test_rotator_convention.py:168-188"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The docstring attributes the ~2 deg CP and <0.01 V^2 residuals to three physical differences (ELR11 vs von Zeipel beta=0.25 gravity darkening, Planck vs ATLAS9 spectra, and isotropic vs SATLAS limb darkening, calibrated at 9.2e-3 and 2.1 deg in Stage 0 against >50 deg wrong-PA controls), though 0.01 and 2.5 deg are empirical caps over those unseparated model differences rather than an analytic bound.",
+      "cite": "tests/test_rotator_convention.py:15-23"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "pmoired==26.10.1 is pinned directly in requirements-vr1.txt.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "The test earns the narrow claim that virgil.models.GravityDarkenedStar's pole_pa orientation agrees with PMOIRED's rotastar (cleanly separating the ~2 deg physical modelling offset from >50 deg wrong-PA controls with pmoired locked in requirements-vr1.txt), though the two codes implement different atmosphere and gravity-darkening physics and lack controls on the omega, diameter, and inclination mappings."
+  },
+  {
+    "test_id": "tests/test_orbitize.py::test_f14_total_mass_is_keplers_third_law",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The assertions evaluate virgil.orbits.total_mass and distance_pc on a KeplerOrbit whose period was computed by orbitize.basis.Period.to_period_basis(sma, mtot), but orbitize! itself exposes no total_mass or distance_pc function here (and never sees plx), so virgil's outputs are compared against the input mtot and 1000/plx in an inverse round-trip that duplicates test_total_mass_and_distance_against_orbitize.",
+      "cite": "tests/test_orbitize.py:598-606"
+    },
+    "data": {
+      "verdict": "n/a",
+      "reason": "No observational data are involved; on the 12 synthetic element tuples in GRID[::4], orbitize's period worker task receives only (sma, mtot) with plx fixed to 1.0 while el['plx'] enters only on the Python/virgil side.",
+      "cite": "src/external_bridge/orbitize_worker.py:68-75"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is performed; both sides evaluate closed-form Kepler's-third-law expressions.",
+      "cite": "tests/test_orbitize.py:598-606"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "Neither priors nor an objective function exist in this Kepler's-third-law parameter conversion check.",
+      "cite": "tests/test_orbitize.py:598-606"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "orbitize.basis.Period.to_period_basis is called with its standard constructor and default astropy constants, converted from orbitize!'s Julian years to days via astropy.units.year.to(u.day).",
+      "cite": "src/external_bridge/orbitize_worker.py:61-76"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "Neither this test nor any companion test in test_orbitize.py executes a wrong-mapping control for total_mass or distance_pc (such as the 3.8e-5 Julian-year a^3/P^2 approximation, period in years versus days, or parallax versus distance).",
+      "cite": "tests/test_orbitize.py:597-606"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The module docstring justifies 1e-12 for float64 ephemerides (~100x margin over ~1e-14 rounding) and notes the F14 Julian-year error was 3.8e-5, but 1e-12 in test_f14_total_mass_is_keplers_third_law is written as a bare literal with no derivation specific to total_mass or distance_pc.",
+      "cite": "tests/test_orbitize.py:606"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "orbitize is absent from requirements-vr1.txt and is installed in .venv-orbitize by scripts/setup_external.sh (orbitize==3.4.0 with unpinned transitive dependencies including .venv-orbitize's astropy).",
+      "cite": "scripts/setup_external.sh:29"
+    },
+    "overall": "The test only partially earns the claim that virgil agrees with orbitize!: it confirms that virgil.orbits.total_mass and distance_pc invert orbitize.basis.Period's (sma, mtot) -> period mapping to < 1e-12 (ruling out the 3.8e-5 Julian-year F14 bug), but orbitize! computes neither total_mass nor distance_pc directly, no wrong-mapping controls are executed, and orbitize is not locked in requirements-vr1.txt."
+  },
+  {
+    "test_id": "tests/test_imaging_regularisers.py::test_tsv_and_tv_match_mpol",
+    "compares": {
+      "verdict": "yes",
+      "reason": "The assertions directly compare the penalty values and jax.grad log-brightness gradients of virgil.imaging.TSV and virgil.imaging.TV against mpol.losses.TSV and mpol.losses.TV_image (mapped through flip averaging, boundary-cell softening, and the softmax chain rule).",
+      "cite": "tests/test_imaging_regularisers.py:185-200"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both virgil.imaging and mpol.losses evaluate on the exact same 24 x 24 pixel brightness array b from virgil.models.Image(eta, 1.0, support=support) (with MPoL given the four reflections flips(b) to match virgil's four-flip TV symmetrisation).",
+      "cite": "tests/test_imaging_regularisers.py:186-193"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is performed; values and gradients are evaluated at two fixed random scene seeds (params=[3, 11]).",
+      "cite": "tests/test_imaging_regularisers.py:185-200"
+    },
+    "priors_objective": {
+      "verdict": "partial",
+      "reason": "The regularisers coincide only after restricting to a zero-bordered circular support (since virgil zero-pads all four edges while MPoL sums interior steps only), setting beam_mas = pixel_scale = 1.0 (since MPoL lacks beam normalisation), squaring epsilon / b.size for TV_image, averaging MPoL over four image flips, and adding ((N + 1)**2 - (N - 1)**2) * eps.",
+      "cite": "tests/test_imaging_regularisers.py:187-196"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "mpol_worker.py invokes MPoL's documented mpol.losses.TSV(cube) and mpol.losses.TV_image(cube, epsilon=...) functions directly on (1, ny, nx) tensors in float64 with PyTorch autograd.",
+      "cite": "src/external_bridge/mpol_worker.py:166-185"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "No wrong-mapping controls are executed anywhere in test_imaging_regularisers.py for any convention in play (eps**2 vs eps, four-flip averaging vs single forward-difference TV, (N+1)^2 vs (N-1)^2 boundary cells, non-zero outer-ring pixels, beam_mas != pixel_scale, or the softmax Jacobian).",
+      "cite": "tests/test_imaging_regularisers.py:185-200"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "All four 1e-12 relative tolerances on TSV and TV values and gradients are bare numbers with no stated derivation or justification anywhere in the test or module.",
+      "cite": "tests/test_imaging_regularisers.py:191-200"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "mpol is absent from requirements-vr1.txt and is installed in .venv-mpol via scripts/setup_external.sh (mpol==0.3.1 with unpinned torch).",
+      "cite": "scripts/setup_external.sh:27"
+    },
+    "overall": "The test only partially earns the claim that virgil.imaging.TSV and TV agree with MPoL: values and gradients match to 1e-12 on zero-bordered images at beam_mas == pixel_scale after four-flip averaging, eps squaring, and a 96*eps boundary-cell offset, but default non-zero edges and non-unit beam ratios diverge, no wrong-mapping controls or tolerance derivations exist, and mpol is absent from requirements-vr1.txt."
+  },
+  {
+    "test_id": "tests/test_imaging_regularisers.py::test_max_entropy_matches_mpol",
+    "compares": {
+      "verdict": "yes",
+      "reason": "The assertions directly compare the scalar value and jax.grad log-brightness gradient of virgil.imaging.MaxEntropy(WEIGHT) against mpol.losses.entropy and its PyTorch autograd gradient mapped via the softmax chain rule.",
+      "cite": "tests/test_imaging_regularisers.py:206-216"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both virgil.imaging.MaxEntropy and mpol.losses.entropy evaluate on the identical 24 x 24 softmax brightness array b from virgil.models.Image(eta, 1.0).",
+      "cite": "tests/test_imaging_regularisers.py:209-213"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is performed; the regulariser value and gradient are evaluated at one random 24 x 24 image (seed=7).",
+      "cite": "tests/test_imaging_regularisers.py:209-216"
+    },
+    "priors_objective": {
+      "verdict": "partial",
+      "reason": "Passing priors=[1.0 / b.size] and tot_flux=1.0 makes mpol.losses.entropy match virgil.imaging.MaxEntropy on an unmasked, unit-sum softmax Image, but only because sum(b) == sum(q) == 1 cancels virgil's -b + q Bregman terms and omits MPoL's Jy/arcsec^2 cell-area and flux scaling (ledger D12).",
+      "cite": "tests/test_imaging_regularisers.py:210-215"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "mpol_worker.py calls MPoL's documented mpol.losses.entropy(cube, prior_intensity, tot_flux=1.0) API directly on positive pixels with a positive scalar prior in float64.",
+      "cite": "src/external_bridge/mpol_worker.py:171-174"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "No wrong-mapping controls are executed in test_imaging_regularisers.py (such as wrong prior 1.0 vs 1/N^2, negated penalty sign, non-unit flux/cell-area scaling, or omitting the softmax chain-rule projection).",
+      "cite": "tests/test_imaging_regularisers.py:206-216"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "Both 1e-12 relative tolerances on the entropy value and gradient are bare literals with no stated derivation or justification anywhere in the file.",
+      "cite": "tests/test_imaging_regularisers.py:215-216"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "mpol is absent from requirements-vr1.txt and is installed in .venv-mpol via scripts/setup_external.sh (mpol==0.3.1 with unpinned torch).",
+      "cite": "scripts/setup_external.sh:27"
+    },
+    "overall": "The test only partially earns the claim that virgil.imaging.MaxEntropy agrees with MPoL: it shows exact value-and-gradient agreement in the special case of an unmasked, unit-sum softmax image with prior 1/N^2 and tot_flux=1.0, but misses the general flux and surface-brightness differences of ledger D12, runs no wrong-mapping controls, states no tolerance basis, and leaves mpol out of requirements-vr1.txt."
+  },
+  {
+    "test_id": "tests/test_pmoired_vs_virgil.py::test_modulated_rim_definitions_differ",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The tight check (dv2 < 1e-8, dcp < 1e-5, recorded as the primary metrics) compares PMOIRED against our own crosscheck.sky.inclined_annulus quadrature rather than virgil, while the comparison of virgil.models.ModulatedGaussianRim against PMOIRED asserts only a two-decade disagreement band 1e-4 < dv2 < 1e-2 (for kind='control', ledger D2) and places no constraint on dcp.",
+      "cite": "tests/test_pmoired_vs_virgil.py:304-311"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "The compare helper evaluates ModulatedGaussianRim.model at the exact (u, v) baseline and closure-triangle spatial frequencies returned by PMOIRED's model_samples on vlti_file.",
+      "cite": "tests/test_pmoired_vs_virgil.py:74-84"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed; the models are evaluated forward at fixed rim geometry and modulation parameters.",
+      "cite": "tests/test_pmoired_vs_virgil.py:296-310"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "Neither priors nor a fitting objective are used; this is a forward-model visibility check documenting an intentional I_m versus I_0 blurred-modulation definition difference (ledger D2).",
+      "cite": "tests/test_pmoired_vs_virgil.py:289-295"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "PMOIRED is evaluated via documented OI.setupFit({'obs': ['V2', 'T3PHI'], 'Nr': 3000}, auto=False) and VmodelOI ring profile ($R) and azimuthal modulation (az ampk, az projangk) settings on 30 samples per baseline (within PMOIRED's exact-ring regime, P3).",
+      "cite": "tests/test_pmoired_vs_virgil.py:248-263"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "This test is itself marked kind='control' for the D2 definition difference and the adjacent test_modulation_sense_agrees_with_pmoired controls pas + 180 and 2*pa - pas, but no executed control against virgil tests unshifted absolute-vs-relative az_pas, FWHM-vs-sigma, diameter-vs-radius, or pa + 90 (and wrong mappings can still satisfy 1e-4 < dv2 < 1e-2 with dcp unchecked).",
+      "cite": "tests/test_pmoired_vs_virgil.py:310-337"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The 1e-8/1e-5 quadrature bounds reflect PMOIRED's documented Nr^-2 convergence at Nr=3000 and the inline comment notes the (m sigma / r0)^2 ~ 0.02 asymptotic scale, but the two-decade window 1e-4 < dv2 < 1e-2 is only a rough order-of-magnitude bracket and closure-phase discrepancy dcp has no bound at all.",
+      "cite": "tests/test_pmoired_vs_virgil.py:305-311"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "pmoired==26.10.1 is pinned directly in requirements-vr1.txt.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "The test does not earn (and as a kind='control' test for ledger D2, explicitly refutes at finite width) the claim that virgil.models.ModulatedGaussianRim agrees with PMOIRED's modulated ring, proving only that PMOIRED matches separable quadrature while differing from virgil's convolved ring by 1e-4 < dv2 < 1e-2 (direct agreement holds only in the thin-rim limit tested in test_sole_checks_hardened.py)."
+  },
+  {
+    "test_id": "tests/test_alma_radio.py::test_read_ms_agrees_with_our_reader_on_the_synthetic_ms",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The assertions check virgil.radio.ComplexVisData.read_ms's output arrays, but compare them against alma_worker.read (repository-written Python reading raw casatools.table columns, the same low-level table interface read_ms uses) rather than an independent high-level CASA visibility-extraction task or CASA's predicted source visibilities.",
+      "cite": "tests/test_alma_radio.py:93-123"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both ComplexVisData.read_ms and alma_worker.read open and read the exact same CASA-simulated on-disk measurement sets (clean.ms and noisy.ms) at stride=1 on the DATA column.",
+      "cite": "tests/test_alma_radio.py:95-97"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is performed; the test compares two measurement-set readers.",
+      "cite": "tests/test_alma_radio.py:93-123"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "Neither priors nor an objective function apply to reading measurement-set columns.",
+      "cite": "tests/test_alma_radio.py:93-123"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "CASA's casatools.simulator, componentlist, measures, and table APIs are called with documented settings (perfect X Y linear feeds, simplenoise corruption, TaQL table queries, and casadata configured via CASASITECONFIG).",
+      "cite": "src/external_bridge/alma_worker.py:74-127"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "A companion test in the same module controls conjugate=False against CASA's predicted point sources, but no wrong-mapping controls are executed on ComplexVisData.read_ms for u, v sign or wavelength scaling, unequal XX/YY polarization weights (w1 == w2 is constant on the synthetic MS), WEIGHT_SPECTRUM, row/channel flags, or autocorrelation filtering.",
+      "cite": "tests/test_alma_radio.py:201-210"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The 1.2e-7 relative bound on vis (and float32-stored weight) is explicitly justified from float32 rounding (6e-8 relative to |V|_max), whereas the 1e-9 bound on float64 uv and 1e-12 bound on float64 freq are bare numbers with no stated derivation.",
+      "cite": "tests/test_alma_radio.py:126-129"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "requirements-vr1.txt pins casatools==6.7.6.14 for virgil's own .venv, whereas the external validating worker (.venv-alma) installs casatools==6.7.0.31 and casadata==2025.9.22 (with unpinned numpy and asdf) via scripts/setup_external.sh outside requirements-vr1.txt.",
+      "cite": "scripts/setup_external.sh:31"
+    },
+    "overall": "The test only partially earns the claim that virgil.radio.ComplexVisData.read_ms agrees with CASA: CASA's simulator generates the synthetic MS, but read_ms is compared against the repository's own casatools.table reader on an unflagged, constant-weight (w_XX == w_YY), WEIGHT-only MS rather than an independent CASA reader, and .venv-alma's validating casatools==6.7.0.31 version is not held in requirements-vr1.txt."
+  }
+]

@@ -1,0 +1,354 @@
+[
+  {
+    "test_id": "tests/test_imaging_regularisers.py::test_tv_matches_ehtim",
+    "compares": {
+      "verdict": "yes",
+      "reason": "Asserts that virgil.imaging.TV's value and log-brightness JAX gradient match eht-imaging's stv and stvgrad outputs after applying the test's flip, softening, and cell-count mapping.",
+      "cite": "tests/test_imaging_regularisers.py:148-155"
+    },
+    "data": {
+      "verdict": "partial",
+      "reason": "Both sides evaluate the same virgil-constructed pixel brightness array b, but eht-imaging is fed four reflected copies flips(b) and b is restricted to a circular support with an identically zero outer ring that hides boundary differences.",
+      "cite": "tests/test_imaging_regularisers.py:58-63"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is performed because the test evaluates the regulariser value and gradient at fixed random images.",
+      "cite": "tests/test_imaging_regularisers.py:82-86"
+    },
+    "priors_objective": {
+      "verdict": "partial",
+      "reason": "The two TV penalties differ in definition, so equality holds only after externally averaging eht-imaging's forward-difference stv over four image flips, passing tv_epsilon=eps**2, adding ((N+1)**2 - N**2)*eps for extra zero-padded cells, and setting BEAM equal to the pixel scale.",
+      "cite": "tests/test_imaging_regularisers.py:145-151"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "The worker bypasses eht-imaging's public Imager interface to call low-level imager_utils.stv and stvgrad directly with norm_reg=False, dummy unit psize and flux, and squared tv_epsilon.",
+      "cite": "src/external_bridge/ehtim_worker.py:31-32"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "Neither this test nor any test in tests/test_imaging_regularisers.py executes a wrong-mapping control for the sign flip, squared epsilon scaling, four-flip averaging, extra padded cell count, or softmax chain rule.",
+      "cite": "tests/test_imaging_regularisers.py:143-155"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "The 1e-12 relative tolerance on both value and gradient is a bare number with no derivation or justification in the test or cited docs.",
+      "cite": "tests/test_imaging_regularisers.py:154-155"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "ehtim is absent from requirements-vr1.txt and is instead installed at ehtim==1.3.2 into an unlocked .venv-ehtim virtual environment by scripts/setup_external.sh.",
+      "cite": "scripts/setup_external.sh:26"
+    },
+    "overall": "The test verifies an algebraic mapping between virgil.imaging.TV and eht-imaging's stv on zero-bordered images, but does not earn unqualified direct agreement because the two codes define TV differently (four-flip padded vs single forward-difference), lack wrong-mapping controls and derived tolerances, and leave ehtim outside requirements-vr1.txt."
+  },
+  {
+    "test_id": "tests/test_alma_mpol_ref.py::test_asdf_vs_npz_summary_flags_a_missing_ddid",
+    "compares": {
+      "verdict": "no",
+      "reason": "The module never imports or calls virgil at all, testing only that external_bridge.mpol_worker's asdf_vs_npz task flags a missing ddid_07.npz when comparing a synthetic ASDF built from SUBSAMPLE back against an incomplete copy of SUBSAMPLE.",
+      "cite": "tests/test_alma_mpol_ref.py:326-335"
+    },
+    "data": {
+      "verdict": "no",
+      "reason": "virgil receives no data at all, and the test intentionally deletes ddid_07.npz from tmp_path so the 26-DDID ASDF and 25-DDID NPZ directory do not contain the same data.",
+      "cite": "tests/test_alma_mpol_ref.py:331-334"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit or optimisation is performed in this file-comparison summary test.",
+      "cite": "tests/test_alma_mpol_ref.py:327-335"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function exist in a reader summary check.",
+      "cite": "tests/test_alma_mpol_ref.py:327-335"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "asdf_vs_npz calls loaddata.get_ddid_data from the cloned MPoL-dev/examples script with its default arguments, but executes no functions of the mpol package itself beyond module import.",
+      "cite": "src/external_bridge/mpol_worker.py:277-286"
+    },
+    "controls": {
+      "verdict": "n/a",
+      "reason": "This test is itself a missing-file negative control on external_bridge.mpol_worker (kind='control') with no virgil sky, sign, or unit convention mapping in play.",
+      "cite": "tests/test_alma_mpol_ref.py:326-335"
+    },
+    "tolerance": {
+      "verdict": "n/a",
+      "reason": "The assertion checks exact discrete and boolean failure fields (n_mismatch_ddids == [7], not all_pass, pass is False) with no numerical tolerance.",
+      "cite": "tests/test_alma_mpol_ref.py:335"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "Neither mpol nor visread or asdf is held in requirements-vr1.txt, as .venv-mpol is installed separately by scripts/setup_external.sh with unpinned asdf and torch.",
+      "cite": "scripts/setup_external.sh:27"
+    },
+    "overall": "This test does not earn any claim that virgil agrees with MPoL because it never imports or calls virgil (or any mpol modelling routine) and merely unit-tests missing-DDID failure bookkeeping in external_bridge.mpol_worker."
+  },
+  {
+    "test_id": "tests/test_pmoired_conventions.py::test_rotastar_pole_pa_and_roche_omega_convention",
+    "compares": {
+      "verdict": "no",
+      "reason": "The test explicitly excludes virgil (kind='reference' on external_bridge.pmoired_models) and compares PMOIRED's rotastar model against the repository's own crosscheck.elr.cloud surface quadrature.",
+      "cite": "tests/test_pmoired_conventions.py:188-235"
+    },
+    "data": {
+      "verdict": "n/a",
+      "reason": "virgil is never called so there is no virgil-vs-PMOIRED data comparison, although PMOIRED and crosscheck.elr.cloud share the same simulated OIFITS uv and float32 EFF_WAVE coordinates.",
+      "cite": "tests/test_pmoired_conventions.py:216-228"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed because forward-model observables are evaluated at fixed parameters.",
+      "cite": "tests/test_pmoired_conventions.py:204-230"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or fitting objective are used in this forward-model V2 and T3PHI comparison.",
+      "cite": "tests/test_pmoired_conventions.py:228-235"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "PMOIRED is invoked via its documented OI, setupFit(..., auto=False), and oimodels.VmodelOI rotastar parameters (diameq, dist, Tpole, mass, omega, incl, projang, beta).",
+      "cite": "src/external_bridge/pmoired_models.py:27-29"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "Wrong-orientation controls are executed for projang (33+90, 33+180, -33 degrees), but there is no wrong-mapping control for the Roche omega conversion (w_pm vs w_elr) or equatorial-vs-polar diameter despite the test claiming to pin both.",
+      "cite": "tests/test_pmoired_conventions.py:237-239"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The test file gives bare thresholds (0.01 in V2 and 2.5 deg in CP), while docs/method/pmoired.md qualitatively attributes the 9.2e-3 and 2.1 deg offset to von Zeipel, ATLAS9, and SATLAS differences without deriving the bound independently of the observed residual.",
+      "cite": "tests/test_pmoired_conventions.py:234-235"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "pmoired==26.10.1 is pinned directly in requirements-vr1.txt.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "This Stage-0 reference test pins PMOIRED's rotastar pole-PA against crosscheck.elr.cloud (without a control on the Roche omega conversion), so it does not itself test virgil or earn the claim that virgil agrees with PMOIRED."
+  },
+  {
+    "test_id": "tests/test_radio_trust_casa.py::test_read_ms_equals_the_documented_reduction_of_the_raw_casatools_columns",
+    "compares": {
+      "verdict": "partial",
+      "reason": "The assertion compares virgil.radio.ComplexVisData.read_ms's output, but CASA only dumps raw table columns via casatools.table.getcol (the same library read_ms wraps) while all conjugation, Stokes-I weighting, uv scaling, and flag filtering on the reference side are computed by the test's own _reference_samples formula.",
+      "cite": "tests/test_radio_trust_casa.py:112-136"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both casa_clean_worker.py (task='columns') and virgil's read_ms read the exact same DATA column of the same unflagged and flagged Measurement Set paths.",
+      "cite": "tests/test_radio_trust_casa.py:112-114"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed in this deterministic Measurement Set reader check.",
+      "cite": "tests/test_radio_trust_casa.py:112-114"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function exist when reading table samples from a Measurement Set.",
+      "cite": "tests/test_radio_trust_casa.py:102-140"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "casatools.simulator and casatools.table (open, getcol, getcell) are called through their documented public APIs without monkeypatches.",
+      "cite": "src/external_bridge/casa_clean_worker.py:78-88"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "The test checks that adding flags lowers the row count, but executes no wrong-mapping controls for visibility conjugation, u/v sign or wavelength units, Stokes-I weight convention (w1+w2 vs (w1+w2)/4), or unequal parallel-hand weights (simulate_ms writes unpolarised XX=YY with w1=w2=1).",
+      "cite": "tests/test_radio_trust_casa.py:102-140"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The docstring justifies 1e-6 on vis and weight from float32 MS storage, but gives no derivation for the 1e-12 relative tolerance on float64 u and v.",
+      "cite": "tests/test_radio_trust_casa.py:105"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "requirements-vr1.txt holds casatools==6.7.6.14 for virgil's .venv, whereas the validating .venv-alma CASA worker runs a different version (casatools==6.7.0.31 plus casadata==2025.9.22 and unpinned numpy) installed via scripts/setup_external.sh.",
+      "cite": "requirements-vr1.txt:22"
+    },
+    "overall": "The test confirms that virgil's read_ms matches the test author's own Python reduction of raw casatools.table columns, but because CASA itself performs none of the Stokes-I, conjugation, or uv reduction here (and .venv-alma's casatools 6.7.0.31 is not the version in requirements-vr1.txt), this test alone does not establish independent agreement with CASA's conventions."
+  },
+  {
+    "test_id": "tests/test_pmoired_conventions.py::test_uniform_disk_and_offsets",
+    "compares": {
+      "verdict": "no",
+      "reason": "The test never imports or calls virgil (kind='reference' on external_bridge.pmoired_models), comparing PMOIRED's VmodelOI uniform disk solely against crosscheck.sky.vis_uniform_disk.",
+      "cite": "tests/test_pmoired_conventions.py:80-86"
+    },
+    "data": {
+      "verdict": "n/a",
+      "reason": "virgil is never called so there is no virgil-vs-PMOIRED data comparison, although PMOIRED and crosscheck.sky evaluate on the same simulated OIFITS uv and float32 EFF_WAVE grid.",
+      "cite": "tests/test_pmoired_conventions.py:35-42"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed because forward-model observables are evaluated at fixed parameters.",
+      "cite": "tests/test_pmoired_conventions.py:81-86"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or fitting objective are used in this noise-free forward-model check.",
+      "cite": "tests/test_pmoired_conventions.py:81-86"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "PMOIRED is run via documented OI, setupFit({'obs': ['V2', 'T3PHI']}, auto=False), and oimodels.VmodelOI with documented ud, x, and y keys.",
+      "cite": "src/external_bridge/pmoired_models.py:27-29"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "No wrong-mapping controls are executed (as line 13 admits), and because a single component's translation phase cancels identically in V2 and around every closed T3PHI triangle, the test has zero sensitivity to the x=0.5, y=-0.3 offsets named in its title.",
+      "cite": "tests/test_pmoired_conventions.py:81-86"
+    },
+    "tolerance": {
+      "verdict": "partial",
+      "reason": "The module docstring justifies 1e-12 in V2 and 1e-10 deg in closure phase as analytic rounding error, but does not derive the ~10^3 margin over float64 precision and dcp is trivially zero on a single un-nulled symmetric disk.",
+      "cite": "tests/test_pmoired_conventions.py:5-6"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "pmoired==26.10.1 is pinned directly in requirements-vr1.txt.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "The test does not earn the claim that virgil agrees with PMOIRED because virgil is never called, no wrong-diameter control is run, and the single-component x and y offsets cancel identically out of V2 and closure phase."
+  },
+  {
+    "test_id": "tests/test_ehtim_reconstruction.py::test_reconstruction_matches_ehtim_in_one_basin",
+    "compares": {
+      "verdict": "yes",
+      "reason": "Asserts that virgil.fitting.fit's reconstructed brightness image_v agrees with eht-imaging's reconstructed image_e in L2 norm, correlation, and virgil_loss.",
+      "cite": "tests/test_ehtim_reconstruction.py:358-373"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both codes receive the same simulated noisy visibility amplitudes and three-station closure phases with matching first-order uncertainties and negated uv coordinates for eht-imaging's Fourier sign.",
+      "cite": "tests/test_ehtim_reconstruction.py:74-92"
+    },
+    "start": {
+      "verdict": "no",
+      "reason": "eht-imaging starts from a smooth 3 mas Gaussian (start), whereas virgil_fit is warm-started directly at eht-imaging's already-converged solution image_e.",
+      "cite": "tests/test_ehtim_reconstruction.py:357-358"
+    },
+    "priors_objective": {
+      "verdict": "partial",
+      "reason": "Data and interior TSV weights are matched, but virgil penalises all four image borders with exact softmax unit flux whereas ehtim_image omits the row-0/col-0 edge_sum (D9) and uses only a soft 1e4 flux penalty followed by post-hoc renormalisation.",
+      "cite": "tests/test_ehtim_reconstruction.py:101-119"
+    },
+    "settings": {
+      "verdict": "partial",
+      "reason": "Imager uses documented options (ttype='direct', norm_reg=False, debias=False, transform=['log']), but ehtim_worker.py monkeypatches ehtim.obsdata.np at runtime to work around NumPy 2 bug P6 and encodes multi-wavelength optical channels as fake 230 GHz timestamps.",
+      "cite": "src/external_bridge/ehtim_worker.py:130"
+    },
+    "controls": {
+      "verdict": "no",
+      "reason": "This test executes no wrong-mapping controls on virgil.fitting.fit (sibling test_stationarity_controls only checks gradient norms on a different fixture without calling fit, and omits uv-sign, orientation, and edge_sum controls).",
+      "cite": "tests/test_ehtim_reconstruction.py:355-374"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "The comment notes that the faint-scene visibility-null problem is stiff, but the four thresholds (1e-9, 1e-6, 1e-4, and 1 - 1e-6) are bare numbers with no derivation.",
+      "cite": "tests/test_ehtim_reconstruction.py:366-373"
+    },
+    "lock": {
+      "verdict": "no",
+      "reason": "ehtim is absent from requirements-vr1.txt and is installed into a separate unlocked .venv-ehtim environment by scripts/setup_external.sh.",
+      "cite": "scripts/setup_external.sh:26"
+    },
+    "overall": "Warm-starting virgil.fitting.fit at eht-imaging's finished output on a faint scene where model visibilities sit on singular closure-phase nulls and line-search steps stall only shows that virgil stays put at eht-imaging's kink rather than independently reconstructing the same image from a common start."
+  },
+  {
+    "test_id": "tests/test_external_equivalents.py::test_blackbody_vs_astropy",
+    "compares": {
+      "verdict": "yes",
+      "reason": "Directly compares virgil.spectra.BlackBody's output array against astropy.modeling.models.BlackBody converted from B_nu to B_lambda across three temperatures and 400 wavelengths.",
+      "cite": "tests/test_external_equivalents.py:420-429"
+    },
+    "data": {
+      "verdict": "yes",
+      "reason": "Both models are evaluated on the exact same 400-point wavelength array WL, reference wavelength wavel0, temperature T, and 0.2 scale factor.",
+      "cite": "tests/test_external_equivalents.py:427-428"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed in this direct analytic spectrum evaluation.",
+      "cite": "tests/test_external_equivalents.py:427-429"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or objective function exist in a forward spectrum evaluation.",
+      "cite": "tests/test_external_equivalents.py:427-429"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "astropy.modeling.models.BlackBody and astropy.units.spectral_density are called through their standard documented unit-conversion API.",
+      "cite": "tests/test_external_equivalents.py:420-426"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "A separate sibling test (test_blackbody_vs_astropy_control) executes a wrong-density B_nu vs B_lambda control, but this test function executes none itself and neither checks wrong wavelength units (metres vs microns) or wavel0 normalisation.",
+      "cite": "tests/test_external_equivalents.py:434-442"
+    },
+    "tolerance": {
+      "verdict": "yes",
+      "reason": "The 5e-8 relative tolerance is explicitly justified by virgil carrying hc/k to roughly 10 digits (producing ~9e-9 relative error across the Wien regime).",
+      "cite": "tests/test_external_equivalents.py:429"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "astropy==8.0.3 is pinned in requirements-vr1.txt for locked .venv validation runs (though left unpinned in pyproject.toml for unlocked runs).",
+      "cite": "requirements-vr1.txt:15"
+    },
+    "overall": "Paired with its sibling B_nu control, this test fairly earns the claim that virgil.spectra.BlackBody agrees with astropy.modeling.models.BlackBody to virgil's ~10-digit hc/k constant precision, needing only wrong-unit and normalisation controls inside or alongside the check for completeness."
+  },
+  {
+    "test_id": "tests/test_pmoired_conventions.py::test_component_without_size_is_resolved",
+    "compares": {
+      "verdict": "no",
+      "reason": "The test never imports or calls virgil (kind='reference' on external_bridge.pmoired_models), checking only that two sizeless PMOIRED components disagree (dv2 > 0.5) with a crosscheck.sky.vis_point OIFITS file.",
+      "cite": "tests/test_pmoired_conventions.py:71-77"
+    },
+    "data": {
+      "verdict": "n/a",
+      "reason": "virgil is never called so there is no virgil-vs-PMOIRED data comparison, while PMOIRED evaluates sizeless components on the uv/wavelength coordinates of a simulated point-source OIFITS file.",
+      "cite": "tests/test_pmoired_conventions.py:74-76"
+    },
+    "start": {
+      "verdict": "n/a",
+      "reason": "No fit is performed because forward-model observables are evaluated at fixed parameters.",
+      "cite": "tests/test_pmoired_conventions.py:74-77"
+    },
+    "priors_objective": {
+      "verdict": "n/a",
+      "reason": "No priors or fitting objective are used in this forward-model check.",
+      "cite": "tests/test_pmoired_conventions.py:74-77"
+    },
+    "settings": {
+      "verdict": "yes",
+      "reason": "PMOIRED is invoked with documented OI, setupFit({'obs': ['V2', 'T3PHI']}, auto=False), and oimodels.VmodelOI component flux keys.",
+      "cite": "src/external_bridge/pmoired_models.py:27-29"
+    },
+    "controls": {
+      "verdict": "partial",
+      "reason": "The test is itself an executed negative control showing sizeless {'f': 1.0} fails as a point source in PMOIRED, but includes no matched positive virgil.models.Resolved check or ud=0 partner inside the test.",
+      "cite": "tests/test_pmoired_conventions.py:71-77"
+    },
+    "tolerance": {
+      "verdict": "no",
+      "reason": "The bare lower bound dv2 > 0.5 has no stated derivation and fails to verify the docstring's claim of zero visibility (which would require dv2 == 1.0 to rounding error against the V2=1 point source).",
+      "cite": "tests/test_pmoired_conventions.py:77"
+    },
+    "lock": {
+      "verdict": "yes",
+      "reason": "pmoired==26.10.1 is pinned directly in requirements-vr1.txt.",
+      "cite": "requirements-vr1.txt:97"
+    },
+    "overall": "This Stage-0 check does not earn any claim that virgil agrees with PMOIRED because virgil is never called and dv2 > 0.5 only confirms that sizeless PMOIRED components are not point sources rather than verifying V=0 or comparing against virgil.models.Resolved."
+  }
+]
