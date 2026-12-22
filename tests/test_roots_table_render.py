@@ -164,6 +164,9 @@ def test_trust_page_and_method_page_carry_the_table(tmp_path):
     method = trust.render_roots()
     assert method.startswith("<!-- Generated") and "# The roots of trust" in method
     assert 'class="n"' not in method  # no counts on the method page
+    # readers see "recorded reference values", never "golden values" or the bare root id
+    assert "recorded reference values" in method and "golden values" not in method
+    assert "<strong>golden</strong>" not in method and "<strong>golden</strong>" not in page
     assert "(index.md)" in method or "[How trust is built](index.md)" in method
 
 
