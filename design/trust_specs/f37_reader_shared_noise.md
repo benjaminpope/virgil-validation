@@ -51,3 +51,17 @@ rounding could move it; the known wrong value is 1/3.
 
 The bug itself: virgil 0.4.2 fails both findings. A reader in which only a table with no V² rows of its own may borrow is
 expected to pass all three cases (checked by a patch in memory, not committed).
+
+## Changes after review of the pull request
+
+Committed before the test change it describes first ran.
+
+**The reader must still build a noise model.** With three telescopes no two closure phases share a baseline, even within one
+table, so a virgil that stopped building `cp_noise` (or returned the identity) would pass all three cases. Each case therefore
+also reads a second file as a premise: the same two tables, unchanged, from four telescopes. There two triangles of one table
+share a baseline, so the largest |correlation| within each table is **1/3** (equal errors, independent noise on each
+baseline). If it is not, the test raises `RuntimeError`, so a lost noise model fails and is not taken for the finding being
+fixed. Tolerance 1e-12, as above.
+
+**Why the passing case is marked `control`.** It is the control of the two findings: the same file and measure with nothing
+changed. It is deliberately not a `check`, so this module adds no agreement to `virgil.oifits.read_oifits` in the Trust graph.
