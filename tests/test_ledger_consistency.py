@@ -71,12 +71,15 @@ def _kind_tests():
 
 
 def _data_helpers(source):
-    """Module-level functions that only build data: they never mention validates, and call nothing but
-    builtins and methods of their own local variables, so they cannot be wrapping an alias of the marker.
-    A kind= passed to one of them is data, not a marker."""
+    """Module-level functions that only build data: they never mention validates, read nothing but their
+    own arguments and locals and builtins, and call nothing but builtins and methods of their locals, so
+    they cannot be wrapping an alias of the marker. A kind= passed to one of them is data, not a marker."""
     def builds_data(fn):
-        local = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-        return all(
+        names = [n for n in ast.walk(fn) if isinstance(n, ast.Name)]
+        local = {n.id for n in names if isinstance(n.ctx, ast.Store)}
+        own = local | {a.arg for a in ast.walk(fn) if isinstance(a, ast.arg)}
+        reads_own = all(n.id in own or hasattr(builtins, n.id) for n in names if isinstance(n.ctx, ast.Load))
+        return reads_own and all(
             (isinstance(f, ast.Name) and hasattr(builtins, f.id))
             or (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in local)
             for f in (n.func for n in ast.walk(fn) if isinstance(n, ast.Call)))
@@ -163,6 +166,8 @@ def test_the_ast_scan_sees_every_upstream_or_finding_marker():
      '@known(kind="upstream")\ndef test_a(): pass\n', 0, 1),
     ('@pytest.mark.validates("x", **dict(kind="finding"))\ndef test_a(): pass\n', 0, 1),
     ('MARK = pytest.mark.validates\ndef bug(obj, kind="check"):\n    return MARK(obj, kind=kind)\n'
+     '@bug("x", kind="finding")\ndef test_a(): pass\n', 0, 1),
+    ('MARK = pytest.mark.validates\ndef bug(obj, kind="check"):\n    m = MARK\n    return m.__call__(obj, kind=kind)\n'
      '@bug("x", kind="finding")\ndef test_a(): pass\n', 0, 1),
     ('def rec(kind):\n    return {"kind": kind}\n@other.rec("x", kind="finding")\ndef test_a(): pass\n', 0, 1),
     # text that is not a marker: a string, a comment, a data helper
