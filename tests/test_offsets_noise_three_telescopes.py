@@ -52,7 +52,9 @@ MJDS = [60000.0, 60000.04, 60002.0, 60002.04]  # two nights of two frames
 TAU, B = 0.05, 0.02  # triangle and baseline offset widths, radians
 WIDTHS = {"triangle": dict(triangle=TAU), "baseline": dict(baseline=B)}
 # (diameter mas, companion flux, dra mas, ddec mas); the first is the truth the data are made from
-MODELS = [(1.5, 0.05, 6.0, -4.0), (1.5, 0.0513, 6.0, -4.0), (1.5, 0.05, 6.02, -3.98)]
+MODELS = [(1.5, 0.05, 6.0, -4.0), (1.5, 0.05065, 6.0, -4.0), (1.5, 0.05, 6.01, -3.99)]
+SIGMA_DEG = np.linspace(0.8, 2.5, 20)  # one closure-phase error each, in a seeded order
+JITTER = 5e-5  # bound of the closure-phase jitter, radians
 NIGHT2 = (2, 3)  # frames kept by the frame selection
 CHANNELS = (1, 3, 4)  # channels kept by the channel selection
 
@@ -75,8 +77,9 @@ def virgil_model(params):
 
 
 def make_file(path, n_tel):
-    """Our simulator's noise-free file, then: an error of 0.8 to 2.5 degrees on every closure phase, about 2 mrad of jitter on
-    the closure phases, four frames on two nights, and V² errors so large that V² says nothing about the model."""
+    """Our simulator's noise-free file, then: an error of its own, 0.8 to 2.5 degrees, on every closure phase, jitter within
+    ``JITTER`` on the closure phases, four frames on two nights, and V² errors so large that V² says nothing about the model.
+    The bounds are what make the premises of ``check_loglike`` hold at any seed (the spec has the argument)."""
     simulate.observe(path, visibility(MODELS[0]), UTS[:n_tel], hour_angles_h=HOUR_ANGLES, wavelengths=WL, dec_deg=-50.0,
                      sigma_v2=0.01, sigma_cp_deg=1.0)
     rng = np.random.default_rng(11)
@@ -86,8 +89,10 @@ def make_file(path, n_tel):
             table = h[name].data
             table["MJD"] = np.asarray(MJDS)[np.argmin(np.abs(table["MJD"][:, None] - first[None, :]), axis=1)]
         t3 = h["OI_T3"].data
-        t3["T3PHIERR"] = rng.uniform(0.8, 2.5, t3["T3PHIERR"].shape)
-        t3["T3PHI"] = t3["T3PHI"] + np.rad2deg(2e-3 * rng.standard_normal(t3["T3PHI"].shape))
+        shape = t3["T3PHIERR"].shape
+        errors = SIGMA_DEG if n_tel == 3 else np.resize(SIGMA_DEG, np.prod(shape))  # four telescopes: repeats are harmless
+        t3["T3PHIERR"] = rng.permutation(errors).reshape(shape)
+        t3["T3PHI"] = t3["T3PHI"] + np.rad2deg(rng.uniform(-JITTER, JITTER, shape))
         h["OI_VIS2"].data["VIS2ERR"] = 1e6
     return ours.load(path), OIData(str(path))
 
@@ -168,10 +173,13 @@ def check_structure(noise, sigma):
 
 
 def covariance_of(data, width):
-    """The closure-phase covariance virgil whitens with: the noise structure's correlation and the offset modes."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # three telescopes: baseline offsets are folded into the triangle's
-        offsets = gains.closure_offsets(data, **width)
+    """The closure-phase covariance virgil whitens with: the noise structure's correlation and the offset modes, those the data
+    carry if they have them (``width`` is then the one they were added with)."""
+    offsets = data.phase_offsets
+    if offsets is None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # three telescopes: baseline offsets are folded into the triangle's
+            offsets = gains.closure_offsets(data, **width)
     noise = gains.offsets_noise(data)
     n = data.phi.size
     sigma = np.asarray(data.d_phi)
@@ -226,6 +234,7 @@ def check_loglike(data_with_offsets, truth, index, width):
         record(f"abs_ddloglike_{k}", abs(a - b))
         record(f"tolerance_{k}", tol)
         record(f"abs_dloglike_reference_{k}", abs(b))
+        record("ddloglike_over_tolerance", abs(a - b) / tol)
         assert abs(b) > 100.0 * tol  # the comparison can tell the models apart
         assert abs(a - b) < tol
 
@@ -266,7 +275,7 @@ def test_every_closure_phase_is_its_own_group(obs, selection):
 @pytest.mark.parametrize("kind", list(WIDTHS))
 @pytest.mark.parametrize("selection, order", [("all", "select_then_offsets")] + [
     (name, order) for name in SELECTIONS if name != "all" for order in ("select_then_offsets", "offsets_then_select")])
-@pytest.mark.validates(NODE, roots=["mathematics"], headline="abs_ddloglike_1")
+@pytest.mark.validates(NODE, roots=["mathematics"], headline="ddloglike_over_tolerance")
 def test_likelihood_differences_match_the_dense_gaussian(obs, selection, kind, order):
     d, data = obs
     truth = Truth(d)
@@ -276,8 +285,13 @@ def test_likelihood_differences_match_the_dense_gaussian(obs, selection, kind, o
         used = with_offsets(select(data), width)
     else:
         used = select(with_offsets(data, width))
+    index = truth.subset(**kept)
+    # with offsets added the data carry the structure and the modes, subset by virgil when the selection comes second
+    assert gains.offsets_noise(used) is used.cp_noise and used.phase_offsets is not None
+    check_structure(used.cp_noise, np.asarray(used.d_phi))
+    check_covariance(used, truth, index, width)
     assert np.max(np.abs(truth.residuals)) < 6e-3
-    check_loglike(used, truth, truth.subset(**kept), width)
+    check_loglike(used, truth, index, width)
 
 
 @pytest.mark.validates(NODE, roots=["self-consistency"])
