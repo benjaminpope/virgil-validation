@@ -84,10 +84,13 @@ VIOLATIONS = {
 }
 
 
-def test_a_clean_transcript_passes(tmp_path):
+def test_a_clean_transcript_passes(tmp_path, capsys):
     report = ba.audit(transcript(tmp_path / "agent-clean.jsonl", CLEAN))
     assert (report.offences, report.unknown) == ([], [])
     assert (report.ident, report.calls, report.results, report.verdict()) == ("clean", len(CLEAN), len(CLEAN), ba.PASS)
+    assert ba.main([str(tmp_path / "agent-clean.jsonl")]) == ba.PASS  # the brief is listed by size, never quoted
+    printed = capsys.readouterr().out
+    assert "not audited clean line 1: a message to the agent (68 characters)" in printed and "reference.py" not in printed
 
 
 @pytest.mark.parametrize("name", list(VIOLATIONS))

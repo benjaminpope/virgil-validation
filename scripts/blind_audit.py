@@ -20,11 +20,11 @@ Fails on (kinds as printed):
 parent record, a nested agent with no transcript, a forked agent (it inherits a history that is not
 here), and tools whose work is not logged in the transcript (workflows, new sessions).
 
-The word "virgil" alone is not an offence. Limits: the prompts and messages sent to the agent, and the
-briefs it writes for other agents, are not
-audited (whoever writes the brief answers for it); the rules are textual, so they catch an agent that
-did not try to hide, not one that built a path from pieces; and a plain ``import virgil`` that is never
-inspected is only counted, since it shows no source.
+The word "virgil" alone is not an offence. Limits: the prompts and messages sent to the agent are not
+audited (whoever writes the brief answers for it), but each is listed with its line and length, to be read
+by hand; the briefs the agent writes for other agents are not read either. The rules are textual, so they
+catch an agent that did not try to hide, not one that built a path from pieces; and a plain
+``import virgil`` that is never inspected is only counted, since it shows no source.
 """
 
 from __future__ import annotations
@@ -102,6 +102,7 @@ class Report:
     results: int = 0
     nested: int = 0
     plain_imports: list = field(default_factory=list)  # (ident, line)
+    messages: list = field(default_factory=list)  # (ident, line, characters): what a person still has to read
 
     def add(self, ident, line, kind, where):
         if (ident, line, kind, where) not in self.offences:
@@ -247,6 +248,8 @@ def audit_one(path, report, seen):
         kind = record.get("type")
         if kind == "attachment":
             attached = record.get("attachment") or {}
+            if attached.get("type") == "queued_command":  # a message delivered while the agent was working
+                report.messages.append((ident, line, sum(map(len, strings(attached.get("prompt", ""))))))
             if "filename" in attached:
                 for found in path_kinds("\n".join(strings(attached))):
                     report.add(ident, line, found, "attachment")
@@ -260,6 +263,12 @@ def audit_one(path, report, seen):
             continue
         last = record
         content = (record.get("message") or {}).get("content")
+        if kind == "user":
+            texts = [content] if isinstance(content, str) else [
+                str(b.get("text", "")) for b in content or [] if isinstance(b, dict) and b.get("type") == "text"
+            ]
+            if texts:
+                report.messages.append((ident, line, sum(map(len, texts))))
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
                 continue
@@ -335,6 +344,8 @@ def main(argv=None):
         print(f"offence {ident} line {line}: {kind} in {where}{waived}")
     for ident, line in report.plain_imports:
         print(f"note {ident} line {line}: a call with an import of virgil")
+    for ident, line, size in report.messages:
+        print(f"not audited {ident} line {line}: a message to the agent ({size} characters)")
     for ident, reason in report.unknown:
         print(f"cannot tell {ident}: {reason}")
     print(f"verdict: {VERDICTS[verdict]}")
