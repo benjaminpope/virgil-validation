@@ -59,8 +59,11 @@ def as_checked(raw, converged=None):
 
 def check_one(run, table, fit, values, raw, converged, info=None):
     """H1a on one image: the checker's findings, with its own numbers."""
-    image = run_values(values, fit.image)
     problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, fit.image)
+    method = (info or {}).get("method")
+    if problem.has_scale and method not in (None, "lm", "lbfgs", "adam"):
+        raise ValueError(f"the checker scores cal.flux in ln F, not as {method} fits it")
+    image = run_values(values, fit.image, problem.has_scale)
     if raw is None or raw.get("error"):
         reason = "no report" if raw is None else raw["error"]
         return {"failures": [f"the verdict cannot be checked: {reason}"]}, problem, image
@@ -73,17 +76,20 @@ def check_one(run, table, fit, values, raw, converged, info=None):
     return out, problem, image
 
 
-def run_values(values, image):
-    """``(b, scale)`` from a fit's saved values.
+def run_values(values, image, has_scale):
+    """``(b, scale)`` from a fit's saved values; ``has_scale``: the data fit ``cal.flux``, which must be there.
 
     The checker takes the model to be these pixels at the data's own u, v. It refuses any other fitted
     parameter (a wavelength scale or offset, a north angle) rather than leaving it out without a word.
     """
-    modelled = {"log_brightness", "cal.flux"} if image == "softmax" else {"pixels"}
+    modelled = {"log_brightness" if image == "softmax" else "pixels"} | ({"cal.flux"} if has_scale else set())
     if set(values) - modelled:
         raise ValueError(f"the checker does not model the fitted {', '.join(sorted(set(values) - modelled))}")
+    if has_scale and "cal.flux" not in values:
+        raise ValueError("no fitted cal.flux: the checker will not take the total flux as 1")
     if image == "softmax":
-        return softmax(np.asarray(values["log_brightness"], float).ravel()), float(values.get("cal.flux", 1.0))
+        b = softmax(np.asarray(values["log_brightness"], float).ravel())
+        return b, float(values["cal.flux"]) if has_scale else 1.0
     x = np.asarray(values["pixels"], float).ravel()
     return (x**2 if image == "sqrt" else x), 1.0
 
@@ -298,10 +304,10 @@ def polish_score(run, table, fits):
         before = run.root / "fits" / f"{fit.name}.before.npz"
         if before.exists():
             with np.load(before) as f:
-                b0, _ = run_values({k: f[k] for k in f.files}, fit.image)
+                b0, _ = run_values({k: f[k] for k in f.files}, fit.image, problem.has_scale)
             level1[fit.name] = {"distance": report.distance(b0, best), "kappa_s": report.kappa_s(problem, b0)}
         if record.get("report_level2", {}).get("certified") is True:
-            b, _ = run_values(run.values(fit.name), fit.image)
+            b, _ = run_values(run.values(fit.name), fit.image, problem.has_scale)
             far[fit.name] = report.distance(b, best)
             at_fit[fit.name] = report.fitted_distance(problem, b, best)  # recorded, not gated
     failed = [name for name, d in far.items() if not d <= H1B_DISTANCE]

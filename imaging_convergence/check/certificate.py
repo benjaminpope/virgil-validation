@@ -95,7 +95,8 @@ def prior_terms(dp, d2p, dx, d2x):
 
     ``dp, d2p``: derivatives of -ln p at x; ``dx, d2x``: derivatives of x(v). No Jacobian term. The
     bend of the map, max(0, dp d2x), is no width of the prior, and the curvature is never negative.
-    A prior flat in v (a LogUniform fitted in ln x) is left out of J, so is not passed here.
+    A prior flat in v (a LogUniform fitted in ln x) is left out of J, so is not passed here. Scoring passes
+    none yet: the only nuisance a run fits is cal.flux, and scoring refuses any other.
     """
     c = d2p * dx**2 + dp * d2x - max(0.0, dp * d2x)
     return float(dp * dx), float(c) if np.isfinite(c) and c > 0.0 else 0.0
@@ -134,7 +135,9 @@ def certificate(problem, b, scale=1.0):
     worst = [np.max(np.abs(z))]
     z_scale = None
     if problem.has_scale:
-        # cal.flux: every fit of it here is by lm or lbfgs, which fit ln F, where LogUniform is flat
+        # cal.flux in the criteria's coordinate, ln F, where LogUniform is flat, with the prior's box. virgil's
+        # lm, lbfgs and adam fit logit(u), u the CDF position in ln F, with no box. Neither has a prior term and
+        # d / sqrt(H) does not depend on the coordinate, so the two z differ only where d / H passes an edge.
         z_scale = nuisance_z(np.log(scale), gu, float(ju @ ju), np.log(FLUX_BOX))
         worst.append(abs(z_scale))
     if not (np.all(np.isfinite(r)) and np.all(np.isfinite(d))):

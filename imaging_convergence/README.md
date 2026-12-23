@@ -51,9 +51,15 @@ Where the file leaves a choice, the check does this.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
   found the mode and its eligibility the same with and without the floor in 12 radio MEM cells. It decides only
   which H2 trials are eligible, never a verdict on a fit: the decrement along the mode is floored.
-- **`cal.flux`** is scored in `ln F`, where its LogUniform prior is flat: the coordinate of `lm` and `lbfgs`,
-  which make every fit of it in this test. `lbfgsb` would fit F itself, but virgil refuses it for a
-  LogUniform prior, so it cannot fit `cal.flux`.
+- **`cal.flux`** is scored in `ln F`, where its LogUniform prior is flat, with the prior's bounds as its box:
+  the criteria's coordinate. virgil's `lm`, `lbfgs` and `adam` fit it as `z = logit(u)`, `u` the CDF position
+  of F in that prior (virgil `_flat._FlatBijection`; [machinery](../docs/imaging/machinery.md#kkt-optimality-certificates)),
+  and its certificate puts no box on `z`. The prior is left out of J in both, and `d / sqrt(H)` does not depend on
+  the coordinate, so the two z agree unless the step `d / H` passes an edge of the prior (1e-4 or 100 Jy), where
+  the checker's is smaller. `lbfgsb` would fit F itself; virgil refuses it for a LogUniform prior, and so does
+  scoring.
+- **A prior's curvature** (`prior_terms`) is coded and tested but no run uses it: the only nuisance fitted is
+  `cal.flux`, and scoring refuses any other fitted parameter.
 - **chi^2** includes the closure-phase wrap-penalty rows; N counts V^2 and independent closure phases.
 - **w_D** is found with a unit-flux image (and a free total flux in radio data) for every dataset,
   including the 32x32 datasets of the H2 trials, from the same fixed starting images at every weight.

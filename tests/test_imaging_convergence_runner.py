@@ -5,6 +5,7 @@ import json
 import pathlib
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -520,10 +521,23 @@ def test_the_check_and_the_scorer_do_not_reach_virgil_through_the_bridge():
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-@pytest.mark.parametrize("image", ["softmax", "linear"])
-def test_a_fitted_parameter_the_checker_does_not_model_is_refused(image):
+@pytest.mark.parametrize("image, has_scale", [("softmax", True), ("softmax", False), ("linear", False)])
+def test_a_fitted_parameter_the_checker_does_not_model_is_refused(image, has_scale):
     values = {"log_brightness": np.zeros((2, 2))} if image == "softmax" else {"pixels": np.ones((2, 2))}
-    assert score.run_values(values, image)[0].shape == (4,)
-    for name in ("wavel_scale", "wavel_offset", "north_angle"):
+    values |= {"cal.flux": 2.0} if has_scale else {}
+    b, scale = score.run_values(values, image, has_scale)
+    assert b.shape == (4,) and scale == (2.0 if has_scale else 1.0)
+    for name in ("wavel_scale", "wavel_offset", "north_angle") + (() if has_scale else ("cal.flux",)):
         with pytest.raises(ValueError, match=name):
-            score.run_values(values | {name: 1.0}, image)
+            score.run_values(values | {name: 1.0}, image, has_scale)
+    if has_scale:
+        with pytest.raises(ValueError, match="no fitted cal.flux"):
+            score.run_values({"log_brightness": np.zeros((2, 2))}, image, has_scale)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_flux_fitted_in_another_coordinate_is_refused(monkeypatch):
+    monkeypatch.setattr(h2, "problem_of", lambda *args: SimpleNamespace(has_scale=True))
+    fit = SimpleNamespace(dataset=None, reg="tsv", factor=1.0, image="softmax")
+    with pytest.raises(ValueError, match="lbfgsb"):
+        score.check_one(None, None, fit, {}, {}, True, {"method": "lbfgsb"})
