@@ -568,7 +568,9 @@ def test_a_fit_on_a_visibility_null_gets_no_decrement():
     assert out["decrement_lower"] is None and out["above_half_nat"] and "singular" in out["decrement_unsettled"]
     # scored from the parts, the feasible decrease of this nonnegative model cannot exceed J
     assert 0.0 <= out["decrement_feasible"] <= prob.value(prob.floored(b))
-    assert not any(f.startswith(("guard", "certified", "converged")) for f in out["failures"])
+    assert not any(f.startswith("guard") for f in out["failures"])
+    # the image sits on a closure null, so rule (c) refuses the certificate that the fit claims
+    assert out["closure_null"] and "certified reported True, the numbers give False" in out["failures"]
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
