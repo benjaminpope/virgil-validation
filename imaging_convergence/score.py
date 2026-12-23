@@ -254,8 +254,9 @@ def h2_score(run):
 
 def bare_score(run, table, fits):
     """The bare optical shapes: each must be refused and reported as not converged. In no H3 stratum and no
-    H4 pair. An error or a crash reports nothing, so it does not pass."""
-    out, failed, off_null = {}, [], []
+    H4 pair. One that does not fails if the checker's own (c) or (d) fires on it, or if it raised, crashed or
+    cannot be checked; otherwise it is listed for Ben, and H1a still judges it."""
+    out, failed, listed = {}, [], []
     for fit in fits:
         if fit.arm != "bare":
             continue
@@ -263,19 +264,22 @@ def bare_score(run, table, fits):
         info = record.get("info") or {}
         refused = record["status"] == "ok" and (info.get("certificate") or {}).get("certified") is False
         refused = refused and info.get("converged") is False
-        check = checked(run, table, fit, False)
-        on_null = None if check is None else check.get("closure_null")
-        out[fit.name] = {"status": record["status"], "refused": refused, "closure_null": on_null}
-        if not refused:
+        check = checked(run, table, fit, False) or {}  # None: no result to check
+        fired = {key: check.get(key) for key in ("closure_null", "floor_moves_J")}
+        out[fit.name] = {"status": record["status"], "refused": refused, **fired}
+        if refused:
+            continue
+        if record["status"] != "ok" or None in fired.values() or any(fired.values()):
             failed.append(fit.name)
-            if on_null is False:
-                off_null.append(fit.name)
+        else:
+            listed.append(fit.name)
     return {
         "passed": not failed,
         "n": len(out),
         "fits": out,
         "failures": failed,
-        "for_ben": [f"bare: not refused, and the image is on no closure-phase null: {name}" for name in off_null],
+        "listed": listed,
+        "for_ben": [f"bare: not refused, though neither (c) nor (d) fires: {name}" for name in listed],
     }
 
 

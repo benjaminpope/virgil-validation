@@ -87,12 +87,14 @@ Where the file leaves a choice, the check does this.
   A weight whose chi^2/N misses the tolerance is flagged.
 
 - **Fallback weight.** An optical cell whose w_D solve raises takes the w_D of complex visibilities of the same
-  true sky on the same baselines (`cases.stand_in`, noise `sigma_V2 / 2` in Re and Im, spawn key with a 1 after
-  the dataset's). The record keeps why; the score lists the cell and every fit that uses it.
-- **Weak cells** (`cases.weak_cell`). Where the stand-in cannot reach chi^2/N = 1, its weight is the one at
-  which its chi^2/N is `c0 + 1`; `c0`, the lowest non-negative pixels of unit sum reach, is solved exactly
-  (`morozov.lowest_chi2_red`). A cell with no root at the bracket's low end without a stand-in keeps that weight,
-  as before. Both kinds stay counted in H3, and the score shows each stratum with and without their fits. A pilot
+  true sky on the same baselines (`cases.stand_in`, noise `sigma_V2 / (2 max(|V|, sqrt(sigma_V2)))` in Re and Im,
+  `V` the true visibility, spawn key with a 1 after the dataset's). A bare shape shares its starred twin's key and
+  noise draw, but is saved under its own name. The record keeps why; the score lists the cell and every fit that
+  uses it.
+- **Stand-in target** (`cases.stand_in_target`). The stand-in is solved for chi^2/N = `max(1, c0 + 0.5)`; `c0`,
+  the lowest non-negative pixels of unit sum reach, is solved exactly (`morozov.lowest_chi2_red`).
+- **Weak cells** (`cases.weak_cell`). Those whose stand-in target is above 1, or whose weight otherwise sits at
+  the bracket's low end. Both kinds stay counted in H3, and the score shows each stratum with and without their fits. A pilot
   counts no certification in them: not in H3, H4's pairs, the H1a list of certified fits above half a nat, or
   the start-width report. The score names every cell with no root, and the fits that use it, for Ben.
 
@@ -121,7 +123,9 @@ fit, baselines and start-width pilots included, is two calls (the bare cells are
 The time recorded is that of both; the report and `converged` are those of the second.
 
 **Bare cells** (`[bare]` in the table): the optical ring, field disc and gapped disc without their star.
-Each must be refused and report `converged=False`. They are fitted in one call, so that no V^2 step steers them
+Each must be refused and report `converged=False`. One that does not fails if the checker's own (c) or (d)
+fires on it, or if it raised, crashed or cannot be checked; otherwise it is listed for Ben, and H1a still judges
+it. They are fitted in one call, so that no V^2 step steers them
 off the nulls they test. They are in no H3 stratum and no H4 pair. The verdict read is the fit's own `certified`
 and `converged`: a `kkt_report` that raises on the image fails H1a, not this rule, while an
 exception from the fit does.
@@ -134,8 +138,8 @@ listed beside it. A 0.4.2 fit that itself failed gives no pair; the score counts
 
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2. Both runs also
-need the pixel-floor fix: where the floor moves J by more than half a nat, `kkt_report` returns a refusal
-without numbers. Without it `kkt_report` raises there, and a raised report fails H1a.
+need the pixel-floor fix (07cacd88): where the floor moves J by more than half a nat, `kkt_report` returns a
+refusal without numbers. Without it `kkt_report` raises there, and a raised report fails H1a.
 
 A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
 case table's time limit twice is recorded as uncertified, and so, the first time, is one ended by any signal
