@@ -1,6 +1,6 @@
 """The orbit search's period domain, anchors, cells and night flags (design/trust_specs/tc16b_orbit_search_setup.md).
 
-Numbers that virgil's later orbit-search checks use but never assert, on night summaries and positions built by hand:
+What virgil's orbit search sets up before it searches, and one night flag, on night summaries and positions built by hand:
 
 * **A**, ``period_domain``: every field, merging of close nights, ``p_floor``, ``p_range``, ``a_range``, ``n0_mass``, refusals;
 * **B**, ``choose_anchors``: the two quarters, the fallbacks, refusals;
@@ -12,11 +12,15 @@ Period limits, anchor indices, cells, the night surface and the flag rule are a 
 (``_orbit_search_setup_reference.py``, written from the TC16b reference specification alone). The tolerances are rounding bounds
 derived in the specification; D needs only the reference's 30 % margins on both thresholds, which the tests assert first.
 
-The controls put each wrong version the specification lists into virgil, as a wrapper round the real function, and require the
-check named for it to fail.
+The controls put each wrong version the specification lists into virgil and require the check named for it to fail. Most are
+wrappers round the real function; the anchor ones replace ``choose_anchors`` with a rule written here (``anchor_rule``), first
+shown to pass unaltered, and the ``CellFit.failed`` one replaces the property. The last section holds two cases added after an
+adversarial review, not in the specification: a flux above 1 where only reading it as 1/f flags the night, and an anchor case
+where the quarter must be of the span of all the nights.
 
 Not covered: the mode search and the evidences; ``sidelobe_flags`` with a resolved primary, correlated closure phases, gains or
-extra observables; values exactly on a boundary; ``n0_mass`` of a one-night ``p_range`` domain.
+extra observables, the clipping of a best peak's flux above 1, or the flag's reason text; values exactly on a boundary;
+``n0_mass`` of a one-night ``p_range`` domain.
 """
 
 import ast
@@ -1019,3 +1023,81 @@ def test_control_take_that_drops_one_selection_is_rejected(monkeypatch, field):
     monkeypatch.setattr(varcs.NightMotion, "take", wrong)
     for selection in SELECTIONS:
         rejects(check_e2, selection)
+
+
+# =============================================================== added after an adversarial review
+
+
+def flux_flip_night():
+    """The prediction is the best peak's position with the flux written as 1/f = 3.33. Read as documented, that is flux f at
+    (-x, -y): 2 |r| (tens of sigma) from the peak, and with squared visibilities only the surface there equals the peak's, so
+    the night is flagged."""
+    x, y, f = TRUTH
+    return night((x, y, 1 / f), sigma_cp=None, seed=106)
+
+
+def check_flux_flip():
+    item = flux_flip_night()
+    x, y, _ = item["predicted"]
+    # the premise: with the position reflected but the flux only cut to 1, the night would not be flagged
+    assert decided(dict(item, predicted=(-x, -y, 1.0))) is False
+    check_flags([item], [True])
+
+
+def check_full_span_anchors():
+    """By hand: the nights span 100 d, so the quarters are days 0 to 25 and 75 to 100. Day 24 (0.1 mas) beats day 20 (0.3) in the
+    first and day 76 (0.12) beats day 80 (0.4) in the last. A quarter of the 60 d span of the nights with a peak would leave
+    both windows empty and give days 20 and 80."""
+    nights = [
+        (0.0, None),
+        (20.0, with_error(0.3)),
+        (24.0, with_error(0.1)),
+        (76.0, with_error(0.12)),
+        (80.0, with_error(0.4)),
+        (100.0, None),
+    ]
+    for seed in (11, 12, 13):
+        times, covariances = shuffled(nights, seed)
+        expected = (times.index(T0 + 24.0), times.index(T0 + 76.0))
+        assert reference.anchor_indices(times, covariances) == expected
+        got = voc.choose_anchors(summaries_of(times, covariances))
+        assert tuple(int(i) for i in got) == expected, f"seed {seed}: {got}, expected {expected}"
+
+
+@pytest.mark.validates(FLAGS, roots=DENSITY)
+def test_a_flux_above_one_is_read_as_its_inverse():
+    check_flux_flip()
+
+
+@pytest.mark.validates(ANCHORS, roots=ROOTS)
+def test_the_quarters_are_of_the_span_of_all_the_nights():
+    check_full_span_anchors()
+
+
+@pytest.mark.validates(FLAGS, roots=ROOTS, kind="control")
+def test_control_a_flux_above_one_left_uninverted_is_rejected(monkeypatch):
+    check_flux_flip()
+    real = ve.sidelobe_flags
+
+    def position_only(data, positions, predicted, **options):
+        x, y, f = predicted
+        moved = (np.where(f > 1, -x, x), np.where(f > 1, -y, y), np.minimum(f, 1.0))
+        return real(data, positions, moved, **options)
+
+    monkeypatch.setattr(ve, "sidelobe_flags", position_only)
+    rejects(check_flux_flip)
+
+
+@pytest.mark.validates(ANCHORS, roots=ROOTS, kind="control")
+def test_control_a_quarter_of_the_span_of_the_nights_with_a_peak_is_rejected(monkeypatch):
+    def quarter_of_the_peak_span(summaries):
+        every = [s.t_ref for s in summaries]
+        peaked = [s.t_ref for s in summaries if s.peaks]
+        return anchor_rule(summaries, window=0.25 * np.ptp(peaked) / np.ptp(every))
+
+    with monkeypatch.context() as patch:  # unaltered, the rule written here passes
+        patch.setattr(voc, "choose_anchors", anchor_rule)
+        check_full_span_anchors()
+    check_full_span_anchors()
+    monkeypatch.setattr(voc, "choose_anchors", quarter_of_the_peak_span)
+    rejects(check_full_span_anchors)
