@@ -1082,6 +1082,11 @@ def test_a_guard_firing_on_a_unit_sum_image_is_confirmed_with_the_total_free():
     said = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": cert.certificate(prob, b)["z_max"]}
     said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": low, "decrement_upper": None}
     assert not any("guard" in f for f in report.check_fit(prob, b, 1.0, said)["failures"])
+    # the same bound on a unit-sum softmax image, whose total is held, is one no feasible point reaches
+    held_prob = problem(oi_data(), "tsv", 30.0, "softmax")
+    said["z_max"] = cert.certificate(held_prob, b)["z_max"]
+    said["decrement_lower"] = 10.0 * decrement(*held_prob.model_system(b), b, True).upper + 1.0
+    assert any(f.startswith("guard") for f in report.check_fit(held_prob, b, 1.0, said)["failures"])
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")

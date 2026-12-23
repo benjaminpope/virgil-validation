@@ -968,6 +968,14 @@
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the import from decrement also brings in Unconverged, which the rewritten and new tests use. Nothing is removed."
   second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
   ledger: null
+- commit: 3b5995610cb36684611d0b8a399da69a563ca283
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -26 +26 @@ from imaging_convergence.check import morozov, reference, report, simulate, tria"
+  class: function_removed
+  hunk_sha256: "dcd210cec3658023a25f82d17336f964eb358c721204880be5c0c172556615d0"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): the import from decrement also brings in free_total, used by the new reference test test_the_free_total_step_of_a_unit_sum_image_decreases_the_full_model_by_what_it_says, which checks that step against the full Hessian taken by differences of the penalty's gradient. Nothing is removed."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
 - commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
   file: tests/test_imaging_convergence_check.py
   hunk_header: "@@ -524 +524 @@ def test_flux_off_the_face_of_the_optimum_is_never_at_zero_distance():"
