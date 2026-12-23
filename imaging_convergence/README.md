@@ -52,7 +52,8 @@ Where the file leaves a choice, the check does this.
   found the mode and its eligibility the same with and without the floor in 12 radio MEM cells. It decides only
   which H2 trials are eligible, never a verdict on a fit: the decrement along the mode is floored.
 - **`cal.flux`** is scored in `ln F`, where its LogUniform prior is flat: the coordinate of `lm` and `lbfgs`,
-  which make every fit of it in this test. `lbfgsb` would fit F itself; no run uses it on a softmax image.
+  which make every fit of it in this test. `lbfgsb` would fit F itself, but virgil refuses it for a
+  LogUniform prior, so it cannot fit `cal.flux`.
 - **chi^2** includes the closure-phase wrap-penalty rows; N counts V^2 and independent closure phases.
 - **w_D** is found with a unit-flux image (and a free total flux in radio data) for every dataset,
   including the 32x32 datasets of the H2 trials, from the same fixed starting images at every weight.
