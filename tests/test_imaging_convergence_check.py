@@ -704,6 +704,25 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize("under, read", [(0.009, True), (0.011, False)])
+def test_a_failed_solve_may_undercut_a_converged_one_by_a_hundredth_of_a_nat(monkeypatch, under, read):
+    prob = problem(radio_data())
+    flat = np.full(prob.n, 1.0 / prob.n)
+
+    def one(response, penalty, start, max_iter):
+        converged = bool(start[0] > flat[0])
+        return morozov.Solve(flat, 1.0 if converged else 1.0 - under, converged, "ABNORMAL")
+
+    monkeypatch.setattr(morozov, "solve", one)
+    starts = np.stack([2.0 * flat, flat])
+    if read:
+        assert morozov.morozov_weight(prob.response, "mem", starts).failures > 0
+    else:
+        with pytest.raises(morozov.SolveFailed, match="failed solve"):
+            morozov.morozov_weight(prob.response, "mem", starts)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_the_weight_comes_from_a_minimum_not_a_stalled_restart(monkeypatch):
     """A 4-telescope track, point and disc, 32x32, from a start of half a beam: L-BFGS-B stalls there."""
     npix, solves, minimize = 32, [], morozov.minimize
