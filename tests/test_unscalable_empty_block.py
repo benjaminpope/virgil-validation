@@ -3,17 +3,21 @@
 The data and the chi-squared are those of ``test_unscalable_nuisances``. No random inputs.
 """
 
+import inspect
+
 import pytest
 from test_unscalable_nuisances import FAILS, SCALES, TOL, chi2, load, phase_modes, tables
 
 from evidence.plugin import record
-from virgil.imaging import unscalable_nuisances
+from virgil.imaging import error_scale, unscalable_nuisances
 from virgil.oifits import write_oifits
 
 pytestmark = pytest.mark.x64
 
 NODE = "virgil.imaging.unscalable_nuisances"
 ROOTS = ["mathematics"]
+# virgil#896 skips empty blocks; the same change gave error_scale its ``full`` argument
+BEFORE_896 = "full" not in inspect.signature(error_scale).parameters
 EMPTY, FULL = [(2.40e-6, 2.50e-6)], [(2.10e-6, 2.30e-6)]  # line windows beyond and inside the data's wavelengths
 NUISANCES = {"prior width": lambda d: {"prior_width": 0.05}, "modes": lambda d: {"modes": phase_modes(d)}}
 
@@ -38,7 +42,8 @@ def measured(paths, lines, nuisance):
 
 
 @pytest.mark.validates(NODE, roots=ROOTS, kind="finding")
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="F39: a block with no data is listed as unscalable")
+@pytest.mark.xfail(BEFORE_896, strict=True, raises=AssertionError,
+                   reason="F39: a block with no data is listed as unscalable; fixed by virgil#896")
 @pytest.mark.parametrize("nuisance", list(NUISANCES))
 def test_f39_a_block_with_no_data_is_not_listed(paths, nuisance):
     size, departures, reasons = measured(paths, EMPTY, nuisance)
