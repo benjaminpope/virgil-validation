@@ -20,7 +20,11 @@ modes on 20 random baselines. No virgil simulator.
 1. `OIData(record)`: the data vector and errors are the record's coefficients and sigmas, element by element, in order (exact).
 2. `loglike` with everything on defaults, for a binary and for an offset uniform disk: the sum of Gaussian log densities of the
    coefficients about `A_logamp ln|V| + A_phase arg V` at (−u, −v) (docs/conventions.md, "Likelihood normalization"; the blind
-   reference).
+   reference). The record's visibility channel, `to_vis`, is `A_logamp ln|V|` (the `to_vis` docstring, and the model vector in
+   docs/amigo_disco.md).
+
+   *Changed after the first run.* The `to_vis` sentence was added then: another accepted `vis_mode` (wrong version 4) changes
+   neither `model` nor the likelihood of a mixed record, only `to_vis`, so a likelihood alone cannot reject it.
 3. Refused, one altered field per case, the other fields valid: each of the seven required fields missing (`KeyError`); u and v of
    different length; coefficients empty or not a vector; sigma of another shape; each operator of another shape; a NaN in each of
    the six arrays; a zero and a negative sigma; sigmas out of order; a covariance of the wrong shape, not finite, not diagonal, or
@@ -74,7 +78,7 @@ planted in a private copy of virgil.
 | 1 | `mixed_disco_fields`: `vis` filled with zeros | A1 |
 | 2 | `d_vis` squared | A1, A2 |
 | 3 | coefficients reversed | A1 |
-| 4 | `vis_mode` another accepted mode | A2, if it alters any result |
+| 4 | `vis_mode` another accepted mode | A2, if it alters any result (it alters `to_vis` only) |
 | 5 | validation without the finite check | A3 |
 | 6 | without the ordering check | A3 |
 | 7 | without the diagonal-against-σ² check | A3 |
