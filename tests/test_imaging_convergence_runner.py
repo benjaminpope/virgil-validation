@@ -438,10 +438,42 @@ def test_h1a_takes_a_raised_report_as_a_refusal_only_by_name(table, tmp_path, mo
         {"report": {"error": "NotImplementedError: the certificate needs a plain flux of the image."}},
         {"report": {"error": "ValueError: the certificate's flux coordinates do not reproduce this model."}},
         {"info": {"converged": True, "certificate": {"certified": None}}},  # virgil approves, the raise refuses
+        {"report": {"error": "ValueError: flux = 5 is outside its prior."}},  # no case fits an image flux
     ):
         failed = judge(0.05, **change)
         assert not failed["passed"] and "cannot be checked" in failed["failures"][fit.name][0]
     assert not judge(1e-30)["passed"]  # the same message, and the checker's floor moves nothing
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1a_fails_virgils_report_on_a_dark_image_flux(table, tmp_path):
+    """virgil's report on a flux of exactly 0 has no level and no z_max. No case fits one, so it is not excused."""
+    out, fit, record = h1a_case(table, tmp_path)
+    dark = {"certified": False, "converged": False, "z_max": float("nan"), "dead_fraction": None}
+    write_json(out.record_path(fit.name), record | {"report": dark})
+    failed = score.h1a(out, table, [fit], [])
+    assert not failed["passed"] and any("lacks" in f for f in failed["failures"][fit.name])
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="check")
+def test_no_fit_has_an_image_flux_and_the_report_gets_the_fits_priors(table, monkeypatch):
+    """virgil refuses a flux of 0 or outside its prior: only a fitted image flux can be either, and there is none."""
+    bridge = run.bridge()
+    seen = []
+    monkeypatch.setattr(bridge.fitting, "fit", lambda model, priors, *args, **kwargs: seen.append(priors))
+    monkeypatch.setattr(bridge.imaging, "kkt_report",
+                        lambda result, priors, *args, **kwargs: seen.append(priors) or {"images": {}})  # fmt: skip
+    npix = 8
+    flat = np.full((npix, npix), 1.0 / npix**2)
+    for index, entry in enumerate(table["data"]):
+        data, pixel, unit = cases.make_dataset(table, cases.DataSpec(index, 0, 4, 0, npix), 101)
+        for image in ("softmax", "linear"):
+            call = bridge.Call(data, pixel, "tsv", 3.0, {"beam_mas": unit}, image, flat, 1.0)
+            call.fit()
+            call.report(call.result_at(call.init))
+            assert seen[-1] is seen[-2] is call.priors
+            assert set(call.priors) <= {call.name, "cal.flux"}, (entry["kind"], image)
+    assert len(seen) == 4 * len(table["data"])
 
 
 def h4_case(table, tmp_path):
