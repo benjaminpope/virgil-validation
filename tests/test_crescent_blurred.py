@@ -20,7 +20,17 @@ from scipy.stats import ncx2
 
 import _crescent_reference as reference
 from evidence.plugin import record
-from virgil.models import Blurred, Crescent, Image, LinearImage, PointSource, Rotated, System, UniformDisk
+from virgil.models import (
+    Blurred,
+    Crescent,
+    Image,
+    LinearImage,
+    PointSource,
+    Rotated,
+    System,
+    UniformDisk,
+    smeared_model,
+)
 
 pytestmark = pytest.mark.x64
 
@@ -215,6 +225,66 @@ def test_crescent_render_is_brightest_towards_pa(case):
     record(f"tc7 render centroid {case} error (mas)", close(centroid, expected_centroid(case), 0.05))
 
 
+def check_crescent_in_system(model):
+    """A point source and the offset crescent: the crescent's flux, 2.5, sets their weights."""
+    flux = CASES["offset"]["flux"]
+    want = (flux * expected_crescent("offset") + 1) / (flux + 1)
+    return close(model.model(U, V, WAVELENGTHS), want, 1e-8)
+
+
+@pytest.mark.validates(CRESCENT, roots=ROOT)
+def test_crescent_keeps_its_flux_in_a_system():
+    check_crescent_in_system(System(star=PointSource(), ring=crescent("offset")))
+
+
+@pytest.mark.validates(CRESCENT, roots=ROOT, kind="control")
+def test_the_system_check_rejects_a_crescent_of_weight_one():
+    wrong = Crescent(r_out=R, **{**CASES["offset"], "flux": 1.0})
+    with pytest.raises(AssertionError, match="largest error"):
+        check_crescent_in_system(System(star=PointSource(), ring=wrong))
+
+
+IMAGE_NPIX, IMAGE_FOV = 512, 48.0
+
+
+def check_crescent_image(model, case):
+    """``render`` pixel by pixel against the reference's brightness at the pixel centres, both at unit sum."""
+    c = CASES[case]
+    offsets = ((IMAGE_NPIX - 1) / 2 - np.arange(IMAGE_NPIX)) * IMAGE_FOV / IMAGE_NPIX
+    x, y = offsets[None, :] - c.get("dra", 0.0), offsets[:, None] - c.get("ddec", 0.0)
+    towards = np.deg2rad(c["pa"])
+    shift = c["ecc"] * (R - c["r_in"])
+    edges = [np.abs(np.hypot(x, y) - R)]
+    if c["r_in"] > 0:
+        edges.append(np.abs(np.hypot(x + shift * np.sin(towards), y + shift * np.cos(towards)) - c["r_in"]))
+    assert min(np.min(e) for e in edges) > 1e-9  # no pixel centre on an edge, where roundoff would decide
+    want = reference.brightness(x, y, *shape_of(case))
+    want = want / want.sum()
+    return close(model.render(npix=IMAGE_NPIX, fov_mas=IMAGE_FOV), want, 1e-12 * want.max())
+
+
+@pytest.mark.validates(CRESCENT, roots=ROOT)
+@pytest.mark.parametrize("case", CASES)
+def test_crescent_render_is_the_documented_brightness(case):
+    check_crescent_image(crescent(case), case)
+
+
+@pytest.mark.validates(CRESCENT, roots=ROOT, kind="control")
+@pytest.mark.parametrize("case", QUADRANTS)
+def test_the_image_check_rejects_a_hole_two_per_cent_too_large(case):
+    wrong = Crescent(r_out=R, **{**CASES[case], "r_in": 1.02 * CASES[case]["r_in"]})
+    with pytest.raises(AssertionError, match="largest error"):
+        check_crescent_image(wrong, case)
+
+
+@pytest.mark.validates(CRESCENT, roots=ROOT, kind="control")
+@pytest.mark.parametrize("case", QUADRANTS)
+def test_the_image_check_rejects_a_shift_of_half_a_pixel(case):
+    wrong = Crescent(r_out=R, dra=0.5 * IMAGE_FOV / IMAGE_NPIX, **CASES[case])
+    with pytest.raises(AssertionError, match="largest error"):
+        check_crescent_image(wrong, case)
+
+
 REFUSED = [
     ("r_in", R),
     ("r_in", 12.0),
@@ -268,6 +338,82 @@ def test_blurred_is_the_source_times_the_gaussian(name, fwhm):
     record(f"tc7 blurred {name} {fwhm} max |dV|", check_blur(Blurred(source, fwhm).model, source, fwhm))
 
 
+def on_grid(model):
+    """The path ``OIData`` takes for data on a uv lattice; the sources here ignore the lattice."""
+    return lambda u, v, wavel: model.model_on_grid(u, v, wavel, None)
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT)
+@pytest.mark.parametrize("fwhm", FWHMS)
+@pytest.mark.parametrize("name", SOURCES)
+def test_blurred_model_on_grid_is_the_source_times_the_gaussian(name, fwhm):
+    source = SOURCES[name]()
+    check_blur(on_grid(Blurred(source, fwhm)), source, fwhm)
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT, kind="control")
+def test_the_grid_check_rejects_a_missing_taper():
+    source = SOURCES["offset-disk"]()
+    with pytest.raises(AssertionError, match="largest error"):
+        check_blur(on_grid(source), source, 1.5)
+
+
+def check_blurred_in_system(model, fwhm):
+    """A star and a blurred disk of relative flux 0.5, in closed form: (1 + 0.5 D G) / 1.5."""
+    qu, qv = U / WAVELENGTHS, V / WAVELENGTHS
+    q = np.hypot(qu, qv)
+    x = np.pi * 5.0 * MAS * q
+    airy = np.where(q > 0, 2 * j1(x) / np.where(q > 0, x, 1.0), 1.0)
+    gaussian = np.exp(-((np.pi * fwhm * MAS * q) ** 2) / (4 * np.log(2)))
+    want = (1 + 0.5 * airy * offset_factor(qu, qv, 6.0, -4.0) * gaussian) / 1.5
+    return close(model.model(U, V, WAVELENGTHS), want, 1e-8)
+
+
+def star_and_blurred_disk(flux, fwhm):
+    return System(star=PointSource(), d=Blurred(UniformDisk(diam=5.0, flux=flux, dra=6.0, ddec=-4.0), fwhm))
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT)
+@pytest.mark.parametrize("fwhm", FWHMS)
+def test_blurred_component_keeps_its_weight_in_a_system(fwhm):
+    check_blurred_in_system(star_and_blurred_disk(0.5, fwhm), fwhm)
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT, kind="control")
+def test_the_system_check_rejects_a_blurred_component_of_weight_one():
+    with pytest.raises(AssertionError, match="largest error"):
+        check_blurred_in_system(star_and_blurred_disk(1.0, 1.5), 1.5)
+
+
+BANDWIDTH, DRA, DDEC = 0.3e-6, 60.0, -30.0
+
+
+def check_smeared_blur(model, fwhm):
+    """A star and a blurred offset point over a boxcar channel: the blur multiplies the point's smeared phasor."""
+    qu, qv = U / WAVELENGTHS, V / WAVELENGTHS
+    gaussian = np.exp(-((np.pi * fwhm * MAS) ** 2) * (qu**2 + qv**2) / (4 * np.log(2)))
+    envelope = np.sinc(BANDWIDTH * MAS * (U * DRA + V * DDEC) / WAVELENGTHS**2)
+    want = (1 + 0.5 * gaussian * envelope * offset_factor(qu, qv, DRA, DDEC)) / 1.5
+    return close(smeared_model(model, U, V, WAVELENGTHS, BANDWIDTH), want, 1e-10)
+
+
+def star_and_point(fwhm=None):
+    point = PointSource(flux=0.5, dra=DRA, ddec=DDEC)
+    return System(star=PointSource(), d=point if fwhm is None else Blurred(point, fwhm))
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT)
+@pytest.mark.parametrize("fwhm", FWHMS)
+def test_blurred_survives_bandwidth_smearing(fwhm):
+    check_smeared_blur(star_and_point(fwhm), fwhm)
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT, kind="control")
+def test_the_smearing_check_rejects_a_missing_taper():
+    with pytest.raises(AssertionError, match="largest error"):
+        check_smeared_blur(star_and_point(), 1.5)
+
+
 @pytest.mark.validates(BLURRED, roots=ROOT)
 @pytest.mark.parametrize("fwhm", FWHMS)
 def test_blurred_wrappers_of_wrappers(fwhm):
@@ -284,8 +430,7 @@ def test_blurred_wrappers_of_wrappers(fwhm):
 def test_blurred_zero_width_changes_nothing_and_two_widths_add_in_quadrature():
     source = SOURCES["offset-crescent"]()
     close(Blurred(source, 0.0).model(U, V, WAVELENGTHS), source.model(U, V, WAVELENGTHS), 1e-14)
-    twice = Blurred(Blurred(source, 1.5), 4.0).model(U, V, WAVELENGTHS)
-    close(twice, Blurred(source, np.hypot(1.5, 4.0)).model(U, V, WAVELENGTHS), 1e-12)
+    check_blur(Blurred(Blurred(source, 1.5), 4.0).model, source, np.hypot(1.5, 4.0))  # the reference's Gaussian
 
 
 def check_blurred_point(visibility, fwhm, dra, ddec):
@@ -332,20 +477,39 @@ RADIUS, WIDTH, NPIX, FOV = 3.0, 4.0, 800, 40.0
 CENTRES = [(0.0, 0.0), (6.0, -4.0)]
 
 
-def check_render(model, dra, ddec):
-    """``model.render`` against the exact continuum convolution of the disk, away from the edges of the field.
+def blurred_disk(rho):
+    """P(|p + sigma Z| < R) / (pi R^2) at distance rho from the disk's centre: a noncentral chi-squared, 2 degrees."""
+    sigma = WIDTH * SIGMA_PER_FWHM
+    return ncx2.cdf(RADIUS**2 / sigma**2, 2, (rho / sigma) ** 2) / (np.pi * RADIUS**2)
 
-    The blurred disk at p is P(|p + sigma Z| < R) / (pi R^2), a noncentral chi-squared with two degrees of freedom. The drawn
-    disk's hard edge is good to about a pixel h, averaged by the Gaussian over about sigma: tolerance h / sigma of the peak.
-    """
+
+def render_tolerance():
+    """The pixel edge's error as a fraction of the peak (spec, "render, tolerance"): three standard deviations of the
+    boundary cells' sampling error, times sqrt(8) for the lattice's symmetry, plus the midpoint rule. Geometry only."""
     h, sigma = FOV / NPIX, WIDTH * SIGMA_PER_FWHM
+    theta = 2 * np.pi * np.arange(720) / 720
+    arc = (np.abs(np.cos(theta)) + np.abs(np.sin(theta))) * 2 * np.pi / theta.size
+    rho = np.linspace(0, 3 * RADIUS, 301)[:, None]
+    largest = 0.0
+    for azimuth in np.linspace(0, np.pi / 4, 7):  # one octant, by the same symmetry
+        x, y = rho * np.cos(azimuth), rho * np.sin(azimuth)
+        d2 = (x - RADIUS * np.cos(theta)) ** 2 + (y - RADIUS * np.sin(theta)) ** 2
+        g = np.exp(-d2 / (2 * sigma**2)) / (2 * np.pi * sigma**2)
+        variance = RADIUS / 12 * np.sum(arc * (g - blurred_disk(rho)) ** 2, axis=1)
+        largest = max(largest, np.sqrt(variance.max()))
+    edge = h**1.5 / (np.pi * RADIUS**2) * largest / blurred_disk(0.0)
+    return 3 * np.sqrt(8) * edge + h**2 / (12 * sigma**2)
+
+
+def check_render(model, dra, ddec):
+    """``model.render`` against the exact continuum convolution of the disk, away from the edges of the field."""
+    h = FOV / NPIX
     offsets = ((NPIX - 1) / 2 - np.arange(NPIX)) * h  # East along columns, North along rows
     inside = np.abs(offsets) < FOV / 2 - 3 * WIDTH
     east, north = np.meshgrid(offsets[inside], offsets[inside])
-    rho2 = (east - dra) ** 2 + (north - ddec) ** 2
-    want = ncx2.cdf(RADIUS**2 / sigma**2, 2, rho2 / sigma**2) / (np.pi * RADIUS**2)
+    want = blurred_disk(np.hypot(east - dra, north - ddec))
     got = np.asarray(model.render(npix=NPIX, fov_mas=FOV))[np.ix_(inside, inside)] / h**2
-    return close(got, want, h / sigma * want.max()) / want.max()
+    return close(got, want, render_tolerance() * want.max()) / want.max()
 
 
 @pytest.mark.validates(BLURRED, roots=ROOT)
@@ -355,14 +519,55 @@ def test_blurred_render_is_the_direct_convolution(dra, ddec):
     record(f"tc7 render ({dra}, {ddec}) error over peak", check_render(model, dra, ddec))
 
 
+WRONG_RENDERS = ("fwhm-as-standard-deviation", "taper-twice", "fwhm-3-per-cent-wide", "one-pixel-east", "one-pixel-north")
+
+
 @pytest.mark.validates(BLURRED, roots=ROOT, kind="control")
 @pytest.mark.parametrize("dra,ddec", CENTRES)
-def test_the_render_check_rejects_a_wrong_width(dra, ddec):
-    """The FWHM read as a standard deviation, and the taper applied twice (virgil's own blur, done twice)."""
+@pytest.mark.parametrize("wrong", WRONG_RENDERS)
+def test_the_render_check_rejects_a_wrong_image(wrong, dra, ddec):
+    """Each is virgil's own render of a model that differs from the truth in one thing."""
+    h = FOV / NPIX
     disk = UniformDisk(diam=2 * RADIUS, dra=dra, ddec=ddec)
-    for wrong in (Blurred(disk, WIDTH / SIGMA_PER_FWHM), Blurred(Blurred(disk, WIDTH), WIDTH)):
-        with pytest.raises(AssertionError, match="largest error"):
-            check_render(wrong, dra, ddec)
+    east = UniformDisk(diam=2 * RADIUS, dra=dra + h, ddec=ddec)
+    north = UniformDisk(diam=2 * RADIUS, dra=dra, ddec=ddec + h)
+    model = {
+        "fwhm-as-standard-deviation": Blurred(disk, WIDTH / SIGMA_PER_FWHM),
+        "taper-twice": Blurred(Blurred(disk, WIDTH), WIDTH),
+        "fwhm-3-per-cent-wide": Blurred(disk, 1.03 * WIDTH),
+        "one-pixel-east": Blurred(east, WIDTH),
+        "one-pixel-north": Blurred(north, WIDTH),
+    }[wrong]
+    with pytest.raises(AssertionError, match="largest error"):
+        check_render(model, dra, ddec)
+
+
+CORNER = dict(diam=6.0, dra=17.0, ddec=17.0)  # a disk against the East and North edges of a 40 mas field
+
+
+def check_no_wrap(image):
+    """Light leaving by the East and North edges must not come back at the West and South, at least 16 sigma away."""
+    image = np.asarray(image)
+    offsets = ((NPIX - 1) / 2 - np.arange(NPIX)) * FOV / NPIX
+    far = offsets < -14.0  # columns to the West, rows to the South
+    for strip in (image[:, far], image[far, :]):
+        assert np.max(np.abs(strip)) <= 1e-10 * image.max(), "flux wrapped to the opposite edge"
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT)
+def test_blurred_render_does_not_wrap_around():
+    check_no_wrap(Blurred(UniformDisk(**CORNER), WIDTH).render(npix=NPIX, fov_mas=FOV))
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT, kind="control")
+def test_the_wrap_check_rejects_a_convolution_without_padding():
+    drawn = np.asarray(UniformDisk(**CORNER).render(npix=NPIX, fov_mas=FOV))
+    frequency = np.fft.fftfreq(NPIX, FOV / NPIX)  # cycles per mas
+    q2 = frequency[None, :] ** 2 + frequency[:, None] ** 2
+    taper_ = np.exp(-((np.pi * WIDTH) ** 2) * q2 / (4 * np.log(2)))
+    circular = np.fft.ifft2(np.fft.fft2(drawn) * taper_).real
+    with pytest.raises(AssertionError, match="wrapped"):
+        check_no_wrap(circular)
 
 
 def pixel_images():
@@ -388,3 +593,11 @@ def test_blurred_warns_only_when_the_image_is_blurred_already(kind):
 def test_blurred_refuses_a_negative_width():
     with pytest.raises(ValueError):
         Blurred(PointSource(), -0.1)
+
+
+@pytest.mark.validates(BLURRED, roots=ROOT)
+def test_blurred_is_unphysical_with_a_negative_width_or_an_unphysical_source():
+    model = Blurred(Crescent(r_out=R, r_in=4.0, ecc=0.5), 1.0)
+    assert bool(model.is_physical())
+    assert not bool(model.set("fwhm", np.asarray(-0.1)).is_physical())
+    assert not bool(model.set("source.ecc", np.asarray(2.0)).is_physical())
