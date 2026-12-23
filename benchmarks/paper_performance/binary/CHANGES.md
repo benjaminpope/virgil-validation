@@ -10,3 +10,8 @@ Entries after the first measured run only: date, what changed, why (never becaus
   fit and `laplace_cov`. Replaces virgil's 81 x 81 (0.5 mas, a tutorial's point count) and PMOIRED's 2.0 mas, which r1 to r3
   used and which were not comparable (R is about 2.4 mas in every case). Why: one resolution-based rule instead of two
   arbitrary choices. `matched` and `matched-coarse` unchanged.
+
+- 2026-12-23: task T4 (MCMC) added for B-sim-6, B-sim-60, B-sim-600 and B-real-pionier, virgil against fouriever
+  (commit 0aaffe09), because the paper's binary row is to compare posterior sampling. Its sampler settings, effective-sample-size
+  estimator, time definitions and agreement criterion are in `cases.yml` and were committed before any measured T4
+  run. A pilot on a loaded laptop (not published, other settings) had been run before this entry.
