@@ -352,7 +352,7 @@ def h1a_case(table, tmp_path):
     out = pilot_run(tmp_path)
     fit = cases.FitSpec("main", cases.DataSpec(3, 0, 4, 0, 16), "mem", 1.0)
     write_json(tmp_path / "wd" / f"{fit.dataset.name}.mem.json", {"w_D": 100.0})
-    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.zeros((16, 16)))
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.zeros((16, 16)), **{"cal.flux": 1.0})
     problem = h2.problem_of(out, table, fit.dataset, "mem", 1.0, "softmax")
     b = np.full(256, 1.0 / 256)
     z_max = certificate.certificate(problem, b)["z_max"]
@@ -469,7 +469,7 @@ def test_h1a_lists_what_goes_to_ben_and_checks_a_record_once(table, tmp_path, mo
     # a changed record or image is checked again
     write_json(out.record_path(fit.name), record)
     score.h1a(out, table, [fit], [])
-    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16))
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
     score.h1a(out, table, [fit], [])
     assert len(calls) == 3
     write_json(out.record_path(fit.name), {"status": "time-limit"})
