@@ -1,0 +1,141 @@
+# TC16f: the rules of `virgil.ensemble`
+
+The existing tests of `reference_starts`, `gp_members`, `run_group` and `combine` would pass several plausible mistakes: they
+check types, sizes and that something is kept, mostly through fits. The new tests (`tests/test_ensemble_rules.py`) check
+the documented rules one at a time, mostly on hand-built groups.
+
+This file is committed before the new tests first run against virgil.
+
+## This is not a blind test
+
+virgil's source was read (the planted mistakes are lines of it), and virgil is expected to pass. Expected values come from
+arithmetic or from the test's own code written from the docstrings, never from virgil's output, except in R4 (virgil
+against virgil, root `self-consistency`).
+
+Sources: the docstrings of `EnsembleSpec`, `Draw`, `Ensemble`, `Member`, `reference_starts`, `run_group`, `combine`,
+`gp_members`, `starting_image`, `dirty_image`, `l_curve`, `TV`, `TSV`, `MaxEntropy`, `Centroid`, `Image.from_brightness`,
+`metrics.resample`, and virgil's `docs/imaging_ensemble.md`.
+
+## Data
+
+Own code only. Four UT stations, declination -30 deg, latitude -24.6276 deg, hour angles -2, 0, 2 h, wavelengths 2.0, 2.2,
+2.4 um (54 samples), `u`, `v` from `crosscheck.array.snapshot_uv`. Model visibilities are the Fourier transform
+`V = sum w exp(-2 pi i (u alpha + v delta) / lambda)` of the scene, written out in the test (closed form for Gaussians,
+a direct sum for pixels, alpha East, delta North). Data are `OIData` from a dictionary: V² and, for A1-A5, absolute phases.
+
+## A. `reference_starts`
+
+Scenes (noise sigma_V2 = 0.002, sigma_phase = 0.01 rad):
+
+- **centred**: a star plus a circular Gaussian at the star, sigma = 1.2 mas, flux 0.6 of the star.
+- **offset**: a star plus an elongated Gaussian (sigma 1.4 x 0.8 mas, major axis at PA 40 deg, flux 0.8) at 1.2 mas East,
+  0.8 mas South.
+- **lone**: an elongated Gaussian alone (1.0 x 0.6 mas, PA 40 deg) at the same offset, for `star=False`.
+
+**What "moments" is.** The docstrings say "a star plus a Gaussian envelope" / "a circular Gaussian envelope", and
+`"moments"` is that Gaussian. So it is round; no position is documented for it, and it is read here as an envelope about the
+star (about the origin without one). It therefore cannot carry the offset source's centroid or elongation: for the centred
+scene its size and flux must be the truth's; for the other two they must be those of the test's own least-squares fit of
+the documented model (circular Gaussian at the origin, with or without a star) to V². The model's phase is 0 whatever its
+size and flux, so the phases cannot move that fit.
+
+| | What | Expected |
+|---|---|---|
+| A1 | centred scene, `"moments"` | centroid 0; equal second moments East and North; second-moment width (pixels above 1e-3 of the peak) that of a sampled Gaussian of the true sigma; `flux` the true 0.6; pixel scale lambda_min/B_max / 2 (Nyquist) / 4 (`starting_image`'s default oversampling) |
+| A2 | offset (`star=True`) and lone (`star=False`) scenes, `"moments"` | an `Image` whose pixels are the test's Gaussian, sigma from its own fit, sampled on virgil's grid and raised to 1e-6 of the peak (`Image.from_brightness`'s default floor); `flux` the fitted ratio (1 without a star) |
+| A3 | the same, `"flat"`, asked with and without `"moments"` | every pixel 1/n², the grid and `flux` of A2 |
+| A4 | the same, `"dirty"` | proportional to the positive part of the test's own dirty image: `I(x) = mean Re[V exp(+2 pi i u.x)]`, V = sqrt(V²) exp(i phase), with the best-fitting point source at the origin (mean of Re V) subtracted first when `star=True`; `flux` that of A2; differs from uniform |
+| A5 | an unknown name; `aperture_mas=6` | `ValueError` naming it; every start's field at most 6 mas plus one pixel (without the ceiling the field is wider) |
+
+The scale of the dirty image is not fixed by the docstrings (unit sum, and a floor on dark pixels that is not documented),
+so A4 compares shapes: on pixels above 1 % of the peak the ratio to the test's image is constant; elsewhere the start is
+below that ratio times 1 % of the peak.
+
+Limits. Pixel scale: 1e-9. A1: 5 sigma_stat, from the Jacobian of the test's model at the truth and the quoted errors;
+centroid and roundness 1e-9 mas (mas²). A2: sigma and flux against the test's fit, 1e-3 relative (same data, same model
+and same weighted squares, so only the solver's tolerance and the log-uniform priors' shift of order sigma_stat²/theta
+separate them); pixels within 5e-3 of the peak (a 1e-3 error in sigma changes a pixel by less than 1e-3 of the peak).
+A3: 1e-12. A4: ratio constant to 1e-8 (rounding).
+
+## B. `gp_members`
+
+`virgil.ensemble.evidence_grid` is replaced (monkeypatch) by a stand-in that returns an `EvidenceGrid` of `GPFit`s with
+chosen log evidences and records its arguments. Two variants, shuffled insertion order, best log evidence -250 in the
+anisotropic variant; others below the best by 0.3, 1.1, 1.9, exactly 2.0, 2.1, 3.5, 4.9, 5.1 and 20 nats; and fits with
+NaN, +inf and -inf evidence.
+
+| | What | Expected |
+|---|---|---|
+| B1 | `spec=None` (documented window 2 nats), 5 nats and 0.5 nats, through `gp_members` and `run_group` | `gp` is exactly the finite fits within the window of the best (the edge included), best first; `grid` is the stand-in's; `curve` is None; `draw` kept; data, `star`, `starts`, `spec` and fit options reach `evidence_grid` |
+
+Exact: sets and order.
+
+## C. `run_group`
+
+`virgil.ensemble.l_curve` is replaced by a stand-in that records its arguments. References are three hand-made images of
+different shapes on a 16-pixel, 0.75 mas grid; the draw is 12 pixels of 0.9 mas.
+
+| | What | Expected |
+|---|---|---|
+| R1 | each family, `star` True and False | the regularizer is the documented class (TV, TSV, MaxEntropy, StarletL1), path `env` with a star, none without; for TV, TSV and MaxEntropy its value per unit weight on a test image (a 4 x 4 block of 1/16) is the documented formula: TV `(14 + sqrt 2)/16` within 2 % (its epsilon adds at most 1 %), TSV `1/16`, MaxEntropy `ln 9`, to 1e-6. TV and TSV take beam = pixel scale |
+| R2 | the same calls | `others` is empty with a star; without, one `Centroid` whose value on a single pixel at (+3.5, -3.5) pixels is 12.25 (one pixel wide) and on a centred block 0 |
+| R3 | the same calls | the scene is `System(star=PointSource(), env=Image)` or the `Image`, on the draw's grid, its pixels the chosen start resampled conservingly (the test's own overlap integrals; dark pixels' floor not documented, so compared as in A4), its `flux` the reference's; a free `env.flux` with a star and none without; weights and fit options passed on; the returned `Group` holds the draw and the curve |
+| R4 | `starts=None`, real data | the pixels and flux are those of `reference_starts` for this `star` and `spec.aperture_mas`, resampled (virgil against virgil) |
+
+"beam = pixel scale" is stated in a comment of `run_group` (the weights of `weight_ranges` were set with it), not in a
+docstring; `TSV`'s docstring says `B = p` is the unnormalized weight.
+
+## D. `combine`
+
+Hand-built groups: `FitResult`s with chosen `chi2` and `ndata`, known images. `mean_rtol` is huge and `mad_cut` huge unless
+the case is about them, so each case drops for one reason only.
+
+| | What | Expected |
+|---|---|---|
+| D1 | two L-curve groups (11 weights, half a decade apart, the corner at different weights) and one GP group; `window_dex` 0.5, 1 and 2 | kept: the weights from the corner down `window_dex` decades, each group by its own corner, and every GP member; the rest `"window"`. A member outside the window with a quarter of the chi² does not set the best |
+| D2 | one NaN and one inf chi² on one dataset | both `"diverged"`, the others kept |
+| D3 | two datasets (100 and 10 points); one member 2.1 times the best on the second only (its total is fine), one at 1.99, one at 2.01 | ratio 2: the 2.1 and 2.01 are `"chi2"`; ratio 3: all kept |
+| D4 | totals 0.75, 1.01, 1.02, 1.03, 1.04, 1.17, 1.19 | median 1.03, 1.4826 x MAD = 0.029652; `mad_cut` 5 drops 1.19 only (`"outlier"`, limit 1.1783), 3 drops 1.17 and 1.19 (limit 1.1190); the low one stays (one-sided) |
+| D5 | D2-D4's survivors | `mean.brightness` is the sum over kept of `f_i b_i`, normalized; `mean.flux` is `F/(1-F)`, `F` the mean of `f_i = flux/(1+flux)`; `std` is the standard deviation of `f_i b_i` over kept, divided by `F`; the `model`'s visibilities are the mean of the kept members' normalized visibilities; `chi2_red` is the test's chi² of that model |
+| D6 | members on grids 9 x 2.0, 8 x 1.5, 6 x 1.5 mas, and a chi²-rejected one on 40 x 0.5 mas | the common grid is 12 x 1.5 mas; `mean` and `std` as D5 after the test's own conservative resampling |
+| D7 | running mean: truth, two perturbations calibrated so that the mean of the first two is 0.6 rtol above the best and of the first three 1.4 rtol, a second copy of the truth, a gross outlier; `mean_rtol` default sqrt(2/N), 2 sqrt(2/N) and 0 | the documented greedy rule, run by the test with its own chi²: in order of chi², kept only if the mean stays within `(1 + rtol)` of the **best** member's (the third is refused at the default, though it is within rtol of the running mean; the one after it is still tried); `trace` and `reason` `"mean"` |
+| D8 | two datasets: 540 insensitive points and 18 sensitive; a member whose mean is 1.5 rtol high on the second only, under the total's rtol | `"mean"`: every dataset is judged |
+| D9 | `min_kept` | a `UserWarning` when fewer are kept, none otherwise |
+
+Limits: rounding (1e-9 relative to the peak for images and `std`, 1e-10 for visibilities, 1e-8 relative for chi²);
+`mean.brightness` 3e-6 of the peak, because `Image.from_brightness` raises pixels below 1e-6 of the peak.
+
+Readings: "standard deviation" is the population one (NumPy's default; no document says); with members of different flux
+the member's quantity is its pixel flux in the whole normalized sky (`imaging_ensemble.md`: "the image's pixels the mean
+of their fluxes").
+
+## Planted mistakes
+
+Each alone in a private copy of virgil; each must fail the named check.
+
+| | Mistake | Check |
+|---|---|---|
+| 1 | `"dirty"` returns the uniform image | A4 |
+| 2 | `"flat"` returns the moments image | A3 |
+| 3 | `gp_members` offers only the best fit | B1 |
+| 4 | the GP window is a quarter as wide | B1 |
+| 5 | `combine`'s mean and std are over all members, rejected ones included | D5 |
+| 6 | `run_group` adds no `Centroid` with `star=False` | R2 |
+| 7 | TV used where the draw asks for TSV | R1 |
+
+## Found while running
+
+(nothing yet)
+
+## Not covered
+
+`draw_groups`, `evidence_grid`, `ensemble` and `Ensemble.summary`. Recentring and flipping without a star (tested in
+`test_042_lcurve_ensemble_radio.py`), and `mean`/`std` with `star=False`. Rotated members. `max_chi2_red` (deprecated).
+StarletL1's scales and value. The fits that `run_group` and `evidence_grid` make (the stand-ins replace them). `"dirty"`
+for mixed DISCO data. `combine` when an L-curve has no corner.
+
+## Change log
+
+| commit | what changed | changed after seeing a result | note |
+|---|---|---|---|
+| first | the file as above | no | before any run of the tests against virgil |
