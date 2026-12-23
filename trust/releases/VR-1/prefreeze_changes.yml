@@ -1000,3 +1000,19 @@
   reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: assert converged True at the optimum."
   second_reader: null
   ledger: F31
+- commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
+  file: tests/test_fetch_ci_evidence_pinned.py
+  hunk_header: "@@ -39,0 +40,3 @@ elif a[0] == \"api\":"
+  class: code_changed
+  hunk_sha256: "b97434efdfbea605865c3de3ca904cdad0c5c2a7ebca5b5443edbce5a8936c8f"
+  reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: the stub gh answers the jobs listing."
+  second_reader: null
+  ledger: null
+- commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
+  file: tests/test_fetch_ci_evidence_pinned.py
+  hunk_header: "@@ -189,0 +193,26 @@ def test_a_short_sha_is_refused_and_a_refusal_leaves_no_stale_file(fetch):"
+  class: code_changed
+  hunk_sha256: "879bf1dd72ae8b506a03ee713f26781c2f53d9e3f8679f6b34fba84bc26424e1"
+  reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: two new tests, one for each refusal."
+  second_reader: null
+  ledger: null
