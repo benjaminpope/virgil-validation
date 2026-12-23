@@ -179,7 +179,7 @@ def test_a4_period_window_default(tmp_path):
 # --------------------------------------------------------------------------- DiskPipeline
 
 
-@pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=ROOT)
+@pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=["self-consistency"])
 def test_b1_default_model(tmp_path):
     data = OIData(str(write_file(tmp_path / "d.fits", [T0])))
     pipe = vp.DiskPipeline(data, output=tmp_path / "run")

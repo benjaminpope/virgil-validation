@@ -193,6 +193,7 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | seventh | C1: the sentence on how far a wrong anchor moves the point was wrong; no check or limit changed | no (arithmetic) | |
 | eighth | A4: the unequal scene and one longer night replace the equal scene, `p_range` read from `aliases.json`, compared through `period_window_bounds`, two controls. C3b: a mode the search did not find, counted against its weight (it was: the samples differ). B2: 5 / sqrt(N) to 5 / sqrt(2 N), a tighter limit. C1: headline metric `zeta2_error` (was `log_z_shift`). The `metadata` `mjd` finding reworded from measurements | yes (second review) | known before this commit: A4's `p_min` on this scene, B2's observed value, and C3b's counts from one trial script at n = 2000 (37 to 39 near the moved mean, expected 34, none without `shared`) |
 | ninth | observed values added; no check or limit changed | yes | |
+| fourth | B1 (default model, refused names) has the root `self-consistency`, not `mathematics` | no | documented behaviour, not a calculation; no check, value or limit changed |
 
 ## Found while running
 
