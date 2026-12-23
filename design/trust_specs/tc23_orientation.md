@@ -52,6 +52,8 @@ from North instead of West; East and West exchanged. For the Fourier model, nega
   south-south-east end redshifted.
 - Keppler et al. 2018 (arXiv:1806.11568), Table 4: position angle of planet b at five epochs, 2012 to 2016. Sect. 5.1: the
   planet moves in the sense of the disk's rotation.
+- Mueller et al. 2018 (arXiv:1806.11567), Table C.1: the same eight rows, and 2018-02-24 at 147.0 +- 2.4 and 146.8 +- 2.4 deg.
+  The text calls the observed motion clockwise. (Added after the first run; see the change log.)
 - Hashimoto et al. 2012 (arXiv:1208.2075): ellipse fit to the peaks of radial profiles every 5°; PA 158.6 ± 0.7°,
   i = 49.7 ± 0.3°; the ellipse centre is 44 ± 3 mas from the star at PA 87.9°, the minor axis being at 68.6°.
 
@@ -67,7 +69,7 @@ the inclination), not of the label. For a counter-clockwise disk, pa would have 
 
 **Checks.**
 
-- Rotation sense: the weighted linear fit of the five epochs' position angles (all eight rows) has a negative slope, by more
+- Rotation sense: the weighted linear fit of the six epochs' position angles (all ten rows) has a negative slope, by more
   than 3σ. The computed near side is pa + 90°.
 - Raised surface, isotropic scattering (g = 0; σ_θ = 10⁶°; n = 0), for all three models: radius 500 mas, FWHM 150 mas,
   aspect 0.13 (Keppler 2018 Table 3, h/r = 13/100), flaring 1.25, i = 51.7°, pa = 160.4°. Fit an ellipse to the brightness
@@ -92,3 +94,4 @@ must fail for each.
 
 | commit | change | made after seeing a result |
 | --- | --- | --- |
+| this one | Rotation-sense guard: added the two 2018 rows of Mueller et al. 2018 to Keppler et al. 2018's eight. The eight alone give -2.60 +- 0.89 deg/yr (2.9 sigma), under the 3 sigma fixed beforehand; the threshold is unchanged. Sign, near side and every virgil tolerance are unchanged. | yes |

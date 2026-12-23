@@ -6,7 +6,7 @@ same way.
 
 ``near_side`` of the three flared disks: PDS 70, from the redshifted end of the CO disk (Keppler et al. 2019,
 arXiv:1902.07639, Fig. 5 and sect. 3.2), the clockwise motion of planet b (Keppler et al. 2018, arXiv:1806.11568, Table 4
-and sect. 5.1) and, separately, the measured offset of the disk's centre from the star (Hashimoto et al. 2012,
+and sect. 5.1; its 2018 epoch from Mueller et al. 2018, arXiv:1806.11567, Table C.1) and, separately, the measured offset of the disk's centre from the star (Hashimoto et al. 2012,
 arXiv:1208.2075, sect. 3.1 and Table 1).
 
 virgil's documentation puts the near side at pa + 90 deg and calls ``pa`` the major axis, either end. Entering the
@@ -230,7 +230,8 @@ PA_HASHIMOTO_DEG, INC_HASHIMOTO_DEG = 158.6, 49.7  # Hashimoto et al. 2012
 OFFSET_PA_MEASURED_DEG = 87.9  # their ellipse centre minus the star, 44 +- 3 mas
 TOL_PA_DEG = 5.0
 
-# Keppler et al. 2018, Table 4: planet b's position angle (year, deg, error).
+# Planet b's position angle (year, deg, error): Keppler et al. 2018, Table 4, and the 2018 epoch from Mueller et al.
+# 2018 (arXiv:1806.11567), Table C.1, which repeats the earlier rows.
 PLANET_B = np.array(
     [
         (2012.246, 162.2, 3.7),
@@ -241,6 +242,8 @@ PLANET_B = np.array(
         (2016.368, 152.2, 2.3),
         (2016.368, 151.5, 1.6),
         (2016.418, 150.6, 7.1),
+        (2018.148, 147.0, 2.4),
+        (2018.148, 146.8, 2.4),
     ]
 )
 
