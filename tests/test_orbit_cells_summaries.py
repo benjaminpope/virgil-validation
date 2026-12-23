@@ -234,7 +234,7 @@ def test_fit_chi2(cell_fit):
     got = voc.fit_chi2(dataclasses.replace(cell_fit, modes=[]), mode_at(x))
     want = expected_chi2()
     assert want["n"] == 16 and want["n_inliers"] == 5  # 4+2+4+2+4; the outlier night is left out
-    record("tc9_chi2", dict(got=got, want=want))
+    record("tc9_chi2_max_rel_difference", max(abs(got[k] / want[k] - 1.0) for k in ("quoted", "total", "jitter")))
     check_chi2(got, want)
 
 
@@ -524,6 +524,7 @@ def distance_cases():
         cases.append((radius(g @ MODE_X, factor), 0.0))
         cases.append((radius(g @ (MODE_X + STEP), factor), quad(STEP)))
         cases.append((radius(g @ turned(MODE_X), factor), quad(turned(MODE_X) - MODE_X)))
+        cases.append((radius(g @ (MODE_X + 0.1 * STEP), factor), quad(0.1 * STEP)))  # a small distance, about 0.25
     general = [MODE_X[::-1].copy(), MODE_X + np.linspace(-1.0, 1.0, 11), np.cos(np.arange(11.0))]
     for x in general:
         same = radius(x, np.linalg.norm(MODE_X[1:5]) / np.linalg.norm(x[1:5]))
