@@ -30,6 +30,7 @@ LOBE = "virgil.pipeline.star.LobeFit"
 DISK_MODEL = "virgil.pipeline.disk.DiskModel"
 DISK_MODELS = "virgil.pipeline.disk.models"
 MATHS = ["mathematics"]
+DOCS = ["self-consistency"]  # virgil against its own documentation: nothing outside it enters
 
 UTS = np.array([[-9.925, -20.335], [14.887, 30.502], [44.915, 66.183], [103.306, 43.999]])
 WL = np.linspace(1.55e-6, 1.75e-6, 4)
@@ -104,7 +105,7 @@ def check_star_entries(registry):
     assert (ld.gain_check, ld.constrained_check) == ("limb_darkening_gain", "limb_darkening_constrained")
 
 
-@pytest.mark.validates(STAR_MODELS, STAR_MODEL, roots=MATHS)
+@pytest.mark.validates(STAR_MODELS, STAR_MODEL, roots=DOCS)
 def test_star_entries_are_as_documented():
     check_star_entries(star.models())
 
@@ -266,29 +267,29 @@ def check_disk_entries(registry):
     for name, entry in registry.items():
         assert isinstance(entry, disk.DiskModel) and entry.name == name == entry.candidate
         assert len(set(entry.checks)) == len(entry.checks)
-        assert set(entry.checks) == DOCUMENTED[name], name
+        assert set(entry.checks) == DOCUMENTED[name], f"checks of {name}"
         assert PROFILE_CLASS[name] in entry.disk, name
         assert callable(entry.profile) and callable(entry.compare)
 
 
-@pytest.mark.validates(DISK_MODELS, DISK_MODEL, roots=MATHS)
+@pytest.mark.validates(DISK_MODELS, DISK_MODEL, roots=DOCS)
 def test_disk_entries_are_as_documented():
     check_disk_entries(disk.models())
 
 
-@pytest.mark.validates(DISK_MODELS, roots=MATHS)
+@pytest.mark.validates(DISK_MODELS, roots=DOCS)
 def test_the_default_disk_option_is_gp(star_data, tmp_path):
     assert DiskPipeline(star_data, output=tmp_path / "run").name == "gp"
 
 
-@pytest.mark.validates(DISK_MODELS, roots=MATHS, kind="control")
+@pytest.mark.validates(DISK_MODELS, roots=DOCS, kind="control")
 def test_exchanged_disk_entries_are_caught():
     registry = disk.models()
     wrong = {
-        "rings": dataclasses.replace(registry["gp"], name="rings"),
-        "gp": dataclasses.replace(registry["rings"], name="gp"),
+        "rings": dataclasses.replace(registry["gp"], name="rings", candidate="rings"),
+        "gp": dataclasses.replace(registry["rings"], name="gp", candidate="gp"),
     }
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="checks of rings"):
         check_disk_entries(wrong)
 
 
@@ -311,10 +312,14 @@ def parts(model, kind):
     return found
 
 
-@pytest.mark.validates(DISK_MODELS, DISK_MODEL, roots=MATHS)
-def test_a_rings_run_builds_gaussian_rings(tmp_path):
-    path = tmp_path / "ring.fits"
-    scene = sky.mix([sky.point(), sky.inclined_ring(8.0, inc=45.0, pa=60.0)], [1.0, 0.5])
+RADIUS, INC, PA, RATIO = 4.0, 45.0, 60.0, 0.5  # the simulated thin ring (mas, degrees, flux over the star's)
+
+
+@pytest.fixture(scope="module")
+def rings_run(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("rings")
+    path = folder / "ring.fits"
+    scene = sky.mix([sky.point(), sky.inclined_ring(2.0 * RADIUS, inc=INC, pa=PA)], [1.0, RATIO])
     simulate.observe(
         path, lambda u, v, w: sky.visibility(scene, u, v, w), UTS, hour_angles_h=[-3.0, 0.0, 3.0], wavelengths=WL[::3],
         dec_deg=-50.0, sigma_v2=0.01, sigma_cp_deg=1.0,
@@ -322,13 +327,38 @@ def test_a_rings_run_builds_gaussian_rings(tmp_path):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = DiskPipeline(
-            OIData(str(path)), "rings", output=tmp_path / "run", max_rings=1, n_inc=4, n_pa=4, r_out_mas=8.0, n_r=32, harmonic_degree=0, companion_step_mas=2.0,
+            OIData(str(path)), "rings", output=folder / "run", max_rings=1, n_inc=4, n_pa=4, r_out_mas=8.0, n_r=32, harmonic_degree=0, companion_step_mas=2.0,
             quicklook_execute=False,
         ).run(through="compare")
-    saved = sorted(p.name for p in (tmp_path / "run" / "models").iterdir())
+    return result, folder / "run"
+
+
+@pytest.mark.validates(DISK_MODELS, DISK_MODEL, roots=DOCS)
+def test_a_rings_run_is_named_and_checked_as_documented(rings_run):
+    result, output = rings_run
+    saved = sorted(p.name for p in (output / "models").iterdir())
     assert "rings_1" in saved and "best" in saved and not any(n.startswith("gp") for n in saved)
     rings = parts(result.model(), "GaussianRing")
     assert len(rings) == result.summary["disk"]["n_rings"] == 1
     names = {c.name for c in result.checks}
     assert DOCUMENTED["rings"] <= names, DOCUMENTED["rings"] - names
     assert names - DOCUMENTED["rings"] <= {"stage_warnings"}  # the docs' check for any stage warning
+
+
+@pytest.mark.validates(DISK_MODELS, DISK_MODEL, roots=MATHS)
+def test_a_rings_run_recovers_the_simulated_ring(rings_run):
+    result, _ = rings_run
+    (disk_,) = parts(result.model(), "MultipoleDisk")
+    (star_,) = parts(result.model(), "PointSource")
+    radius = float(np.asarray(disk_.profile.radius))
+    ratio = float(np.asarray(disk_.flux) / np.asarray(star_.flux))
+    inc = float(np.asarray(disk_.inc))
+    d_pa = (float(np.asarray(disk_.pa)) - PA + 90.0) % 180.0 - 90.0
+    record("radius_mas", radius)
+    record("flux_ratio", ratio)
+    record("inc_deg", inc)
+    record("abs_dpa_deg", abs(d_pa))
+    assert radius == pytest.approx(RADIUS, abs=0.4)
+    assert ratio == pytest.approx(RATIO, abs=0.05)
+    assert inc == pytest.approx(INC, abs=5.0)
+    assert abs(d_pa) < 5.0

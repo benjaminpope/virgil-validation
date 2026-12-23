@@ -29,6 +29,7 @@ LOAD = "virgil.noise_spec.load_noise_spec"
 MATCH = "virgil.noise_spec.instrument_match"
 APPLY = "virgil.noise_spec.apply_noise_spec"
 MATHS = ["mathematics"]
+DOCS = ["self-consistency"]  # virgil against its own documentation: nothing outside it enters
 
 # --------------------------------------------------------------------- schema, from the documentation
 
@@ -91,7 +92,7 @@ BAD = [
 # --------------------------------------------------------------------- validate, load
 
 
-@pytest.mark.validates(VALIDATE, roots=MATHS)
+@pytest.mark.validates(VALIDATE, roots=DOCS)
 def test_a_full_record_comes_back_and_the_input_is_left_alone():
     spec, before = full_record(), full_record()
     out = validate_noise_spec(spec)
@@ -102,14 +103,14 @@ def test_a_full_record_comes_back_and_the_input_is_left_alone():
     assert spec == before
 
 
-@pytest.mark.validates(VALIDATE, roots=MATHS)
+@pytest.mark.validates(VALIDATE, roots=DOCS)
 @pytest.mark.parametrize("bad", BAD)
 def test_each_documented_fault_is_refused(bad):
     with pytest.raises(ValueError):
         validate_noise_spec(bad)
 
 
-@pytest.mark.validates(VALIDATE, roots=MATHS)
+@pytest.mark.validates(VALIDATE, roots=DOCS)
 def test_end_values_are_accepted_and_large_widths_warn():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -125,7 +126,7 @@ def test_end_values_are_accepted_and_large_widths_warn():
             validate_noise_spec(changed((group, keys[0]), WARN_ABOVE[group] * 0.99))
 
 
-@pytest.mark.validates(VALIDATE, roots=MATHS)
+@pytest.mark.validates(VALIDATE, roots=DOCS)
 def test_several_problems_are_all_listed():
     spec = full_record()
     spec["white"]["vis"] = -1.0
@@ -144,7 +145,7 @@ class Emitter:
         return full_record()
 
 
-@pytest.mark.validates(LOAD, roots=MATHS)
+@pytest.mark.validates(LOAD, roots=DOCS)
 def test_three_forms_load_to_the_same_record(tmp_path):
     path = tmp_path / "spec.json"
     path.write_text(json.dumps(full_record()), encoding="utf-8")
@@ -194,7 +195,7 @@ def check_match(match):
             assert any(issubclass(w.category, UserWarning) for w in caught) is (not expected), (spec_name, recorded)
 
 
-@pytest.mark.validates(MATCH, roots=MATHS)
+@pytest.mark.validates(MATCH, roots=DOCS)
 def test_instrument_rule():
     check_match(instrument_match)
 
@@ -209,7 +210,7 @@ def _prefix_without_delimiter(data, spec, *, insname=None):
     return matched
 
 
-@pytest.mark.validates(MATCH, roots=MATHS, kind="control")
+@pytest.mark.validates(MATCH, roots=DOCS, kind="control")
 def test_prefix_match_without_a_delimiter_is_caught():
     with pytest.raises(AssertionError, match="GRAVITYX"):
         check_match(_prefix_without_delimiter)
@@ -473,7 +474,7 @@ def test_exchanged_triangle_and_baseline_widths_are_caught():
 # --------------------------------------------------------------------- apply: what is skipped and refused
 
 
-@pytest.mark.validates(APPLY, roots=MATHS)
+@pytest.mark.validates(APPLY, roots=DOCS)
 def test_empty_widths_attach_nothing_and_absolute_phases_take_no_offsets():
     record_in, _ = make()
     empty = gains_spec({"telescope": 0.0, "baseline": None}, closure_offsets={"triangle": 0.0})
@@ -490,7 +491,7 @@ def test_empty_widths_attach_nothing_and_absolute_phases_take_no_offsets():
     assert out.phase_offsets is None and out.gains is not None
 
 
-@pytest.mark.validates(APPLY, roots=MATHS)
+@pytest.mark.validates(APPLY, roots=DOCS)
 def test_documented_refusals():
     record_in, _ = make()
     data = OIData(record_in)
