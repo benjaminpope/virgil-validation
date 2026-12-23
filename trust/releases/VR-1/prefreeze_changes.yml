@@ -1078,7 +1078,7 @@
   class: skip_added
   hunk_sha256: "0524cf2704f4dcad11c354686781b53a7c90e3b5dd74bf1e09c61530f88640a1"
   reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: sqrt image: on the z certificate the exact zero pixel is not converged; z of the zero pixel and of the optimum."
-  second_reader: null
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: null
 - commit: 1c780a8800924edfa294412a30b13f5292e0951a
   file: tests/test_042_scenes_starlet_kkt.py
