@@ -246,6 +246,29 @@ checkout at the sha), or when the run was dirty. A Monte Carlo campaign too
 long to repeat is rerun against the release commit; the gate has no "stale"
 status, so a campaign that was not rerun fails it.
 
+### Pinning the evidence at a release commit
+
+Written for virgil 0.4.3; `R` is the full sha of the release commit. A failed
+binary-pipeline test is never recorded as a pass: do not edit an outcome, or
+replace its row with a local rerun.
+
+1. Cut a branch from a vv commit that holds none of the VR-1 campaign's
+   summaries (their records name another virgil commit), and keep it off `main`
+   until the tag `vr1-results` exists.
+2. With a clean virgil checkout at `R` installed in the branch's `.venv`, rerun
+   `scripts/m87_stage1.py`. Check that `trust/campaigns/m87_stage1.json` records
+   `virgil_commit` `R` and `virgil_dirty` false, then commit and push.
+3. Dispatch our suite on that branch:
+   `gh workflow run tests.yml -R benjaminpope/virgil-validation --ref <branch> -f virgil_ref=R`.
+4. virgil needs a finished scheduled or full run at `R`; its push runs leave out
+   the integration tests. The release gate's full dispatch is enough.
+5. When both have finished, run `scripts/fetch_ci_evidence.sh --commit R <dir>`
+   on the branch and copy `<dir>/latest.jsonl` and `<dir>/virgil.jsonl` to
+   `trust/evidence/`. Do not fill a refusal with another commit's evidence.
+6. Run `scripts/check_evidence_pin.py --release --expect R`, update
+   `trust/evidence/NOTES.md` with the runs in `<dir>/*.source.json`, then commit
+   and push. Sign the release checklist's `evidence-gate:` line with that commit.
+
 ### The trust graph
 
 `trust/graph.yml`, written by hand, lists virgil's objects as nodes, with:
