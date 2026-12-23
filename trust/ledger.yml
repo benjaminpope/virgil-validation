@@ -737,7 +737,7 @@
   evidence:
     - tests/test_gains_algebra.py::test_f26_closure_offsets_scale_penalty_projects_onto_span_of_T
     - tests/test_gains_algebra.py::test_offsets_outside_the_span_of_T_do_not_enter_unscaled_and_pin_scaled
-  decision: 'Ben ruled 2026-12-02 ("Yes, defer (C)"): accepted (definitional) for 0.4.2, revisit in 0.4.3 (virgil#795 parked, #796). Reason: main''s sigma_off is the true marginal std of the raw Delta the penalty rows see, and the effect on fits is <= 2e-4 sigma. The strict xfail stays and the pin test is unchanged. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: with closure-phase offsets and scale_penalty=True, the wrap penalty uses the full declared offset variance; the effect on fits is below 1e-3 σ. The definition of virgil main stays (Ben, 2026-12-17, closing comment on virgil#795).'
+  decision: 'Ben ruled 2026-12-02 ("Yes, defer (C)"): accepted (definitional) for 0.4.2, revisit in 0.4.3 (virgil#795 parked, #796). Reason: main''s sigma_off is the true marginal std of the raw Delta the penalty rows see, and the effect on fits is <= 2e-4 sigma. The strict xfail stays and the pin test is unchanged. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: with closure-phase offsets and scale_penalty=True, the wrap penalty uses the full declared offset variance; the effect on fits is below 1e-3 σ for offset widths ≤ 0.1 rad. The definition of virgil main stays (Ben, 2026-12-17, closing comment on virgil#795).'
   status: open
 
 - id: P13
@@ -767,7 +767,7 @@
   evidence:
     - tests/test_042_orbit_cells_arcs_aliases.py::test_f27_outlier_log_density_rescalable_matches_bounded_scale_quadrature
     - tests/test_042_orbit_cells_arcs_aliases.py::test_outlier_prior_log_flux_box_and_laplace_outlier_density
-  decision: 'wording confirmed by Ben Pope 2026-11-16 (gate G2b); whether virgil changes is undecided (G2c). Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: orbit_cells.outlier_log_density (provisional) can be several nats too high for a night whose fitted error scale reaches s_max (errors wrong by 10× at the default). To be fixed in 0.4.4.'
+  decision: 'wording confirmed by Ben Pope 2026-11-16 (gate G2b); whether virgil changes is undecided (G2c). Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: orbit_cells.outlier_log_density (provisional) can be several nats too high for a night whose fitted error scale reaches s_max (errors wrong by 10× at the default).'
   status: open
 
 - id: F28
@@ -842,7 +842,7 @@
     - tests/test_042_orbit_cells_arcs_aliases.py::test_f36_position_cells_zero_scatter_jitter_is_readable
     - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_recovers_extra_astrometric_scatter
     - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit
-  decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: position_cells can mark every cell failed and return NaN for a circular orbit whose scatter does not exceed the quoted errors. To be fixed in 0.4.4.'
+  decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: position_cells can mark every cell failed and return NaN for a circular orbit whose scatter does not exceed the quoted errors.'
   status: open
 
 - id: F37
