@@ -97,7 +97,8 @@ gap `≤ 0.7 delta_nats` or `≥ 1.3 delta_nats`. The tests assert these premise
 - `Cell` says cell N = 0 is `P > T`; the default edges it also documents (T/P half-integers) make it `P > 2T`, while
   `PeriodDomain.n0_mass` is the mass of `P > span`. C follows the edges.
 - A one-night `p_range` domain has span 0, so the documented `n0_mass` (mass of P > span) is 1. Whether virgil returns that is
-  not asserted here; it is reported.
+  not asserted here; it is reported (it returns 0). A strict finding test and a `trust/ledger.yml` entry are queued for after the tag
+  `vr1-results`: the VR-1 freeze counts a new file with an xfail as an added skip, and excludes ledger changes.
 
 ## Tolerances
 
@@ -202,3 +203,8 @@ replaced by (-x, -y, 1/f), which is the same pair of stars with the labels excha
 the predicted position; gap = marginal_loglike at the peak (flux min(f, 1)) minus marginal_loglike at the prediction. The night
 is flagged when d > k_sigma and gap <= delta_nats. Return a dict `{"flagged", "distance", "gap"}`, computing both numbers in
 every case."
+
+## Changed after the PR review
+
+The `sidelobe_flags` checks are labelled `mathematics` only. They decide thresholds on one noise draw per night
+and test no distribution, so `statistics` claimed too much. No check, value or limit changed.

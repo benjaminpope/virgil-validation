@@ -50,7 +50,6 @@ FAILED = "virgil.orbit_cells.CellFit"
 FLAGS = "virgil.epochs.sidelobe_flags"
 MOTION = "virgil.arcs.NightMotion"
 ROOTS = ["mathematics"]
-DENSITY = ["mathematics", "statistics"]
 
 EPS = 2.2e-16
 SAFETY = 4
@@ -622,12 +621,12 @@ D_NIGHTS = {"i-on-the-peak": (0, False), "ii-close-surface": (1, True), "iii-wor
 
 
 @pytest.mark.parametrize("case", list(D_NIGHTS))
-@pytest.mark.validates(FLAGS, roots=DENSITY)
+@pytest.mark.validates(FLAGS, roots=ROOTS)
 def test_each_of_four_nights_in_one_call(case):
     check_d_night(*D_NIGHTS[case])
 
 
-@pytest.mark.validates(FLAGS, roots=DENSITY)
+@pytest.mark.validates(FLAGS, roots=ROOTS)
 def test_the_four_nights_and_what_the_flux_flip_saves_the_last_from():
     check_d1()
 
@@ -642,17 +641,17 @@ def test_k_sigma_across_the_distance():
     check_d3_distance()
 
 
-@pytest.mark.validates(FLAGS, roots=DENSITY)
+@pytest.mark.validates(FLAGS, roots=ROOTS)
 def test_delta_nats_across_the_gap():
     check_d3_gap()
 
 
-@pytest.mark.validates(FLAGS, roots=DENSITY)
+@pytest.mark.validates(FLAGS, roots=ROOTS)
 def test_dof_scales_the_gap_across_delta_nats():
     check_d3_dof()
 
 
-@pytest.mark.validates(FLAGS, roots=DENSITY)
+@pytest.mark.validates(FLAGS, roots=ROOTS)
 def test_the_distance_uses_the_full_covariance():
     check_d4()
 
@@ -1064,7 +1063,7 @@ def check_full_span_anchors():
         assert tuple(int(i) for i in got) == expected, f"seed {seed}: {got}, expected {expected}"
 
 
-@pytest.mark.validates(FLAGS, roots=DENSITY)
+@pytest.mark.validates(FLAGS, roots=ROOTS)
 def test_a_flux_above_one_is_read_as_its_inverse():
     check_flux_flip()
 
