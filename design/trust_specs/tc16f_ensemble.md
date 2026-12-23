@@ -266,5 +266,6 @@ stand-ins replace them). `"dirty"` for mixed DISCO data.
 | after review | D10 added, `star=False`; the reviewer's case, with absolute phases added (so the unflipped branch is the only one) and the best member moved off the centre and off the head of the list | yes | reason: review (no recentring, a model not moved, and a mean that was the best member all passed). The author's two changes to the reviewer's case were made before it ran |
 | after review | D11 added: `Member.chi2_red` and `Member.gp` | yes | reason: review (both mistakes passed) |
 | after review | B1 records `len(group.gp)`, not the expected number | yes | reason: review |
+| before the PR | A5 (unknown names, aperture) and D9 (`min_kept` warning) have the root `self-consistency`, not `mathematics` | no | they check documented behaviour, not a closed form |
 | after review | "Readings to check" added; "Not covered" rewritten, and the claim that recentring is tested in `test_042_lcurve_ensemble_radio.py` withdrawn (a mistake in it survives that file) | yes | reason: review. That the mistake survives `test_042` is the reviewer's result, not rerun by the author |
 | after review | D1 also checks every member's `chi2_red` and `gp` (D11 for L-curve members); "Planted mistakes" and "Observed" extended with the reviewer's ten | yes | reason: review; no limit changed |

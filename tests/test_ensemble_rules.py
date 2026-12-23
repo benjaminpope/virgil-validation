@@ -265,7 +265,7 @@ def test_a4_dirty_is_the_positive_dirty_image(observed, reference, name):
     assert float(dirty.flux) == pytest.approx(float(moments.flux), rel=1e-9)
 
 
-@pytest.mark.validates("virgil.ensemble.reference_starts", roots=ROOT, headline="widest_field_mas")
+@pytest.mark.validates("virgil.ensemble.reference_starts", roots=["self-consistency"], headline="widest_field_mas")
 def test_a5_unknown_names_and_the_aperture(observed, reference):
     data = observed["offset"][0]
     for starts in (("nope",), ("moments", "nope")):
@@ -772,7 +772,7 @@ def test_d8_every_dataset_is_judged(excess):
     record("max_image_error", check_average(ens, datasets, kept))
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT)
+@pytest.mark.validates("virgil.ensemble.combine", roots=["self-consistency"])
 def test_d9_min_kept_warns():
     datasets, members, _, _ = running_mean_members()
     with pytest.warns(UserWarning, match="min_kept"):
