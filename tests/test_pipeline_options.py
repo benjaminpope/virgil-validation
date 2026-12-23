@@ -98,21 +98,22 @@ def test_a2_metadata_mjd(tmp_path):
 
 @pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT)
 def test_a3_metadata_epoch_and_exclude(tmp_path):
-    frames = [[0.0], [3.0, 3.01], [6.0, 6.01, 6.02], [9.0, 9.01, 9.02, 9.03]]
+    frames = [[0.0], [3.0, 3.01, 4.5, 4.51, 4.52, 4.53, 4.54], [6.0, 6.01, 6.02], [9.0, 9.01, 9.02, 9.03]]
     paths = [write_file(tmp_path / f"f{k}.fits", [T0 + t for t in ts]) for k, ts in enumerate(frames)]
-    a, b, c, d = [(T0 + float(np.mean(ts)), 6 * len(ts)) for ts in frames]
+    blocks = [frames[0], frames[1][:2], frames[1][2:], frames[2], frames[3]]  # the second file holds two nights
+    a, b1, b2, c, d = [(T0 + float(np.mean(ts)), 6 * len(ts)) for ts in blocks]
     metadata = {paths[0].name: {"epoch": "first"}, str(paths[2]): {"epoch": "first"}}  # by name and by path
 
     rows, _ = load_nights(paths, tmp_path, "labelled", metadata=metadata)
     assert [r["night"] for r in rows if r["n_vis"] in (a[1], c[1])] == ["first", "first"], rows
-    assert len({r["night"] for r in rows}) == 3, rows
-    check_nights(sorted(nights_of(rows)), [[a, c], [b], [d]])
+    assert len({r["night"] for r in rows}) == 4, rows
+    check_nights(sorted(nights_of(rows)), [[a, c], [b1], [b2], [d]])
 
     third = next(r["dataset"] for r in rows if r["n_vis"] == c[1])
     cases = {
         "file": (paths[1].name, [[a, c], [d]]),
-        "night": ("first", [[b], [d]]),
-        "dataset": (third, [[a], [b], [d]]),
+        "night": ("first", [[b1], [b2], [d]]),
+        "dataset": (third, [[a], [b1], [b2], [d]]),
     }
     for name, (key, want) in cases.items():
         exclude = {key: f"reason for the {name}"}
@@ -123,6 +124,7 @@ def test_a3_metadata_epoch_and_exclude(tmp_path):
 
 @pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT, headline="p_min_rel_err")
 def test_a4_period_window_default(tmp_path):
+    """``p_max``, and the scale of ``p_min``. Equal separations and nights: median and largest are not told apart."""
     centres, hours, sep = [0.0, 3.1, 7.4, 10.0], [-2.0, 0.0, 2.0], 6.0
     wavelengths = np.linspace(1.9e-6, 2.3e-6, 4)
     rng = np.random.default_rng(1604)
@@ -183,29 +185,36 @@ def ring_and_star(u, v, w):
 @pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=["mathematics", "statistics"], headline="scale_rel_err")
 def test_b2_error_scale_rescale(tmp_path):
     factor, sigma_v2, sigma_cp = 2.0, 0.01, 1.0
-    hours, wavelengths = np.linspace(-4.0, 4.0, 10), np.linspace(1.9e-6, 2.3e-6, 6)
+    hours, wavelengths = np.linspace(-4.0, 4.0, 10), np.linspace(1.9e-6, 2.3e-6, 7)
+    low_channel, floor = 2, 0.005
     path = tmp_path / "ring.fits"
     simulate.observe(path, ring_and_star, UTS, hour_angles_h=hours, wavelengths=wavelengths, sigma_v2=sigma_v2,
-                     sigma_cp_deg=sigma_cp, rng=np.random.default_rng(1605))  # fmt: skip
+                     sigma_cp_deg=sigma_cp, rng=np.random.default_rng(1605))
     with fits.open(path, mode="update") as h:
         h["OI_VIS2"].data["VIS2ERR"] /= factor
+        h["OI_VIS2"].data["VIS2ERR"][:, low_channel] = 0.001  # the floor puts it back
         h["OI_T3"].data["T3PHIERR"] /= factor
+        waves = np.asarray(h["OI_WAVELENGTH"].data["EFF_WAVE"], float)
     data = OIData(str(path))
-    n_data = (6 + 3) * len(hours) * len(wavelengths)  # 6 V2 and 3 independent closure phases
-    assert data.n_independent == n_data
-    np.testing.assert_allclose(np.asarray(data.d_vis), sigma_v2 / factor, rtol=1e-6)
+    cut = [float(waves[0]) - 1e-8, float((waves[-2] + waves[-1]) / 2)]  # drops the last channel
+    n_data = (6 + 3) * len(hours) * (len(wavelengths) - 1)  # 6 V2 and 3 independent closure phases
 
     processed = {}
     for mode in ("rescale", "quoted"):
-        pipe = vp.DiskPipeline(data, output=tmp_path / mode, error_scale=mode, r_in_mas=1.5, r_out_mas=9.0, n_inc=4, n_pa=5,
-                               ell_halffringes=[2.0], quicklook_execute=False)  # fmt: skip
+        pipe = vp.DiskPipeline(data, output=tmp_path / mode, error_scale=mode, wavel_range=cut, error_floor={"vis": floor},
+                               r_in_mas=1.5, r_out_mas=9.0, n_inc=4, n_pa=5, ell_halffringes=[2.0],
+                               quicklook_execute=False)
         pipe.run(through="profile")
         processed[mode] = pipe.processed
 
-    for name in ("d_vis", "d_phi"):
-        np.testing.assert_allclose(np.asarray(getattr(processed["quoted"], name)), np.asarray(getattr(data, name)), rtol=1e-12)
+    quoted = processed["quoted"]
+    for got in processed.values():
+        assert got.n_independent == n_data, got.n_independent
+        np.testing.assert_allclose(np.unique(np.asarray(got.wavel, float)), waves[:-1], rtol=1e-6)
+    np.testing.assert_allclose(np.asarray(quoted.d_vis), sigma_v2 / factor, rtol=1e-6)  # floored, not rescaled
+    np.testing.assert_allclose(np.asarray(quoted.d_phi), np.asarray(data.d_phi)[0], rtol=1e-6)
     ratios = np.concatenate(
-        [np.asarray(getattr(processed["rescale"], name)) / np.asarray(getattr(data, name)) for name in ("d_vis", "d_phi")]
+        [np.asarray(getattr(processed["rescale"], name)) / np.asarray(getattr(quoted, name)) for name in ("d_vis", "d_phi")]
     )
     scale = float(np.median(ratios))
     record("error_scale_over_injected", scale / factor)
@@ -233,7 +242,7 @@ def test_b3_wavel_range_and_error_floor(tmp_path):
     assert keep.sum() == 3
 
     got = vp.DiskPipeline(data, output=tmp_path / "run", error_scale="quoted", wavel_range=[low, high],
-                          error_floor={"vis": floor_v2, "phi": floor_cp}).processed  # fmt: skip
+                          error_floor={"vis": floor_v2, "phi": floor_cp}).processed
 
     n_rows = v2.shape[0]
     np.testing.assert_allclose(np.unique(np.asarray(got.wavel, float)), waves[keep], rtol=1e-6)
@@ -277,7 +286,7 @@ def summaries(offset=0.0, peaks=True):
         peak = NightPeak(
             mean=np.array([dra[k], ddec[k], vra[k], vdec[k], math.log(0.2)]), cov=cov, loglike=100.0, n=np.array([20.0]),
             chi2=np.array([20.0]), hessian=np.linalg.inv(cov)[None], rescalable=True,
-        )  # fmt: skip
+        )
         out.append(NightSummary(float(t + offset), 0.0, 1, ("vis",), (peak,) if peaks else (), -200.0))
     return tuple(out)
 
@@ -286,36 +295,40 @@ def position_fit(key, offset=0.0, peaks=True, b=B_OUT, **options):
     return voc.position_leg(
         summaries(offset, peaks), b, CELL, jax.random.PRNGKey(key), t_anchor=NIGHTS[ANCHOR] + offset,
         t_nights=NIGHTS + offset, **{**BOUNDS, **options},
-    )  # fmt: skip
+    )
 
 
 def orbit_numbers(fit):
-    """Period, semimajor axis and inclination (deg) of the best mode, then the posterior medians."""
+    """Period, semimajor axis, inclination (deg) and ``zeta**2`` (complex) of the best mode."""
     best = max(fit.modes, key=lambda m: m.log_target)
     mode = voc.decode_particles(dataclasses.replace(fit, draws=np.asarray(best.x)[None, :]))
-    out = []
-    for c in (mode, voc.decode_particles(fit)):
-        inc = np.degrees(np.arccos(np.clip(np.asarray(c["cos_inc"], float), -1, 1)))
-        out.append((np.median(np.asarray(c["period"])), np.median(np.asarray(c["a"])), np.median(inc)))
-    return np.array(out)
+    inc = math.degrees(math.acos(np.clip(float(mode["cos_inc"][0]), -1, 1)))
+    zeta = complex(*np.asarray(mode["zeta"], float)[0])
+    return np.array([float(mode["period"][0]), float(mode["a"][0]), inc]), zeta**2
 
 
 @pytest.mark.validates("virgil.orbit_cells.position_leg", roots=ROOT, headline="log_z_shift")
 def test_c1_common_origin():
-    plain, shifted = position_fit(1), position_fit(1, offset=OFFSET)
+    plain, shifted = [position_fit(1, offset=offset, posterior_draws=False) for offset in (0.0, OFFSET)]
     assert not plain.failed and plain.log_z_error < 0.1, (plain.log_z, plain.log_z_error)
-    numbers = orbit_numbers(plain)
-    period, a, inc = numbers[1]
+    numbers, zeta2 = orbit_numbers(plain)
+    period, a, inc = numbers
     assert abs(period / TRUTH[0] - 1) < 0.01 and abs(a / TRUTH[6] - 1) < 0.03, numbers
     assert min(abs(inc - TRUTH[3]), abs(180 - inc - TRUTH[3])) < 3.0, numbers
 
+    # zeta**2 = e exp(i M_a), M_a the mean anomaly at t_anchor (the two signs of zeta are one orbit)
+    e, t_peri = TRUTH[2], TRUTH[1]
+    want = e * np.exp(2j * math.pi * (NIGHTS[ANCHOR] - t_peri) / TRUTH[0])
+    record("zeta2_error", abs(zeta2 - want))
+    assert abs(zeta2 - want) <= 0.02, (zeta2, want)
+
     assert not shifted.failed, (shifted.log_z, shifted.log_z_error)
-    moved = orbit_numbers(shifted)
+    moved, moved_zeta2 = orbit_numbers(shifted)
     record("log_z_shift", abs(shifted.log_z - plain.log_z))
-    record("orbit_rel_shift", np.max(np.abs(moved[:, :2] / numbers[:, :2] - 1)))
+    record("orbit_rel_shift", np.max(np.abs(moved[:2] / numbers[:2] - 1)))
     assert abs(shifted.log_z - plain.log_z) <= 1e-6, (plain.log_z, shifted.log_z)
-    np.testing.assert_allclose(moved[:, :2], numbers[:, :2], rtol=1e-8, atol=0)
-    np.testing.assert_allclose(moved[:, 2], numbers[:, 2], rtol=0, atol=1e-6)
+    np.testing.assert_allclose(moved[:2], numbers[:2], rtol=1e-8, atol=0)
+    assert abs(moved[2] - numbers[2]) <= 1e-6 and abs(moved_zeta2 - zeta2) <= 1e-8, (moved, numbers, moved_zeta2, zeta2)
 
 
 @pytest.mark.validates("virgil.orbit_cells.position_leg", roots=ROOT)
@@ -328,7 +341,7 @@ def test_c2_no_peaks_log_z():
     assert abs(fit.log_z - want) <= 1e-9, (fit.log_z, want)
 
 
-@pytest.mark.validates("virgil.orbit_cells.position_leg", roots=["mathematics", "statistics"], headline="log_z_diff")
+@pytest.mark.validates("virgil.orbit_cells.position_leg", roots=["self-consistency"], headline="log_z_diff")
 def test_c3_shared_modes_recover_a_missed_mode():
     full = position_fit(3, posterior_draws=False)
     empty_plan = position_fit(4, peaks=False, posterior_draws=False).plan
@@ -339,5 +352,13 @@ def test_c3_shared_modes_recover_a_missed_mode():
     assert alone.log_z < full.log_z - 10, (alone.log_z, full.log_z)  # control: the prior alone does not find it
     record("log_z_without_shared_below", full.log_z - alone.log_z)
     record("log_z_diff", abs(missed.log_z - full.log_z))
-    assert missed.log_z_error < 0.1, (missed.log_z, missed.log_z_error, full.log_z)
     assert abs(missed.log_z - full.log_z) <= 5 * math.hypot(full.log_z_error, missed.log_z_error), (missed.log_z, full.log_z)
+    assert missed.log_z_error < 0.1, (missed.log_z, missed.log_z_error, full.log_z)
+
+    # a search that finds its modes itself still samples the shared ones: same key, other samples, same ln Z
+    extra = position_fit(3, shared=full.modes[:1], posterior_draws=False)
+    assert extra.modes, extra
+    assert not np.array_equal(np.asarray(extra.x_is), np.asarray(full.x_is)), "shared left the importance samples unchanged"
+    record("log_z_diff_extra_component", abs(extra.log_z - full.log_z))
+    assert abs(extra.log_z - full.log_z) <= 5 * math.hypot(full.log_z_error, extra.log_z_error), (extra.log_z, full.log_z)
+    assert extra.log_z_error < 0.1, (extra.log_z, extra.log_z_error)
