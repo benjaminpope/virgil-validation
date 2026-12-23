@@ -98,7 +98,8 @@ every `LobeFit` it builds is recorded. For each:
   `chi2_reduced`. The test accepts `chi2_reduced` as that row.
 - `disk` mentions the documented profile class (`GaussianRing` or `RadialGP`).
 - A small `rings` run on a synthetic ring saves candidates named `rings_N`, a best model holding `GaussianRing` profiles in
-  number N, and reports only checks of the documented set (plus the sampler or error-scale checks the table lists for any run).
+  number N, and reports only checks of the documented set (plus the sampler or error-scale checks the table lists for any run,
+  and `stage_warnings`, which the "Warnings raised inside stages" table of `docs/pipeline.md` adds to any run).
 - Left out: `label` and the `profile` and `compare` callables have no documented content beyond what the run shows; `gp` is not
   run (cost).
 
