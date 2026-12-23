@@ -33,6 +33,10 @@ smallest and largest value, included; all weights positive). Cases: unsorted val
 A catalogue of nights is built about a known orbit: the true `(p, v)` of each night from `crosscheck` (independent Kepler
 solution and its analytic derivative) plus a chosen offset, with a full 5×5 covariance with strong correlations.
 
+The `(p, v)` of a multi-frame night is not the instantaneous state: the docstring of `_Space.night_states` says it is the
+least-squares fit of `p + v (t - t_ref)` to the orbit's positions at the night's frame times (equal weights here), so the
+test makes that fit itself. A single-frame night takes the position at its time.
+
 - `quoted`: `Σ rᵀC⁻¹r / n` over inlier nights, `C` the quoted `(p, v)` covariance (`(p)` alone on a single-frame night).
 - `total`: the same with `σ_J²` added to the two position variances only (none on `v`).
 - `n` is the number of data (2 or 4 per inlier night), `n_inliers` the nights, `jitter` the decoded `σ_J` of the mode.
