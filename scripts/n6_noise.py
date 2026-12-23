@@ -11,7 +11,6 @@ Check 3 (imaging) needs virgil N2 and is refused without it; until it has run, t
 """
 
 import argparse
-import importlib.metadata
 import json
 import pathlib
 import subprocess
@@ -26,17 +25,18 @@ from scipy import stats
 
 from crosscheck import noise_family, noise_imaging, noise_oracle, noise_radio, noise_sim
 from crosscheck.preregistration import criteria_commit, require_same_commit
+from evidence.meta import virgil_source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CRITERIA_FILE = ROOT / "design" / "n6_noise_criteria.yml"
 
 
 def installed_virgil():
-    url = importlib.metadata.distribution("virgil-astro").read_text("direct_url.json")
-    commit = json.loads(url or "{}").get("vcs_info", {}).get("commit_id")
-    if not commit:
-        raise SystemExit("install virgil from a git commit, so that the run can record it")
-    return commit
+    """The commit of the installed virgil, refused unless it is known to be unmodified."""
+    source = virgil_source()
+    if not source["commit"] or source.get("dirty") is not False:
+        raise SystemExit("install virgil from an unmodified git commit, so that the run can record it")
+    return source["commit"]
 
 
 def harness_commit():
@@ -401,7 +401,9 @@ def aggregate(args):
         "verdict": verdict,
         "criteria_commit": criteria,
         "virgil_commit": records[0]["virgil_commit"],
-        "virgil_dirty": False,
+        "virgil_dirty": any(r.get("virgil_dirty") is not False for r in records),
+        "notes": ["check 2 arm B rescales at the single-star null, which inflates the errors several-fold: "
+                  "its coverage tests check the direction only"],
         "harness_commit": records[0]["harness_commit"],
         "set": args.seeds,
         "tests_present": len(family),

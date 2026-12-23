@@ -198,3 +198,10 @@ def test_a_crash_in_a_report_only_arm_fails_nothing(monkeypatch, arm):
     record = {**n6.guarded(bridge.run_seed, "data.fits", {}, truth, n6.guarded), "check": "1-2"}
     assert n6.failures(record) == []
     assert n6.report_only_events(record) == [arm]
+
+
+@pytest.mark.parametrize("source", [{"commit": "a" * 40, "dirty": True}, {"commit": "a" * 40}, {"commit": None}])
+def test_a_virgil_not_known_to_be_unmodified_is_refused(monkeypatch, source):
+    monkeypatch.setattr(n6, "virgil_source", lambda: source)
+    with pytest.raises(SystemExit, match="unmodified git commit"):
+        n6.installed_virgil()

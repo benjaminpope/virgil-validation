@@ -391,6 +391,11 @@ scales and the cross-validation score. The criteria are
 `src/crosscheck/noise_*.py`, and virgil's side, through its public API, is in
 `src/virgil_bridge/noise_*.py`. The recorded run has not been made.
 
+Four of the 32 tests in the family, the coverage of the errors rescaled at the
+single-star null, check the direction only: the undetected companion inflates
+the errors several-fold there, so the coverage is high whatever the estimator
+does.
+
 ### Cost tiers
 
 | Tier | Runs | Budget | Contents |

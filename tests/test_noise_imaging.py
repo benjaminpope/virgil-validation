@@ -99,3 +99,25 @@ def test_virgil_starts_at_the_true_image_and_fits_the_file(tmp_path, monkeypatch
     noise_imaging.write(path, CFG, data, CRITERIA["check3_imaging"]["s0"])
     out = bridge.step_of(path, CFG, IMAGE, template)(0.5, start)
     assert out["converged"] and np.asarray(out["latent"]).shape == tuple(IMAGE["shape"])
+
+
+def test_virgil_model_at_the_true_image_is_vv_noise_free_v2(tmp_path):
+    """The pixel to sky orientation, pixel centres and baselines of the two sides: a mirrored or shifted image would
+    show in check 3 as a wrong noise scale. The east-west mirror of the image is the control."""
+    from virgil.oidata import OIData
+
+    from virgil_bridge import noise_imaging as bridge
+
+    quiet = {**CFG, "gain_telescope": 0.0, "gain_baseline": 0.0, "sigma_true": {**CFG["sigma_true"], "vis": 0.0}}
+    data = noise_imaging.draw(quiet, IMAGE, key=[9, 4, 4])
+    path = tmp_path / "v2.fits"
+    noise_imaging.write(path, CFG, data, CRITERIA["check3_imaging"]["s0"])
+    observed = OIData(str(path))
+    v2 = np.asarray(observed.flatten_data()[0])
+    template = noise_imaging.template(IMAGE)
+
+    def model_v2(eta):
+        return np.asarray(observed.model(bridge.scene(IMAGE, template, noise_imaging.start_latents(IMAGE, eta))))
+
+    assert model_v2(data["eta"]) == pytest.approx(v2, abs=1e-8)
+    assert np.abs(model_v2(data["eta"][:, ::-1]) - v2).max() > 1e-2
