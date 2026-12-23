@@ -131,15 +131,18 @@ and a height 1 nat below it.
 | Case | the fit's modes | `x_true` | `oracle_basin` |
 |---|---|---|---|
 | missed mode | none | truth | 0 |
-| mode found | as found | truth | the number of found modes |
+| mode found | as found | truth | the number of found modes on the planted orbit |
 | no peaks | none found | truth | 0 |
 | wrong mode only | the wrong mode | truth | 0 |
 | wrong truth | as found | wrong orbit | 0 |
-| found and wrong mode (one key, no ln Z) | as found, and the wrong mode | truth | the number of found modes |
+| found and wrong mode (one key, no ln Z) | as found, and the wrong mode | truth | the number of found modes on the planted orbit |
 
-The docstring defines `oracle_basin` as "the number of found modes whose Newton run ends at the optimum". The search returns the
-planted orbit twice, as two symmetry images, so the number of found modes here is 2 for one basin; a premise asserts that every
-found mode is an image of the best one, under the blind group, so that the count stays right if virgil merges them. The nights
+The docstring defines `oracle_basin` as "the number of found modes whose Newton run ends at the optimum". A found mode is a
+converged optimum of the search, so it ends at the truth's optimum only if it is that optimum or a symmetry image of it. The
+expected count is therefore the number of found modes that are images, under the blind group, of the best found mode; a premise
+asserts that the best mode's blind labels are the planted ones. At the default seeds the search returns the planted orbit twice,
+as two images, and nothing else, so the count is 2 for one basin. With other data it can also return a different mode of three
+inliers, 17 to 19 nats lower, which must not count. The nights
 without peaks have the analytic ln Z = sum of b_k + ln B(6, 9) - ln B(1, 9). "wrong mode only" and "wrong truth" must give the
 same ln Z as the others: a fit's own modes and the optimum are each enough. Without the fit's modes in the mixture, "wrong
 truth" has no component on the planted orbit; with `x_true` replaced by a fit mode, "wrong truth" and "wrong mode only" give
@@ -239,7 +242,8 @@ not saved). A mode at its star-swapped image (labelled outlier on every night by
 | 1e8ee4c9 | sections 3 and 4 | yes | after a timing run had shown virgil's numbers (quoted above) |
 | e063a627 | `n_is` 4000 to 16000; the prior-share fault recoded | yes | after a control failed; scatter was 0.05, under the 0.1 that the noise rule names |
 | a4c83221 | prior-share control replaced by "counted in q but never drawn" | yes | after the 20-offset seed sweep |
-| this commit | section 2: target split into prior and likelihood, x* and heights moved, three new faults | yes | after an independent review planted mistakes that passed; no limit changed |
-| this commit | section 3: three new cases, the error equation, the reason for the 0.1 to 5 band | yes | same review; its runs had shown `oracle_basin` 0 and ln Z right with a wrong mode only, and 2 with a wrong mode added; "wrong truth" had not been run; no limit changed |
-| this commit | section 4: entry-by-entry comparison, a second mode, the inlier count of 4 | yes | same review; virgil's count of 4.000 had been seen |
-| this commit | the control's figures corrected; what "blind" covers | yes | same review; wording only |
+| ee966bfe | section 2: target split into prior and likelihood, x* and heights moved, three new faults | yes | after an independent review planted mistakes that passed; no limit changed |
+| ee966bfe | section 3: three new cases, the error equation, the reason for the 0.1 to 5 band | yes | same review; its runs had shown `oracle_basin` 0 and ln Z right with a wrong mode only, and 2 with a wrong mode added; "wrong truth" had not been run; no limit changed |
+| ee966bfe | section 4: entry-by-entry comparison, a second mode, the inlier count of 4 | yes | same review; virgil's count of 4.000 had been seen |
+| ee966bfe | the control's figures corrected; what "blind" covers | yes | same review; wording only |
+| this commit | section 3: the premise "every found mode is an image of the best" replaced by counting the found modes that are | yes | after a 10-offset seed sweep: the premise failed at offsets 3, 6, 8, 9 and 10, where the data also give a distinct three-inlier mode; `oracle_basin` given that mode alone was 0; the expected count stays an exact integer |
