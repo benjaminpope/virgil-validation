@@ -2,15 +2,15 @@
 
 The image is a unit-flux image (with a free total flux in radio data), solved here with
 SciPy's L-BFGS-B in ``sqrt(p)`` from the fixed ``moments`` starts of the case table. The root of ``ln(chi^2 / N)`` in ``log10 w`` is bracketed by steps of one decade and
-closed with Brent's method; without a root in the bracket the end nearest 1 is returned, flagged, as is
-any weight whose chi^2 / N misses the tolerance. A solve has converged only if SciPy says so and its
+closed with Brent's method; without a root in the bracket the end nearest the target is returned, flagged,
+as is any weight whose chi^2 / N misses the tolerance. A solve has converged only if SciPy says so and its
 gradient is small; otherwise it is restarted, and one that stays failed is never read as a chi^2.
 """
 
 from typing import NamedTuple
 
 import numpy as np
-from scipy.optimize import brentq, minimize
+from scipy.optimize import brentq, minimize, nnls
 
 from .data import MAS, Response, pixel_offsets
 from .penalties import Penalty
@@ -55,6 +55,29 @@ class Solve(NamedTuple):
     value: float  # the objective
     converged: bool
     message: str
+
+
+def lowest_chi2_red(response):
+    """The lowest chi^2/N that non-negative pixels of unit sum reach on complex visibilities.
+
+    On the unit-sum image chi^2 is ``|C b|^2``, convex. The minimum over ``u >= 0`` of
+    ``|C u|^2 + N (sum u - 1)^2`` is reached at ``u = s b*``, so non-negative least squares gives ``b*``
+    exactly; its Frank-Wolfe gap bounds how far it is from the minimum.
+    """
+    data = response.data
+    N = data.n_independent
+    s = np.sqrt(data.weight)
+    C = s[:, None] * (response.A - data.vis[:, None])
+    C = np.concatenate([C.real, C.imag])
+    A = np.vstack([C, np.full((1, C.shape[1]), np.sqrt(N))])
+    u, _ = nnls(A, np.append(np.zeros(len(C)), np.sqrt(N)), maxiter=20 * len(C))
+    b = u / u.sum()
+    r = C @ b
+    gradient = 2.0 * (C.T @ r)
+    gap = float(gradient @ b - gradient.min())  # chi^2 is at most this above its minimum
+    if not gap <= 1e-3 * N:
+        raise SolveFailed(f"the lowest chi^2 is known only to {gap:.2g}")
+    return float(r @ r) / N
 
 
 def moments_image(npix, pixel_mas, fwhm_mas, flux=1.0):
@@ -109,9 +132,10 @@ def solve(response, penalty, start, max_iter=20000):
 
 
 def morozov_weight(
-    response, kind, start, *, beam_mas=None, epsilon=1e-2, bracket=(1e-4, 1e10), tolerance=0.01, max_iter=20000
+    response, kind, start, *, beam_mas=None, epsilon=1e-2, bracket=(1e-4, 1e10), tolerance=0.01, max_iter=20000,
+    target=1.0,
 ):
-    """``w_D`` with ``|ln(chi^2 / N)| <= tolerance``.
+    """``w_D`` with ``|ln(chi^2 / N / target)| <= tolerance``; ``target`` is 1 but for a stand-in that cannot reach 1.
 
     ``start`` is one image or a stack of them. V^2 and closure phases have several minima, so each
     weight is solved from every start of the same fixed set and the lowest converged objective is kept.
@@ -133,7 +157,7 @@ def morozov_weight(
                 raise SolveFailed(f"w = {10.0**log_w:g}: the lowest objective is from a failed solve ({lowest.message})")
             failures.extend(s.message for s in solves if not s.converged)
             image = min(good, key=lambda s: s.value).image
-            value = float(np.log(response.chi2(image, model, 1.0) / N))
+            value = float(np.log(response.chi2(image, model, 1.0) / N / target))
             seen[log_w] = (0.0 if abs(value) <= tolerance else value, value, image)
         return seen[log_w][0]
 
@@ -157,6 +181,7 @@ def morozov_weight(
         # other one, which may have no solve at all, is not tried
         root = b
     _, value, image = seen[root]
+    chi2_red = float(target * np.exp(value))
     # Brent also closes on a jump between two minima, where there is no root
     flagged = bool(not abs(value) <= tolerance)
-    return Morozov(float(10.0**root), float(np.exp(value)), flagged, image, len(seen), len(failures))
+    return Morozov(float(10.0**root), chi2_red, flagged, image, len(seen), len(failures))

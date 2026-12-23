@@ -1,5 +1,6 @@
 """The case table, the refusals and the scorer of the held-out imaging test. No virgil, no held-out seed."""
 
+import dataclasses
 import itertools
 import json
 import pathlib
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.optimize import minimize
 
 ROOT = pathlib.Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
@@ -196,6 +198,7 @@ def test_the_polish_arm_refuses_to_run(table, tmp_path):
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_h3_counts_against_fixed_denominators(table, tmp_path):
     out = Run(tmp_path)
+    write_json(tmp_path / "manifest.json", {"held_out": True})
     fits = cases.all_fits(table, ("main", "oversampling"))
     good = {"status": "ok", "info": {"converged": True, "certificate": {"certified": True}}}
     for fit in fits:
@@ -221,17 +224,28 @@ def test_h3_counts_against_fixed_denominators(table, tmp_path):
     assert result["reported_at_0.01"]["d0.mem"] == {"n": len(weak), "uncertified": 1}
     assert sum(entry["uncertified"] for entry in result["reported_flat"].values()) == len(flat) == 360
     assert result["strata"]["d1.tv"]["n"] == 81
-    # fits with almost no penalty stay counted, and are shown beside the count with how many certify
-    for fit, weight in ((stratum[0], 1e-4), (stratum[6], 1e-4), (stratum[12], 37.0)):
-        write_json(out.root / "wd" / f"{fit.dataset.name}.tv.json", {"w_D": weight, "flagged": True, "failures": 0})
+    # the fits of weak cells stay counted, and each stratum is also shown without them
+    cells = ((stratum[0], {"w_D": 30.0, "c0": 1.4}), (stratum[6], {"w_D": 1e-4}), (stratum[12], {"w_D": 37.0}))
+    for fit, cell in cells:
+        write_json(out.root / "wd" / f"{fit.dataset.name}.tv.json", cell | {"flagged": True, "failures": 0})
     result = score.h3_score(out, table, fits)
-    bare = [f for f in stratum if f.dataset.name in {stratum[0].dataset.name, stratum[6].dataset.name}]
-    broken = sum(f in stratum[:5] for f in bare)
+    hidden = [f for f in stratum if f.dataset.name in {stratum[0].dataset.name, stratum[6].dataset.name}]
+    failed = sum(f not in hidden for f in stratum[:5])  # uncertified outside the weak cells
     entry = result["strata"]["d1.tv"]
-    assert (entry["n"], entry["uncertified"]) == (81, 5)
-    assert (entry["unpenalized"], entry["unpenalized_certified"]) == (len(bare), len(bare) - broken)
+    assert (entry["n"], entry["uncertified"], entry["weak"]) == (81, 5, len(hidden))
+    assert entry["without_weak"] == {"n": 81 - len(hidden), "uncertified": failed}
     lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": score.w_d_report(out), "H3": result})
-    assert f"H3 d1.tv: 76 of 81 certified; {len(bare)} with almost no penalty, {len(bare) - broken} of them" in lines
+    assert (f"H3 d1.tv: 76 of 81 certified; without its {len(hidden)} fits in weak cells, "
+            f"{81 - len(hidden) - failed} of {81 - len(hidden)}") in lines
+    # a pilot counts no certification in a weak cell, so it does not judge a stratum that holds one
+    write_json(tmp_path / "manifest.json", {"held_out": False})
+    result = score.h3_score(out, table, fits)
+    entry = result["strata"]["d1.tv"]
+    assert entry["uncertified"] is None and entry["passed"] is None and entry["interval_95"] is None
+    assert entry["without_weak"] == {"n": 81 - len(hidden), "uncertified": failed}
+    assert not set(result["uncertified_reporting_converged"]) & {f.name for f in hidden}
+    lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": score.w_d_report(out), "H3": result})
+    assert "H3 d1.tv: not counted; without" in lines and "H3: not" in lines
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
@@ -415,6 +429,7 @@ def test_h1a_where_both_refuse_only_the_refusals_must_match(table, tmp_path, mon
     assert not judge(1e-30)["passed"]  # refused, but the checker finds no floor to blame
     both = judge(0.05)
     assert both["passed"] and "z_max" in " ".join(both["refused_by_both"][fit.name]), both["failures"]
+    assert both["excused"] == {"main.d3.mem": 1}  # reported beside the verdict
     assert any("refused by both" in line for line in both["for_ben"])
     # virgil certifies what the checker refuses
     one = judge(0.05, report=wrong | {"certified": True}, info={"converged": True, "certificate": {"certified": True}})
@@ -443,6 +458,22 @@ def test_h1a_takes_a_raised_report_as_a_refusal_only_by_name(table, tmp_path, mo
         failed = judge(0.05, **change)
         assert not failed["passed"] and "cannot be checked" in failed["failures"][fit.name][0]
     assert not judge(1e-30)["passed"]  # the same message, and the checker's floor moves nothing
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_raised_report_on_an_old_fit_is_excused_whatever_it_claimed(table, tmp_path, monkeypatch):
+    """A 0.4.2 fit's ``converged`` is not judged; virgil-validation's own floor must still move J."""
+    out, fit, record = h1a_case(table, tmp_path)
+    old = cases.FitSpec("baseline", fit.dataset, fit.reg, fit.factor)
+    write_arrays(tmp_path / "fits" / f"{old.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
+    write_json(out.record_path(old.name), record | {"info": {"converged": True}, "report": None})
+    write_json(out.record_path(old.name, "rereport"), {"report": {"error": score.REFUSALS[0]}})
+    monkeypatch.setattr(certificate, "FLOOR", 0.05)
+    excused = score.h1a(out, table, [], [old])
+    assert excused["passed"] and excused["excused"] == {"baseline.d3.mem": 1}, excused["failures"]
+    monkeypatch.setattr(certificate, "FLOOR", 1e-30)
+    write_json(out.record_path(old.name), record | {"info": {"converged": False}, "report": None, "floor": 0})
+    assert not score.h1a(out, table, [], [old])["passed"]
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
@@ -479,6 +510,7 @@ def test_no_fit_has_an_image_flux_and_the_report_gets_the_fits_priors(table, mon
 def h4_case(table, tmp_path):
     """One 0.4.2 pair in each of the twelve strata, every new objective equal to the old."""
     out = Run(tmp_path)
+    write_json(tmp_path / "manifest.json", {"held_out": True})
     fits = [cases.FitSpec("baseline", cases.DataSpec(d, 0, 4, 0, 64), reg, 1.0)
             for d in range(4) for reg in cases.regularizers(table)]  # fmt: skip
     record = {"status": "ok", "seconds": 1.0, "chi2_red_raw": 1.0, "node_type": "n", "environment": {"jax": "1"}}
@@ -516,6 +548,17 @@ def test_h4_on_each_of_its_branches(table, tmp_path, stratum, change, key, passe
     result = score.h4_score(out, table, fits)
     assert result["passed"] is passed
     assert (len(result[key]) == 1) if key else not result["for_ben"]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_pilot_counts_no_pair_in_a_weak_cell(table, tmp_path):
+    out, fits = h4_case(table, tmp_path)
+    write_json(tmp_path / "wd" / f"{fits[0].dataset.name}.{fits[0].reg}.json", {"w_D": 30.0, "c0": 1.4, "flagged": True})
+    held = score.h4_score(out, table, fits)
+    assert held["passed"] and held["not_counted_in_weak_cells"] == 0 and sum(held["pairs"].values()) == 12
+    write_json(tmp_path / "manifest.json", {"held_out": False})
+    pilot = score.h4_score(out, table, fits)
+    assert pilot["passed"] is None and pilot["not_counted_in_weak_cells"] == 1 and sum(pilot["pairs"].values()) == 11
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
@@ -709,8 +752,77 @@ def test_an_optical_cell_whose_weight_solve_fails_takes_the_stand_ins(table, mon
         cases.find_w_d(table, observed, radio, pixel_mas, unit, "tsv", 101)
 
 
+@pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="check")
+def test_the_lowest_chi2_of_non_negative_pixels_is_the_minimum_a_descent_finds():
+    """``lowest_chi2_red`` solves by non-negative least squares what L-BFGS-B reaches in ``sqrt(b)``."""
+    npix = 6
+    u, v = np.random.default_rng(1).uniform(-5e7, 5e7, (2, 40))
+    pixel = 1.0 / np.hypot(u, v).max() / obs.MAS / 3
+    A = obs.transform(u, v, npix, pixel)
+    truth = np.random.default_rng(2).gamma(0.3, size=npix * npix)
+    truth /= truth.sum()
+
+    def response(vis):
+        return morozov.UnitFlux(obs.RadioData(u, v, vis, np.full(40, 1e4), np.zeros(40)), npix, pixel)
+
+    assert morozov.lowest_chi2_red(response(A @ truth)) < 1e-8
+    offset = 0.05 * np.random.default_rng(3).standard_normal((2, 40))
+    one = response(A @ truth + offset[0] + 1j * offset[1])
+    c0 = morozov.lowest_chi2_red(one)
+    assert c0 > 1.0
+
+    def chi2(x):
+        total = x @ x
+        r, gradient, _ = one.gradient(x * x / total)
+        return float(r @ r), 4.0 * x * (gradient - gradient @ (x * x) / total) / total
+
+    found = [minimize(chi2, np.random.default_rng(k).uniform(0.5, 1.5, npix * npix), jac=True, method="L-BFGS-B",
+                      options={"maxiter": 20000, "ftol": 1e-15, "gtol": 1e-9}).fun / 80 for k in range(4)]  # fmt: skip
+    assert min(found) == pytest.approx(c0, rel=1e-3) and min(found) >= c0 * (1.0 - 1e-6)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="check")
+def test_a_stand_in_that_cannot_reach_one_takes_the_weight_at_c0_plus_one(table, monkeypatch):
+    spec = cases.DataSpec(0, 1, 4, 0, 32)
+    data, pixel_mas, unit = cases.make_dataset(table, spec, 101)
+    solve, proxy = morozov.morozov_weight, cases.stand_in
+
+    def fails_on_the_data(response, *args, **kwargs):
+        if response.data.kind == "oi":
+            raise morozov.SolveFailed("no minimum")
+        return solve(response, *args, **kwargs)
+
+    def unreachable(*args):  # the stand-in with noise three times what its weights say, which no sky fits
+        out = proxy(*args)
+        noise = np.random.default_rng(7).standard_normal((2, len(out.u)))
+        return dataclasses.replace(out, vis=out.vis + 3.0 * (noise[0] + 1j * noise[1]) / np.sqrt(out.weight))
+
+    monkeypatch.setattr(cases.morozov, "morozov_weight", fails_on_the_data)
+    monkeypatch.setattr(cases, "stand_in", unreachable)
+    out = cases.find_w_d(table, data, spec, pixel_mas, unit, "tsv", 101)
+    assert out["c0"] > 1.0 and out["flagged"] and cases.weak_cell(table, out)
+    assert out["chi2_red"] == pytest.approx(out["c0"] + 1.0, rel=table["morozov"]["tolerance"] + 1e-6)
+    assert out["w_D"] > table["morozov"]["bracket"][0] * 10  # a real penalty, not the bracket's end
+
+
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-def test_a_compiler_abort_is_rerun_and_never_counted(table, tmp_path, monkeypatch):
+def test_a_pilot_start_width_report_gives_no_verdict_in_a_weak_cell(table, tmp_path):
+    out = pilot_run(tmp_path)
+    fit = cases.fit_by_name(table, "main.d0.m1.s0.tsv.w1")
+    info = {"certificate": {"certified": True}, "converged": True, "stop": None}
+    write_json(out.record_path(starts.key(fit, 1.5), starts.FOLDER),
+               {"status": "ok", "info": info, "chi2_red_raw": 2.0, "checker_J": 1.0})  # fmt: skip
+    weights = tmp_path / "wd" / f"{fit.dataset.name}.tsv.json"
+    write_json(weights, {"w_D": 30.0, "flagged": False})
+    assert starts.row(out, table, fit, 1.5)["certified"] is True
+    for cell in ({"w_D": 30.0, "c0": 1.4}, {"w_D": 1e-4}):
+        write_json(weights, cell | {"flagged": True})
+        row = starts.row(out, table, fit, 1.5)
+        assert not {"certified", "converged", "stalled"} & set(row) and row["chi2_red"] == 2.0
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_compiler_abort_counts_as_uncertified(table, tmp_path, monkeypatch):
     out = pilot_run(tmp_path)
     name = "main.d3.m0.s0.mem.w1"
 
@@ -719,9 +831,12 @@ def test_a_compiler_abort_is_rerun_and_never_counted(table, tmp_path, monkeypatc
 
     monkeypatch.setattr(run.subprocess, "run", aborted)
     broken = []
-    for _ in range(3):
-        run.fit_in_process(out, table, name, broken)
-    assert broken == [(name, "llvm abort")] * 3 and not out.record_path(name).exists()
+    run.fit_in_process(out, table, name, broken)
+    record = read_json(out.record_path(name))
+    assert not broken and record["status"] == "compiler-abort" and not score.certified(record)
+    lines = score.summary({"run": 1, "passed": None, "for_ben": [], "compiler_aborts": [name],
+                           "w_D": score.w_d_report(out)})  # fmt: skip
+    assert f"compiler abort, counted as uncertified: {name}" in lines
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")

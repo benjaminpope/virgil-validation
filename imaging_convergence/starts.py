@@ -7,7 +7,7 @@ objective throughout, so that a fit and the check's own solve are on one scale.
 import numpy as np
 from scipy.optimize import minimize
 
-from . import commits, h2
+from . import cases, commits, h2
 from .check import morozov
 from .records import read_json, write_json
 
@@ -64,8 +64,8 @@ def best(run, table, fit):
     return read_json(path)
 
 
-def row(run, fit, width):
-    """One fit from one width, as the report shows it."""
+def row(run, table, fit, width):
+    """One fit from one width, as the report shows it: no verdict in a weak cell (``cases.weak_cell``)."""
     out = {"entropy": run.manifest["entropy"], "fit": fit.name, "width": width, "status": "missing"}
     record_path = run.record_path(key(fit, width), FOLDER)
     best_path = run.root / FOLDER / f"{fit.name}.best.json"
@@ -76,15 +76,18 @@ def row(run, fit, width):
         return out
     record = read_json(record_path)
     out["status"] = record["status"]
+    weights = run.root / "wd" / f"{fit.dataset.name}.{fit.reg}.json"
+    weak = weights.exists() and cases.weak_cell(table, read_json(weights))
     if record["status"] == "ok":
         info = record["info"]
         certificate = info.get("certificate") or {}
-        out |= {
-            "certified": certificate.get("certified") is True,
-            "stalled": info.get("stop") == "stalled",
-            "converged": info.get("converged") is True,
-            "chi2_red": record["chi2_red_raw"],
-        }
+        out["chi2_red"] = record["chi2_red_raw"]
+        if not weak:
+            out |= {
+                "certified": certificate.get("certified") is True,
+                "stalled": info.get("stop") == "stalled",
+                "converged": info.get("converged") is True,
+            }
         if "best_J" in out:
             out["above_best"] = record["checker_J"] - out["best_J"]
     return out
@@ -116,5 +119,5 @@ def planned_rows(runs, table, planned):
     out = []
     for run in runs:
         refuse_held_out(run.manifest)
-        out += [row(run, fit, w) for fit in planned(run.manifest, table, ("main",)) for w in widths(table)]
+        out += [row(run, table, fit, w) for fit in planned(run.manifest, table, ("main",)) for w in widths(table)]
     return out

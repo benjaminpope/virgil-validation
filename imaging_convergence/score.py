@@ -155,9 +155,19 @@ def checked(run, table, fit, rereport):
     return out
 
 
+def per_arm(names):
+    """How many of the fits named ``arm.d...`` or ``rereport/...`` fall in each arm and stratum."""
+    out = {}
+    for name, fit in names:
+        key = f"{fit.arm}.d{fit.dataset.data}.{fit.reg}"
+        out[key] = out.get(key, 0) + 1
+    return dict(sorted(out.items()))
+
+
 def h1a(run, table, fits, rereports):
     """Every reported z_max and guard firing reproduced, every verdict recomputed from its numbers."""
-    failures, above, path_3, at_bound, cells, listed = {}, [], [], [], {}, {}
+    failures, above, path_3, at_bound, cells, listed, excused = {}, [], [], [], {}, {}, []
+    weak = weak_cells(run, table)
     for fit, rereport in to_check([*fits, *rereports]):
         name = f"rereport/{fit.name}" if rereport else fit.name
         record = read_json(run.record_path(fit.name))
@@ -169,11 +179,14 @@ def h1a(run, table, fits, rereports):
             failures[name] = out["failures"]
         if out.get("listed"):
             listed[name] = out["listed"]
+        if out.get("refused_by_both"):
+            excused.append((name, fit))
         raw = read_json(run.record_path(fit.name, "rereport")).get("report") if rereport else record["report"]
         raw = raw or {}
         is_certified = raw.get("certified") is True if rereport else certified(record)
         numbers = {"decrement_lower": out.get("decrement_lower"), "decrement_upper": out.get("decrement_upper")}
-        if is_certified and out.get("above_half_nat"):
+        blind = not run.manifest["held_out"] and f"{fit.dataset.name}.{fit.reg}" in weak
+        if is_certified and out.get("above_half_nat") and not blind:
             above.append({"fit": name, **numbers})
         if raw.get("path") == "hutchinson":
             path_3.append(name)
@@ -191,6 +204,7 @@ def h1a(run, table, fits, rereports):
         "path_3": path_3,
         "flux_at_bound": at_bound,
         "refused_by_both": listed,
+        "excused": per_arm(excused),  # beside the verdict: a pass can rest on many refusals by both
         "for_ben": for_ben,
         "cells": cells,
     }
@@ -248,24 +262,36 @@ def clopper_pearson(k, n, level=0.95):
     return [low, high]
 
 
-def unpenalized_cells(run, table):
-    """The cells with no root for w_D that sit at the bracket's low end: fitted with almost no penalty."""
-    floor = table["morozov"]["bracket"][0] * (1.0 + 1e-6)
+def weak_cells(run, table):
+    """The cells with no weight that gives chi^2/N = 1 (``cases.weak_cell``)."""
     cells = {path.stem: read_json(path) for path in sorted((run.root / "wd").glob("*.json"))}
-    return {name for name, cell in cells.items() if cell["flagged"] and cell["w_D"] <= floor}
+    return {name for name, cell in cells.items() if cases.weak_cell(table, cell)}
 
 
 def h3_score(run, table, fits):
-    """Uncertified fits per stratum (data type x regularizer), weights of 0.1 w_D and above."""
+    """Uncertified fits per stratum (data type x regularizer), weights of 0.1 w_D and above.
+
+    The fits of weak cells are counted like the rest; each stratum is shown with and without them. A pilot
+    counts no certification in a weak cell, so there a stratum that holds one is not judged.
+    """
     counts, converged_wrongly, reported = {}, [], {"at_0.01": {}, "flat": {}}
-    unpenalized = unpenalized_cells(run, table)  # counted like the rest, and shown beside the count
+    weak = weak_cells(run, table)
+    pilot = not run.manifest["held_out"]
     for fit in fits:
         if fit.arm not in ("main", "oversampling", "flat"):
             continue
         record = read_json(run.record_path(fit.name))
-        ok = certified(record)
         key = f"d{fit.dataset.data}.{fit.reg}"
+        in_weak = f"{fit.dataset.name}.{fit.reg}" in weak
         ungated = "flat" if fit.arm == "flat" else "at_0.01" if fit.factor < 0.1 else None
+        stratum = None
+        if not ungated:
+            stratum = counts.setdefault(key, {"n": 0, "uncertified": 0, "weak": 0, "weak_uncertified": 0})
+            stratum["n"] += 1
+            stratum["weak"] += in_weak
+        if pilot and in_weak:
+            continue
+        ok = certified(record)
         if ungated:  # reported, not gated
             entry = reported[ungated].setdefault(key, {"n": 0, "uncertified": 0})
             entry["n"] += 1
@@ -274,24 +300,29 @@ def h3_score(run, table, fits):
             continue
         if not ok and record["status"] == "ok" and record["info"].get("converged") is not False:
             converged_wrongly.append(fit.name)
-        if ungated:
-            continue
-        stratum = counts.setdefault(key, [0, 0, 0, 0])
-        stratum[0] += 1
-        stratum[1] += not ok
-        if f"{fit.dataset.name}.{fit.reg}" in unpenalized:
-            stratum[2] += 1
-            stratum[3] += ok
-    strata = {
-        key: {"n": n, "uncertified": k, "interval_95": clopper_pearson(k, n),
-              "unpenalized": bare, "unpenalized_certified": bare_ok,
-              "passed": n == H3_MAIN["n"] and k <= H3_MAIN["allowed"]}
-        for key, (n, k, bare, bare_ok) in sorted(counts.items())
-    }  # fmt: skip
+        if stratum:
+            stratum["uncertified"] += not ok
+            stratum["weak_uncertified"] += in_weak and not ok
+    strata = {}
+    for key, s in sorted(counts.items()):
+        n, weak_n = s["n"], s["weak"]
+        k = None if pilot and weak_n else s["uncertified"]
+        strata[key] = {
+            "n": n,
+            "uncertified": k,
+            "interval_95": None if k is None else clopper_pearson(k, n),
+            "weak": weak_n,
+            "without_weak": {"n": n - weak_n, "uncertified": s["uncertified"] - s["weak_uncertified"]},
+            "passed": None if k is None else n == H3_MAIN["n"] and k <= H3_MAIN["allowed"],
+        }
+    complete = len(strata) == 4 * len(cases.regularizers(table))
+    verdicts = [s["passed"] for s in strata.values()]
+    if not complete or converged_wrongly or False in verdicts:
+        passed = False
+    else:
+        passed = None if None in verdicts else True
     return {
-        "passed": len(strata) == 4 * len(cases.regularizers(table))
-        and all(s["passed"] for s in strata.values())
-        and not converged_wrongly,
+        "passed": passed,
         "strata": strata,
         "uncertified_reporting_converged": converged_wrongly,
         "reported_at_0.01": dict(sorted(reported["at_0.01"].items())),
@@ -303,6 +334,8 @@ def h4_score(run, table, fits):
     """No new objective worse than a certified 0.4.2 one, on the main arm's pairs."""
     pairs, worse_radio, worse_oi, unknown, ratios, mismatched = {}, [], [], [], [], []
     disagrees = []  # the criteria gate on virgil's J; the check's own is reported beside it
+    weak = set() if run.manifest["held_out"] else weak_cells(run, table)  # a pilot counts none of theirs
+    not_counted = 0
     for fit in fits:
         if fit.arm != "baseline":
             continue
@@ -310,6 +343,9 @@ def h4_score(run, table, fits):
         old_record, new_record = read_json(run.record_path(fit.name)), read_json(run.record_path(entry["new"]))
         if old_record["status"] != "ok":
             continue  # no 0.4.2 result, so no pair
+        if f"{fit.dataset.name}.{fit.reg}" in weak:
+            not_counted += 1
+            continue
         raw = entry.get("report") or {"error": "no report"}
         if raw.get("error"):
             unknown.append(f"{fit.name}: {raw['error']}")
@@ -346,7 +382,9 @@ def h4_score(run, table, fits):
     if median is not None and median > H4_RUNTIME_RATIO:
         for_ben.append(f"H4: median runtime ratio {median:.2f}")
     return {
-        "passed": not (worse_radio or unknown or mismatched or worse_oi or empty),
+        "passed": False if worse_radio or unknown or mismatched or worse_oi else
+        None if not_counted else not empty,
+        "not_counted_in_weak_cells": not_counted,
         "pairs": {key: len(value) for key, value in sorted(pairs.items())},
         "pair_table": pairs,
         "worse_radio": worse_radio,
@@ -429,6 +467,7 @@ def score(run, table, which):
     out["H3"] = h3_score(run, table, fits)
     out["H4"] = h4_score(run, table, fits)
     out["bare"] = bare_score(run, table, fits)
+    out["compiler_aborts"] = [f.name for f in fits if read_json(run.record_path(f.name))["status"] == "compiler-abort"]
     rules = ["H1a", "H2", "H3", "H4", "bare"]
     out["for_ben"] = [line for rule in rules for line in (out[rule] or {}).get("for_ben", [])]
     for cell in out["w_D"]["fallback"]:
@@ -443,16 +482,22 @@ def summary(result):
     lines = [f"run {result['run']}: passed={result['passed']}"]
     for rule in ("H1a", "H1b", "H2", "H3", "H3_polish", "H4", "bare"):
         if result.get(rule):
-            lines.append(f"  {rule}: {'passed' if result[rule]['passed'] else 'not passed'}")
+            verdict = {True: "passed", False: "not passed", None: "not judged"}[result[rule]["passed"]]
+            lines.append(f"  {rule}: {verdict}")
     wd = result["w_D"]
     lines.append(
         f"  w_D: {sum(wd['failed_solves'].values())} failed solves above the best objective, "
         f"in {len(wd['failed_solves'])} of {wd['cells']} cells; {len(wd['flagged'])} cells flagged"
     )
     for key, s in (result.get("H3") or {}).get("strata", {}).items():
+        rest = s["without_weak"]
+        whole = "not counted" if s["uncertified"] is None else f"{s['n'] - s['uncertified']} of {s['n']} certified"
         lines.append(
-            f"  H3 {key}: {s['n'] - s['uncertified']} of {s['n']} certified; {s['unpenalized']} with almost no "
-            f"penalty, {s['unpenalized_certified']} of them certified"
+            f"  H3 {key}: {whole}; without its {s['weak']} fits in weak cells, "
+            f"{rest['n'] - rest['uncertified']} of {rest['n']}"
         )
+    for name, count in (result.get("H1a") or {}).get("excused", {}).items():
+        lines.append(f"  H1a excused, refused by both: {count} in {name}")
+    lines += [f"  compiler abort, counted as uncertified: {name}" for name in result.get("compiler_aborts", [])]
     lines += [f"  for Ben: {line}" for line in result["for_ben"]]
     return "\n".join(lines)

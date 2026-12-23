@@ -4,8 +4,9 @@ The pass rules are virgil's `design/imaging_convergence_criteria.md` (binding; n
 changes them). This folder holds the independent check (`check/`), the case table and the runner.
 Results stay in this repository.
 
-**Draft, 2026-12-23.** The pixel types, the staged start, the star in three optical scenes, the bare cells
-and the fallback weight follow Ben's rulings of 2026-12-23 and need the criteria's edit before any held-out run.
+**Draft, 2026-12-24.** This follows the criteria's edit in virgil PR 895, which no held-out run may precede.
+The weight of a cell that cannot reach chi^2/N = 1 is the coordinating session's recommendation, for Ben to
+confirm there.
 
 ## `check/`: the independent check
 
@@ -53,6 +54,8 @@ Where the file leaves a choice, the check does this.
   the checker itself finds a closure null or a J that the pixel floor moves; there differences in `z_max`, the
   guard and the decrement bounds are listed. A raised `kkt_report` is a refusal only for the reason named in
   `score.REFUSALS`, where the fit claims nothing and the checker's own floor moves J by more than half a nat.
+  A 0.4.2 fit's `converged` is not judged, so for that arm the floor is the only condition (2026-12-24). The score
+  gives the number of fits excused this way in each arm and stratum, beside H1a's verdict.
 - **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
   Ben's decision.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
@@ -83,8 +86,12 @@ Where the file leaves a choice, the check does this.
 - **Fallback weight.** An optical cell whose w_D solve raises takes the w_D of complex visibilities of the same
   true sky on the same baselines (`cases.stand_in`, noise `sigma_V2 / 2` in Re and Im, spawn key with a 1 after
   the dataset's). The record keeps why; the score lists the cell and every fit that uses it.
-- **Almost no penalty.** A cell with no root at the bracket's low end, its stand-in included, is fitted there. Its
-  fits stay counted in H3; the score gives, per stratum, how many they are and how many certify.
+- **Weak cells** (`cases.weak_cell`). Where the stand-in cannot reach chi^2/N = 1, its weight is the one at
+  which its chi^2/N is `c0 + 1`; `c0`, the lowest non-negative pixels of unit sum reach, is solved exactly
+  (`morozov.lowest_chi2_red`). A cell with no root at the bracket's low end without a stand-in keeps that weight,
+  as before. Both kinds stay counted in H3, and the score shows each stratum with and without their fits. A pilot
+  counts no certification in them: not in H3, H4's pairs, the H1a list of certified fits above half a nat, or
+  the start-width report.
 
 ## The case table and the runner
 
@@ -112,7 +119,9 @@ The time recorded is that of both; the report and `converged` are those of the s
 
 **Bare cells** (`[bare]` in the table): the optical ring, field disc and gapped disc without their star.
 Each must be refused and report `converged=False`. They are fitted in one call, so that no V^2 step steers them
-off the nulls they test. They are in no H3 stratum and no H4 pair.
+off the nulls they test. They are in no H3 stratum and no H4 pair. The verdict read is the fit's own `certified`
+and `converged`: a `kkt_report` that raises on the image does not fail this rule (H1a still judges it), while an
+exception from the fit does.
 
 Each stage refuses a virgil whose installed commit is not the manifest's full sha, or has uncommitted
 changes; a held-out run also refuses one with no commit to read, and any stage of it run from other or
@@ -123,8 +132,8 @@ The virgil commit is not set here: the job passes it, and it must contain PR 878
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.
 
 A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
-case table's time limit twice, or is killed for memory, is recorded as uncertified. An LLVM abort is a loss to
-the cluster: no record is written, however often it happens, and the fit is run again.
+case table's time limit twice, is killed for memory, or is aborted by the compiler (`LLVM ERROR`) is recorded as
+uncertified; the score lists every compiler abort.
 
 The polish arm refuses to run until `newton_polish` exists. It needs, from virgil package I6:
 

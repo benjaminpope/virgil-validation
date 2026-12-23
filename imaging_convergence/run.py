@@ -232,9 +232,8 @@ def fit_in_process(run, table, name, broken, width=None):
         return
     code, said = done.returncode, getattr(done, "stderr", None) or ""
     sys.stderr.write(said)
-    if code < 0 and "LLVM ERROR" in said:  # the compiler aborted: lost to the cluster, rerun, never counted
-        note(attempts, "llvm")
-        broken.append((key, "llvm abort"))
+    if code < 0 and "LLVM ERROR" in said:  # the compiler aborted, which the criteria count as uncertified
+        uncertified(run, key, folder, "compiler-abort")
     elif code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
         uncertified(run, key, folder, "killed")
     elif code != 0:

@@ -220,18 +220,29 @@ def stand_in(table, spec, entropy):
                      weight=np.full(len(u), sigma**-2.0), freq=np.zeros(len(u)))  # fmt: skip
 
 
+def weak_cell(table, entry):
+    """Whether a cell's recorded w_D is one of the near-unpenalized kind: no weight gives chi^2/N = 1.
+
+    Either the stand-in could not reach it, and the weight is at ``c0 + 1``, or the weight sits at the
+    bracket's low end. A pilot counts no certification in such a cell.
+    """
+    floor = table["morozov"]["bracket"][0] * (1.0 + 1e-6)
+    return bool(entry.get("flagged")) and (entry.get("c0") is not None or entry["w_D"] <= floor)
+
+
 def find_w_d(table, data, spec, pixel_mas, unit, reg, entropy):
     """Morozov's weight of one dataset and regularizer, with its chi2/N and flag.
 
     An optical cell whose solve fails takes the weight of its ``stand_in``, a convex problem, and is
-    flagged; a radio cell has none.
+    flagged; a radio cell has none. Where the stand-in cannot reach chi^2/N = 1 at any weight, the weight is
+    the one at which its chi^2/N is ``c0 + 1``, ``c0`` being the lowest non-negative pixels reach.
     """
     settings = table["morozov"]
     starts = [
         morozov.moments_image(spec.npix, pixel_mas, width * unit) for width in settings["start_widths_units"]
     ]
 
-    def solve(response):
+    def solve(response, target=1.0):
         return morozov.morozov_weight(
             response,
             reg,
@@ -239,19 +250,25 @@ def find_w_d(table, data, spec, pixel_mas, unit, reg, entropy):
             bracket=tuple(settings["bracket"]),
             tolerance=settings["tolerance"],
             max_iter=settings["max_iter"],
+            target=target,
             **regularizer_settings(table, reg, unit),
         )
 
-    reason = None
+    reason = c0 = None
     try:
         out = solve(Response(data, spec.npix, pixel_mas))
     except morozov.SolveFailed as error:
         if spec.radio:
             raise
         reason = str(error)
-        out = solve(morozov.UnitFlux(stand_in(table, spec, entropy), spec.npix, pixel_mas))
+        proxy = morozov.UnitFlux(stand_in(table, spec, entropy), spec.npix, pixel_mas)
+        out = solve(proxy)
+        # flagged, above 1 and at the bracket's low end: no weight brings the stand-in down to chi^2/N = 1
+        if out.flagged and out.chi2_red > 1.0 and out.weight <= settings["bracket"][0] * (1.0 + 1e-6):
+            c0 = morozov.lowest_chi2_red(proxy)
+            out = solve(proxy, c0 + 1.0)
     return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged or reason is not None,
-            "fallback": reason, "evaluations": out.evaluations, "failures": out.failures}  # fmt: skip
+            "fallback": reason, "c0": c0, "evaluations": out.evaluations, "failures": out.failures}  # fmt: skip
 
 
 def planned(manifest, table, arms=ARMS_RUN1):
