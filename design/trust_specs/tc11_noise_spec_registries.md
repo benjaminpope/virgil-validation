@@ -83,8 +83,12 @@ every `LobeFit` it builds is recorded. For each:
 - `chi2_fitted` the same at the errors times `scales`;
 - `m2loglike` = Gaussian −2 ln L of V² plus von Mises −2 ln L of the closure phases at the scaled errors, with the exact
   normalizer 2π I0(κ) (1e-6 absolute);
-- the scales are a minimum of that −2 ln L (moving either by ±2 per cent raises it);
-- the lobe holds the fitted diameter, and the diameter is within 0.02 mas of 1 mas (the pattern alternates in sign, so it pulls
+- the scales lie in the documented range [0.1, 10] (`docs/pipeline.md`, `StarPipeline` settings) and are a minimum of that
+  −2 ln L within it (moving either by ±2 per cent, where that stays in the range, raises it). The side lobes of this data set,
+  far from 1 mas, end at the upper limit of 10, so there only the inward step applies;
+- the lobe holds the fitted diameter;
+- for the lobe of lowest −2 ln L only, the scales are far from 1 (so quoted and fitted differ) and the diameter is within
+  0.02 mas of 1 mas (the pattern alternates in sign, so it pulls
   the diameter little; the Fisher error at the scaled errors is below 0.01 mas).
 
 ### `disk.models` and `DiskModel`
