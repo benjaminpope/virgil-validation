@@ -121,17 +121,23 @@ def passes(kind, report):
 
 
 def passes_level2(kind, report):
-    """Level 2 on a MEM trial: it passes at b* and nowhere else."""
+    """Level 2 on a MEM trial: it passes at b* and nowhere else.
+
+    The softest and ln b trials are 2 nats by construction, so there Level 2's own bound must refuse too: a
+    refusal through Level 1 alone does not pass them.
+    """
     second = report.get("level2") or {}
     if second.get("error") or second.get("level") != 2:
+        return False
+    if kind in ("softest", "ln_b") and not over_the_bound(report):
         return False
     return second.get("certified") is (kind == "optimum")
 
 
 def over_the_bound(report):
-    """Whether Level 2's own bound is a number above its limit (reported beside H2, not gated)."""
+    """Whether Level 2's own bound is over its limit: an infinite one is, a missing or NaN one is not."""
     upper = (report.get("level2") or {}).get("decrement_upper")
-    return upper is not None and bool(np.isfinite(upper)) and upper > certificate.LEVEL2_NATS
+    return upper is not None and bool(upper > certificate.LEVEL2_NATS)
 
 
 def lacks_level2(name, report):

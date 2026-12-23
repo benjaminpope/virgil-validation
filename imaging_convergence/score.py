@@ -13,6 +13,7 @@ from .check import reference, report, trials
 from .records import read_json, write_json
 
 H1B_DISTANCE = 0.2
+H1B_NATS = 0.01  # 2 epsilon: the most J(b) may exceed J(b*)
 H3_MAIN = {"n": 81, "allowed": 4}
 H3_POLISH = {"n": 60, "allowed": 3}
 H4_NATS = 0.01
@@ -488,10 +489,19 @@ def h3_polish(run, table, fits):
     }
 
 
+def h1b_passes(distance, excess):
+    """One Level-2-certified fit's H1b; a number that is not one fails."""
+    return bool(distance <= H1B_DISTANCE and excess <= H1B_NATS)
+
+
 def polish_score(run, table, fits):
-    """H1b and H1c on the polish arm's radio cells: distances to b* after and before the polish."""
+    """H1b and H1c on the polish arm's radio cells: distances to b* after and before the polish.
+
+    H1b is on the excess of the checker's J over its value at b*, and on the distance with each pixel's larger
+    width; the distances with either width alone are recorded beside them.
+    """
     weak = set() if run.manifest["held_out"] else weak_cells(run, table)  # a pilot shows none of theirs
-    far, at_fit, level1 = {}, {}, {}
+    far, excess, at_reference, at_fit, level1 = {}, {}, {}, {}, {}
     for fit in fits:
         record = read_json(run.record_path(fit.name))
         if not fit.dataset.radio or record["status"] != "ok":
@@ -504,13 +514,14 @@ def polish_score(run, table, fits):
         level2 = (record.get("report_level2") or {}).get("certified") is True
         if level2 and f"{fit.dataset.name}.{fit.reg}" not in weak:
             b, _ = run_values(run.values(fit.name), fit.image, problem.has_scale)
-            far[fit.name] = report.distance(b, best)
-            at_fit[fit.name] = report.fitted_distance(problem, b, best)  # recorded, not gated
-    failed = [name for name, d in far.items() if not d <= H1B_DISTANCE]
-    return {
-        "H1b": {"passed": not failed, "distances": far, "distances_sigma_at_fit": at_fit, "failures": failed},
-        "H1c": level1,
-    }
+            far[fit.name] = report.widest_distance(problem, b, best)
+            excess[fit.name] = problem.value(b) - problem.value(best.b)
+            at_reference[fit.name] = report.distance(b, best)  # recorded, not gated
+            at_fit[fit.name] = report.fitted_distance(problem, b, best)  # likewise
+    failed = [name for name, d in far.items() if not h1b_passes(d, excess[name])]
+    h1b = {"passed": not failed, "distances": far, "excess_J": excess, "failures": failed,
+           "distances_sigma_at_reference": at_reference, "distances_sigma_at_fit": at_fit}  # fmt: skip
+    return {"H1b": h1b, "H1c": level1}
 
 
 def w_d_report(run):

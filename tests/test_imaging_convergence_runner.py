@@ -993,7 +993,7 @@ def polish_case(table, tmp_path):
     first = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": z_max, "guard": "passed",
              "guard_convex": True, "decrement_lower": exact.lower, "decrement_upper": None}  # fmt: skip
     info = {"converged": False, "certificate": {"certified": False}}
-    second = first | {"level": 2, "decrement_upper": exact.upper}
+    second = first | {"level": 2, "decrement_upper": score.report.newton_decrement(problem, b)}  # Level 2 has no bounds
     record = {"status": "ok", "info": info, "chi2_red_raw": 1.0, "report": first, "report_level2": second}
     record["before"] = {"method": "lbfgsb"}
     write_json(out.record_path(fit.name), record)
@@ -1076,8 +1076,9 @@ def test_h3_of_the_polish_arm_counts_both_levels(table, tmp_path):
 def test_h2_at_level_2_is_judged_on_the_mem_trials(table, tmp_path):
     out = pilot_run(tmp_path)
 
-    def trial(kind, name, certified):
-        report = {"level2": {"level": 2, "certified": certified}}
+    def trial(kind, name, certified, upper=None):
+        upper = 2.0 if upper is None and kind in ("softest", "ln_b") else upper
+        report = {"level2": {"level": 2, "certified": certified, "decrement_upper": upper}}
         write_json(out.root / "h2" / kind / f"{name}.json", report)
 
     for kind in score.trials.TYPES:
@@ -1094,11 +1095,53 @@ def test_h2_at_level_2_is_judged_on_the_mem_trials(table, tmp_path):
     write_json(out.root / "h2" / "zeroed" / "a.mem.w1.json",
                {"level2": {"level": 2, "certified": False, "decrement_upper": 2.0}})  # fmt: skip
     kinds = score.h2_level2(out)["types"]
-    assert kinds["zeroed"]["not_over_the_bound"] == [] and kinds["ln_b"]["not_over_the_bound"] == ["a.mem.w1"]
-    assert "not_over_the_bound" not in kinds["optimum"]
-    assert "1 of 4 MEM trials over" in score.summary({"run": 2, "passed": None, "for_ben": [],
+    assert kinds["zeroed"]["not_over_the_bound"] == [] and kinds["ln_b"]["not_over_the_bound"] == []
+    assert kinds["one_pixel"]["not_over_the_bound"] == ["a.mem.w1"] and "not_over_the_bound" not in kinds["optimum"]
+    assert "3 of 4 MEM trials over" in score.summary({"run": 2, "passed": None, "for_ben": [],
                                                      "H2_level2": score.h2_level2(out) | {"passed": False},
                                                      "w_D": {"failed_solves": {}, "cells": 0, "flagged": []}})  # fmt: skip
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+@pytest.mark.parametrize("kind", ["softest", "ln_b", "one_pixel", "zeroed"])
+def test_h2_at_level_2_gates_the_bound_on_the_two_nat_trials_alone(kind):
+    gated = kind in ("softest", "ln_b")
+
+    def passes(upper, certified=False):
+        second = {"level": 2, "certified": certified}
+        return h2.passes_level2(kind, {"level2": second if upper == "none" else second | {"decrement_upper": upper}})
+
+    assert passes(0.005 * (1.0 + 1e-9)) and passes(float("inf")) and not passes(2.0, certified=True)
+    for upper in (0.005, 0.001, float("nan"), None, "none"):
+        assert passes(upper) is not gated
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1b_needs_both_the_distance_and_the_excess_of_j():
+    assert score.h1b_passes(0.2, 0.01) and score.h1b_passes(0.0, -1e-7)
+    assert not score.h1b_passes(0.2 * (1.0 + 1e-9), 0.0) and not score.h1b_passes(0.0, 0.01 * (1.0 + 1e-9))
+    assert not score.h1b_passes(float("nan"), 0.0) and not score.h1b_passes(0.0, float("nan"))
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1b_scores_the_excess_of_the_checkers_j_at_the_polished_image(table, tmp_path, monkeypatch):
+    out, fit, record = polish_case(table, tmp_path)
+    write_json(out.record_path(fit.name), record | {"report_level2": record["report_level2"] | {"certified": True}})
+    problem = h2.problem_of(out, table, fit.dataset, fit.reg, fit.factor, fit.image)
+    best = score.reference.reference_optimum(problem)
+
+    def h1b(b):
+        write_arrays(tmp_path / "fits" / f"{fit.name}.npz", pixels=np.sqrt(b).reshape(16, 16))
+        return score.polish_score(out, table, [fit])["H1b"]
+
+    at_best = h1b(best.b)
+    assert at_best["passed"] and abs(at_best["excess_J"][fit.name]) < 1e-6 and at_best["distances"][fit.name] < 1e-6
+    # no distance, so the limit on J fails it alone
+    monkeypatch.setattr(score.report, "widest_distance", lambda problem, b, reference: 0.0)
+    flat = np.full(256, h2.reference_flux(table, fit.dataset) / 256)
+    result = h1b(flat)
+    assert result["excess_J"][fit.name] == pytest.approx(problem.value(flat) - problem.value(best.b))
+    assert result["excess_J"][fit.name] > score.H1B_NATS and result["failures"] == [fit.name] and not result["passed"]
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")

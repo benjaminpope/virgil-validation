@@ -35,7 +35,9 @@ Where the file leaves a choice, the check does this.
 - **Floor.** Derivatives of softmax and sqrt images are at `b + 1e-12 max b`, in the certificate,
   the decrement and the marginal widths.
 - **Level 2 upper bound.** A `decrement_upper` below a feasible point that itself exceeds 0.005 nats fails:
-  the bound that certified is false. A lower bound above the checker's dual bound is only flagged.
+  the bound that certified is false. For MEM, Level 2 bounds the Newton decrement without the pixel bounds,
+  which can exceed every feasible point's, so a bound below that decrement fails too where it exceeds
+  0.005 nats. A lower bound above the checker's dual bound is only flagged.
 - **Path 3.** A Hutchinson `z_max` is not reproduced (the criteria ask it of paths 1 and 2); the fit is
   marked unchecked and listed.
 - **Off the face of b\*** there is no marginal width; any change there makes the distance infinite. The face
@@ -56,8 +58,9 @@ Where the file leaves a choice, the check does this.
   its refusal, without numbers, which is accepted only where the checker's own floor moves J that far. No raised
   `kkt_report` is a refusal, in any arm. A 0.4.2 fit's `converged` is not judged. The score gives the number of
   fits excused this way in each arm and stratum, beside H1a's verdict.
-- **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
-  Ben's decision.
+- **H1b** gates `J(b) - J(b*) <= 0.01` nats and the distance with each pixel's larger width, at b* or at the
+  fitted image; a pixel off the fitted image's face has the width at b*. The distances with either width alone
+  are recorded beside them.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
   found the mode and its eligibility the same with and without the floor in 12 radio MEM cells. It decides only
   which H2 trials are eligible, never a verdict on a fit: the decrement along the mode is floored.
@@ -145,5 +148,6 @@ other is refused), then `newton_polish` with the case table's `max_steps` on the
 `report_level2`, the steps of the fit before it (`before`), and its pixels in `fits/<name>.before.npz` (H1c).
 Run it with `prepare`, `fit --arms polish`, `h2` (which also reports Level 2 on the MEM trials) and
 `check --run 2`, then `score --run 2`: H1a on both reports, H1b and H1c on the radio cells, H2 at Level 2
-and H3 of the polish arm. Beside H2 at Level 2 the score lists, and does not gate, the trials away from b*
-whose Level 2 bound was not over its limit: they failed through Level 1 alone.
+and H3 of the polish arm. At Level 2 the softest and ln b trials also need Level 2's own bound over 0.005
+nats (an infinite one counts). The score lists the trials away from b* whose bound was not over it: the one
+pixel and zeroed ones are not gated on it, as they can be worth less than the limit.

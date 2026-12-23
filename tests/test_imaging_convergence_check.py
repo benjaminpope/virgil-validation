@@ -801,6 +801,39 @@ def test_the_distance_at_the_fitted_image_takes_its_sigma_there(optimum):
     assert report.fitted_distance(prob, b, ref) == pytest.approx(0.01 * ref.b[j] / reference.widths(prob, b)[j])
 
 
+@pytest.mark.validates("imaging_convergence.check", roots=["statistics"], kind="guard")
+def test_h1b_takes_each_pixels_larger_width(monkeypatch):
+    prob = SimpleNamespace()
+    ref = reference.Reference(np.array([1.0, 1.0, 1.0, 0.0]), np.array([0.1, 0.4, 0.2, np.inf]), 0.0)
+    at_fit = np.array([0.4, 0.1, np.inf, 0.3])  # pixel 2 is off the fitted image's face, pixel 3 off b*'s
+    monkeypatch.setattr(report, "widths", lambda problem, b: at_fit)
+    for pixel, width in ((0, 0.4), (1, 0.4), (2, 0.2)):
+        b = ref.b.copy()
+        b[pixel] += 0.04
+        assert report.widest_distance(prob, b, ref) == pytest.approx(0.04 / width)
+    assert report.widest_distance(prob, ref.b + np.array([0.0, 0.0, 0.0, 1e-30]), ref) == np.inf
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_level_2_bound_under_the_newton_decrement_fails():
+    """At a flat image with one bright pixel the Newton step leaves the box, so no feasible point reaches it."""
+    prob = problem(radio_data(), "mem", 200.0, "sqrt")
+    b = np.full(prob.n, 1.0 / prob.n)
+    b[prob.n // 2] = 0.5
+    H, g, parts = prob.model_parts(b)
+    feasible, newton = decrement(H, g, b, False, parts).lower, report.newton_decrement(prob, b)
+    assert cert.LEVEL2_NATS < feasible < newton * 0.999
+
+    def failures(upper):
+        said = honest(prob, b, level=2, decrement_upper=upper)
+        return [f for f in report.check_fit(prob, b, 1.0, said)["failures"] if "decrement_upper" in f]
+
+    assert not failures(newton) and not failures(newton * (1.0 - 0.5 * report.FIRING_RTOL))
+    assert "Newton decrement" in failures(newton * (1.0 - 2.0 * report.FIRING_RTOL))[0]
+    assert "Newton decrement" in failures(0.5 * (feasible + newton))[0]
+    assert "feasible point" in failures(0.5 * feasible)[0]
+
+
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_the_bend_of_a_log_map_is_no_width_of_a_prior():
     # a parameter at the edge of an Exponential(20) prior, x = exp(v): J = chi^2 / 2 + 20 x
