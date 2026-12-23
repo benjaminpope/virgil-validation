@@ -58,6 +58,9 @@ Where the file leaves a choice, the check does this.
   the coordinate, so the two z agree unless the step `d / H` passes an edge of the prior (1e-4 or 100 Jy), where
   the checker's is smaller. `lbfgsb` would fit F itself; virgil refuses it for a LogUniform prior, and so does
   scoring.
+- `image="normalized"` (optical TSV and TV): pixels >= 0 and the penalty on b / sum(b). J does not depend on the
+  total, so mu = 0, the box step keeps the total and the penalty's Hessian is taken at b / sum(b) over sum(b)^2.
+  There is no reference optimum: optical cells are not convex.
 - **Pixel floor** (Level 1 (d), virgil 0dbc62ff): `floor_moves_j` compares J at b and at b + 1e-12 max b, for
   every image type; an image where they differ by more than 1e-6 max(1, |J|) is not certified.
 - **`cal.flux` at a bound** (1e-4 or 100 Jy) is flagged for Ben, not failed: virgil puts no box on it there. The

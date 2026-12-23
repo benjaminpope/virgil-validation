@@ -951,3 +951,61 @@ def test_ordinary_optima_sit_far_from_the_singularity_threshold(optimum):
     H = prob.model_system(ref.b)[0]
     s = np.sqrt(np.diag(H))
     assert 1.0 / np.linalg.cond(H / np.outer(s, s)) > 1e4 * len(H) * np.finfo(float).eps
+
+
+def normalized_problem(kind="tsv", weight=3.0):
+    return problem(oi_data(), kind, weight, "normalized")
+
+
+def sparse_image():
+    b = random_image()
+    b[::3] = 0.0
+    return b / b.sum()
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+@pytest.mark.parametrize("kind", ["tsv", "tv"])
+def test_a_normalized_images_gradient_and_penalty_curvature_match_finite_differences(kind):
+    prob, b = normalized_problem(kind), 1.7 * sparse_image()  # any total, exact zeros
+    _, _, _, g, _ = prob.linearize(b)
+    np.testing.assert_allclose(g, central(prob.value, b, 1e-6), rtol=1e-5, atol=1e-5 * np.abs(g).max())
+    assert prob.value(3.0 * b) == pytest.approx(prob.value(b), rel=1e-12)  # no term sets the total
+    assert abs(g @ b) <= 1e-9 * np.abs(g * b).sum()  # so mu = 0
+    # second differences of the penalty along a direction that keeps the total
+    y = np.random.default_rng(3).normal(size=b.size)
+    y -= y.mean()
+    h = 2e-6
+    penalty = lambda x: prob.penalty.value(x / x.sum())  # noqa: E731
+    second = (penalty(b + h * y) - 2.0 * penalty(b) + penalty(b - h * y)) / h**2
+    assert y @ prob.penalty_hessian(b) @ y == pytest.approx(second, rel=1e-3)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_normalized_optimum_with_zero_pixels_certifies_whatever_its_total():
+    prob = normalized_problem("tsv", 30.0)
+
+    def objective(x):
+        return prob.value(x), prob.linearize(x)[3]
+
+    start = morozov.moments_image(NPIX, prob.response.pixel_mas, 3.0 * prob.response.pixel_mas)
+    options = {"maxiter": 20000, "maxfun": 40000, "ftol": 1e-15, "gtol": 1e-10, "maxcor": 50}
+    b = minimize(objective, start, jac=True, method="L-BFGS-B", bounds=[(0.0, None)] * start.size, options=options).x
+    assert np.any(b == 0.0)
+    out = cert.certificate(prob, b)
+    H, g, parts = prob.model_parts(b)
+    exact = decrement(H, g, b, prob.fixed_flux, parts)
+    assert out["z_max"] <= cert.Z_TOL and exact.upper <= 1e-4 and not out["no_free_pixel"]
+    for total in (1e-3, 40.0):
+        other = cert.certificate(prob, total * b)
+        assert other["z_max"] == pytest.approx(out["z_max"], rel=1e-3, abs=1e-6)
+    assert np.sum(exact.y) == pytest.approx(0.0, abs=1e-9)  # the step keeps the total
+    # moved off the optimum, it is refused
+    moved = b.copy()
+    moved[np.argmax(b)] *= 1.5
+    assert cert.certificate(prob, moved)["z_max"] > cert.Z_TOL
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_normalized_image_is_refused_for_radio_data():
+    with pytest.raises(ValueError, match="optical"):
+        problem(radio_data(), "tsv", 1.0, "normalized")

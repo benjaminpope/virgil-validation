@@ -35,15 +35,18 @@ class Problem:
 
     response: Response
     penalty: Penalty
-    image: str  # "softmax", "linear" or "sqrt"
+    image: str  # "softmax", "linear", "sqrt", or "normalized": pixels >= 0, penalty on b / sum(b)
     reference_flux: float = 1.0
 
     def __post_init__(self):
-        if self.image not in ("softmax", "linear", "sqrt"):
+        if self.image not in ("softmax", "linear", "sqrt", "normalized"):
             raise ValueError(self.image)
         radio = self.response.data.kind == "radio"
-        self.fixed_flux = self.image == "softmax"
-        self.model = "flux" if (radio and self.image != "softmax") else "unit"
+        if radio and self.image == "normalized":
+            raise ValueError("radio data set the total flux: a normalized image is for optical data")
+        # J does not see the pixels' total: the box step is taken at fixed total, and there is no mu
+        self.fixed_flux = self.image in ("softmax", "normalized")
+        self.model = "flux" if (radio and not self.fixed_flux) else "unit"
         self.has_scale = radio and self.image == "softmax"
 
     @property
@@ -52,10 +55,10 @@ class Problem:
 
     def floored(self, b):
         b = np.asarray(b, float)
-        return b if self.image == "linear" else b + FLOOR * b.max()
+        return b if self.image in ("linear", "normalized") else b + FLOOR * b.max()
 
     def _beta(self, b):
-        return b / b.sum() if self.image == "softmax" else b / self.reference_flux
+        return b / b.sum() if self.fixed_flux else b / self.reference_flux
 
     def value(self, b, scale=1.0):
         """J at the pixel fluxes ``b`` themselves (no floor)."""
@@ -68,7 +71,7 @@ class Problem:
         r, J, ju = self.response.residuals(bf, self.model, scale if self.has_scale else 1.0, jacobian=True)
         g = J.T @ r
         gp = self.penalty.gradient(self._beta(bf))
-        if self.image == "softmax":
+        if self.fixed_flux:
             s = bf.sum()
             g = g + (gp - (bf / s) @ gp) / s
         else:
@@ -76,9 +79,9 @@ class Problem:
         return r, J, ju, g, float(ju @ r)
 
     def penalty_hessian(self, b):
-        """The penalty's Hessian in pixel flux. For a softmax image it holds on directions of zero net flux."""
+        """The penalty's Hessian in pixel flux. For a unit-sum penalty it holds on directions of zero net flux."""
         bf = self.floored(b)
-        unit = bf.sum() if self.image == "softmax" else self.reference_flux
+        unit = bf.sum() if self.fixed_flux else self.reference_flux
         return self.penalty.hessian(self._beta(bf)) / unit**2
 
     def model_parts(self, b, scale=1.0):
