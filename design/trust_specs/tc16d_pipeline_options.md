@@ -38,8 +38,8 @@ unflagged night positions, `night` the longest run of frames with no gap above h
 spacing lambda / B_max.
 
 Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h (so `night` = 1/6 d); channels
-1.9 to 2.3 um; a point companion of flux ratio 0.2, at rest within a night, 6 mas from the primary on every night at four
-position angles (so the median separation is 6 mas whichever nights are flagged); Gaussian noise, sigma_V2 = 0.005,
+1.9 to 2.3 um; a point companion of flux ratio 0.2, at rest within a night, on a face-on circular orbit of radius 6 mas and
+period 13 d (so the median separation is 6 mas whichever nights are flagged); Gaussian noise, sigma_V2 = 0.005,
 sigma_CP = 0.3 deg. `res` is the smallest of lambda / |B| over the simulated samples. p_min is about 4 d, p_max 40 d.
 
 Limits: `p_max` to 1e-9 relative (rounding only). `p_min` to 2 %: it is proportional to the fitted separation, whose noise
@@ -120,3 +120,16 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | commit | what changed | changed after seeing a result | note |
 |---|---|---|---|
 | first | the file as above | no | before any run of the tests against virgil |
+| second | A4: the companion follows a circular 13 d orbit (it was at four unrelated position angles); search effort raised (`n_candidates` 4 to 8, `n_refine` 1 to 2, `max_steps` 5 to 60, `n_is` 20 to 100). No limit or expected value changed | yes | the first run stopped with a `ValueError` inside virgil (below) before reaching the check |
+| second | B2 is tier A and not `slow` (it takes under 30 s) | yes | so that every PR runs it |
+
+## Found while running
+
+At `c24a2026`, with the first effort (`max_steps=5`, `n_is=20`), no period band had a finite evidence (flags
+`hessian-not-positive-definite`, `no-valid-mode`), and the `search` stage of `OrbitPipeline` raised
+`ValueError: zero-size array to reduction operation minimum` from its own plot (`ax.set_ylim(max(delta.min(), ...))` in
+`pipeline/orbit.py`), after writing `aliases.json`. The same line is in `1ef68e71`. The tests do not assert this behaviour.
+
+`DiskPipeline.processed` says it is the data after the floor and, once the `profile` stage has estimated it, the error scale.
+With the default options (rescale) and before any run, reading it raises `RuntimeError` instead of returning the unscaled
+data (checked with a script; not asserted by the tests).

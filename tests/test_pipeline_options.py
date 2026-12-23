@@ -1,0 +1,343 @@
+"""Options of ``OrbitPipeline``, ``DiskPipeline`` and ``orbit_cells.position_leg`` that no other test sets, through virgil's
+public API. Spec, with every limit and its reason: design/trust_specs/tc16d_pipeline_options.md."""
+
+import dataclasses
+import json
+import math
+
+import jax
+import numpy as np
+import pytest
+from astropy.io import fits
+from scipy import special
+
+from crosscheck import orbit_cells_ref as ref
+from crosscheck import simulate, sky
+from evidence.plugin import record
+from virgil import orbit_cells as voc
+from virgil import pipeline as vp
+from virgil.night_summaries import NightPeak, NightSummary
+from virgil.oidata import OIData
+
+pytestmark = pytest.mark.x64
+
+ROOT = ["mathematics"]
+UTS = np.array([[-9.925, -20.335], [14.887, 30.502], [44.915, 66.183], [103.306, 43.999]])
+T0 = 60000.0
+MAS = np.deg2rad(1.0 / 3.6e6)
+TIME_TOL = 1e-7  # days: 9 ms, above float64 rounding at MJD 60000 and far below any gap used
+
+
+# --------------------------------------------------------------------------- files
+
+
+def binary(dra, ddec, flux):
+    def vis(u, v, w):
+        return (sky.vis_point(u, v, w) + flux * sky.vis_point(u, v, w, dra, ddec)) / (1 + flux)
+
+    return vis
+
+
+def write_file(path, frame_mjds, n_tel=3, wavelengths=(2.0e-6, 2.3e-6), vis=None, hours=None, **noise):
+    """One OIFITS file with one frame per entry of ``frame_mjds``."""
+    hours = np.linspace(-1.0, 1.0, len(frame_mjds)) if hours is None else np.asarray(hours, float)
+    noise = {"sigma_v2": 0.01, "sigma_cp_deg": 1.0, **noise}
+    simulate.observe(path, vis or binary(3.0, 2.0, 0.2), UTS[:n_tel], hour_angles_h=hours, wavelengths=wavelengths, **noise)
+    mjds = np.asarray(frame_mjds, float)
+    with fits.open(path, mode="update") as h:
+        for name in ("OI_VIS2", "OI_T3"):
+            frame = np.rint((h[name].data["MJD"] - 60000.0) * 24).astype(int)  # the writer's frame k is at 60000 + k/24
+            h[name].data["MJD"] = mjds[frame]
+    return path
+
+
+def load_nights(paths, tmp_path, name, metadata=None, **settings):
+    """``(rows, output)`` of the ``load`` stage."""
+    output = tmp_path / name
+    vp.OrbitPipeline.from_oifits(paths, metadata, output=output, quicklook_execute=False, **settings).run(through="load")
+    return json.loads((output / "stages" / "load" / "report.json").read_text())["nights"], output
+
+
+def nights_of(rows):
+    """Nights in the order reported, each ``[(mjd, n_vis), ...]`` of its datasets in time order."""
+    labels = list(dict.fromkeys(r["night"] for r in rows))
+    return [sorted((r["mjd"], r["n_vis"]) for r in rows if r["night"] == label) for label in labels]
+
+
+def check_nights(got, want):
+    assert [[n for _, n in night] for night in got] == [[n for _, n in night] for night in want], (got, want)
+    error = max(abs(g[0] - w[0]) for gs, ws in zip(got, want) for g, w in zip(gs, ws))
+    assert error <= TIME_TOL, (got, want)
+    record("max_time_error_days", error)
+
+
+# n_vis = 3 baselines x 2 channels x frames = 6 x frames
+
+
+@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT)
+def test_a1_gap_days(tmp_path):
+    frames = [[0.0], [1.2, 1.21], [10.0, 10.01, 10.02], [20.0, 20.01, 21.2, 21.21]]
+    paths = [write_file(tmp_path / f"f{k}.fits", [T0 + t for t in ts]) for k, ts in enumerate(frames)]
+
+    rows, _ = load_nights(paths, tmp_path, "default")
+    check_nights(nights_of(rows), [[(T0, 6)], [(T0 + 1.205, 12)], [(T0 + 10.01, 18)], [(T0 + 20.005, 12)], [(T0 + 21.205, 12)]])
+    rows, _ = load_nights(paths, tmp_path, "wide", gap_days=2.0)
+    check_nights(nights_of(rows), [[(T0, 6), (T0 + 1.205, 12)], [(T0 + 10.01, 18)], [(T0 + 20.605, 24)]])
+
+
+@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT)
+def test_a2_metadata_mjd(tmp_path):
+    frames = [[0.0], [2.99, 3.01], [5.99, 6.0, 6.01]]
+    paths = [write_file(tmp_path / f"f{k}.fits", [T0 + t for t in ts]) for k, ts in enumerate(frames)]
+
+    rows, _ = load_nights(paths, tmp_path, "file_times")
+    check_nights(nights_of(rows), [[(T0, 6)], [(T0 + 3, 12)], [(T0 + 6, 18)]])
+    rows, _ = load_nights(paths, tmp_path, "given", metadata={paths[1].name: {"mjd": T0 + 20}})
+    check_nights(nights_of(rows), [[(T0, 6)], [(T0 + 6, 18)], [(T0 + 20, 12)]])
+
+
+@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT)
+def test_a3_metadata_epoch_and_exclude(tmp_path):
+    frames = [[0.0], [3.0, 3.01], [6.0, 6.01, 6.02], [9.0, 9.01, 9.02, 9.03]]
+    paths = [write_file(tmp_path / f"f{k}.fits", [T0 + t for t in ts]) for k, ts in enumerate(frames)]
+    a, b, c, d = [(T0 + float(np.mean(ts)), 6 * len(ts)) for ts in frames]
+    metadata = {paths[0].name: {"epoch": "first"}, str(paths[2]): {"epoch": "first"}}  # by name and by path
+
+    rows, _ = load_nights(paths, tmp_path, "labelled", metadata=metadata)
+    assert [r["night"] for r in rows if r["n_vis"] in (a[1], c[1])] == ["first", "first"], rows
+    assert len({r["night"] for r in rows}) == 3, rows
+    check_nights(sorted(nights_of(rows)), [[a, c], [b], [d]])
+
+    third = next(r["dataset"] for r in rows if r["n_vis"] == c[1])
+    cases = {
+        "file": (paths[1].name, [[a, c], [d]]),
+        "night": ("first", [[b], [d]]),
+        "dataset": (third, [[a], [b], [d]]),
+    }
+    for name, (key, want) in cases.items():
+        exclude = {key: f"reason for the {name}"}
+        rows, output = load_nights(paths, tmp_path, name, metadata=metadata, exclude=exclude)
+        check_nights(sorted(nights_of(rows)), want)
+        assert json.loads((output / "run.json").read_text())["config"]["exclude"] == exclude
+
+
+@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT, headline="p_min_rel_err")
+def test_a4_period_window_default(tmp_path):
+    centres, hours, sep = [0.0, 3.1, 7.4, 10.0], [-2.0, 0.0, 2.0], 6.0
+    wavelengths = np.linspace(1.9e-6, 2.3e-6, 4)
+    rng = np.random.default_rng(1604)
+    paths, finest = [], []
+    for k, t in enumerate(centres):
+        angle = math.radians(20.0) + 2 * math.pi * t / 13.0  # a circular face-on orbit of 13 d, at rest within a night
+        path = write_file(
+            tmp_path / f"n{k}.fits", [T0 + t + h / 24 for h in hours], n_tel=4, wavelengths=wavelengths, hours=hours,
+            vis=binary(sep * math.sin(angle), sep * math.cos(angle), 0.2), sigma_v2=0.005, sigma_cp_deg=0.3, rng=rng,
+        )
+        paths.append(path)
+        with fits.open(path) as h:
+            d = h["OI_VIS2"].data
+            baseline = np.hypot(d["UCOORD"], d["VCOORD"]).max()
+            finest.append(float(np.min(h["OI_WAVELENGTH"].data["EFF_WAVE"])) / baseline / MAS)
+    night = (max(hours) - min(hours)) / 24
+    p_min = 2 * math.pi * sep * night / (0.5 * min(finest))
+    p_max = 4 * (max(centres) - min(centres))
+
+    pipe = vp.OrbitPipeline.from_oifits(
+        paths, output=tmp_path / "run", a_range=(3.0, 9.0), ecc_max=0.3, max_grid=41, n_peaks=2, primary_diam=None,
+        vis_amp=False, flip_flux=False, n_candidates=8, n_refine=2, max_steps=60, n_is=100, quicklook_execute=False,
+    )
+    pipe.run(through="search")
+    got = json.loads((tmp_path / "run" / "stages" / "search" / "report.json").read_text())["p_range"]
+
+    record("p_min_rel_err", abs(got[0] / p_min - 1))
+    record("p_max_rel_err", abs(got[1] / p_max - 1))
+    assert abs(got[1] / p_max - 1) <= 1e-9, (got, p_max)
+    assert abs(got[0] / p_min - 1) <= 0.02, (got, p_min)
+
+
+# --------------------------------------------------------------------------- DiskPipeline
+
+
+@pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=ROOT)
+def test_b1_default_model(tmp_path):
+    data = OIData(str(write_file(tmp_path / "d.fits", [T0])))
+    pipe = vp.DiskPipeline(data, output=tmp_path / "run")
+    assert pipe.model == "gp", pipe
+    assert pipe.error_mode == "rescale"
+    assert vp.DiskPipeline(data, "rings", output=tmp_path / "rings").error_mode == "quoted"
+    for name in ("disk", "GP", ""):
+        with pytest.raises(ValueError):
+            vp.DiskPipeline(data, name, output=tmp_path / "bad")
+
+
+def ring_and_star(u, v, w):
+    """A point star and a Gaussian-blurred ring of 0.8 of its flux, inclined 42 deg with its major axis at PA 68 deg."""
+    radius, width, flux = 5.0 * MAS, 1.2 * MAS, 0.8
+    inc, pa = math.radians(42.0), math.radians(68.0)
+    east, north = u / w, v / w
+    q = np.hypot(east * math.sin(pa) + north * math.cos(pa), (east * math.cos(pa) - north * math.sin(pa)) * math.cos(inc))
+    ring = special.j0(2 * math.pi * q * radius) * np.exp(-2 * (math.pi * q * width) ** 2)
+    return (1 + flux * ring) / (1 + flux)
+
+
+@pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=["mathematics", "statistics"], headline="scale_rel_err")
+def test_b2_error_scale_rescale(tmp_path):
+    factor, sigma_v2, sigma_cp = 2.0, 0.01, 1.0
+    hours, wavelengths = np.linspace(-4.0, 4.0, 10), np.linspace(1.9e-6, 2.3e-6, 6)
+    path = tmp_path / "ring.fits"
+    simulate.observe(path, ring_and_star, UTS, hour_angles_h=hours, wavelengths=wavelengths, sigma_v2=sigma_v2,
+                     sigma_cp_deg=sigma_cp, rng=np.random.default_rng(1605))  # fmt: skip
+    with fits.open(path, mode="update") as h:
+        h["OI_VIS2"].data["VIS2ERR"] /= factor
+        h["OI_T3"].data["T3PHIERR"] /= factor
+    data = OIData(str(path))
+    n_data = (6 + 3) * len(hours) * len(wavelengths)  # 6 V2 and 3 independent closure phases
+    assert data.n_independent == n_data
+    np.testing.assert_allclose(np.asarray(data.d_vis), sigma_v2 / factor, rtol=1e-6)
+
+    processed = {}
+    for mode in ("rescale", "quoted"):
+        pipe = vp.DiskPipeline(data, output=tmp_path / mode, error_scale=mode, r_in_mas=1.5, r_out_mas=9.0, n_inc=4, n_pa=5,
+                               ell_halffringes=[2.0], quicklook_execute=False)  # fmt: skip
+        pipe.run(through="profile")
+        processed[mode] = pipe.processed
+
+    for name in ("d_vis", "d_phi"):
+        np.testing.assert_allclose(np.asarray(getattr(processed["quoted"], name)), np.asarray(getattr(data, name)), rtol=1e-12)
+    ratios = np.concatenate(
+        [np.asarray(getattr(processed["rescale"], name)) / np.asarray(getattr(data, name)) for name in ("d_vis", "d_phi")]
+    )
+    scale = float(np.median(ratios))
+    record("error_scale_over_injected", scale / factor)
+    record("scale_rel_err", abs(scale / factor - 1))
+    assert np.ptp(ratios) <= 1e-12 * scale, (ratios.min(), ratios.max())
+    assert abs(scale / factor - 1) <= 5 / math.sqrt(n_data), scale
+
+
+@pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=ROOT)
+def test_b3_wavel_range_and_error_floor(tmp_path):
+    wavelengths = np.linspace(1.9e-6, 2.3e-6, 5)
+    sigma_v2 = np.array([0.005, 0.01, 0.03, 0.04, 0.05])
+    sigma_cp = np.array([0.5, 1.0, 2.0, 3.0, 4.0])
+    floor_v2, floor_cp = 0.02, 0.03
+    path = write_file(tmp_path / "d.fits", [T0, T0 + 0.01, T0 + 0.02], wavelengths=wavelengths)
+    with fits.open(path, mode="update") as h:
+        h["OI_VIS2"].data["VIS2ERR"][:] = sigma_v2
+        h["OI_T3"].data["T3PHIERR"][:] = sigma_cp
+        waves = np.asarray(h["OI_WAVELENGTH"].data["EFF_WAVE"], float)
+        v2 = np.array(h["OI_VIS2"].data["VIS2DATA"], float)
+        cp = np.deg2rad(np.array(h["OI_T3"].data["T3PHI"], float))
+    data = OIData(str(path))
+    low, high = 1.95e-6, 2.25e-6
+    keep = (waves >= low) & (waves <= high)
+    assert keep.sum() == 3
+
+    got = vp.DiskPipeline(data, output=tmp_path / "run", error_scale="quoted", wavel_range=[low, high],
+                          error_floor={"vis": floor_v2, "phi": floor_cp}).processed  # fmt: skip
+
+    n_rows = v2.shape[0]
+    np.testing.assert_allclose(np.unique(np.asarray(got.wavel, float)), waves[keep], rtol=1e-6)
+    order = np.argsort(np.asarray(got.vis, float))
+    want_order = np.argsort(v2[:, keep].ravel())
+    np.testing.assert_allclose(np.asarray(got.vis, float)[order], v2[:, keep].ravel()[want_order], rtol=1e-6)
+    want_dv = np.tile(np.maximum(sigma_v2[keep], floor_v2), n_rows)
+    np.testing.assert_allclose(np.asarray(got.d_vis, float)[order], want_dv[want_order], rtol=1e-6)
+
+    phase = np.angle(np.exp(1j * np.asarray(got.phi, float)))
+    want_phase = np.angle(np.exp(1j * cp[:, keep].ravel()))
+    order, want_order = np.argsort(phase), np.argsort(want_phase)
+    assert phase.shape == want_phase.shape
+    np.testing.assert_allclose(phase[order], want_phase[want_order], rtol=0, atol=1e-6)
+    want_dp = np.tile(np.maximum(np.deg2rad(sigma_cp[keep]), floor_cp), cp.shape[0])
+    np.testing.assert_allclose(np.asarray(got.d_phi, float)[order], want_dp[want_order], rtol=1e-6)
+
+    unset = vp.DiskPipeline(data, output=tmp_path / "unset", error_scale="quoted").processed
+    for name in ("wavel", "vis", "d_vis", "phi", "d_phi"):
+        np.testing.assert_array_equal(np.asarray(getattr(unset, name)), np.asarray(getattr(data, name)))
+
+
+# --------------------------------------------------------------------------- position_leg
+
+# P (d), periastron (d), e, i, omega, Omega (deg), a (mas)
+TRUTH = (12.0, 1.4, 0.3, 46.0, 38.0, 115.0, 8.8)
+NIGHTS = np.round(np.array([0.0, 2.3, 7.1, 12.4, 20.0]) * 2**30) / 2**30  # exact after adding 60000 d
+ANCHOR = 2
+CELL = voc.Cell(2, 8.0, 40.0 / 3.0, 0.0)
+B_OUT = -20.0
+OFFSET = 60000.0
+BOUNDS = dict(a_range=(2.0, 20.0), e_max=0.8, flux_floor=1e-3, jitter=0.0, n_is=2000)
+
+
+def summaries(offset=0.0, peaks=True):
+    """One-frame nights on the true orbit, without noise."""
+    dra, ddec, vra, vdec = ref.sky_state(NIGHTS, *TRUTH)
+    cov = np.diag([0.1, 0.1, 0.3, 0.3, 0.05]) ** 2
+    out = []
+    for k, t in enumerate(NIGHTS):
+        peak = NightPeak(
+            mean=np.array([dra[k], ddec[k], vra[k], vdec[k], math.log(0.2)]), cov=cov, loglike=100.0, n=np.array([20.0]),
+            chi2=np.array([20.0]), hessian=np.linalg.inv(cov)[None], rescalable=True,
+        )  # fmt: skip
+        out.append(NightSummary(float(t + offset), 0.0, 1, ("vis",), (peak,) if peaks else (), -200.0))
+    return tuple(out)
+
+
+def position_fit(key, offset=0.0, peaks=True, b=B_OUT, **options):
+    return voc.position_leg(
+        summaries(offset, peaks), b, CELL, jax.random.PRNGKey(key), t_anchor=NIGHTS[ANCHOR] + offset,
+        t_nights=NIGHTS + offset, **{**BOUNDS, **options},
+    )  # fmt: skip
+
+
+def orbit_numbers(fit):
+    """Period, semimajor axis and inclination (deg) of the best mode, then the posterior medians."""
+    best = max(fit.modes, key=lambda m: m.log_target)
+    mode = voc.decode_particles(dataclasses.replace(fit, draws=np.asarray(best.x)[None, :]))
+    out = []
+    for c in (mode, voc.decode_particles(fit)):
+        inc = np.degrees(np.arccos(np.clip(np.asarray(c["cos_inc"], float), -1, 1)))
+        out.append((np.median(np.asarray(c["period"])), np.median(np.asarray(c["a"])), np.median(inc)))
+    return np.array(out)
+
+
+@pytest.mark.validates("virgil.orbit_cells.position_leg", roots=ROOT, headline="log_z_shift")
+def test_c1_common_origin():
+    plain, shifted = position_fit(1), position_fit(1, offset=OFFSET)
+    assert not plain.failed and plain.log_z_error < 0.1, (plain.log_z, plain.log_z_error)
+    numbers = orbit_numbers(plain)
+    period, a, inc = numbers[1]
+    assert abs(period / TRUTH[0] - 1) < 0.01 and abs(a / TRUTH[6] - 1) < 0.03, numbers
+    assert min(abs(inc - TRUTH[3]), abs(180 - inc - TRUTH[3])) < 3.0, numbers
+
+    assert not shifted.failed, (shifted.log_z, shifted.log_z_error)
+    moved = orbit_numbers(shifted)
+    record("log_z_shift", abs(shifted.log_z - plain.log_z))
+    record("orbit_rel_shift", np.max(np.abs(moved[:, :2] / numbers[:, :2] - 1)))
+    assert abs(shifted.log_z - plain.log_z) <= 1e-6, (plain.log_z, shifted.log_z)
+    np.testing.assert_allclose(moved[:, :2], numbers[:, :2], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(moved[:, 2], numbers[:, 2], rtol=0, atol=1e-6)
+
+
+@pytest.mark.validates("virgil.orbit_cells.position_leg", roots=ROOT)
+def test_c2_no_peaks_log_z():
+    b = np.array([-20.0, -17.0, -23.0, -19.5, -21.0])
+    fit = position_fit(2, peaks=False, b=b, posterior_draws=False)
+    want = b.sum() + special.betaln(1 + len(b), 9) - special.betaln(1, 9)
+    record("log_z_error_abs", abs(fit.log_z - want))
+    assert fit.modes == []
+    assert abs(fit.log_z - want) <= 1e-9, (fit.log_z, want)
+
+
+@pytest.mark.validates("virgil.orbit_cells.position_leg", roots=["mathematics", "statistics"], headline="log_z_diff")
+def test_c3_shared_modes_recover_a_missed_mode():
+    full = position_fit(3, posterior_draws=False)
+    empty_plan = position_fit(4, peaks=False, posterior_draws=False).plan
+    missed = position_fit(5, plan=empty_plan, shared=full.modes, posterior_draws=False)
+    alone = position_fit(5, plan=empty_plan, posterior_draws=False)
+    assert full.modes and missed.modes == [] and alone.modes == []
+    assert full.log_z_error < 0.1, full.log_z_error
+    assert alone.log_z < full.log_z - 10, (alone.log_z, full.log_z)  # control: the prior alone does not find it
+    record("log_z_without_shared_below", full.log_z - alone.log_z)
+    record("log_z_diff", abs(missed.log_z - full.log_z))
+    assert missed.log_z_error < 0.1, (missed.log_z, missed.log_z_error, full.log_z)
+    assert abs(missed.log_z - full.log_z) <= 5 * math.hypot(full.log_z_error, missed.log_z_error), (missed.log_z, full.log_z)
