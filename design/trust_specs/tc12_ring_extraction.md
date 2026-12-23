@@ -47,3 +47,17 @@ ratios.
 
 `width_std`, `asymmetry_std`, non-default `floor_factor`, `n_theta`, `oversample`, `r_min` and `search`, noisy or
 multi-component images, and width or central fraction with a ≠ 0.
+
+## After the first run (2026-12-24)
+
+Original expectation: pa within 1° on all five rings on the 64-pixel grid. Ring 1 (R = 20, σ = 3, a = 0.3, pa = 130°, centre
+(−6, 4) μas) gave 131.65°; the other 21 checks passed. Its fitted centre, (−6.27, 3.92), is within tolerance, and about the true
+centre the module's samples give 129.91°; on 128 pixels it gives 130.00°.
+
+A sweep of 60 random rings (reported by the coordinator; script not committed) found, at 64 pixels, 1 of 23 with a = 0.3 over 1°
+(max 1.21°) and 0 of 37 with a ≥ 0.6; at 128 pixels over the same field, none (max 0.16°). The method converges; the pixel size
+limits it.
+
+Changed, with no ring or tolerance altered: the full check including pa runs on all five rings on 128 pixels of the same field
+(length tolerances still in the 3.52 μas pixel); on 64 pixels diameter, asymmetry and centre are asserted and the pa error is
+only recorded; ring 1's pa error at 128 pixels must be under a quarter of that at 64.
