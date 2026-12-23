@@ -404,7 +404,7 @@ def test_h1a_fails_a_missing_report_and_a_fit_that_disagrees_with_it(table, tmp_
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_h1a_where_both_refuse_only_the_refusals_must_match(table, tmp_path, monkeypatch):
     out, fit, record = h1a_case(table, tmp_path)
-    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16))  # not the reported image
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})  # not the reported image
     wrong = record["report"] | {"z_max": 1e3}
 
     def judge(floor, **change):
@@ -424,7 +424,7 @@ def test_h1a_where_both_refuse_only_the_refusals_must_match(table, tmp_path, mon
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_h1a_takes_a_raised_report_as_a_refusal_only_by_name(table, tmp_path, monkeypatch):
     out, fit, record = h1a_case(table, tmp_path)
-    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16))
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
     raised = {"error": score.REFUSALS[0]}
 
     def judge(floor, **change):
@@ -714,11 +714,11 @@ def test_an_old_optical_softmax_image_is_read_as_the_new_fits_pixels():
     assert run.in_new_pixels(values, "softmax", "softmax") is values
 
 
-@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="consistency")
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="check")
 def test_virgils_objective_of_an_image_is_the_checks_own_j_of_it_unmoved(table):
     """H4 scores a saved image by virgil's J of that image: it must be J of the image as given, by the check's algebra."""
     npix = 8
-    layout = simulate.mask_layout(np.array(cases.geometry(table, 0)["holes_m"]), [0.0, 25.0], 4.8e-6)
+    layout = simulate.mask_layout(np.array(table["data"][0]["holes_m"]), [0.0, 25.0], 4.8e-6)
     unit = obs.lambda_over_bmax_mas(obs.OIData(*layout[:4], None, None, None, None, *layout[4:]))
     sky = simulate.scene([{"type": "gaussian", "flux": 1.0, "fwhm": 0.6, "east": 0.3, "north": 0.2}], unit)
     data = simulate.simulate_oi(layout, sky, 5e-3, np.deg2rad(1.0), simulate.rng(101, 0, 2, 4, 0, npix))
@@ -730,11 +730,11 @@ def test_virgils_objective_of_an_image_is_the_checks_own_j_of_it_unmoved(table):
     assert call.objective({"pixels": b}) == pytest.approx(problem.value(b.ravel()), rel=1e-8)
 
 
-@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="consistency")
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="check")
 def test_virgils_radio_objective_of_a_linear_image_is_taken_without_moving_it(table):
     """As above on radio data, where virgil's loss may hold constants: two images' J differ as the check's do."""
     npix = 8
-    layout = cases.layout(cases.geometry(table, 2))
+    layout = cases.layout(table["data"][2])
     unit = obs.lambda_over_bmax_mas(obs.RadioData(layout[0], layout[1], None, None, None))
     sky = simulate.scene([{"type": "gaussian", "flux": 1.0, "fwhm": 0.6, "east": 0.3, "north": 0.2}], unit)
     data = simulate.simulate_radio(layout, sky, 1.0, 0.02, simulate.rng(101, 2, 0, 4, 0, npix))
