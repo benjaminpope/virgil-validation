@@ -630,23 +630,24 @@ def draw_prior(rng, n):
 
 
 @functools.lru_cache(maxsize=None)
-def own_draws(k, prior_only):
-    """``(x, log target)``: draws of the blind defensive mixture on the best mode (or of the prior alone)."""
+def own_draws(k, source):
+    """``(x, log target)`` of draws on the best mode: the blind defensive ``mixture``, the ``prior`` alone or the ``mode`` alone."""
     best = max(live_fit("one peak")[1].modes, key=lambda m: m.log_target)
     rng = np.random.default_rng(1000 + k)
     x = draw_prior(rng, N_ORACLE)
-    if not prior_only:
+    if source != "prior":
         images = reference.symmetry_group(10)[rng.integers(16, size=N_ORACLE)]
         noise = rng.standard_normal((N_ORACLE, 10)) @ np.linalg.cholesky(np.asarray(best.cov, float)).T
         t = np.asarray(best.x, float) + noise / np.sqrt(rng.chisquare(5, N_ORACLE) / 5)[:, None]
-        x = np.where((rng.random(N_ORACLE) < 0.1)[:, None], x, np.einsum("nij,nj->ni", images, t))
+        from_prior = (rng.random(N_ORACLE) < 0.1) & (source == "mixture")
+        x = np.where(from_prior[:, None], x, np.einsum("nij,nj->ni", images, t))
     return x, blind_log_target(x, blind_nights("one peak"))
 
 
 ORACLE_FAULTS = {
     "optimum not added": "ln Z",
     "16-fold split missing from q": "ln Z",
-    "prior share missing from q": "ln Z",
+    "prior counted in q but never drawn": "ln Z",
     "gap negated": "gap",
 }
 
@@ -658,11 +659,10 @@ def own_oracle(fault=None):
     constants = reference.mixture_constants([best.x], [best.cov], [best.log_target])
     if fault == "16-fold split missing from q":
         constants["ln_coef"] = constants["ln_coef"] + math.log(16)
-    if fault == "prior share missing from q":
-        constants["ln_prior_weight"], constants["ln_mix_weight"] = -np.inf, 0.0  # q is the modes alone
+    source = {"optimum not added": "prior", "prior counted in q but never drawn": "mode"}.get(fault, "mixture")
     runs = []
     for k in range(N_KEYS):
-        x, target = own_draws(k, fault == "optimum not added")
+        x, target = own_draws(k, source)
         ln_q = reference.log_prior_x(x) if fault == "optimum not added" else reference.log_mixture(x, constants)
         ln_w = target - ln_q
         ln_z = float(logsumexp(ln_w) - math.log(N_ORACLE))
