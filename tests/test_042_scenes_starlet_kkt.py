@@ -1944,6 +1944,11 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
     assert abs(want_ns_sm["mu"]) > 10.0  # genuinely non-zero simplex Lagrange multiplier
     assert abs(float(ns_fixed_rep["kkt_rel"]) - wrong_free_flux["kkt_rel"]) > 0.02
     assert nonstat_fixed_err < 1e-11
+    if Z_CERT:
+        z_ns = _softmax_z_ref(tmp_path / "softmax.fits", reg, eta_ns, scale, fixed_flux, support)
+        assert z_ns > vi.Z_TOL
+        assert abs(float(ns_fixed_rep["z_max"]) - z_ns) < 1e-6 * z_ns
+        record("nonstat_fixed_flux_z", z_ns)
 
     # 2. Converged free-flux Image fit (Uniform prior: flat & value space share zero prior slope) + nuisance start= gate
     start = vm.System(star=vm.PointSource(), env=vm.Image(init_eta, scale, flux=0.28, support=support))
@@ -2024,12 +2029,13 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
 @pytest.mark.validates(
     "virgil.fitting.kkt_report",
     roots=["mathematics"],
-    headline="nuisance_grad_rel",
+    headline="nuisance_z_err" if Z_CERT else "nuisance_grad_rel",
     tier="B",
 )
 def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
     """F35, fixed in virgil#793 (a2072ac): a Uniform(1e-2, 1) flux nuisance of a stationary lm fit, with the softmax image (the start-gate half of
-    the softmax image test): converged and grad_rel < NUISANCE_TOL from the exact and a nearby start, and the
+    the softmax image test): converged from the exact and a nearby start (by z_max <= Z_TOL on a virgil with the
+    z certificate, by grad_rel < NUISANCE_TOL before it), and the
     nuisance gradients equal our independent gradients in the fitted coordinate z = logit((F - lo) / (hi - lo)),
     so it caught virgil 625f9161 projecting z onto the Uniform's value-space bounds (grad_norm = |z| + 0.01)."""
     n, scale = 10, 0.65
@@ -2073,6 +2079,7 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
         assert z_opt < vi.Z_TOL
         for rep in (rep_ok, rep_near):
             assert abs(float(rep["nuisances"]["env.flux"]["z"]) - z_opt) < 1e-8
+        z_opt_err = max(abs(float(rep["nuisances"]["env.flux"]["z"]) / z_opt - 1.0) for rep in (rep_ok, rep_near))
     else:
         assert float(rep_ok["nuisances"]["env.flux"]["grad_rel"]) < float(vfit.NUISANCE_TOL)
         assert float(rep_near["nuisances"]["env.flux"]["grad_rel"]) < float(vfit.NUISANCE_TOL)
@@ -2139,6 +2146,7 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
         z_pert = _softmax_z_ref(tmp_path / "softmax.fits", reg, img_only.values["env.log_brightness"], scale, f_held, support)
         assert z_pert > vi.Z_TOL
         assert abs(float(rep_with_start["images"]["env"]["z_max"]) - z_pert) < 1e-6 * z_pert
+        record("nuisance_z_err", max(z_opt_err, abs(float(rep_with_start["images"]["env"]["z_max"]) / z_pert - 1.0)))
         assert rep_no_start["converged"] is False
     else:
         assert rep_no_start["converged"] is True
@@ -2156,7 +2164,7 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
 @pytest.mark.validates(
     "virgil.fitting.kkt_report",
     roots=["mathematics"],
-    headline="loguniform_nuis_grad_rel",
+    headline="loguniform_nuis_z_err" if Z_CERT else "loguniform_nuis_grad_rel",
     tier="B",
 )
 def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_path):
@@ -2225,6 +2233,7 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
         z_opt = _softmax_z_ref(tmp_path / "f30_softmax.fits", reg, done_lu.values["env.log_brightness"], scale, f_lu, support)
         assert z_opt < vi.Z_TOL
         assert abs(float(rep_lu["nuisances"]["env.flux"]["z"]) - z_opt) < 1e-8
+        z_opt_err = abs(float(rep_lu["nuisances"]["env.flux"]["z"]) / z_opt - 1.0)
     else:
         assert grad_rel_lu < float(vfit.NUISANCE_TOL)
     assert rep_lu["converged"] is True
@@ -2232,8 +2241,9 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
     # F30 is fixed (virgil#750): the nuisance is measured in its fitted coordinate. At the stationary optimum
     # its gradient is numerical noise (about 1e-4), so pin the value off the optimum and exercise the start=
     # gate on a live path: re-optimize the image pixels at a flux 50% away (a stationary image, a
-    # non-stationary flux), where kkt_report without start= is converged (images only) and with start=near_lu is
-    # not, its grad_norm and grad_rel equal to the chain-rule gradient of our independent dL/dF. A +1/F term
+    # non-stationary flux). Without the z certificate, kkt_report without start= is converged (it sees images only)
+    # and with start=near_lu is not; with it, neither is, since the pixels' z sees the wrong flux. grad_norm (and,
+    # before the certificate, grad_rel) equals the chain-rule gradient of dL/dF. A +1/F term
     # (4.6 here) or a zero would fail the pin.
     f_pert = f_lu * 1.5
     pert_start = vm.System(
@@ -2272,6 +2282,7 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
         z_pert = _softmax_z_ref(tmp_path / "f30_softmax.fits", reg, img_only.values["env.log_brightness"], scale, f_pert, support)
         assert z_pert > vi.Z_TOL
         assert abs(float(rep_pert["images"]["env"]["z_max"]) - z_pert) < 1e-6 * z_pert
+        record("loguniform_nuis_z_err", max(z_opt_err, abs(float(rep_pert["images"]["env"]["z_max"]) / z_pert - 1.0)))
         assert rep_pert_no_start["converged"] is False
     else:
         assert rep_pert_no_start["converged"] is True
