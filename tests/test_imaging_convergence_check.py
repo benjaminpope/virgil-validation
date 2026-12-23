@@ -733,3 +733,24 @@ def test_the_distance_at_the_fitted_image_takes_its_sigma_there(optimum):
     b = ref.b.copy()
     b[j] *= 1.01
     assert report.fitted_distance(prob, b, ref) == pytest.approx(0.01 * ref.b[j] / reference.widths(prob, b)[j])
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_the_bend_of_a_log_map_is_no_width_of_a_prior():
+    # a parameter at the edge of an Exponential(20) prior, x = exp(v): J = chi^2 / 2 + 20 x
+    x, rate, g_x, h_x = 1e-12, 20.0, 3.0, 4.0  # data gradient and curvature in x
+    v, d_data, h_data, free = np.log(x), g_x * x, h_x * x**2, (-np.inf, np.inf)
+    prior = cert.prior_terms(rate, 0.0, x, x)
+    assert prior == (rate * x, 0.0)  # its gradient counts, its bend does not
+    assert cert.nuisance_z(v, d_data, h_data, free, prior) == pytest.approx((g_x + rate) / np.sqrt(h_x))  # far above 1
+    bent = (prior[0], rate * x)
+    assert abs(cert.nuisance_z(v, d_data, h_data, free, bent)) < 1e-4  # the bend, counted, would certify
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_nuisance_prior_adds_its_gradient_and_only_its_own_width():
+    assert cert.prior_terms(0.7, 4.0, 1.0, 0.0) == (0.7, 4.0)  # Normal, fitted as itself
+    assert cert.prior_terms(3.0, 1.0, 5.0, 5.0) == pytest.approx((15.0, 25.0))  # Normal(2, 1) above its mean, log map
+    assert cert.prior_terms(-3.0, 1.0, 2.0, 2.0) == (-6.0, 0.0)  # below it: 4 - 6 is negative
+    assert cert.prior_terms(0.5, -0.25, 1.0, 0.0) == (0.5, 0.0)  # LogUniform fitted as itself: 1/x, no curvature
+    assert cert.prior_terms(np.inf, 1.0, 1.0, 1.0)[1] == 0.0

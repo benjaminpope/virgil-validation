@@ -3,7 +3,8 @@
 ``J = chi^2 / 2 + penalty`` in nats. Three images, all with a flat prior on their pixels:
 
 - ``"softmax"``: a unit-sum image (fixed flux). In radio data its total flux is the fitted
-  nuisance ``cal.flux``, scored in ``ln F`` with the box of its LogUniform prior.
+  nuisance ``cal.flux``, scored in ``ln F`` with the box of its LogUniform prior, which is flat there and so is
+  left out of J.
 - ``"linear"``: pixel fluxes with the box ``[0, inf)``.
 - ``"sqrt"``: pixel fluxes held as their square roots; the same objective, never on a bound.
 
@@ -88,6 +89,23 @@ class Problem:
         return self.response.chi2(b, self.model, scale if self.has_scale else 1.0) / self.response.data.n_independent
 
 
+def prior_terms(dp, d2p, dx, d2x):
+    """What a nuisance's elementwise prior adds to ``d`` and ``H_jj`` in its fitted coordinate v.
+
+    ``dp, d2p``: derivatives of -ln p at x; ``dx, d2x``: derivatives of x(v). No Jacobian term. The
+    bend of the map, max(0, dp d2x), is no width of the prior, and the curvature is never negative.
+    A prior flat in v (a LogUniform fitted in ln x) is left out of J, so is not passed here.
+    """
+    c = d2p * dx**2 + dp * d2x - max(0.0, dp * d2x)
+    return float(dp * dx), float(c) if np.isfinite(c) and c > 0.0 else 0.0
+
+
+def nuisance_z(v, d_data, h_data, box, prior=(0.0, 0.0)):
+    """z of one nuisance in its coordinate v, from the data's gradient and Gauss-Newton curvature."""
+    d, h = d_data + prior[0], h_data + prior[1]
+    return float((v - np.clip(v - d / h, *box)) * np.sqrt(h))
+
+
 def certificate(problem, b, scale=1.0):
     """``z`` of every free coordinate at ``b``, and ``z_max`` (NaN if anything is not finite)."""
     b = np.asarray(b, float)
@@ -101,8 +119,8 @@ def certificate(problem, b, scale=1.0):
     worst = [np.max(np.abs(z))]
     z_scale = None
     if problem.has_scale:
-        h, u = float(ju @ ju), np.log(scale)
-        z_scale = (u - np.clip(u - gu / h, *np.log(FLUX_BOX))) * np.sqrt(h)
+        # cal.flux: every fit of it here is by lm or lbfgs, which fit ln F, where LogUniform is flat
+        z_scale = nuisance_z(np.log(scale), gu, float(ju @ ju), np.log(FLUX_BOX))
         worst.append(abs(z_scale))
     if not (np.all(np.isfinite(r)) and np.all(np.isfinite(d))):
         worst.append(np.nan)
