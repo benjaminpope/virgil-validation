@@ -12,7 +12,9 @@ reproduced, and ``z_checked`` is False.
 Numbers must agree on every fit but one kind (Ben, 2026-12-23, narrowed): virgil refuses it (``certified`` and
 ``converged`` are False) and the checker's **own** image is on a closure null or has a J that the pixel floor
 moves, Level 1 (c) and (d). There differences in z_max, the guard and the decrement bounds are ``listed``, not
-failures. A malformed or self-contradicting report fails either way.
+failures. A malformed or self-contradicting report fails either way. Where the floor moves J by more than half a
+nat virgil gives no numbers at all, only its refusal and a ``z_max`` of NaN; that report is accepted only where the
+checker's own floor moves J by more than that.
 """
 
 import numpy as np
@@ -26,6 +28,10 @@ FIRING_RTOL = 1e-6
 EXACT_UP_TO = 1024  # paths 1 and 2: min(coordinates, data rows)
 PATHS = ("linear", "exact", "hutchinson")
 KEYS = ("certified", "level", "path", "z_max", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper", "guard_convex")
+
+
+# what a report carries beside its verdict and z_max
+NUMBERS = ("level", "path", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper", "guard_convex")
 
 
 def check_fit(problem, b, scale, report, has_converged=True):
@@ -114,6 +120,13 @@ def check_fit(problem, b, scale, report, has_converged=True):
     refuses = bool(cert["closure_null"] or cert["floor_moves_J"])  # the two cases with ill-defined numbers
     claims = [report.get(key) for key in ("certified", "converged") if key in keys]
     both = refuses and all(isinstance(c, (bool, np.bool_)) and not c for c in claims)
+    shift = abs(problem.value(problem.floored(b), scale) - problem.value(b, scale))
+    no_z = reported_z is not None and np.isnan(reported_z)
+    if shift > GUARD_NATS and no_z and not any(key in report for key in NUMBERS):  # virgil's refusal at the floor
+        failures = [f"{key} reported {report.get(key)!r}, the numbers give False" for key in ("certified", "converged")
+                    if key in keys and not (isinstance(report.get(key), (bool, np.bool_)) and not report[key])]  # fmt: skip
+        differences = [f"virgil gave no numbers: the pixel floor moves J by {shift:.3g} nats"]
+        ours, z_checked, both = False, False, not failures
     if not both:
         failures += differences
 

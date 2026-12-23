@@ -10,7 +10,6 @@ from scipy.stats import beta
 from . import cases, commits, h2
 from .cases import ROOT, planned, planned_optima
 from .check import reference, report, trials
-from .check.certificate import GUARD_NATS
 from .records import read_json, write_json
 
 H1B_DISTANCE = 0.2
@@ -65,24 +64,6 @@ def as_checked(raw, converged=None):
     return out
 
 
-# virgil's errors that count as its refusal, by name (H1a). Only the added-brightness one: kkt_report raises it where
-# the pixel floor moves J by more than half a nat (virgil's fit catches it and certifies nothing).
-REFUSALS = ("NotImplementedError: the certificate's flux coordinates do not reproduce this model.",)
-
-
-def raised_refusal(problem, b, scale, reason, info):
-    """Whether an error of ``kkt_report`` is a refusal both sides share.
-
-    It must be one of ``REFUSALS``, the fit must claim nothing, and the checker's own floor must move J by more
-    than half a nat: the same message would cover coordinates that do not reproduce the model.
-    """
-    claims = info is not None and (info.get("converged") is not False
-                                   or (info.get("certificate") or {}).get("certified") is True)  # fmt: skip
-    if reason not in REFUSALS or claims:
-        return False
-    return bool(abs(problem.value(problem.floored(b), scale) - problem.value(b, scale)) > GUARD_NATS)
-
-
 def check_one(run, table, fit, values, raw, converged, info=None):
     """H1a on one image: the checker's findings, with its own numbers."""
     problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, fit.image)
@@ -91,10 +72,7 @@ def check_one(run, table, fit, values, raw, converged, info=None):
         raise ValueError(f"the checker scores cal.flux in ln F, not as {method} fits it")
     image = run_values(values, fit.image, problem.has_scale)
     if raw is None or raw.get("error"):
-        reason = "no report" if raw is None else raw["error"]
-        if raised_refusal(problem, *image, reason, info):
-            listed = [f"virgil raised: {reason}"]
-            return {"failures": [], "listed": listed, "refused_by_both": True}, problem, image
+        reason = "no report" if raw is None else raw["error"]  # no error is a refusal
         return {"failures": [f"the verdict cannot be checked: {reason}"]}, problem, image
     # only the report on a 0.4.2 fit (no ``info``) has no ``converged`` to judge
     out = report.check_fit(problem, *image, as_checked(raw, converged), has_converged=info is not None)
@@ -335,7 +313,7 @@ def h4_score(run, table, fits):
     pairs, worse_radio, worse_oi, unknown, ratios, mismatched = {}, [], [], [], [], []
     disagrees = []  # the criteria gate on virgil's J; the check's own is reported beside it
     weak = set() if run.manifest["held_out"] else weak_cells(run, table)  # a pilot counts none of theirs
-    old_failed, old_refused = [], []  # 0.4.2 fits that give no pair, though not for being uncertified
+    old_failed = []  # 0.4.2 fits that give no pair, though not for being uncertified
     not_counted = 0
     for fit in fits:
         if fit.arm != "baseline":
@@ -350,11 +328,7 @@ def h4_score(run, table, fits):
             continue
         raw = entry.get("report") or {"error": "no report"}
         if raw.get("error"):
-            # a raised report that H1a excuses certifies nothing, so there is no pair; any other error is unknown
-            if raw["error"] in REFUSALS and checked(run, table, fit, True).get("refused_by_both"):
-                old_refused.append(fit.name)
-            else:
-                unknown.append(f"{fit.name}: {raw['error']}")
+            unknown.append(f"{fit.name}: {raw['error']}")
             continue
         if raw.get("certified") is not True:
             continue
@@ -392,7 +366,6 @@ def h4_score(run, table, fits):
         None if not_counted else not empty,
         "not_counted_in_weak_cells": not_counted,
         "old_fit_failed": old_failed,
-        "old_report_refused": old_refused,
         "pairs": {key: len(value) for key, value in sorted(pairs.items())},
         "pair_table": pairs,
         "worse_radio": worse_radio,
@@ -516,9 +489,8 @@ def summary(result):
     lines += [f"  compiler abort, counted as uncertified: {name}" for name in result.get("compiler_aborts", [])]
     for name, status in result.get("killed_by_signal", {}).items():
         lines.append(f"  ended by a signal ({status}), counted as uncertified: {name}")
-    for key, what in (("old_fit_failed", "the fit failed"), ("old_report_refused", "its report was refused")):
-        names = (result.get("H4") or {}).get(key)
-        if names:
-            lines.append(f"  H4: {len(names)} 0.4.2 fits give no pair because {what}: {', '.join(names)}")
+    names = (result.get("H4") or {}).get("old_fit_failed")
+    if names:
+        lines.append(f"  H4: {len(names)} 0.4.2 fits give no pair because the fit failed: {', '.join(names)}")
     lines += [f"  for Ben: {line}" for line in result["for_ben"]]
     return "\n".join(lines)

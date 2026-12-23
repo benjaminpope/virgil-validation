@@ -441,43 +441,44 @@ def test_h1a_where_both_refuse_only_the_refusals_must_match(table, tmp_path, mon
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-def test_h1a_takes_a_raised_report_as_a_refusal_only_by_name(table, tmp_path, monkeypatch):
+def test_h1a_excuses_no_raised_report(table, tmp_path, monkeypatch):
     out, fit, record = h1a_case(table, tmp_path)
     write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
-    raised = {"error": score.REFUSALS[0]}
-
-    def judge(floor, **change):
-        monkeypatch.setattr(certificate, "FLOOR", floor)
-        write_json(out.record_path(fit.name), record | {"report": raised, "floor": floor} | change)
-        return score.h1a(out, table, [fit], [])
-
-    both = judge(0.05)  # a floor this large moves J by far more than half a nat
-    assert both["passed"] and "virgil raised" in both["refused_by_both"][fit.name][0], both["failures"]
-    for change in (
-        {"report": {"error": "NotImplementedError: the certificate needs a plain flux of the image."}},
-        {"report": {"error": "ValueError: the certificate's flux coordinates do not reproduce this model."}},
-        {"info": {"converged": True, "certificate": {"certified": None}}},  # virgil approves, the raise refuses
-        {"report": {"error": "ValueError: flux = 5 is outside its prior."}},  # no case fits an image flux
-    ):
-        failed = judge(0.05, **change)
+    monkeypatch.setattr(certificate, "FLOOR", 0.05)  # a floor this large moves J by far more than half a nat
+    for error in ("NotImplementedError: the certificate's flux coordinates do not reproduce this model.",
+                  "ValueError: flux = 5 is outside its prior."):  # fmt: skip
+        write_json(out.record_path(fit.name), record | {"report": {"error": error}})
+        failed = score.h1a(out, table, [fit], [])
         assert not failed["passed"] and "cannot be checked" in failed["failures"][fit.name][0]
-    assert not judge(1e-30)["passed"]  # the same message, and the checker's floor moves nothing
+        assert not failed["refused_by_both"]
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-def test_a_raised_report_on_an_old_fit_is_excused_whatever_it_claimed(table, tmp_path, monkeypatch):
-    """A 0.4.2 fit's ``converged`` is not judged; virgil-validation's own floor must still move J."""
+def test_a_refusal_without_numbers_stands_only_where_the_floor_moves_j(table, tmp_path, monkeypatch):
+    """virgil's report where the pixel floor moves J by over half a nat, on a new fit and on a 0.4.2 one."""
     out, fit, record = h1a_case(table, tmp_path)
     old = cases.FitSpec("baseline", fit.dataset, fit.reg, fit.factor)
-    write_arrays(tmp_path / "fits" / f"{old.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
-    write_json(out.record_path(old.name), record | {"info": {"converged": True}, "report": None})
-    write_json(out.record_path(old.name, "rereport"), {"report": {"error": score.REFUSALS[0]}})
-    monkeypatch.setattr(certificate, "FLOOR", 0.05)
-    excused = score.h1a(out, table, [], [old])
-    assert excused["passed"] and excused["excused"] == {"baseline.d3.mem": 1}, excused["failures"]
-    monkeypatch.setattr(certificate, "FLOOR", 1e-30)
-    write_json(out.record_path(old.name), record | {"info": {"converged": False}, "report": None, "floor": 0})
-    assert not score.h1a(out, table, [], [old])["passed"]
+    for name in (fit.name, old.name):
+        write_arrays(tmp_path / "fits" / f"{name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
+    bare = {"certified": False, "converged": False, "z_max": float("nan"), "dead_fraction": None}
+
+    def judge(floor, report=bare, converged=False):
+        monkeypatch.setattr(certificate, "FLOOR", floor)
+        info = {"converged": converged, "certificate": {"certified": False}}
+        write_json(out.record_path(fit.name), record | {"report": report, "info": info, "floor": floor})
+        write_json(out.record_path(old.name), record | {"report": None, "floor": floor})
+        write_json(out.record_path(old.name, "rereport"), {"report": report})
+        return score.h1a(out, table, [fit], [old])
+
+    both = judge(0.05)
+    assert both["passed"], both["failures"]
+    assert both["excused"] == {"baseline.d3.mem": 1, "main.d3.mem": 1}
+    assert "gave no numbers" in both["refused_by_both"][fit.name][0]
+    assert not judge(1e-30)["passed"]  # the checker's floor moves nothing
+    claims = judge(0.05, converged=True)
+    assert not claims["passed"] and list(claims["failures"]) == [fit.name]
+    assert not judge(0.05, report=bare | {"certified": None})["passed"]
+    assert not judge(0.05, report=bare | {"z_max": 0.01})["passed"]
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
@@ -944,31 +945,18 @@ def test_the_score_lists_fits_ended_by_a_signal_and_names_every_cell_with_no_roo
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-def test_h4_takes_an_excused_raised_report_as_no_pair_and_lists_it(table, tmp_path, monkeypatch):
-    out, fit, record = h1a_case(table, tmp_path)
-    old = cases.FitSpec("baseline", fit.dataset, fit.reg, fit.factor)
-    write_arrays(tmp_path / "fits" / f"{old.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
-    write_json(out.record_path(fit.name), record)
-    rereport = {"new": fit.name, "report": {"error": score.REFUSALS[0]}}
-
-    def h4(floor, **change):
-        monkeypatch.setattr(certificate, "FLOOR", floor)
-        write_json(out.record_path(old.name), record | {"report": None, "floor": floor} | change)
-        write_json(out.record_path(old.name, "rereport"), rereport)
-        return score.h4_score(out, table, [old])
-
-    excused = h4(0.05)
-    assert excused["old_report_refused"] == [old.name] and excused["undetermined"] == []
-    assert not excused["pairs"] and not excused["old_fit_failed"]
+def test_h4_lists_failed_old_fits_and_takes_no_raised_report_for_a_missing_pair(table, tmp_path):
+    out, fits = h4_case(table, tmp_path)
+    path = out.record_path(fits[0].name, "rereport")
+    write_json(path, read_json(path) | {"report": {"error": "NotImplementedError: anything"}})
+    raised = score.h4_score(out, table, fits)
+    assert not raised["passed"] and len(raised["undetermined"]) == 1 and not raised["old_fit_failed"]
+    write_json(out.record_path(fits[0].name), read_json(out.record_path(fits[0].name)) | {"status": "error"})
+    failed = score.h4_score(out, table, fits)
+    assert failed["old_fit_failed"] == [fits[0].name] and not failed["undetermined"]
     wd = {"cells": 0, "failed_solves": {}, "flagged": []}
-    lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": wd, "H4": excused})
-    assert f"1 0.4.2 fits give no pair because its report was refused: {old.name}" in lines
-    # the same message where the checker's floor moves nothing is not excused
-    unexplained = h4(1e-30)
-    assert not unexplained["passed"] and not unexplained["old_report_refused"]
-    assert len(unexplained["undetermined"]) == 1
-    failed = h4(0.05, status="error")
-    assert failed["old_fit_failed"] == [old.name] and not failed["old_report_refused"]
+    lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": wd, "H4": failed})
+    assert f"H4: 1 0.4.2 fits give no pair because the fit failed: {fits[0].name}" in lines
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")

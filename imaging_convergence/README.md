@@ -52,9 +52,9 @@ Where the file leaves a choice, the check does this.
   was allowed.
 - **Where both refuse** (Ben, 2026-12-23, narrowed to what has been seen), the numbers need not match only where
   the checker itself finds a closure null or a J that the pixel floor moves; there differences in `z_max`, the
-  guard and the decrement bounds are listed. A raised `kkt_report` is a refusal only for the reason named in
-  `score.REFUSALS`, where the fit claims nothing and the checker's own floor moves J by more than half a nat.
-  A 0.4.2 fit's `converged` is not judged, so for that arm the floor is the only condition (2026-12-24). The score
+  guard and the decrement bounds are listed. Where the floor moves J by more than half a nat virgil reports only
+  its refusal, without numbers, which is accepted only where the checker's own floor moves J that far. No raised
+  `kkt_report` is a refusal, in any arm. A 0.4.2 fit's `converged` is not judged. The score
   gives the number of fits excused this way in each arm and stratum, beside H1a's verdict.
 - **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
   Ben's decision.
@@ -127,8 +127,7 @@ Each stage refuses a virgil whose installed commit is not the manifest's full sh
 changes; a held-out run also refuses one with no commit to read, and any stage of it run from other or
 edited checker code, and its manifest is made only from a virgil-validation commit that is on `origin/main`.
 H4 gates on virgil's J, as the criteria say; pairs where the check's J orders old and new differently are
-listed beside it. A 0.4.2 fit gives no pair where it failed, or where its new report raised and H1a excuses
-that; the score counts and lists both.
+listed beside it. A 0.4.2 fit that itself failed gives no pair; the score counts and lists those.
 
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.
