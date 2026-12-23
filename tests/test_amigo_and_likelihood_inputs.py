@@ -193,11 +193,19 @@ def _swapped(sigma):
     return out
 
 
-def _off_diagonal(covariance):
-    """A correlation of 0.1 between the first two modes."""
-    out = covariance.copy()
-    out[0, 1] = out[1, 0] = 0.1 * np.sqrt(out[0, 0] * out[1, 1])
-    return out
+def _off_diagonal(correlation):
+    """A correlation between the first two modes."""
+
+    def change(covariance):
+        out = covariance.copy()
+        out[0, 1] = out[1, 0] = correlation * np.sqrt(out[0, 0] * out[1, 1])
+        return out
+
+    return change
+
+
+def _uv_as_matrices(rec):
+    return dict(rec, u=rec["u"].reshape(4, -1), v=rec["v"].reshape(4, -1))
 
 
 def _unlike_sigma(covariance):
@@ -216,6 +224,7 @@ UNLIKE_SIGMA = "diagonal does not match"
 REFUSALS = {
     **{f"missing-{name}": (_without(name), KeyError, re.escape(f"missing fields: ['{name}']")) for name in REQUIRED},
     "u-v-lengths": (_with("v", lambda v: v[:-1]), ValueError, "u and v must be matching"),
+    "u-v-not-vectors": (_uv_as_matrices, ValueError, "u and v must be matching"),
     "coefficients-empty": (_with("disco_coefficients", lambda c: c[:0]), ValueError, "non-empty vector"),
     "coefficients-not-a-vector": (_with("disco_coefficients", lambda c: c[:, None]), ValueError, "non-empty vector"),
     "sigma-shape": (_with("disco_sigma", lambda s: s[:-1]), ValueError, "matching shapes"),
@@ -227,12 +236,14 @@ REFUSALS = {
     "nan-sigma": (_with("disco_sigma", _poke(1, np.nan)), ValueError, NOT_FINITE),
     "nan-logamp-operator": (_with("disco_logamp_model_operator", _poke((1, 2), np.nan)), ValueError, NOT_FINITE),
     "nan-phase-operator": (_with("disco_phase_model_operator", _poke((1, 2), np.nan)), ValueError, NOT_FINITE),
+    "infinite-u": (_with("u", _poke(1, np.inf)), ValueError, NOT_FINITE),
     "zero-sigma": (_with("disco_sigma", _poke(0, 0.0)), ValueError, "must be positive"),
     "negative-sigma": (_with("disco_sigma", _poke(0, -0.05)), ValueError, "must be positive"),
     "sigma-out-of-order": (_with("disco_sigma", _swapped), ValueError, UNORDERED),
     "covariance-shape": (_covariance(lambda c: c[:-1, :-1]), ValueError, "covariance has inconsistent shape"),
     "covariance-not-finite": (_covariance(_poke((0, 1), np.nan)), ValueError, NOT_FINITE),
-    "covariance-not-diagonal": (_covariance(_off_diagonal), ValueError, "not diagonal"),
+    "covariance-not-diagonal": (_covariance(_off_diagonal(0.1)), ValueError, "not diagonal"),
+    "covariance-negative-off-diagonal": (_covariance(_off_diagonal(-0.1)), ValueError, "not diagonal"),
     "covariance-unlike-sigma": (_covariance(_unlike_sigma), ValueError, UNLIKE_SIGMA),
 }
 
@@ -315,6 +326,12 @@ def check_b2():
     for where, expected in [({}, of_model), ({"where": "model"}, of_model), ({"where": "data"}, of_data)]:
         got = virgil.likelihood.inflated_errors(data, prediction, **terms, **where)
         np.testing.assert_allclose(np.asarray(got), expected, rtol=ERROR_RTOL, atol=0)
+    # In quadrature the sign of the prediction cannot show; under "max", a term taken without |.| would lose to sigma.
+    largest = reference.inflate(arrays["d_vis"], prediction[:n], None, None, terms["vis_error_rel"], "max")
+    negative = prediction[:n] < 0
+    assert np.all(largest[negative] > arrays["d_vis"][negative])  # the premise: the relative term wins there
+    got = virgil.likelihood.inflated_errors(data, prediction, combine="max", **terms)
+    np.testing.assert_allclose(np.asarray(got), np.concatenate([largest, arrays["d_phi"]]), rtol=ERROR_RTOL, atol=0)
 
 
 def check_b3():
@@ -361,6 +378,20 @@ def check_b4():
     # A record has no phase block: its coefficients are all on the visibility side, and phi_scale has nothing to scale.
     unscaled = virgil.likelihood.inflated_errors(data, prediction, phi_scale=TERMS["phi_scale"])
     np.testing.assert_array_equal(np.asarray(unscaled), sigma)
+    # Either operator alone makes data projected: here phi_mat, five combinations of the twelve phases.
+    arrays, _ = split_data()
+    n = arrays["d_vis"].size
+    matrix = np.random.default_rng(25).normal(size=(5, n))
+    arrays.update(phi_mat=matrix, phi=arrays["phi"][:5], d_phi=arrays["d_phi"][:5])
+    phases_projected = OIData(arrays)
+    assert phases_projected.vis_mat is None and phases_projected.phi_mat is not None  # the premise
+    for name in ("vis_error_rel", "phi_error", "vis_error"):
+        with pytest.raises(ValueError, match="projected"):
+            virgil.likelihood.inflated_errors(phases_projected, np.zeros(n + 5), **{name: TERMS[name]})
+    scales = {name: TERMS[name] for name in ("vis_scale", "phi_scale")}
+    got = virgil.likelihood.inflated_errors(phases_projected, np.zeros(n + 5), **scales)
+    expected = np.concatenate([scales["vis_scale"] * arrays["d_vis"], scales["phi_scale"] * arrays["d_phi"]])
+    np.testing.assert_allclose(np.asarray(got), expected, rtol=ERROR_RTOL, atol=0)
     arrays, split_prediction = split_data()
     for target, vector in [(data, prediction), (OIData(arrays), split_prediction)]:
         with pytest.raises(ValueError, match="where must be"):

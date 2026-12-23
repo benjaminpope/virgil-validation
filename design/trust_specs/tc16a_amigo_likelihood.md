@@ -30,6 +30,8 @@ modes on 20 random baselines. No virgil simulator.
    the six arrays; a zero and a negative sigma; sigmas out of order; a covariance of the wrong shape, not finite, not diagonal, or
    with a diagonal unlike sigma² (`ValueError`). A valid covariance is accepted.
 
+   *Added after review:* u and v that are matching but two-dimensional; an infinite value; a negative off-diagonal covariance.
+
 virgil's documentation says only that `validate_mixed_disco_record` raises on an incomplete or inconsistent record. The exception
 types and the message fragments that show which check fired are read from the messages themselves, so they pin current behaviour,
 not a documented contract.
@@ -40,6 +42,9 @@ applied; extra observables unchanged. Each of the five terms alone and all toget
 `where` with a prediction far from the data and negative values in both; a record with `flux` and `t3amp` extras; on the projected
 data of A the three added terms are refused and the two scales work (`phi_scale` then has no phases to scale, so changes nothing);
 an unknown `where` is refused.
+
+*Added after review:* `combine="max"` with a negative prediction and a relative term larger than σ, since in quadrature the sign
+of the prediction cannot show; and data with `phi_mat` alone, which is projected too.
 
 **C. `build_model`** (its docstring, and the 0.4 changelog for the refusal): dotted paths into a nested `System`, given in an
 order unlike the tree's and not sorted, each land on their own leaf, every other leaf unchanged and the template unaltered; a
@@ -92,12 +97,27 @@ planted in a private copy of virgil.
 | 15 | `loglike` drops its options | D1, D2 |
 | 16 | the log σ term of the normalization dropped | D1, A2 |
 
+Mistakes the review found uncaught, each caught by the cases added above and planted in a private copy of virgil only (no
+control in the file):
+
+| Mistake | Check |
+| - | - |
+| `inflate_errors`: relative term without the absolute value of the reference | B2 |
+| refusal only when both `vis_mat` and `phi_mat` are present | B4 |
+| off-diagonal test without the absolute value | A3 |
+| two-dimensional u accepted | A3 |
+| finite check replaced by a NaN check | A3 |
+
 ## Not covered
 
 - Phases in `loglike` (von Mises) and correlated closure phases.
 - A record with a NaN, zero or negative `wavelength_m`: it passes validation. This is a finding for the pull request, with no
   assertion.
-- Which tolerance virgil uses to call a covariance diagonal or sigmas ordered (undocumented).
+- virgil's thresholds for calling a covariance diagonal (and its diagonal equal to σ²) and sigmas ordered (undocumented): the
+  cases are far from them, so a diagonal tolerance of 1e-1 relative would pass. *(This and the next three added after review.)*
+- `build_model` with a plain function as the model.
+- `loglike` under `jax.jit`.
+- One wavelength per baseline.
 
 ## Reference specification (blind)
 
