@@ -29,6 +29,7 @@ import collections
 import html
 import json
 
+import trust_pipeline_words
 import trust_skyline
 
 # Okabe–Ito, so that the figure reads for most colour-vision types and on light and dark; the label beside each node says the same.
@@ -57,6 +58,7 @@ PX_PER_PART = 0.62  # width of a part in the bands on the left; the right half i
 RIGHT_FILL = 0.8  # the pipeline column is this fraction of the height of the column of kinds of root
 MIN_BAND = 1.6  # thinnest band that is still seen
 LABEL_STEP = 15  # least distance between two labels in a column
+SECOND_LINE = 12  # the drop to a label's second line, which says why a pipeline is held back
 
 
 def _e(text):
@@ -82,8 +84,8 @@ def flow_data(model, roots, *, alias, cone):
     ``alias`` is ``trust.ROOT_ALIAS`` and ``cone`` the function of
     ``trust_cone.cone(model, id)``. Returns a dict with
 
-    * ``layers``, ``classes`` (``{"id", "name"}``) and ``pipelines`` (``{"id", "title", "short", "status", "page", "n"}``),
-      each in the order drawn (layers in pipeline order; the others by barycentre);
+    * ``layers``, ``classes`` (``{"id", "name"}``) and ``pipelines`` (``{"id", "title", "short", "status", "why", "page", "n"}``;
+      ``why`` is ``trust_pipeline_words.blame``), each in the order drawn (layers in pipeline order; the others by barycentre);
     * ``parts[layer]``: how many parts the layer has;
     * ``left[class][layer]``: parts of the layer with a counted check against that kind of root
       (``trust_skyline.foundation_counts``, restricted to the layers shown);
@@ -137,7 +139,7 @@ def flow_data(model, roots, *, alias, cone):
         "layers": layers,
         "classes": [{"id": kept[i], "name": names[kept[i]]} for i in order_c],
         "pipelines": [{"id": pipelines[i]["id"], "title": pipelines[i]["title"], "short": short_name(pipelines[i]),
-                       "status": pipelines[i].get("status", ""), "page": pipelines[i].get("page"), "n": sizes[pipelines[i]["id"]]}
+                       "status": pipelines[i].get("status", ""), "why": trust_pipeline_words.blame(pipelines[i], nodes), "page": pipelines[i].get("page"), "n": sizes[pipelines[i]["id"]]}
                       for i in order_p],
         "parts": {layer: sum(1 for n in nodes.values() if n["layer"] == layer) for layer in layers},
         "left": left,
@@ -228,19 +230,23 @@ def ribbon(x0, y0, x1, y1, t):
             f"L{f(x1)},{f(y1 + t)}C{f(xm)},{f(y1 + t)} {f(xm)},{f(y0 + t)} {f(x0)},{f(y0 + t)}Z")
 
 
-def _spread(centres):
-    """Label heights: each at its node's middle, except that labels closer than ``LABEL_STEP`` form a block, spaced
-    ``LABEL_STEP`` apart and centred on the mean of the block's own nodes, so a crowd at one end moves no other label."""
+def _spread(centres, steps=None):
+    """Label heights: each at its node's middle, except that labels closer than the room they need form a block, stacked
+    and centred on the mean of the block's own nodes, so a crowd at one end moves no other label. ``steps`` is the room
+    each label needs before the next (``LABEL_STEP`` unless it has a second line)."""
+    def offsets(block):  # where each label of a block sits below its first
+        return [sum(s for _, s in block[:k]) for k in range(len(block))]
+
     def first(block):  # where the block's first label goes: the mean of each node's centre less its place in the block
-        return sum(c - k * LABEL_STEP for k, c in enumerate(block)) / len(block)
+        return sum(c - o for (c, _), o in zip(block, offsets(block))) / len(block)
 
     blocks = []
-    for c in centres:
-        blocks.append([c])
-        while len(blocks) > 1 and first(blocks[-2]) + len(blocks[-2]) * LABEL_STEP > first(blocks[-1]):
+    for item in zip(centres, steps or [LABEL_STEP] * len(centres)):
+        blocks.append([item])
+        while len(blocks) > 1 and first(blocks[-2]) + sum(s for _, s in blocks[-2]) > first(blocks[-1]):
             last = blocks.pop()
             blocks[-1] += last
-    return [first(b) + k * LABEL_STEP for b in blocks for k in range(len(b))]
+    return [first(b) + o for b in blocks for o in offsets(b)]
 
 
 def _why_sums(d, layer, ls, rs):
@@ -329,15 +335,24 @@ def flow_html(model, roots, base="", *, names, cone=None):
                    f'<rect x="{LAYER_X}" y="{y:.1f}" width="{NODE_W}" height="{h:.1f}" fill="currentColor" fill-opacity=".78"/>'
                    f'<text x="{LAYER_X + NODE_W / 2}" y="{y - 6:.1f}" text-anchor="middle" font-size="11.5" fill="currentColor" class="lb lb-layer">{_e(layer)} '
                    f'<tspan class="mut">{d["parts"][layer]}</tspan></text></g>')
-    labels_p = _spread([g["pipes"][p["id"]][0] + g["pipes"][p["id"]][1] / 2 for p in d["pipelines"]])
-    for p, ly in zip(d["pipelines"], labels_p):
+    second = [SECOND_LINE if p["why"] else 0 for p in d["pipelines"]]
+    labels_p = _spread([g["pipes"][p["id"]][0] + g["pipes"][p["id"]][1] / 2 - extra / 2 for p, extra in zip(d["pipelines"], second)],
+                       [LABEL_STEP + extra for extra in second])
+    for p, ly, extra in zip(d["pipelines"], labels_p, second):
         y, h = g["pipes"][p["id"]]
-        status = STATUS_WORDS.get(p["status"], p["status"])
-        tip = f"{p['title']}. {plural(p['n'], 'part')} in its cone" + (f"; the pipeline is {status}" if status else "") + "."
+        status, under = STATUS_WORDS.get(p["status"], p["status"]), ""
+        said = f"the pipeline is {status}" if status else ""
+        if p["why"]:  # no check of its own fails, so it does not read "failing": the reason goes on a second line
+            phrase, parts = p["why"]
+            status = ""
+            verb = "is " if phrase == trust_pipeline_words.NEUTRAL else ""
+            said = f"the pipeline {verb}{phrase}" + (": " + ", ".join(parts) if parts else "")
+            under = f'<tspan class="mut" x="{PIPE_X + NODE_W + 8}" dy="{extra}" font-size="10.5">{_e(phrase)}</tspan>'
+        tip = f"{p['title']}. {plural(p['n'], 'part')} in its cone" + (f"; {said}" if said else "") + "."
         out.append(f'<g class="nd" data-kind="pipe" data-id="{_e(p["id"])}" role="img" aria-label="{_e(tip)}"><title>{_e(tip)}</title>'
                    f'<rect x="{PIPE_X}" y="{y:.1f}" width="{NODE_W}" height="{h:.1f}" fill="currentColor" fill-opacity=".78"/>'
                    f'<text x="{PIPE_X + NODE_W + 8}" y="{ly + 4:.1f}" font-size="12" fill="currentColor" class="lb">{_e(p["short"])} '
-                   f'<tspan class="mut">{p["n"]}{" · " + _e(status) if status else ""}</tspan></text></g>')
+                   f'<tspan class="mut">{p["n"]}{" · " + _e(status) if status else ""}</tspan>{under}</text></g>')
     out.append("</g>")
 
     n_parts = sum(d["parts"].values())

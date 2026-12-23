@@ -27,6 +27,8 @@ as it is). ``embed`` carries all of it to the page, which only draws.
 
 import collections
 
+import trust_pipeline_words
+
 # One word or short phrase per verdict, for the parts a cone lists as not yet verified.
 SHORT = {
     "verified": "verified", "relies": "relies on a known bug", "relies-unverified": "relies on an unverified part",
@@ -174,6 +176,16 @@ def _root_word(r, names):
     return "reference code: " + r[len("golden:"):] if r.startswith("golden:") else r
 
 
+def _pipeline_state(p, nodes):
+    """The sentence about a pipeline's end-to-end state; "failing" with no failing check of its own says why instead."""
+    why = trust_pipeline_words.blame(p, nodes)
+    if why:
+        phrase, parts = why
+        verb = "is " if phrase == trust_pipeline_words.NEUTRAL else ""
+        return f"It {verb}{phrase}" + (f": {', '.join(parts)}." if parts else ".")
+    return PIPELINE_STATE.get(p["status"], f"Its state is {p['status']}.")
+
+
 def sentence(model, id, root_names=None):
     """The generated sentence for a part or pipeline; ``root_names`` maps a root id to its words."""
     c = cone(model, id)
@@ -183,7 +195,7 @@ def sentence(model, id, root_names=None):
         p = _pipeline_of(model, id)
         out = [f"The pipeline “{p['title']}” runs {_plural(len(c['top']), 'step')} end to end"
                + (f" on {p['data']} data." if p.get("data") else "."),
-               PIPELINE_STATE.get(p["status"], f"Its state is {p['status']}.")]
+               _pipeline_state(p, nodes)]
         extras = _extras(model, c, p.get("unverified", []))
         if c["nodes"]:
             out.append(f"Its steps rest on {_plural(len(c['nodes']), 'part')} in all, " + _reliance(model, c) + ".")
@@ -402,5 +414,6 @@ def embed(model, roots, root_names=None, alias=None):
         "sentences": {i: sentence(model, i, root_names) for i in ids},
         "root_class": root_classes(roots, alias), "short": SHORT,
         "pipelines": {p["id"]: {k: p.get(k) for k in ("title", "status", "steps", "data", "page")}
+                      | {"said": (trust_pipeline_words.blame(p, model["nodes"]) or (p.get("status"),))[0]}
                       for p in model.get("pipelines", []) if p["id"] not in model["nodes"]},
     }
