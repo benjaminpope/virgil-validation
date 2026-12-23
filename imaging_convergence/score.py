@@ -10,6 +10,7 @@ from scipy.stats import beta
 from . import cases, commits, h2
 from .cases import ROOT, planned, planned_optima
 from .check import reference, report, trials
+from .check.certificate import GUARD_NATS
 from .records import read_json, write_json
 
 H1B_DISTANCE = 0.2
@@ -64,6 +65,24 @@ def as_checked(raw, converged=None):
     return out
 
 
+# virgil's errors that count as its refusal, by name (H1a). Only the added-brightness one: kkt_report raises it where
+# the pixel floor moves J by more than half a nat (virgil's fit catches it and certifies nothing).
+REFUSALS = ("NotImplementedError: the certificate's flux coordinates do not reproduce this model.",)
+
+
+def raised_refusal(problem, b, scale, reason, info):
+    """Whether an error of ``kkt_report`` is a refusal both sides share.
+
+    It must be one of ``REFUSALS``, the fit must claim nothing, and the checker's own floor must move J by more
+    than half a nat: the same message would cover coordinates that do not reproduce the model.
+    """
+    claims = info is not None and (info.get("converged") is not False
+                                   or (info.get("certificate") or {}).get("certified") is True)  # fmt: skip
+    if reason not in REFUSALS or claims:
+        return False
+    return bool(abs(problem.value(problem.floored(b), scale) - problem.value(b, scale)) > GUARD_NATS)
+
+
 def check_one(run, table, fit, values, raw, converged, info=None):
     """H1a on one image: the checker's findings, with its own numbers."""
     problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, fit.image)
@@ -73,6 +92,9 @@ def check_one(run, table, fit, values, raw, converged, info=None):
     image = run_values(values, fit.image, problem.has_scale)
     if raw is None or raw.get("error"):
         reason = "no report" if raw is None else raw["error"]
+        if raised_refusal(problem, *image, reason, info):
+            listed = [f"virgil raised: {reason}"]
+            return {"failures": [], "listed": listed, "refused_by_both": True}, problem, image
         return {"failures": [f"the verdict cannot be checked: {reason}"]}, problem, image
     # only the report on a 0.4.2 fit (no ``info``) has no ``converged`` to judge
     out = report.check_fit(problem, *image, as_checked(raw, converged), has_converged=info is not None)
@@ -135,7 +157,7 @@ def checked(run, table, fit, rereport):
 
 def h1a(run, table, fits, rereports):
     """Every reported z_max and guard firing reproduced, every verdict recomputed from its numbers."""
-    failures, above, path_3, at_bound, cells = {}, [], [], [], {}
+    failures, above, path_3, at_bound, cells, listed = {}, [], [], [], {}, {}
     for fit, rereport in to_check([*fits, *rereports]):
         name = f"rereport/{fit.name}" if rereport else fit.name
         record = read_json(run.record_path(fit.name))
@@ -145,6 +167,8 @@ def h1a(run, table, fits, rereports):
             continue
         if out["failures"]:
             failures[name] = out["failures"]
+        if out.get("listed"):
+            listed[name] = out["listed"]
         raw = read_json(run.record_path(fit.name, "rereport")).get("report") if rereport else record["report"]
         raw = raw or {}
         is_certified = raw.get("certified") is True if rereport else certified(record)
@@ -159,12 +183,14 @@ def h1a(run, table, fits, rereports):
     for_ben = [f"H1a: certified, and the decrement is not shown to be below half a nat: {a['fit']}" for a in above]
     for_ben += [f"H1a: path 3 taken: {name}" for name in path_3]
     for_ben += [f"H1a: cal.flux at a bound of its prior (1e-4 or 100 Jy): {name}" for name in at_bound]
+    for_ben += [f"H1a: refused by both, the numbers differ: {name}: {'; '.join(what)}" for name, what in listed.items()]
     return {
         "passed": not failures,
         "failures": failures,
         "certified_above_half_nat": above,
         "path_3": path_3,
         "flux_at_bound": at_bound,
+        "refused_by_both": listed,
         "for_ben": for_ben,
         "cells": cells,
     }
