@@ -1343,3 +1343,50 @@ def radio_sigma_scale_group_ref(
         "s_im_se": s_im_se,
         "lag_ratio": lag_ratio,
     }
+
+
+def kkt_flux_z_ref(
+    u_m: np.ndarray,
+    v_m: np.ndarray,
+    wavel_m: np.ndarray,
+    triangles: tuple[np.ndarray, np.ndarray, np.ndarray],
+    sigma_v2: np.ndarray,
+    cp_rad: np.ndarray,
+    sigma_cp_rad: np.ndarray,
+    east_mas: np.ndarray,
+    north_mas: np.ndarray,
+    flux: np.ndarray,
+    grad: np.ndarray,
+    *,
+    point_flux: float = 1.0,
+) -> np.ndarray:
+    r"""Distance of each pixel of a point-plus-image scene from stationarity, in units of its own error.
+
+    ``z_j = |pi_j| sqrt(H_jj)`` with ``pi = f - max(f - g / H_jj, 0)`` the projected diagonal-Newton step under
+    ``f >= 0`` (Bertsekas 1982), ``g`` the gradient of the whole objective with respect to the pixel flux, and
+    ``H_jj = sum_k (dr_k / df_j)^2`` the data-only Gauss-Newton diagonal of the whitened residuals of the squared
+    visibilities and of the closure phases, taken as the chord ``2 sin(delta / 2) / sigma`` of the phase difference
+    ``delta`` (ledger D5; Nocedal & Wright 2006, §10.3). The visibility is that of a point of flux ``point_flux`` at the
+    origin plus one point per pixel (Thompson, Moran & Swenson 2017), so ``dV/df_j = (e_j - V) / total``.
+    """
+    east = np.ravel(east_mas) * MAS_TO_RAD
+    north = np.ravel(north_mas) * MAS_TO_RAD
+    f = np.ravel(np.asarray(flux, float))
+    lam = np.broadcast_to(np.asarray(wavel_m, float), np.shape(u_m))
+    phase = -2.0j * np.pi * (np.outer(u_m / lam, east) + np.outer(v_m / lam, north))
+    fringe = np.exp(phase)
+    total = point_flux + f.sum()
+    vis = (point_flux + fringe @ f) / total
+    dvis = (fringe - vis[:, None]) / total
+    dv2 = 2.0 * np.real(np.conj(vis)[:, None] * dvis)
+    dphase = np.imag(dvis / vis[:, None])
+    i1, i2, i3 = triangles
+    model_cp = np.angle(vis[i1] * vis[i2] * np.conj(vis[i3]))
+    slope = np.cos((model_cp - np.asarray(cp_rad)) / 2.0)  # derivative of the chord
+    dcp = slope[:, None] * (dphase[i1] + dphase[i2] - dphase[i3])
+    h = np.sum((dv2 / np.asarray(sigma_v2)[:, None]) ** 2, axis=0) + np.sum(
+        (dcp / np.asarray(sigma_cp_rad)[:, None]) ** 2, axis=0
+    )
+    g = np.ravel(np.asarray(grad, float))
+    pi = f - np.maximum(f - g / h, 0.0)
+    return np.abs(pi) * np.sqrt(h)
