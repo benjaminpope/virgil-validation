@@ -205,7 +205,7 @@
   links: [https://github.com/benjaminpope/virgil/pull/750, https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F31
-  title: kkt_report scales LinearImage('sqrt') dark-pixel want_grow deadband by sqrt(f_peak / f_i) > 1000 contrary to its docstring, suppressing >3.8e4x negative flux gradients and certifying converged = True
+  title: kkt_report scales LinearImage('sqrt') dark-pixel want_grow deadband by sqrt(f_peak / f_i) > 1000 contrary to its docstring, suppressing >3.8e4x negative flux gradients and certifying converged = True (in 0.4.2; fixed on main for 0.4.3)
   objects: [virgil.fitting.kkt_report]
   ruling: virgil
   referee: mathematics (kkt_report docstring states LinearImage 'sqrt' uses the same want_grow rule as 'softmax' with g = dJ/dflux and mu = 0, i.e. g_i < -3 * scale * max(kkt_rel, KKT_TOL); _want_grow multiplies that threshold on 0 < f_i < 1e-6 * f_peak by sqrt(f_peak / f_i) >= 1000, so at x_i = 1e-6 * x_peak a starved companion pixel with -g_i = 1012.5 > 3.85e4 * (3 * scale * KKT_TOL) reports want_grow = 0.0 and converged = True instead of 1/64)
@@ -213,14 +213,15 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel
     - tests/test_042_scenes_starlet_kkt.py::test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband
-  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02); fixed for 0.4.3.'
-  status: fixed
+  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02); fixed on main for 0.4.3.'
+  status: open
   links: [https://github.com/benjaminpope/virgil/pull/855]
   note: >-
-    fixed in virgil ea86d541dd6b9dab5c74e54dbaaa9123b3c44e3d (the merge of virgil#855): converged now comes from the z certificate, and want_grow is
-    reported only (it still reads 0.0 here). At virgil main 45f86708a7dde0b2c5147d4f067008f2bf023e4e the finding's scene gives converged = False
-    (z_max 1.97, dead_fraction 1/64) and the fit at the optimum True (z_max 3e-7). The test expects to fail on v0.4.2 and on the VIRGIL_REF of
-    tests.yml (c24a2026), which predate the fix. The kind and numbers above are the finding as made.
+    fixed on main for 0.4.3, in virgil ea86d541dd6b9dab5c74e54dbaaa9123b3c44e3d (the merge of virgil#855): converged now comes from the z
+    certificate, and want_grow is reported only (it still reads 0.0 here). At virgil main 45f86708a7dde0b2c5147d4f067008f2bf023e4e the finding's
+    scene gives converged = False (z_max 1.97, dead_fraction 1/64) and the fit at the optimum True (z_max 3e-7). Open while the recorded evidence
+    is for 0.4.2, which has the bug; close it in the release evidence change, when the pin moves to 0.4.3. The test is a strict xfail on a virgil
+    without the z certificate (v0.4.2 and the VIRGIL_REF of tests.yml). The kind and numbers above are the finding as made.
     Separately, the first evidence test fails at virgil main 45f86708, which ignores kkt_report(start=) (kkt_rel_start_diff 6.7e-7 against 1e-11).
 
 - id: D5

@@ -18,7 +18,6 @@ import pytest
 from scipy import optimize
 
 from crosscheck import simulate, starlet_kkt_ref as ref
-from evidence.meta import virgil_source
 from evidence.plugin import record
 
 vc = pytest.importorskip("virgil.coverage")
@@ -1518,14 +1517,17 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     assert abs(want_lo_flux["want_grow"] - 1.0 / (n * n)) < 1e-15
 
 
-# virgil v0.4.2 and the pin of tests.yml, both before virgil#855
-F31_UNFIXED = ("1ef68e715b90675cc8018523470a8a81d8d89115", "c24a2026f599aca860de0c486256e3bf1a4774f7")
-
-
 @pytest.mark.validates(
     "virgil.fitting.kkt_report",
     roots=["mathematics"],
+    kind="finding",
     headline="sqrt_dark_z_max",
+)
+@pytest.mark.xfail(
+    not hasattr(vi, "Z_TOL"),  # no z certificate: before virgil#855, as v0.4.2 and the VIRGIL_REF of tests.yml are
+    strict=True,
+    raises=AssertionError,
+    reason="F31: kkt_report certifies converged = True with a starved dark pixel; fixed on main for 0.4.3 (virgil#855)",
 )
 def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
     n, scale, flux = 8, 1.0, 0.30
@@ -1565,13 +1567,35 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
         reg_pk,
     )
     rep_opt = vfit.kkt_report(done_pk, vi.image_priors(m_masked), data_pk, reg_pk)
-    # virgil#855 (the z certificate) is in neither v0.4.2 nor the VIRGIL_REF of tests.yml; drop this when the pin passes it
-    if virgil_source().get("commit") in F31_UNFIXED:
-        pytest.xfail("F31: this virgil predates virgil#855 and reports the starved dark pixel converged")
-    record("sqrt_dark_z_max", float(rep_lo["images"]["env"]["z_max"]))
-    record("optimum_z_max", float(rep_opt["images"]["env"]["z_max"]))
+
+    # Premise, from our own flux-space gradient: the data want the starved pixel lit, far past the deadband
+    f_lo = x_lo**2
+    gd_lo = np.asarray(
+        jax.grad(
+            lambda fa: -vl.model_loglike(
+                vm.System(star=vm.PointSource(), env=vm.LinearImage(fa, scale, parametrization="linear", reference_flux=flux)),
+                data_pk,
+            )
+        )(jnp.asarray(f_lo))
+    )
+    gp_lo = np.asarray(
+        jax.grad(
+            lambda fa: reg_pk[0].value(
+                vm.System(star=vm.PointSource(), env=vm.LinearImage(fa, scale, parametrization="linear", reference_flux=flux))
+            )
+        )(jnp.asarray(f_lo))
+    )
+    want_doc = ref.kkt_sqrt_metrics_ref(
+        x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="flux"
+    )
+    doc_deadband = 3.0 * want_doc["scale"] * max(want_doc["kkt_rel"], float(vfit.KKT_TOL))
+    if not -(gd_lo + gp_lo)[peak_rc] > 1e4 * doc_deadband:  # not an AssertionError: the xfail must not absorb it
+        raise RuntimeError("F31 premise: the starved pixel is not far from stationary")
+
     assert rep_lo["converged"] is False
     assert rep_opt["converged"] is True
+    record("sqrt_dark_z_max", float(rep_lo["images"]["env"]["z_max"]))
+    record("optimum_z_max", float(rep_opt["images"]["env"]["z_max"]))
 
 
 @pytest.mark.validates(
