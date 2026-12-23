@@ -156,9 +156,9 @@ start_widths_units = [1.0, 1.5, 2.0]  # at 3 the start's |V| is ~1e-14 on the 64
 bracket = [1e-4, 1e10]
 # An optical cell whose solve fails takes the weight from complex visibilities of the same sky, which no fit
 # sees (cases.stand_in); it is flagged, and its fits stay in every denominator. A radio cell has no fallback.
-# Where the stand-in cannot reach chi^2/N = 1, its weight is the one at which its chi^2/N is c0 + stand_in_excess,
-# c0 being the lowest non-negative pixels of unit sum reach (2026-12-24; for Ben to confirm in virgil PR 895).
-stand_in_excess = 1.0
+# The stand-in is solved for chi^2/N = max(1, c0 + stand_in_excess), c0 being the lowest non-negative pixels of
+# unit sum reach. 0.5 is the reviewer's choice (2026-12-24; for Ben to confirm in virgil PR 895).
+stand_in_excess = 0.5
 tolerance = 0.01             # |chi2/N - 1|
 max_iter = 20000
 

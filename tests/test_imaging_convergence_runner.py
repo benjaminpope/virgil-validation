@@ -749,7 +749,8 @@ def test_an_optical_cell_whose_weight_solve_fails_takes_the_stand_ins(table, mon
     monkeypatch.setattr(cases.morozov, "morozov_weight", fails_on_the_data)
     out = cases.find_w_d(table, data, spec, pixel_mas, unit, "tsv", 101)
     assert out["fallback"] == "no minimum" and out["flagged"] and out["w_D"] > 0
-    assert out["chi2_red"] == pytest.approx(1.0, abs=table["morozov"]["tolerance"] + 1e-6)
+    target = max(1.0, out["c0"] + 0.5)
+    assert out["chi2_red"] == pytest.approx(target, rel=table["morozov"]["tolerance"] + 1e-6)
     radio = cases.DataSpec(3, 1, 4, 0, 32)
     observed, pixel_mas, unit = cases.make_dataset(table, radio, 101)
     monkeypatch.setattr(cases.morozov, "morozov_weight", lambda *a, **k: (_ for _ in ()).throw(morozov.SolveFailed("no")))
@@ -787,7 +788,7 @@ def test_the_lowest_chi2_of_non_negative_pixels_is_the_minimum_a_descent_finds()
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="check")
-def test_a_stand_in_that_cannot_reach_one_takes_the_weight_at_c0_plus_one(table, monkeypatch):
+def test_a_stand_in_that_cannot_reach_one_takes_the_weight_at_c0_plus_a_half(table, monkeypatch):
     spec = cases.DataSpec(0, 1, 4, 0, 32)
     data, pixel_mas, unit = cases.make_dataset(table, spec, 101)
     solve, proxy = morozov.morozov_weight, cases.stand_in
@@ -806,7 +807,7 @@ def test_a_stand_in_that_cannot_reach_one_takes_the_weight_at_c0_plus_one(table,
     monkeypatch.setattr(cases, "stand_in", unreachable)
     out = cases.find_w_d(table, data, spec, pixel_mas, unit, "tsv", 101)
     assert out["c0"] > 1.0 and out["flagged"] and cases.weak_cell(table, out)
-    assert out["chi2_red"] == pytest.approx(out["c0"] + 1.0, rel=table["morozov"]["tolerance"] + 1e-6)
+    assert out["chi2_red"] == pytest.approx(out["c0"] + 0.5, rel=table["morozov"]["tolerance"] + 1e-6)
     assert out["w_D"] > table["morozov"]["bracket"][0] * 10  # a real penalty, not the bracket's end
 
 
@@ -820,7 +821,9 @@ def test_a_pilot_start_width_report_gives_no_verdict_in_a_weak_cell(table, tmp_p
     weights = tmp_path / "wd" / f"{fit.dataset.name}.tsv.json"
     write_json(weights, {"w_D": 30.0, "flagged": False})
     assert starts.row(out, table, fit, 1.5)["certified"] is True
-    for cell in ({"w_D": 30.0, "c0": 1.4}, {"w_D": 1e-4}):
+    write_json(weights, {"w_D": 30.0, "c0": 0.4, "flagged": True})  # a stand-in solved for chi^2/N = 1
+    assert starts.row(out, table, fit, 1.5)["certified"] is True
+    for cell in ({"w_D": 30.0, "c0": 1.4}, {"w_D": 30.0, "c0": 0.6}, {"w_D": 1e-4}):
         write_json(weights, cell | {"flagged": True})
         row = starts.row(out, table, fit, 1.5)
         assert not {"certified", "converged", "stalled"} & set(row) and row["chi2_red"] == 2.0
@@ -845,17 +848,53 @@ def test_a_compiler_abort_counts_as_uncertified(table, tmp_path, monkeypatch):
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-def test_a_bare_shape_passes_only_if_refused_and_reported_not_converged(table, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "said, status, fired, outcome",
+    [
+        ((False, False), "ok", (False, False), "refused"),
+        ((True, True), "ok", (True, False), "failed"),  # (c)
+        ((False, True), "ok", (False, True), "failed"),  # (d)
+        ((False, False), "error", None, "failed"),  # raised
+        ((False, False), "crash", None, "failed"),
+        ((True, True), "ok", (None, None), "failed"),  # cannot be checked
+        ((True, True), "ok", (False, False), "listed"),
+        ((None, False), "ok", (False, False), "listed"),
+    ],
+)
+def test_a_bare_shape_not_refused_fails_only_where_the_check_says_so(
+    table, tmp_path, monkeypatch, said, status, fired, outcome
+):
     out = Run(tmp_path)
-    fits = cases.arm_fits(table, "bare")[:4]
-    answers = [(False, False, "ok"), (True, True, "ok"), (False, True, "ok"), (False, False, "error")]
-    for fit, (certified, converged, status) in zip(fits, answers):
-        info = {"certificate": {"certified": certified}, "converged": converged}
-        write_json(out.record_path(fit.name), {"status": status, "info": info})
-    monkeypatch.setattr(score, "checked", lambda *a: {"closure_null": False})
-    result = score.bare_score(out, table, fits)
-    assert not result["passed"] and result["failures"] == [f.name for f in fits[1:]] and len(result["for_ben"]) == 3
-    assert score.bare_score(out, table, fits[:1])["passed"]
+    fit = cases.arm_fits(table, "bare")[0]
+    info = {"certificate": {"certified": said[0]}, "converged": said[1]}
+    write_json(out.record_path(fit.name), {"status": status, "info": info})
+    check = None if fired is None else {"failures": []}
+    if fired is not None and None not in fired:
+        check |= {"closure_null": fired[0], "floor_moves_J": fired[1]}
+    monkeypatch.setattr(score, "checked", lambda *a: check)
+    result = score.bare_score(out, table, [fit])
+    assert result["passed"] == (outcome != "failed")
+    assert result["failures"] == ([fit.name] if outcome == "failed" else [])
+    assert result["listed"] == ([fit.name] if outcome == "listed" else [])
+    assert len(result["for_ben"]) == len(result["listed"])
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="check")
+def test_the_stand_ins_noise_follows_the_error_on_v2_and_a_bare_twin_shares_its_draw(table):
+    error = table["data"][0]["sigma_vis2"]
+    specs = [cases.DataSpec(0, 1, 4, 0, 32, bare) for bare in (False, True)]
+    assert specs[1].name == f"{specs[0].name}.bare"
+    uvw = cases.layout(table["data"][0])
+    draws = []
+    for spec in specs:
+        sky = simulate.scene(cases.components(table, spec), cases.unit_mas(table["data"][0], uvw))
+        true = sky(uvw[0] / uvw[2], uvw[1] / uvw[2])
+        sigma = error / (2.0 * np.maximum(np.abs(true), np.sqrt(error)))
+        proxy = cases.stand_in(table, spec, 101)
+        np.testing.assert_allclose(proxy.weight, sigma**-2.0)
+        draws.append((proxy.vis - true) / sigma)
+    np.testing.assert_allclose(draws[0], draws[1], atol=1e-9)
+    assert np.abs(true).min() < np.sqrt(error)  # the bare ring reaches the floor
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="guard")

@@ -206,8 +206,10 @@ def start_image(table, spec, pixel_mas, unit, kind="moments"):
 def stand_in(table, spec, entropy):
     """The data of the fallback weight on an optical cell, which no fit sees.
 
-    The same sky on the same baselines as complex visibilities of a unit-flux image, with noise
-    ``sigma_V2 / 2`` in Re and in Im, from the dataset's spawn key with a 1 after it.
+    The same sky on the same baselines as complex visibilities of a unit-flux image, with noise in Re and in Im
+    of ``sigma_V2 / (2 max(|V|, sqrt(sigma_V2)))``, ``V`` the true visibility, since ``sigma(V^2)`` is about
+    ``2 |V| sigma_V``. The draw is the dataset's spawn key with a 1 after it; a bare shape has its starred
+    twin's.
     """
     entry = table["data"][spec.data]
     uvw = layout(entry)
@@ -215,27 +217,35 @@ def stand_in(table, spec, entropy):
     sky = simulate.scene(components(table, spec), unit_mas(entry, uvw))
     key = (spec.data, spec.morphology, spec.sampling, spec.seed, spec.npix, 1)
     noise = np.random.default_rng(np.random.SeedSequence(entropy, spawn_key=key)).standard_normal((2, len(u)))
-    sigma = entry["sigma_vis2"] / 2.0
-    return RadioData(u=u, v=v, vis=sky(u, v) + sigma * (noise[0] + 1j * noise[1]),
-                     weight=np.full(len(u), sigma**-2.0), freq=np.zeros(len(u)))  # fmt: skip
+    true = sky(u, v)
+    error = entry["sigma_vis2"]  # the error on V^2
+    sigma = error / (2.0 * np.maximum(np.abs(true), np.sqrt(error)))
+    return RadioData(u=u, v=v, vis=true + sigma * (noise[0] + 1j * noise[1]), weight=sigma**-2.0,
+                     freq=np.zeros(len(u)))  # fmt: skip
 
 
 def weak_cell(table, entry):
-    """Whether a cell's recorded w_D is one of the near-unpenalized kind: no weight gives chi^2/N = 1.
+    """Whether a cell's recorded w_D is one of the near-unpenalized kind.
 
-    Either the stand-in could not reach it, and the weight is at ``c0 + 1``, or the weight sits at the
-    bracket's low end. A pilot counts no certification in such a cell.
+    Either it is a stand-in's whose target is above 1, or it sits at the bracket's low end. A pilot counts no
+    certification in such a cell.
     """
     floor = table["morozov"]["bracket"][0] * (1.0 + 1e-6)
-    return bool(entry.get("flagged")) and (entry.get("c0") is not None or entry["w_D"] <= floor)
+    c0 = entry.get("c0")
+    above = c0 is not None and stand_in_target(table, c0) > 1.0
+    return bool(entry.get("flagged")) and (above or entry["w_D"] <= floor)
+
+
+def stand_in_target(table, c0):
+    """The chi^2/N a stand-in is solved for, ``c0`` being the lowest non-negative pixels reach."""
+    return max(1.0, c0 + table["morozov"]["stand_in_excess"])
 
 
 def find_w_d(table, data, spec, pixel_mas, unit, reg, entropy):
     """Morozov's weight of one dataset and regularizer, with its chi2/N and flag.
 
     An optical cell whose solve fails takes the weight of its ``stand_in``, a convex problem, and is
-    flagged; a radio cell has none. Where the stand-in cannot reach chi^2/N = 1 at any weight, the weight is
-    the one at which its chi^2/N is ``c0 + 1``, ``c0`` being the lowest non-negative pixels reach.
+    flagged; a radio cell has none. The stand-in is solved for ``stand_in_target``.
     """
     settings = table["morozov"]
     starts = [
@@ -262,11 +272,8 @@ def find_w_d(table, data, spec, pixel_mas, unit, reg, entropy):
             raise
         reason = str(error)
         proxy = morozov.UnitFlux(stand_in(table, spec, entropy), spec.npix, pixel_mas)
-        out = solve(proxy)
-        # flagged, above 1 and at the bracket's low end: no weight brings the stand-in down to chi^2/N = 1
-        if out.flagged and out.chi2_red > 1.0 and out.weight <= settings["bracket"][0] * (1.0 + 1e-6):
-            c0 = morozov.lowest_chi2_red(proxy)
-            out = solve(proxy, c0 + settings["stand_in_excess"])
+        c0 = morozov.lowest_chi2_red(proxy)
+        out = solve(proxy, stand_in_target(table, c0))
     return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged or reason is not None,
             "fallback": reason, "c0": c0, "evaluations": out.evaluations, "failures": out.failures}  # fmt: skip
 
