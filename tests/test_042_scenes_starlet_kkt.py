@@ -273,6 +273,27 @@ def test_ref_kkt_flux_z_jacobian_finite_differences_and_projection(tmp_path):
     record("kkt_flux_jacobian_err", jac_err)
     assert jac_err < 1e-7
 
+    # a fixed total flux: the columns are those of the map f -> F f / sum(f)
+    total = f.sum()
+    renorm = np.stack(
+        [
+            (
+                ref.kkt_flux_residual_ref(path, east, north, total * (f + e) / (f + e).sum())[0]
+                - ref.kkt_flux_residual_ref(path, east, north, total * (f - e) / (f - e).sum())[0]
+            )
+            / (2.0 * step)
+            for e in step * np.eye(f.size)
+        ],
+        axis=1,
+    )
+    g_pen = np.linspace(-1.0, 1.0, f.size)
+    jac_fix = jac - (jac @ (f / total))[:, None]
+    assert np.max(np.abs(renorm - jac_fix)) < 1e-7 * np.max(np.abs(jac))
+    h_fix, g_fix = np.sum(renorm**2, axis=0), renorm.T @ r + g_pen
+    want_fix = np.abs(f - np.maximum(f - g_fix / h_fix, 0.0)) * np.sqrt(h_fix)
+    got_fix = ref.kkt_flux_z_ref(path, east, north, f, g_pen, fixed_total=True)
+    assert np.max(np.abs(got_fix - want_fix)) < 1e-6 * np.max(want_fix)
+
     # projection: an empty pixel pushed down is stationary (z = 0); pushed up, z = |g| / sqrt(H)
     f[0] = 0.0
     r, jac = ref.kkt_flux_residual_ref(path, east, north, f)
@@ -1313,10 +1334,10 @@ def _start_ignored():
     return pytest.warns(FutureWarning, match=r"start=\) is ignored") if Z_CERT else contextlib.nullcontext()
 
 
-def _z_ref(path, n, scale, flux, penalty_grad):
+def _z_ref(path, n, scale, flux, penalty_grad, fixed_total=False):
     """Our own z of every pixel (``ref.kkt_flux_z_ref``) on the file virgil was given; no virgil code."""
     east, north = ref.sky_grid_mas(n, scale)
-    return ref.kkt_flux_z_ref(path, east, north, flux, penalty_grad)
+    return ref.kkt_flux_z_ref(path, east, north, flux, penalty_grad, fixed_total=fixed_total)
 
 
 def _tsv_grad(flux, weight, reference_flux, scale):
@@ -1327,7 +1348,7 @@ def _tsv_grad(flux, weight, reference_flux, scale):
     return hess @ np.ravel(flux)
 
 
-def _softmax_z_ref(path, reg, eta, scale, flux, support):
+def _softmax_z_ref(path, reg, eta, scale, flux, support, fixed_total=False):
     """``_z_ref`` on the supported pixels of a softmax image with TSV (beam = pixel).
 
     The reference takes the penalty as a function of the unit-sum image ``b = f / sum f`` alone, so that
@@ -1342,7 +1363,7 @@ def _softmax_z_ref(path, reg, eta, scale, flux, support):
     assert abs(values[1] - values[0]) < 1e-12 * abs(values[0])
     g_b = _tsv_grad(b, float(reg[0].weight), 1.0, scale)
     g_pen = (g_b - np.ravel(b) @ g_b) / flux
-    z = _z_ref(path, b.shape[0], scale, flux * b, g_pen)
+    z = _z_ref(path, b.shape[0], scale, flux * b, g_pen, fixed_total)
     return float(np.max(z[np.ravel(support)]))
 
 
@@ -1945,7 +1966,7 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
     assert abs(float(ns_fixed_rep["kkt_rel"]) - wrong_free_flux["kkt_rel"]) > 0.02
     assert nonstat_fixed_err < 1e-11
     if Z_CERT:
-        z_ns = _softmax_z_ref(tmp_path / "softmax.fits", reg, eta_ns, scale, fixed_flux, support)
+        z_ns = _softmax_z_ref(tmp_path / "softmax.fits", reg, eta_ns, scale, fixed_flux, support, fixed_total=True)
         assert z_ns > vi.Z_TOL
         assert abs(float(ns_fixed_rep["z_max"]) - z_ns) < 1e-6 * z_ns
         record("nonstat_fixed_flux_z", z_ns)

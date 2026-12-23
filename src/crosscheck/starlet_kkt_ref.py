@@ -1408,6 +1408,7 @@ def kkt_flux_z_ref(
     penalty_grad: np.ndarray,
     *,
     point_flux: float = 1.0,
+    fixed_total: bool = False,
 ) -> np.ndarray:
     r"""Distance of each pixel of a point-plus-image scene from stationarity, in units of its own error.
 
@@ -1415,9 +1416,15 @@ def kkt_flux_z_ref(
     ``f >= 0`` (Bertsekas 1982), ``g = J^T r + penalty_grad`` the gradient of ``0.5 |r|^2`` plus the penalty with
     respect to the pixel flux, and ``H_jj = sum_k J_kj^2`` the data-only Gauss-Newton diagonal (Nocedal & Wright
     2006, §10.3); ``r`` and ``J`` from ``kkt_flux_residual_ref``.
+
+    With ``fixed_total`` the image's total flux is not a variable: the scene is ``F f / sum(f)``, so by the chain
+    rule at ``sum(f) = F`` each column of ``J`` becomes ``J_j - sum_k b_k J_k`` with ``b = f / F``; ``penalty_grad``
+    must then be that of the same map.
     """
     f = np.ravel(np.asarray(flux, float))
     r, jac = kkt_flux_residual_ref(path, east_mas, north_mas, f, point_flux=point_flux)
+    if fixed_total:
+        jac = jac - (jac @ (f / f.sum()))[:, None]
     h = np.sum(jac**2, axis=0)
     g = jac.T @ r + np.ravel(np.asarray(penalty_grad, float))
     pi = f - np.maximum(f - g / h, 0.0)
