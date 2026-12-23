@@ -1,6 +1,6 @@
-# TC10: `virgil.orbit_cells.truth_chart` and `block_variance`
+# TC10: `virgil.orbit_cells.truth_chart`, `block_variance`, `oracle_evidence` and `persist_arrays`
 
-Written and committed before the test first ran against virgil. These checks were chosen after VR-1's first look, aimed at nodes
+Sections 1 and 2 were written and committed before their tests first ran against virgil. These checks were chosen after VR-1's first look, aimed at nodes
 the trust graph showed as unverified. Neither function needs a fit.
 
 Sources: the docstrings of both functions; virgil's `design/orbit_alias_cycles.md` (OAC) and `design/orbit_census_criteria.md`
@@ -13,7 +13,7 @@ of the chart, the mixture and the evidence (NumPy and SciPy only). It has not se
 someone who had read virgil, from the sources above and, for the points below, from private docstrings, because no public text
 fixes them: the order of the vector (w_P, y_z[4], w_a, y_ζ[2], w_f, w_s[G], w_J), and the direction of the logistic charts of P,
 ln f, ln s and σ_J. So what is checked is that `truth_chart` composes these charts correctly, not that the charts themselves are
-the only possible ones. The file also holds the evidence integral (its part R3), which these two checks do not use.
+the only possible ones. The file also holds the evidence integral (its part R3), which sections 3 and 4 use.
 
 ## 1. `truth_chart`
 
@@ -87,3 +87,67 @@ two blocks swapped; w_a in the θ block; the standard deviation returned; only t
 
 **Not checked.** `shared` modes, which the function does not read. The variance over a σ_J coordinate (the docstring does not
 list it in θ). The number of redraws by default.
+
+## Added after sections 1 and 2 were committed: the two checks that need a fit
+
+The limits below are those of the package specification, written before any run of the live fit had finished. This text is
+not blind to virgil's answers: a timing script ran the fit, `oracle_evidence` and `persist_arrays` once at `c24a2026`
+before it was committed. It showed a quadrature ln Z of -57.336; oracle estimates from -57.39 to -57.30 with reported errors
+of 0.03 to 0.045; night labels 0, 0, 0, -1, 0 for both modes; and, on nights without peaks, one oracle estimate of -107.69
+against an analytic -107.60.
+
+### The system
+
+Five one-frame nights at 0, 2.3, 7.1, 12.4 and 20 d. Truth: P 6.6 d, e 0.3, i 55 deg, omega 40 deg, Omega 70 deg, a 6 mas,
+tau 2 d, ln f -2. Errors 0.3 mas, 0.3 mas/d, 0.1 in ln f; Gaussian noise clipped at 2 sigma. One rescalable block per night,
+n = chi2 = 20. Night 4's peak is moved far off the orbit. b_k = -20. Limits: a 4 to 9 mas, e_max 0.6, flux floor 1e-3,
+ln s within +-ln 10, jitter 0; the cell with P from 40/7 to 8 d.
+
+## 3. `oracle_evidence`
+
+**Reference.** The quadrature of the blind module (R3) on its default grid. Its grid change is the difference from a grid
+of 64 x 24 x 96 (ln P, e, mean anomaly). Guards on the reference: every inlier set carrying more than 1% of Z has
+n_effective of at least 50, and the bound on the sets left out is below 0.002. Both are recomputed for each seed.
+
+**Cases.** (a) `dataclasses.replace(fit, modes=[])`, a fit that missed every mode: `oracle_basin` 0. (b) The fit as found:
+`oracle_basin` at least 1. (c) The same nights without peaks, against the analytic ln Z = sum of b_k + ln B(6, 9) - ln B(1, 9):
+`oracle_basin` 0.
+
+**Each case, 16 keys.** With mean and scatter s of `oracle_log_z`:
+
+- |mean - ln Z| < 6.5 s / sqrt(16) + the reference's grid change (none in (c)). 6.5 is Student's t with 15 degrees of
+  freedom at a two-sided false-alarm rate of 1e-5.
+- s < 0.1, so that noise cannot buy a pass. If it fails, `n_is` is raised, not the limit.
+- s^2 over the mean of `oracle_log_z_error`^2 within 0.1 to 5.
+- `oracle_gap` = `oracle_log_z` - `fit.log_z` and `oracle_sd` = the two errors in quadrature, to 1e-9 (docstring).
+- 0 < `oracle_ess` <= 4000, the default number of draws.
+
+**Must be rejected**, by a test-side estimator built from the blind mixture and integrand, which passes without a fault: the
+optimum not added (case (a)); the 16-fold split missing from q; the prior share missing from q; the gap negated. Its optimum
+is the mode the fit found, not one found from the truth.
+
+**Not checked.** `oracle_laplace` (open: it is not a Laplace ln Z of the cell; it lies about 1.2 nats below ln Z here). The
+radius within which a mode counts towards `oracle_basin`. Modes in `shared`, which the function drops. Errors below about
+0.06 nats.
+
+## 4. `persist_arrays`
+
+The arrays are saved with `np.savez`, loaded with `allow_pickle=False`, and then used with the known inputs only. Night 3
+here has two peaks, the second one right, so the labels of the best mode should be 0, 0, 1, -1, 0.
+
+- Shapes, with M the number of modes (also for a fit without modes, M = 0).
+- ln mean exp(`is_log_w`) = `fit.log_z`; (sum w)^2 / sum w^2 = `fit.evidence.ess`; sqrt(1/ESS - 1/N) = `fit.log_z_error`
+  (all to 1e-9).
+- The blind integrand plus the blind chart prior, minus the blind ln q built from `mode_x`, `mode_cov` and
+  `mode_log_target`, equals `is_log_w` draw by draw, to 1e-7. The covariances' condition numbers are asserted at most 1e6,
+  which keeps rounding below that.
+- `mode_labels` of each mode equal the blind module's best peak where its log-likelihood exceeds b_k and -1 elsewhere, with
+  the label sign that fits better; `mode_inliers` is `mode_labels` >= 0.
+- `position_leg` run again with the stored key gives the same `is_x`.
+
+**Must be rejected** (each by altering the saved arrays in that one way): normalized weights saved; the covariance of another
+symmetry image; labels counted from 1; inliers as labels > 0; draws and weights in different orders.
+
+**Not checked.** That the arrays alone rebuild a cell (the period limits, prior ranges, b_k, time origin and `shared` modes are
+not saved). A mode at its star-swapped image (labelled outlier on every night by the current code). `mode_log_target`, which is
+the search objective and not the log target. Whether a caller passes the fit's own key.
