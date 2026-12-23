@@ -77,7 +77,7 @@ their errors in degrees (1e-10 deg); `FLAG` equal to the flags given, and flagge
 `STA_INDEX`, also present in `OI_ARRAY`. Closure triangle (a, b, c): (U1, V1) is baseline ab, (U2, V2) is bc.
 
 **Units and links** (the OIFITS2 standard; virgil's reader converts by a column's unit): (u, v) columns, `EFF_WAVE` and
-`EFF_BAND` are in `m`, phases and their errors in `deg`, `MJD` in `day`, `TIME` in `s`; every data table's `INSNAME` is that
+`EFF_BAND` are in `m`, phases and their errors in `deg`, `MJD` in `day`, `TIME` in `s` (compared as units, so `d` is a day); every data table's `INSNAME` is that
 of the `OI_WAVELENGTH` table, its `ARRNAME` that of `OI_ARRAY`, and its `TARGET_ID` is in `OI_TARGET`. With widths and
 stations given there is no `BANDEST` on `OI_WAVELENGTH` and no `STAPLACE` in the primary header, and the two frames, far
 apart in time, have `TIME` 0 (all documented).
@@ -206,26 +206,38 @@ correlated closure phases, gains, models that return one scene per dataset.
 | review | R4, one move | no (reason: review) | one HMC transition too few passed |
 | review | (NaN, 5) dropped from M1; the two readings stated | yes (reason: review) | the docstring's formula and prose disagree |
 | review | three likelihood terms, one with two residuals and one with `loglike`; N6; tied sites | no (reason: review) | the square of a sum, one callable only, `flat_coordinates` ignored, own `loglike` ignored and no tied site passed |
+| review, tests | units compared as units, not as strings | yes (reason: review) | the first run of the new assertion failed on `MJD`, which virgil writes as `d`, FITS's symbol for the day the standard asks for; the other 18 cases passed |
 
 ## Observed (c24a2026)
 
-15 passed in 8 s; 45 passed with every random seed moved by 1000, 2000 and 3000.
+20 passed in 7 s at c24a2026 and at 1ef68e71; 60 passed (c24a2026) with every random seed, JAX keys included, moved by 1000,
+2000 and 3000.
 
 | Quantity | Value |
 |---|---|
-| largest normalized entry error of the mass matrix | 1.7e-9 (G1), 3.3e-9 (G2) |
+| largest normalized entry error of the mass matrix | 1.7e-9 (G1), 3.8e-9 (G2) |
 | control: differentiating through the scale | 0.20 in the (ln s_V, ln s_V) entry |
 | control: the Jacobian term left out | 0.071 (the term is 0.14 of the precision of f) |
 | largest log-density error: `gp_priors`, `numpyro_model` | 4e-16, 1e-13 nats |
 | largest count error, systematic resampling | 0.97 (limit 1) |
 | largest moment error after the moves | 1.0 sd (limit 5) |
+| fraction moved by one move, less the acceptance (R4) | 0.6 sd (limit 5) |
 | correlation of the moved draws with their starting points, four seeds (a separate probe; step 1.25, acceptance 0.91-0.92) | -0.24 to -0.02 |
 
-The same 15 pass at 1ef68e71.
+**Planted mistakes** (each alone in a private copy of c24a2026, the edit confirmed by diff, the whole test file run in
+float64): every failure named here is an assertion about the result.
 
-**Planted mistakes** (each alone in a private copy of c24a2026, the edit confirmed by diff; every failure is an assertion
-about the result): all twelve fail through the check named above. Also planted and caught: `noise_prior` of a tied term left
-out (N4), and multinomial in place of systematic resampling (R1, R3).
+- The twelve above all fail through the check named.
+- Of the review's mistakes that the first version missed, these now fail: first dataset only in the mass matrix (G2); wrong
+  phase unit, frames at one `MJD` merged, unmatched `INSNAME`, `BANDEST` always set (section 2); latents centred on the
+  model's values, cosine coefficients only, a prefixed bare disk (P4, P1, P6); one move too few (R4);
+  `flat_coordinates` ignored (N6); the square of a sum, the first likelihood only, a term's `loglike` ignored, a tied term
+  not recorded (N1, N4).
+- The review's mistakes that the first version caught still fail.
+- Also caught: a tied term's `log_prior` left out (N4), multinomial resampling (R1, R3), one move too many (R4), and error
+  terms sampled outside their flat coordinate (N6).
+- Still pass, as listed under "Not covered": the clip of a negative curvature, a caller's `cov` ignored, no random offset in
+  the resampling, a step size never adapted. (The review's `g3` changes nothing.)
 
 ## Found while running
 
