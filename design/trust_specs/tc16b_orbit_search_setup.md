@@ -2,8 +2,9 @@
 
 Written and committed before the tests first ran against virgil. One test file, `tests/test_orbit_search_setup.py`, with a blind
 reference beside it, `tests/_orbit_search_setup_reference.py` (written from the reference specification below by a session that
-was given nothing else). Chosen after VR-1's first look: the audit judged the first five nodes weak, because their numbers are
-used by later checks but never asserted.
+was given nothing else). Chosen after VR-1's first look: the audit judged the first five nodes weak, because later checks use
+their numbers without asserting them. Corrected after review: `tests/test_042_orbit_cells_arcs_aliases.py` does assert anchors,
+`sigma_min`, `binding` and cell masses on one example.
 
 Nodes: `virgil.orbit_cells.period_domain`, `virgil.orbit_cells.choose_anchors`, `virgil.orbit_cells.make_cells`,
 `virgil.orbit_cells.CellFit` (`failed`), `virgil.epochs.sidelobe_flags`, `virgil.arcs.NightMotion` (`take`).
