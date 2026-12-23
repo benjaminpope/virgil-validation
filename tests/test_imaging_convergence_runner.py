@@ -1090,6 +1090,27 @@ def test_h2_at_level_2_is_judged_on_the_mem_trials(table, tmp_path):
     assert score.h2_level2(out)["failures"] == ["optimum/a.mem.w1", "softest/a.mem.w1"]
     write_json(out.root / "h2" / "one_pixel" / "a.mem.w1.json", {"level2": {"error": "TypeError: level"}})
     assert "one_pixel/a.mem.w1" in score.h2_level2(out)["failures"]
+    # listed, not gated: whether Level 2's own bound was over its limit
+    write_json(out.root / "h2" / "zeroed" / "a.mem.w1.json",
+               {"level2": {"level": 2, "certified": False, "decrement_upper": 2.0}})  # fmt: skip
+    kinds = score.h2_level2(out)["types"]
+    assert kinds["zeroed"]["not_over_the_bound"] == [] and kinds["ln_b"]["not_over_the_bound"] == ["a.mem.w1"]
+    assert "not_over_the_bound" not in kinds["optimum"]
+    assert "1 of 4 MEM trials over" in score.summary({"run": 2, "passed": None, "for_ben": [],
+                                                     "H2_level2": score.h2_level2(out) | {"passed": False},
+                                                     "w_D": {"failed_solves": {}, "cells": 0, "flagged": []}})  # fmt: skip
+
+
+def test_a_trial_without_its_level_2_report_is_missing_from_run_2(tmp_path):
+    out = Run(tmp_path)
+    for kind in score.trials.TYPES:
+        write_json(out.root / "h2" / f"{kind}.json", {"trials": []})
+    write_json(out.root / "h2" / "optimum.json", {"trials": ["a.mem.w1", "a.tsv.w1", "b.mem.w1"]})
+    write_json(out.root / "h2" / "optimum" / "a.mem.w1.json", {"certified": True})
+    write_json(out.root / "h2" / "optimum" / "a.tsv.w1.json", {"certified": True})
+    write_json(out.root / "h2" / "optimum" / "b.mem.w1.json", {"error": "ValueError: raised"})  # a failure, not missing
+    assert score.missing_trials(out) == []
+    assert score.missing_trials(out, level2=True) == ["h2/optimum/a.mem.w1"]
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")

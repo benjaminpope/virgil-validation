@@ -334,7 +334,7 @@ def run_h2(args):
     for kind, entry in summary.items():
         for name in entry["trials"]:
             path = run.root / "h2" / kind / f"{name}.json"
-            if path.exists():
+            if path.exists() and not h2.lacks_level2(name, read_json(path)):
                 continue
             spec, reg, factor = by_name[name]
             data, pixel_mas, unit = run.dataset(table, spec)

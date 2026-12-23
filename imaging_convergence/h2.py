@@ -126,3 +126,14 @@ def passes_level2(kind, report):
     if second.get("error") or second.get("level") != 2:
         return False
     return second.get("certified") is (kind == "optimum")
+
+
+def over_the_bound(report):
+    """Whether Level 2's own bound is a number above its limit (reported beside H2, not gated)."""
+    upper = (report.get("level2") or {}).get("decrement_upper")
+    return upper is not None and bool(np.isfinite(upper)) and upper > certificate.LEVEL2_NATS
+
+
+def lacks_level2(name, report):
+    """Whether a MEM trial's record was written without its Level 2 report."""
+    return ".mem." in name and "level2" not in report and "error" not in report

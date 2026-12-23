@@ -145,4 +145,5 @@ other is refused), then `newton_polish` with the case table's `max_steps` on the
 `report_level2`, the steps of the fit before it (`before`), and its pixels in `fits/<name>.before.npz` (H1c).
 Run it with `prepare`, `fit --arms polish`, `h2` (which also reports Level 2 on the MEM trials) and
 `check --run 2`, then `score --run 2`: H1a on both reports, H1b and H1c on the radio cells, H2 at Level 2
-and H3 of the polish arm.
+and H3 of the polish arm. Beside H2 at Level 2 the score lists, and does not gate, the trials away from b*
+whose Level 2 bound was not over its limit: they failed through Level 1 alone.

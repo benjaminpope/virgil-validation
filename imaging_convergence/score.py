@@ -19,15 +19,18 @@ H4_NATS = 0.01
 H4_RUNTIME_RATIO = 3.0
 
 
-def missing_trials(run):
-    """The H2 records not yet made."""
+def missing_trials(run, level2=False):
+    """The H2 records not yet made; with ``level2``, also the MEM records without their Level 2 report."""
     out = []
     for kind in trials.TYPES:
         path = run.root / "h2" / f"{kind}.json"
         if not path.exists():
             out.append(f"h2/{kind}")
             continue
-        out += [f"h2/{kind}/{n}" for n in read_json(path)["trials"] if not (run.root / "h2" / kind / f"{n}.json").exists()]
+        for name in read_json(path)["trials"]:
+            record = run.root / "h2" / kind / f"{name}.json"
+            if not record.exists() or (level2 and h2.lacks_level2(name, read_json(record))):
+                out.append(f"h2/{kind}/{name}")
     return out
 
 
@@ -40,7 +43,7 @@ def missing(run, table, which):
                 if not run.record_path(f.name, "rereport").exists()]  # fmt: skip
         return out + missing_trials(run)
     out = [f.name for f in planned(manifest, table, ("polish",)) if not run.record_path(f.name).exists()]
-    return out + missing_trials(run)
+    return out + missing_trials(run, level2=True)
 
 
 def certified(record):
@@ -431,8 +434,11 @@ def h2_level2(run):
     out, failures, for_ben = {}, [], []
     for kind in trials.TYPES:
         names = [n for n in read_json(run.root / "h2" / f"{kind}.json")["trials"] if ".mem." in n]
-        bad = [n for n in names if not h2.passes_level2(kind, read_json(run.root / "h2" / kind / f"{n}.json"))]
+        reports = {n: read_json(run.root / "h2" / kind / f"{n}.json") for n in names}
+        bad = [n for n in names if not h2.passes_level2(kind, reports[n])]
         out[kind] = {"trials": len(names), "failed": bad}
+        if kind != "optimum":  # a trial can fail Level 2 through Level 1 alone, so say where the bound did not
+            out[kind]["not_over_the_bound"] = [n for n in names if not h2.over_the_bound(reports[n])]
         failures += [f"{kind}/{n}" for n in bad]
         if not names:
             for_ben.append(f"H2: no MEM trial of the {kind} type for Level 2")
@@ -587,6 +593,11 @@ def summary(result):
         whole = "not counted" if k is None else f"{polished['n'] - k} of {polished['n']} certified"
         lines.append(f"  H3 polish at 0.01 w_D: {whole}; without its {polished['weak']} fits in weak cells, "
                      f"{rest['n'] - rest['uncertified']} of {rest['n']}")  # fmt: skip
+    away = [t for kind, t in (result.get("H2_level2") or {}).get("types", {}).items() if kind != "optimum"]
+    if away:
+        total = sum(t["trials"] for t in away)
+        over = total - sum(len(t["not_over_the_bound"]) for t in away)
+        lines.append(f"  H2 Level 2 away from b*: {over} of {total} MEM trials over the decrement bound (not gated)")
     for name, count in (result.get("H1a") or {}).get("excused", {}).items():
         lines.append(f"  H1a excused, refused by both: {count} in {name}")
     lines += [f"  compiler abort, counted as uncertified: {name}" for name in result.get("compiler_aborts", [])]
