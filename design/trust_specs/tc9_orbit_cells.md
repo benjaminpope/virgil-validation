@@ -44,7 +44,10 @@ test makes that fit itself. A single-frame night takes the position at its time.
 - Fitted error scales enter neither number ("scale 1"), so the mode is given scales different from one.
 - An outlier night is one whose floor `b_k` is above its best peak's likelihood (`_labels`); it enters nothing. The
   catalogue makes the split unambiguous: the outlier is hundreds of σ away.
-- A night's peak is its best one at the mode, not the first listed: one night has a decoy peak listed first.
+- A night's peak is its best one at the mode under the chosen label, not the first listed: one night lists first the
+  mirror image of its peak, `-(p, v)`.
+- With a fixed jitter (`position_leg`'s default, `jitter=0.0`; also tried at 0.15 mas) `σ_J` is that number.
+- With two error blocks the quoted precision is the sum of the blocks' Hessians, so the expected numbers are unchanged.
 - The label sign: a catalogue with every `(p, v)` negated gives the same numbers.
 - No inlier night: `quoted` and `total` are `nan`, `n = n_inliers = 0`. `mode=None` takes the mode of largest Laplace
   `ln Z` (`log_target + d/2 ln 2π + ½ ln|cov|`); with no modes, all are `nan` or 0.
@@ -80,6 +83,18 @@ Each is computed in the test and must differ from virgil's value by far more tha
   outlier nights counted in `N` and the sum; correlations ignored.
 - Distance: the covariance in place of its inverse; symmetries ignored; not squared. Added after review: the truth's
   radius left as it is, and the mode rescaled to the truth's radius instead.
+
+The cases with a mirror-image rival, a fixed jitter, two error blocks and posterior draws that differ from the
+importance draws were added after an independent review of the first version.
+
+## Not covered
+
+- `rescalable=False` nights (gains or closure offsets).
+- float32.
+- Outlier nights near the floor: the inlier rule is tested only far from its threshold, so adding 10 nats to the floor
+  goes unnoticed.
+- Exact ties of cumulative weight in `jitter_quantile`.
+- The definition of the quantile is the package brief's, not virgil's documentation, which says only "weighted quantile".
 
 ## Seeds
 

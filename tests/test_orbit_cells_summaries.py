@@ -121,9 +121,9 @@ def make_summaries(label=1.0):
         mean = peak_mean(k)
         mean[:4] *= label
         peaks = [make_peak(k, mean)]
-        if k == 0:  # a rival peak listed first; the best peak at the mode is the second
+        if k == 0:  # a rival listed first, the mirror image: the best peak under the other star label only
             rival = mean.copy()
-            rival[:2] += 8.0
+            rival[:4] *= -1.0
             peaks.insert(0, make_peak(k, rival))
         offsets = OFFSETS if n_frames > 1 else (0.0,)
         nights.append(
@@ -140,11 +140,30 @@ def make_summaries(label=1.0):
     return nights
 
 
-def make_space(label=1.0, log_outlier=LOG_OUTLIER):
-    """A cell's space over another catalogue, as ``position_leg`` builds it (wiring only)."""
+def split_in_two_blocks(peak):
+    """``peak`` with its precision shared unevenly between two error blocks; their sum is the quoted precision."""
+    hessian = peak.hessian[0]
+    keep = np.flatnonzero(np.diag(hessian) > 0)
+    root = np.linalg.cholesky(hessian[np.ix_(keep, keep)])
+    share = np.array([0.1, 0.9, 0.2, 0.8, 0.5])[: len(keep)]
+    blocks = np.zeros((2, 5, 5))
+    blocks[0][np.ix_(keep, keep)] = (root * share) @ root.T
+    blocks[1][np.ix_(keep, keep)] = (root * (1.0 - share)) @ root.T
+    np.testing.assert_allclose(blocks.sum(axis=0), hessian, rtol=0, atol=1e-9 * np.abs(hessian).max())
+    return dataclasses.replace(peak, hessian=blocks, n=np.array([5.0, 5.0]), chi2=np.array([5.0, 5.0]))
+
+
+def two_blocks(nights):
+    return [dataclasses.replace(s, blocks=("vis", "phi"), peaks=tuple(map(split_in_two_blocks, s.peaks))) for s in nights]
+
+
+def make_space(label=1.0, log_outlier=LOG_OUTLIER, nights=None, jitter=None):
+    """A cell's space over another catalogue, as ``position_leg`` builds it (wiring only). ``jitter=None``: marginalized;
+    a number: fixed at that value."""
     return voc._Space(
-        voc._Catalogue(make_summaries(label), log_outlier), CELL, 0.0, np.asarray(TIMES), voc.A_RANGE, voc.E_MAX,
-        voc.FLUX_FLOOR, SIGMA_J, jnp.float64, True, voc.JITTER_RANGE,
+        voc._Catalogue(make_summaries(label) if nights is None else nights, log_outlier), CELL, 0.0, np.asarray(TIMES),
+        voc.A_RANGE, voc.E_MAX, voc.FLUX_FLOOR, SIGMA_J if jitter is None else jitter, jnp.float64, jitter is None,
+        voc.JITTER_RANGE,
     )  # fmt: skip
 
 
@@ -245,6 +264,25 @@ def test_fit_chi2_takes_either_star_label(cell_fit):
 
 
 @pytest.mark.validates(FIT_CHI2, roots=ROOT)
+@pytest.mark.parametrize("fixed", [0.0, 0.15])
+def test_fit_chi2_with_a_fixed_jitter(cell_fit, fixed):
+    """``position_leg``'s default mode: ``σ_J`` is a number (default 0), not a coordinate of the chart."""
+    space = make_space(jitter=fixed)
+    assert space.d == cell_fit.space.d - 1
+    fit = dataclasses.replace(cell_fit, space=space, modes=[])
+    check_chi2(voc.fit_chi2(fit, mode_at(true_chart(space))), expected_chi2(fixed))
+
+
+@pytest.mark.validates(FIT_CHI2, roots=ROOT)
+def test_fit_chi2_with_two_error_blocks(cell_fit):
+    """The quoted covariance is that of both blocks together."""
+    space = make_space(nights=two_blocks(make_summaries()))
+    assert space.d == cell_fit.space.d + 1
+    fit = dataclasses.replace(cell_fit, space=space, modes=[])
+    check_chi2(voc.fit_chi2(fit, mode_at(true_chart(space))), expected_chi2())
+
+
+@pytest.mark.validates(FIT_CHI2, roots=ROOT)
 def test_fit_chi2_without_an_inlier_night_or_a_mode(cell_fit):
     fit = dataclasses.replace(cell_fit, space=make_space(log_outlier=np.full(len(TIMES), 1e6)), modes=[])
     got = voc.fit_chi2(fit, mode_at(true_chart(fit.space)))
@@ -316,6 +354,7 @@ class StandFit:
     x_is: object
     log_w: object
     space: StandSpace = dataclasses.field(default_factory=StandSpace)
+    draws: object = None  # the resample-move draws, which jitter_draws must not use
 
 
 def coords(*last):
@@ -327,8 +366,9 @@ P = [0.5, 0.3, 0.0, 0.2, 0.1, 0.15, 0.12]
 
 
 def stand_fits(shift=0.0):
-    """Cells A, B and D are used; C has p = 0, E and G no draws, F no finite weight."""
-    return [
+    """Cells A, B and D are used; C has p = 0, E and G no draws, F no finite weight. Each cell with importance draws also
+    has posterior draws of the same shape at other values."""
+    fits = [
         StandFit(coords(-3.0, -2.0, -1.0), np.array([0.0, 1.0, -1.0]) + shift),
         StandFit(coords(-0.5, 0.25), np.array([5.0, 5.0 + math.log(3.0)])),
         StandFit(coords(3.5, 4.0), np.array([0.0, 0.0])),
@@ -337,6 +377,7 @@ def stand_fits(shift=0.0):
         StandFit(coords(2.5, 3.0), np.array([-INF, -INF])),
         StandFit(coords(2.25), None),
     ]
+    return [f if f.x_is is None else dataclasses.replace(f, draws=f.x_is + 1.0) for f in fits]
 
 
 def check_draws(function, shift=0.0, p=P):
@@ -551,8 +592,9 @@ def test_truth_distance2(cell_fit):
 
 @pytest.mark.validates(DISTANCE, roots=["self-consistency"], kind="guard")
 def test_the_likelihood_has_the_documented_symmetries(cell_fit):
-    """Support for the list of maps: virgil's likelihood is the same at all 16 images of a point off the truth. virgil
-    against itself, so no evidence that ``truth_distance2`` is right."""
+    """Shows only that the 16 maps this file builds are symmetries of virgil's likelihood (equal value at every image of a
+    point off the truth), so the list the expected distances are minimized over holds no map that is not one. It does not
+    call ``truth_distance2`` and is virgil against itself: a guard, which the trust page does not count for the node."""
     x = true_chart(cell_fit.space) + 0.01 * np.cos(np.arange(cell_fit.space.d))
     values = [float(cell_fit.space.loglike(jnp.asarray(g @ x))) for g in symmetry_maps(len(x))]
     np.testing.assert_allclose(values, values[0], rtol=1e-9)
