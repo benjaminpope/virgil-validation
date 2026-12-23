@@ -754,3 +754,52 @@ def test_a_nuisance_prior_adds_its_gradient_and_only_its_own_width():
     assert cert.prior_terms(-3.0, 1.0, 2.0, 2.0) == (-6.0, 0.0)  # below it: 4 - 6 is negative
     assert cert.prior_terms(0.5, -0.25, 1.0, 0.0) == (0.5, 0.0)  # LogUniform fitted as itself: 1/x, no curvature
     assert cert.prior_terms(np.inf, 1.0, 1.0, 1.0)[1] == 0.0
+
+
+def binary_on_two_pixels(ratio, legs=(0, 1, 2), samples=(0.2, 0.2, 0.4, 1.0)):
+    """A two-point image and V^2 data on baselines ``samples`` x the null one, |V| there ``ratio`` x the largest."""
+    pixel, wavel = 0.5, 4.8e-6
+    null = 0.5 * wavel / np.deg2rad(2 * pixel / 3.6e6)  # u.(separation) = half a turn
+    u = null * np.asarray(samples)
+    largest = abs(np.cos(np.pi * 0.5 * min(samples)))  # of an equal pair, to the accuracy asked of the ratio
+    d = ratio * largest
+    i1, i2, i3 = (np.array([k]) for k in legs)
+    zero = np.zeros_like(u)
+    data = D.OIData(u, zero, np.full(len(u), wavel), zero, zero, zero + 1.0, np.zeros(1), np.ones(1), i1, i2, i3)
+    b = np.zeros(NPIX * NPIX)
+    b[[4 * NPIX + 3, 4 * NPIX + 5]] = 0.5 * (1.0 + d), 0.5 * (1.0 - d)
+    penalty = Penalty("mem", 1.0, NPIX, pixel, D.lambda_over_bmax_mas(data))
+    return cert.Problem(D.Response(data, NPIX, pixel), penalty, "linear"), b
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_closure_phase_on_a_visibility_null_is_found_from_the_model():
+    for ratio, on_null in ((0.0, True), (0.98e-3, True), (1.02e-3, False), (0.5, False)):
+        prob, b = binary_on_two_pixels(ratio)
+        amplitude = np.abs(prob.response.visibility(b))
+        # 1.02e-3 of the largest |V| (0.95) is below 1e-3 itself: the rule is relative to the dataset's largest
+        assert amplitude[3] / amplitude.max() == pytest.approx(ratio, rel=1e-3, abs=1e-12)
+        assert cert.closure_null(prob, b) is False  # the null sample is in no closure phase
+        prob, b = binary_on_two_pixels(ratio, legs=(0, 1, 3))
+        assert cert.closure_null(prob, b) is on_null
+        assert cert.certificate(prob, b)["closure_null"] is on_null
+    assert cert.closure_null(prob, np.zeros_like(b)) is True  # no model amplitude to stand on
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_radio_data_have_no_closure_phase_null():
+    prob = problem(radio_data(), "tsv", 1e-4, "linear")
+    assert cert.closure_null(prob, random_image()) is False
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_fit_certified_on_a_closure_phase_null_fails_h1a():
+    prob, b = binary_on_two_pixels(0.0, legs=(0, 1, 3))
+    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.01}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": 1e-5, "decrement_upper": None}
+    assert cert.verdict(0.01, 1e-5) and not cert.verdict(0.01, 1e-5, closure_null=True)
+    out = report.check_fit(prob, b, 1.0, said)
+    assert out["closure_null"] and not out["verdict_from_report"]
+    assert "certified reported True, the numbers give False" in out["failures"]
+    refused = report.check_fit(prob, b, 1.0, said | {"certified": False, "converged": False})
+    assert not any(f.startswith(("certified", "converged")) for f in refused["failures"])

@@ -22,6 +22,7 @@ Z_TOL = 0.1
 GUARD_NATS = 0.5
 LEVEL2_NATS = 0.005
 Z_AGREE = 1e-6
+NULL_V = 1e-3  # Level 1 (c): the smallest |V| a closure phase may sit on, of the dataset's largest
 FLOOR = 1e-12
 FLUX_BOX = (1e-4, 1e2)  # the default LogUniform prior of cal.flux, Jy
 
@@ -106,6 +107,20 @@ def nuisance_z(v, d_data, h_data, box, prior=(0.0, 0.0)):
     return float((v - np.clip(v - d / h, *box)) * np.sqrt(h))
 
 
+def closure_null(problem, b):
+    """Level 1 (c): a sample of a fitted closure phase has model |V| below ``NULL_V`` of the dataset's largest.
+
+    False for radio data, and V^2 alone says nothing. The checker's data carry no flags, so every closure phase
+    in them is fitted. An amplitude that is not a number counts as a null.
+    """
+    data = problem.response.data
+    if data.kind != "oi":
+        return False
+    amplitude = np.abs(problem.response.visibility(np.asarray(b, float)))
+    used = amplitude[np.unique(np.concatenate([data.i1, data.i2, data.i3]).astype(int))]
+    return not bool(np.all(used >= NULL_V * amplitude.max()))
+
+
 def certificate(problem, b, scale=1.0):
     """``z`` of every free coordinate at ``b``, and ``z_max`` (NaN if anything is not finite)."""
     b = np.asarray(b, float)
@@ -126,7 +141,7 @@ def certificate(problem, b, scale=1.0):
         worst.append(np.nan)
     z_max = float(np.max(worst))
     no_free = problem.image == "linear" and bool(np.all((b == 0.0) & (d > 0.0)))
-    return {"z_max": z_max, "z": z, "z_scale": z_scale, "d": d, "H_data": H, "no_free_pixel": no_free}
+    return {"z_max": z_max, "z": z, "z_scale": z_scale, "d": d, "H_data": H, "no_free_pixel": no_free, "closure_null": closure_null(problem, b)}
 
 
 def agrees(checker, reported, rtol=Z_AGREE):
@@ -137,11 +152,11 @@ def agrees(checker, reported, rtol=Z_AGREE):
     return abs(checker - reported) <= rtol * max(1.0, abs(checker))
 
 
-def verdict(z_max, decrement_lower, *, no_free_pixel=False, decrement_upper=None, level=1, non_finite=False):
+def verdict(z_max, decrement_lower, *, no_free_pixel=False, decrement_upper=None, level=1, non_finite=False, closure_null=False):
     """The criteria's H1a verdict from a report's own numbers. ``decrement_lower=None``: the guard was skipped."""
     bounds = [x for x in (decrement_lower, decrement_upper) if x is not None]
     ok = not non_finite and all(np.isfinite(x) for x in bounds)
-    ok &= bool(np.isfinite(z_max) and z_max <= Z_TOL)
+    ok &= bool(np.isfinite(z_max) and z_max <= Z_TOL) and not closure_null
     ok &= no_free_pixel if decrement_lower is None else bool(decrement_lower <= GUARD_NATS)
     if level == 2:
         ok &= decrement_upper is not None and bool(decrement_upper <= LEVEL2_NATS)

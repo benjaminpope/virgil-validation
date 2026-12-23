@@ -15,7 +15,7 @@ against virgil's output.
 | `data.py` | the two dataset kinds, the direct Fourier transform, whitened residuals and their derivatives |
 | `simulate.py` | layouts, closed-form true skies and noise from `SeedSequence(entropy, spawn_key=(data, morphology, sampling, seed, npix))` |
 | `penalties.py` | MEM, TSV and TV with dense Hessians |
-| `certificate.py` | J, `z`, `z_max`, the verdict rules, agreement to 1e-6 |
+| `certificate.py` | J, `z`, `z_max`, the verdict rules (with the closure-phase null of Level 1 (c)), agreement to 1e-6 |
 | `decrement.py` | the exact decrement in the pixel box, with a primal and a dual bound |
 | `reference.py` | b* and its marginal widths on convex cells |
 | `morozov.py` | w_D |
