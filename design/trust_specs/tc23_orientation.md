@@ -94,4 +94,4 @@ must fail for each.
 
 | commit | change | made after seeing a result |
 | --- | --- | --- |
-| this one | Rotation-sense guard: added the two 2018 rows of Mueller et al. 2018 to Keppler et al. 2018's eight. The eight alone give -2.60 +- 0.89 deg/yr (2.9 sigma), under the 3 sigma fixed beforehand; the threshold is unchanged. Sign, near side and every virgil tolerance are unchanged. | yes |
+| 982fc470 | Rotation-sense guard: added the two 2018 rows of Mueller et al. 2018 to Keppler et al. 2018's eight. The eight alone give -2.60 +- 0.89 deg/yr (2.9 sigma), under the 3 sigma fixed beforehand; the threshold is unchanged. With the ten rows: -2.64 +- 0.54 (4.9 sigma); with one row per epoch, as the paired filters are not independent, 3.9 sigma. Sign, near side and every virgil tolerance are unchanged. | yes |
