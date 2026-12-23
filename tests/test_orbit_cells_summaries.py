@@ -264,6 +264,7 @@ def test_fit_chi2_default_mode_is_the_one_with_the_most_evidence(cell_fit):
     broad = mode_at(true_chart(cell_fit.space, 0.3), -5.0, np.eye(d))
     lnz = [m.log_target + 0.5 * d * math.log(2 * math.pi) + 0.5 * np.linalg.slogdet(m.cov)[1] for m in (narrow, broad)]
     assert lnz[1] > lnz[0]
+    assert broad.x[-1] == pytest.approx(logit(math.log(0.3 / JITTER_LO) / math.log(JITTER_HI / JITTER_LO)), rel=1e-12)
     check_chi2(voc.fit_chi2(dataclasses.replace(cell_fit, modes=[narrow, broad])), expected_chi2(0.3))
 
 
@@ -548,9 +549,10 @@ def test_truth_distance2(cell_fit):
     check_distance(voc.truth_distance2, cell_fit.space)
 
 
-@pytest.mark.validates(DISTANCE, roots=ROOT)
+@pytest.mark.validates(DISTANCE, roots=["self-consistency"], kind="guard")
 def test_the_likelihood_has_the_documented_symmetries(cell_fit):
-    """Support for the list of maps: virgil's likelihood is the same at all 16 images of a point off the truth."""
+    """Support for the list of maps: virgil's likelihood is the same at all 16 images of a point off the truth. virgil
+    against itself, so no evidence that ``truth_distance2`` is right."""
     x = true_chart(cell_fit.space) + 0.01 * np.cos(np.arange(cell_fit.space.d))
     values = [float(cell_fit.space.loglike(jnp.asarray(g @ x))) for g in symmetry_maps(len(x))]
     np.testing.assert_allclose(values, values[0], rtol=1e-9)
@@ -565,13 +567,29 @@ def distance_without_symmetries(space, mode, x_true):
     return reference.min_mahalanobis_sq(x, mode.x, mode.cov, [np.eye(len(x))])[0]
 
 
+def distance_without_the_radius_rule(space, mode, x_true):
+    return reference.min_mahalanobis_sq(x_true, mode.x, mode.cov, symmetry_maps(len(x_true)))[0]
+
+
+def distance_with_the_mode_rescaled_instead(space, mode, x_true):
+    mean = radius(mode.x, np.linalg.norm(x_true[1:5]) / np.linalg.norm(mode.x[1:5]))
+    return reference.min_mahalanobis_sq(x_true, mean, mode.cov, symmetry_maps(len(x_true)))[0]
+
+
 def distance_not_squared(space, mode, x_true):
     return math.sqrt(voc.truth_distance2(space, mode, x_true))
 
 
 @pytest.mark.validates(DISTANCE, roots=ROOT, kind="control")
 @pytest.mark.parametrize(
-    "wrong", [distance_with_the_covariance_not_inverted, distance_without_symmetries, distance_not_squared]
+    "wrong",
+    [
+        distance_with_the_covariance_not_inverted,
+        distance_without_symmetries,
+        distance_not_squared,
+        distance_without_the_radius_rule,
+        distance_with_the_mode_rescaled_instead,
+    ],
 )
 def test_wrong_distance_is_rejected(cell_fit, wrong):
     with pytest.raises(AssertionError):

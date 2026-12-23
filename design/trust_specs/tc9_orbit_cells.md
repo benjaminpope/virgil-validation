@@ -6,8 +6,9 @@ The tests were chosen after VR-1's first look, aimed at nodes the trust graph sh
 
 Sources of the expected values: the docstrings of virgil at `1ef68e71` and `c24a2026` (the functions, `_labels`,
 `_best_peaks`, `_peak_precision`, `_symmetry_images`, `_Space.decode_jitter`, `position_leg`) and the comment that declares
-`JITTER_RANGE`. The graph gives `orbits/epochs.md` as these nodes' documentation; no such page exists at either commit, and
-`docs/api/orbit_cells.md` only lists the functions.
+`JITTER_RANGE`. The graph gives `orbits/epochs.md` as these nodes' documentation: that is this repository's
+`docs/orbits/epochs.md`, which describes other `orbit_cells` tests and does not name these four functions. virgil has no
+page of that name; its `docs/api/orbit_cells.md` only lists functions, and `docs/orbit_methods.md` does not name these four.
 
 ## `jitter_draws(fits, p)`
 
@@ -60,7 +61,8 @@ symmetries, from `_symmetry_images`: `y_z[0:2]` and `y_z[2:4]` change sign indep
 `y_z → (-y1, y0, -y3, y2)`; they generate a group of order 16, built in the test from these sentences. Expected values: the
 blind reference's minimum over those maps. A truth equal to the mode or to any of its images, at any radius, gives 0; a
 small displacement `δ` that does not change `|y_z|` gives `δᵀC⁻¹δ`. As support for the list, virgil's likelihood is
-checked to be the same at all 16 images.
+checked to be the same at all 16 images; that is virgil against itself, so it is marked a guard and is not evidence for
+the node.
 
 ## Tolerances
 
@@ -76,7 +78,8 @@ Each is computed in the test and must differ from virgil's value by far more tha
 - Quantile: unweighted; unsorted.
 - `χ²`: not divided by `N`; `total` with `σ + σ_J` (added to the position standard deviations at the same correlations);
   outlier nights counted in `N` and the sum; correlations ignored.
-- Distance: the covariance in place of its inverse; symmetries ignored; not squared.
+- Distance: the covariance in place of its inverse; symmetries ignored; not squared. Added after review: the truth's
+  radius left as it is, and the mode rescaled to the truth's radius instead.
 
 ## Seeds
 
