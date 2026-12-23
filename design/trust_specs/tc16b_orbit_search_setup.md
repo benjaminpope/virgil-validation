@@ -208,3 +208,5 @@ every case."
 
 The `sidelobe_flags` checks are labelled `mathematics` only. They decide thresholds on one noise draw per night
 and test no distribution, so `statistics` claimed too much. No check, value or limit changed.
+
+Change of labels, after the runs (no check, value or limit changed): the refusal tests of `period_domain`, `choose_anchors` and `make_cells`, the flag's default fields, `CellFit.failed` and `NightMotion.take` with their controls have the root `self-consistency`, not `mathematics`. They check documented behaviour and no calculation from outside enters. `CellFit` and `NightMotion` therefore have no strong root here.

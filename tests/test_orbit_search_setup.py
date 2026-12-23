@@ -269,7 +269,7 @@ def test_the_mass_of_the_periods_longer_than_the_span():
 
 
 @pytest.mark.parametrize("case", list(REFUSED_DOMAINS))
-@pytest.mark.validates(DOMAIN, roots=ROOTS)
+@pytest.mark.validates(DOMAIN, roots=["self-consistency"])
 def test_a_period_domain_that_cannot_be_set_is_refused(case):
     nights, options, message = REFUSED_DOMAINS[case]
     times, covariances = shuffled(nights, 7)
@@ -347,7 +347,7 @@ def test_the_anchor_nights(case):
 
 
 @pytest.mark.parametrize("case", list(REFUSED_ANCHORS))
-@pytest.mark.validates(ANCHORS, roots=ROOTS)
+@pytest.mark.validates(ANCHORS, roots=["self-consistency"])
 def test_anchors_need_two_times_with_a_peak(case):
     check_refused_anchors(case)
 
@@ -436,7 +436,7 @@ def test_given_edges_replace_the_boundaries():
 
 
 @pytest.mark.parametrize("case", list(REFUSED_EDGES))
-@pytest.mark.validates(CELLS, roots=ROOTS)
+@pytest.mark.validates(CELLS, roots=["self-consistency"])
 def test_wrong_edges_are_refused(case):
     p_cut, p_max, _ = CELL_DOMAINS["below-2t"]
     with pytest.raises(ValueError):
@@ -631,7 +631,7 @@ def test_the_four_nights_and_what_the_flux_flip_saves_the_last_from():
     check_d1()
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates(FLAGS, roots=["self-consistency"])
 def test_the_flag_is_reported_and_does_not_block():
     check_d2()
 
@@ -718,13 +718,13 @@ def check_e2(selection):
         np.testing.assert_array_equal(getattr(motion, name), arrays[name], strict=True, err_msg=name)
 
 
-@pytest.mark.validates(FAILED, roots=ROOTS)
+@pytest.mark.validates(FAILED, roots=["self-consistency"])
 def test_a_cell_fails_at_the_floor_or_with_a_non_finite_target_only():
     check_e1()
 
 
 @pytest.mark.parametrize("selection", list(SELECTIONS))
-@pytest.mark.validates(MOTION, roots=ROOTS)
+@pytest.mark.validates(MOTION, roots=["self-consistency"])
 def test_take_selects_every_field(selection):
     check_e2(selection)
 
@@ -1002,7 +1002,7 @@ def test_control_a_wrong_flag_rule_is_rejected(monkeypatch, wrong):
         rejects(check, *args)
 
 
-@pytest.mark.validates(FAILED, roots=ROOTS, kind="control")
+@pytest.mark.validates(FAILED, roots=["self-consistency"], kind="control")
 def test_control_a_failed_property_without_nonfinite_is_rejected(monkeypatch):
     check_e1()
     monkeypatch.setattr(voc.CellFit, "failed", property(lambda self: bool(self.at_floor)))  # 23
@@ -1010,7 +1010,7 @@ def test_control_a_failed_property_without_nonfinite_is_rejected(monkeypatch):
 
 
 @pytest.mark.parametrize("field", FIELDS)
-@pytest.mark.validates(MOTION, roots=ROOTS, kind="control")
+@pytest.mark.validates(MOTION, roots=["self-consistency"], kind="control")
 def test_control_take_that_drops_one_selection_is_rejected(monkeypatch, field):
     for selection in SELECTIONS:
         check_e2(selection)
