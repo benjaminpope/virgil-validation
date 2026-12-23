@@ -43,6 +43,7 @@ is implemented directly from its published textbook or journal definition:
 from __future__ import annotations
 
 import numpy as np
+from astropy.io import fits
 from scipy import linalg, ndimage, signal
 
 MAS_TO_RAD = np.pi / (180.0 * 3600.0 * 1000.0)
@@ -1343,3 +1344,88 @@ def radio_sigma_scale_group_ref(
         "s_im_se": s_im_se,
         "lag_ratio": lag_ratio,
     }
+
+
+def kkt_flux_residual_ref(
+    path,
+    east_mas: np.ndarray,
+    north_mas: np.ndarray,
+    flux: np.ndarray,
+    *,
+    point_flux: float = 1.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Whitened residuals ``r`` of a point-plus-image scene against an OIFITS file, and ``J = dr / df``.
+
+    The file (OIFITS v2, Duvert, Young & Hummel 2017) is read here with astropy. The visibility is
+    ``V(u, v) = [F_point + sum_j f_j exp(-2 pi i (u l_j + v m_j) / lambda)] / (F_point + sum_j f_j)`` with ``l``
+    east and ``m`` north (Thompson, Moran & Swenson 2017, ch. 3), so ``dV/df_j = (e_j - V) / total``. The residuals
+    are ``(|V|^2 - VIS2DATA) / VIS2ERR``, then for each triangle the chord ``2 sin(delta / 2) / T3PHIERR`` of
+    ``delta = arg[V(uv1) V(uv2) V*(uv1 + uv2)] - T3PHI`` (ledger D5), independent between data.
+    """
+    east = np.ravel(east_mas) * MAS_TO_RAD
+    north = np.ravel(north_mas) * MAS_TO_RAD
+    f = np.ravel(np.asarray(flux, float))
+    total = point_flux + f.sum()
+
+    with fits.open(path) as hdus:
+        lam = np.asarray(hdus["OI_WAVELENGTH"].data["EFF_WAVE"], float)
+        v2, t3 = hdus["OI_VIS2"].data, hdus["OI_T3"].data
+        if np.any(v2["FLAG"]) or np.any(t3["FLAG"]):
+            raise ValueError("flagged data are not handled")
+
+        def column(table, name):
+            return np.asarray(table[name], float).reshape(len(table), -1)
+
+        def visibility(u, v):
+            uw, vw = (u / lam).ravel(), (v / lam).ravel()
+            fringe = np.exp(-2.0j * np.pi * (np.outer(uw, east) + np.outer(vw, north)))
+            vis = (point_flux + fringe @ f) / total
+            return vis, (fringe - vis[:, None]) / total
+
+        vis, dvis = visibility(column(v2, "UCOORD"), column(v2, "VCOORD"))
+        err_v2 = column(v2, "VIS2ERR").ravel()
+        r_v2 = (np.abs(vis) ** 2 - column(v2, "VIS2DATA").ravel()) / err_v2
+        j_v2 = 2.0 * np.real(np.conj(vis)[:, None] * dvis) / err_v2[:, None]
+
+        u1, v1 = column(t3, "U1COORD"), column(t3, "V1COORD")
+        u2, v2_ = column(t3, "U2COORD"), column(t3, "V2COORD")
+        legs = [visibility(u1, v1), visibility(u2, v2_), visibility(u1 + u2, v1 + v2_)]
+        err_cp = np.deg2rad(column(t3, "T3PHIERR")).ravel()
+        closure = np.angle(legs[0][0] * legs[1][0] * np.conj(legs[2][0]))
+        delta = closure - np.deg2rad(column(t3, "T3PHI")).ravel()
+        dphase = [np.imag(dv / v[:, None]) for v, dv in legs]
+        r_cp = 2.0 * np.sin(delta / 2.0) / err_cp
+        j_cp = np.cos(delta / 2.0)[:, None] * (dphase[0] + dphase[1] - dphase[2]) / err_cp[:, None]
+
+    return np.concatenate([r_v2, r_cp]), np.concatenate([j_v2, j_cp])
+
+
+def kkt_flux_z_ref(
+    path,
+    east_mas: np.ndarray,
+    north_mas: np.ndarray,
+    flux: np.ndarray,
+    penalty_grad: np.ndarray,
+    *,
+    point_flux: float = 1.0,
+    fixed_total: bool = False,
+) -> np.ndarray:
+    r"""Distance of each pixel of a point-plus-image scene from stationarity, in units of its own error.
+
+    ``z_j = |pi_j| sqrt(H_jj)`` with ``pi = f - max(f - g / H_jj, 0)`` the projected diagonal-Newton step under
+    ``f >= 0`` (Bertsekas 1982), ``g = J^T r + penalty_grad`` the gradient of ``0.5 |r|^2`` plus the penalty with
+    respect to the pixel flux, and ``H_jj = sum_k J_kj^2`` the data-only Gauss-Newton diagonal (Nocedal & Wright
+    2006, §10.3); ``r`` and ``J`` from ``kkt_flux_residual_ref``.
+
+    With ``fixed_total`` the image's total flux is not a variable: the scene is ``F f / sum(f)``, so by the chain
+    rule at ``sum(f) = F`` each column of ``J`` becomes ``J_j - sum_k b_k J_k`` with ``b = f / F``; ``penalty_grad``
+    must then be that of the same map.
+    """
+    f = np.ravel(np.asarray(flux, float))
+    r, jac = kkt_flux_residual_ref(path, east_mas, north_mas, f, point_flux=point_flux)
+    if fixed_total:
+        jac = jac - (jac @ (f / f.sum()))[:, None]
+    h = np.sum(jac**2, axis=0)
+    g = jac.T @ r + np.ravel(np.asarray(penalty_grad, float))
+    pi = f - np.maximum(f - g / h, 0.0)
+    return np.abs(pi) * np.sqrt(h)
