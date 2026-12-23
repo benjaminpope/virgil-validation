@@ -178,10 +178,27 @@ def test_agreement_criterion():
     assert [k for k, x in compare.agreement(a, wide).items() if not x["agrees"]] == ["flux"]
 
 
+def test_simulated_width_band_is_one_sided():
+    a = {k: {"mean": 0.0, "sd": 1.0} for k in sh.T4_NAMES}
+    for sd, ok in ((0.95, False), (1.09, True), (1.22, False)):
+        v = {k: {"mean": 0.0, "sd": sd} for k in sh.T4_NAMES}
+        assert compare.agreement(v, a, compare.T4_SD_RATIO_SIM)["dra"]["agrees"] is ok
+
+
+def test_ensemble_ess_sees_correlation_between_walkers():
+    pytest.importorskip("arviz_stats")
+    rng = np.random.default_rng(0)
+    own, common_part = rng.standard_normal((8, 2000)), rng.standard_normal(2000)
+    assert sh.ensemble_ess(own) == pytest.approx(16000, rel=0.15)
+    # walkers sharing half their variance: var(ensemble mean) = 0.5 + 0.5/8, so ESS = 2000 / 0.5625
+    assert sh.ensemble_ess(np.sqrt(0.5) * (own + common_part)) == pytest.approx(3556, rel=0.15)
+
+
 def _mcmc_row(code, device, per_ess, mean):
-    run = {"cpu_s_per_ess": per_ess, "wall_s_per_ess": per_ess, "ess_min": 1000.0}
+    run = {"cpu_s_per_ess": per_ess, "wall_s_per_ess": per_ess, "ess_min": 1000.0,
+           "cpu_s": 1000 * per_ess, "wall_s": 1000 * per_ess, "ess_min_ensemble": 500.0}
     return {"case": "B-sim-6-T4", "threads": 1, "code": code, "status": "ok", "settings": {"device": device},
-            "iterations": {"runs": [{**run, "cpu_s_per_ess": 2 * per_ess}, run, run]},
+            "iterations": {"runs": [{**run, "cpu_s_per_ess": 2 * per_ess, "cpu_s": 2000 * per_ess}, run, run]},
             "accuracy": {"posterior": {k: {"mean": mean, "sd": 0.1} for k in sh.T4_NAMES}}}
 
 
@@ -193,6 +210,7 @@ def test_mcmc_summary_pairs_each_virgil_device_with_fouriever():
     assert out[0]["ratio_cpu_warm"] == pytest.approx(10.0) and out[1]["ratio_cpu_warm"] == pytest.approx(5.0)
     assert out[0]["ratio_cpu_cold"] == pytest.approx(10.0) and out[0]["posteriors_agree"]
     assert "B-sim-6-T4" in compare.mcmc_table(out)
+    assert out[0]["ratio_cpu_warm_ensemble"] == pytest.approx(20.0)
 
 
 FOURIEVER_PYTHON = os.environ.get("FOURIEVER_PYTHON") or str(
@@ -215,4 +233,7 @@ def test_smoke_t4_row_is_valid(tmp_path, code):
     runs = rows[0]["iterations"]["runs"]
     assert len(runs) == 3 and all(r["ess_min"] > 0 and r["cpu_s"] > 0 for r in runs)
     post = rows[0]["accuracy"]["posterior"]
-    assert abs(post["dra"]["mean"] - 6.0) < 0.3 and abs(post["flux"]["mean"] - 0.1) < 0.02
+    assert abs(post["dra"]["mean"] - 6.0) < 0.3 and abs(post["ddec"]["mean"] + 4.0) < 0.3
+    assert abs(post["flux"]["mean"] - 0.1) < 0.02
+    if code == "fouriever":
+        assert all(r["ess_min_ensemble"] > 0 for r in runs)

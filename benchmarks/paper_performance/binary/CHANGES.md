@@ -17,3 +17,8 @@ Entries after the first measured run only: date, what changed, why (never becaus
   run. A pilot on a loaded laptop (not published, other settings) had been run before this entry.
 - 2026-12-23: T4, before any measured run: fouriever's corner plot is replaced by a no-op as well as its chain plot (at
   the pinned commit `mcmc` draws both), so that neither is timed.
+
+- 2026-12-23: T4, before any measured run, after review: (1) each fouriever run also records `ess_min_ensemble`, an
+  effective sample size that does not take walkers to be independent, and `compare.py` prints the ratio with it beside
+  the headline one; the headline estimator is unchanged. (2) The width criterion on the simulated cases is tightened
+  from [0.8, 1.25] to [1.0, 1.2] for virgil sd / fouriever sd, the direction and size being known from the T2 rows.

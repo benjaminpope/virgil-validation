@@ -120,7 +120,9 @@ def task_t4(f, sw, case, size, **_):
 
     runs = sh.mcmc_repeats(sw, run, size)
     its, acc, ndat = sh.mcmc_payload(case, files, runs)
-    for k, r in enumerate(runs):   # emcee's own estimate, a sensitivity check on the walkers-as-chains ESS
+    for k, r in enumerate(runs):   # two sensitivity checks on the walkers-as-chains ESS (cases.yml, tasks.T4.ess)
+        # does not take the walkers to be independent; emcee's integrated_time below does
+        r["ess_min_ensemble"] = min(sh.ensemble_ess(samples[k][:, :, i].T) for i in range(len(MCMC_ORDER)))
         tau = f.emcee.autocorr.integrated_time(samples[k], quiet=True)
         r["ess_min_emcee_tau"] = float(samples[k].shape[0] * samples[k].shape[1] / np.max(tau))
     acc.update(likelihood_mismatch(f, o, data, files, case))

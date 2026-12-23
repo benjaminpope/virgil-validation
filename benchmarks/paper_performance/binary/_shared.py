@@ -246,6 +246,17 @@ def posterior_summary(chains):
     return out
 
 
+def ensemble_ess(x):
+    """Effective sample size of the pooled draws ``x`` (walker, step) from the mean over walkers at each step, so that
+    walkers need not be independent: ESS(ensemble-mean series) x var(pooled draws) / var(ensemble-mean series)."""
+    from arviz_stats.base import array_stats
+
+    x = np.asarray(x, dtype=float)
+    xm = x.mean(axis=0)
+    ess = float(array_stats.ess(xm[None, :], chain_axis=0, draw_axis=1, method="mean"))
+    return ess * float(x.var() / xm.var())
+
+
 def mcmc_repeats(sw, run, size):
     """The cold run then the warm ones of T4. ``run(k)`` does the whole procedure for repeat ``k`` and returns
     ``(chains, extra)``; wall (``sw``) and CPU time are taken around it, the chain summaries outside it."""

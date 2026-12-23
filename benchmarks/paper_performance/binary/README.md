@@ -83,13 +83,17 @@ slower than fouriever. That route is not part of T4.
   reuse virgil's compiled sampler). Import and data load are in `t_import` and `t_load`.
 * **One estimator for both codes**: arviz's bulk effective sample size on (chain, draw) arrays. fouriever's 8 walkers are
   counted as chains although an ensemble's walkers depend on each other; each fouriever run therefore also records
-  emcee's integrated-autocorrelation estimate (`ess_min_emcee_tau`).
+  two more: `ess_min_ensemble`, from the mean over walkers at each step, which does not take walkers to be independent,
+  and emcee's integrated-autocorrelation estimate (`ess_min_emcee_tau`), which does. `compare.py` prints the ratio with
+  the headline estimator and again with the ensemble-mean one for fouriever.
 * **Chain lengths** are fouriever's defaults and, for virgil, 1000 draws per chain. The fixed costs (compilation, fit,
   warm-up) are spread over the draws, so shorter virgil chains give it a larger time per effective sample. Runs with a
   smallest effective sample size below 400 are marked (`iterations.ess_min_below_wanted`).
-* **Agreement**: posterior means within 0.5 pooled sd and the sd ratio within [0.8, 1.25] per parameter, from the cold
-  runs; `compare.py` reports it beside each ratio. The likelihoods differ (above), so a difference in width is expected
-  where closure phases carry the information.
+* **Agreement**: posterior means within 0.5 pooled sd, and per parameter the ratio virgil sd / fouriever sd within
+  [1.0, 1.2] on the simulated cases and [0.8, 1.25] on B-real-pionier, from the cold runs; `compare.py` reports it
+  beside each ratio. The simulated closure phases have independent noise, which is what fouriever assumes, while virgil
+  counts 4 per snapshot as 3, so virgil is expected to be wider: its errors were 1.08-1.10 times PMOIRED's (also
+  independent) for dra, ddec and flux in the T2 rows. Anything outside the band is a finding.
 * fouriever's source is not edited: the runner sets `np.infty` (removed in NumPy 2), keeps the `EnsembleSampler` object
   to read the chain, and replaces the chain and corner plots with no-ops, which is in fouriever's favour. Its repository holds about 1.7 GB of data
   files, so `env/fetch_fouriever.sh` fetches only the source at the pinned commit.

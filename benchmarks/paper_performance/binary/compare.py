@@ -28,7 +28,8 @@ CP_TOL = G["model_vs_crosscheck_noise_free"]["cp_abs_max_deg"]
 CHI2_TOL = G["chi2_at_truth_vs_neutral"]["pmoired_rel"]
 # cases.yml, tasks.T4.agreement
 T4_MEAN_MAX = 0.5                 # |difference of posterior means| in pooled posterior sd
-T4_SD_RATIO = (0.8, 1.25)         # virgil sd / fouriever sd
+T4_SD_RATIO = (0.8, 1.25)         # virgil sd / fouriever sd, real data
+T4_SD_RATIO_SIM = (1.0, 1.2)      # the same on the simulated cases, where the direction is known
 
 
 def run_gate(out=None):
@@ -68,7 +69,7 @@ def load_rows(d):
     return [json.loads(p.read_text()) for p in sorted(Path(d).glob("binary__*.json"))]
 
 
-def agreement(v, f):
+def agreement(v, f, sd_ratio=T4_SD_RATIO):
     """Do two posteriors ({name: {mean, sd}}) agree in mean and width (cases.yml, tasks.T4.agreement)?"""
     out = {}
     for k in sh.T4_NAMES:
@@ -76,7 +77,7 @@ def agreement(v, f):
         d = float(abs(v[k]["mean"] - f[k]["mean"]) / pooled)
         r = float(v[k]["sd"] / f[k]["sd"])
         out[k] = {"mean_diff_sd": d, "sd_ratio": r,
-                  "agrees": bool(d <= T4_MEAN_MAX and T4_SD_RATIO[0] <= r <= T4_SD_RATIO[1])}
+                  "agrees": bool(d <= T4_MEAN_MAX and sd_ratio[0] <= r <= sd_ratio[1])}
     return out
 
 
@@ -84,6 +85,13 @@ def _per_ess(rows, clock):
     """Median cold and warm seconds per effective sample over the processes' rows of one code."""
     cold = [r["iterations"]["runs"][0][f"{clock}_s_per_ess"] for r in rows]
     warm = [x[f"{clock}_s_per_ess"] for r in rows for x in r["iterations"]["runs"][1:]]
+    return float(np.median(cold)), float(np.median(warm)) if warm else None
+
+
+def _per_ensemble_ess(rows, clock):
+    """As ``_per_ess``, with fouriever's ensemble-mean effective sample size (``ess_min_ensemble``)."""
+    cold = [r["iterations"]["runs"][0][f"{clock}_s"] / r["iterations"]["runs"][0]["ess_min_ensemble"] for r in rows]
+    warm = [x[f"{clock}_s"] / x["ess_min_ensemble"] for r in rows for x in r["iterations"]["runs"][1:]]
     return float(np.median(cold)), float(np.median(warm)) if warm else None
 
 
@@ -107,7 +115,11 @@ def summarise_mcmc(rows):
                     row[f"virgil_{clock}_{name}_ms"] = None if a is None else 1e3 * a
                     row[f"fouriever_{clock}_{name}_ms"] = None if b is None else 1e3 * b
                     row[f"ratio_{clock}_{name}"] = None if None in (a, b) else b / a
-            row["agreement"] = agreement(v[0]["accuracy"]["posterior"], f[0]["accuracy"]["posterior"])
+                for name, a, b in zip(("cold", "warm"), _per_ess(v, clock), _per_ensemble_ess(f, clock)):
+                    row[f"fouriever_{clock}_{name}_ensemble_ms"] = None if b is None else 1e3 * b
+                    row[f"ratio_{clock}_{name}_ensemble"] = None if None in (a, b) else b / a
+            row["agreement"] = agreement(v[0]["accuracy"]["posterior"], f[0]["accuracy"]["posterior"],
+                                         T4_SD_RATIO_SIM if case.startswith("B-sim") else T4_SD_RATIO)
             row["posteriors_agree"] = all(x["agrees"] for x in row["agreement"].values())
             row["ess_min"] = {"virgil": min(x["ess_min"] for r in v for x in r["iterations"]["runs"]),
                               "fouriever": min(x["ess_min"] for r in f for x in r["iterations"]["runs"])}
@@ -118,13 +130,14 @@ def summarise_mcmc(rows):
 def mcmc_table(summary):
     fmt = lambda x: "-" if x is None else f"{x:.3g}"  # noqa: E731
     lines = ["case | thr | virgil device | clock | virgil cold/warm [ms/ESS] | fouriever cold/warm [ms/ESS] | "
-             "fouriever/virgil cold/warm | posteriors agree"]
+             "fouriever/virgil cold/warm | the same, fouriever ensemble-mean ESS | posteriors agree"]
     for r in summary:
         for c in ("cpu", "wall"):
             lines.append(f"{r['case']} | {r['threads']} | {r['virgil_device']} | {c} | "
                          f"{fmt(r[f'virgil_{c}_cold_ms'])}/{fmt(r[f'virgil_{c}_warm_ms'])} | "
                          f"{fmt(r[f'fouriever_{c}_cold_ms'])}/{fmt(r[f'fouriever_{c}_warm_ms'])} | "
                          f"{fmt(r[f'ratio_{c}_cold'])}/{fmt(r[f'ratio_{c}_warm'])} | "
+                         f"{fmt(r[f'ratio_{c}_cold_ensemble'])}/{fmt(r[f'ratio_{c}_warm_ensemble'])} | "
                          f"{'yes' if r['posteriors_agree'] else 'NO ' + json.dumps(r['agreement'])}")
     return "\n".join(lines)
 
