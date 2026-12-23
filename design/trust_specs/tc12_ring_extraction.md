@@ -61,3 +61,20 @@ limits it.
 Changed, with no ring or tolerance altered: the full check including pa runs on all five rings on 128 pixels of the same field
 (length tolerances still in the 3.52 μas pixel); on 64 pixels diameter, asymmetry and centre are asserted and the pa error is
 only recorded; ring 1's pa error at 128 pixels must be under a quarter of that at 64.
+
+## Asymmetric ring on a pedestal (added 2026-12-24, before its first run)
+
+The coordinator planted two mistakes that passed all 28 checks: (A) eq 8 applied to I − I_floor instead of I; (B) the floor read
+near the image edge instead of at 2 r_pk. No asymmetric ring sat on a pedestal, and the width's pedestal was uniform.
+
+Image (64 pixels): ring R = 20, σ = 4, a = 0.6, pa = 130°, centre (3, −2) μas, plus b = 0.5 inside a disk of radius 60 μas about
+the ring's centre (past 2R = 40, inside the 112 μas half-field). With σe² = σ² + h²/4 (σe = 4.37) and the smoothed profile
+s(u) = (σ/σe) exp(−u²/2σe²), u = r − R:
+
+- floor = b + s(R) = 0.5000 (the ring's tail at 2R is 3e-5). Tolerance 0.01.
+- width = 2.3548 σe = 10.29 μas. Tolerance one pixel.
+- asymmetry = mean over u in ±W/2 of (a/2) s/(s + b). s/(s + b) is 0.647 at u = 0, 0.606 at ±W/4 and 0.478 at ±W/2, so by
+  Simpson A = 0.3 × 0.592 = 0.178 (the test integrates it numerically). Tolerance 0.01.
+
+Sensitivity: (A) gives a/2 = 0.300, off by 0.122, more than twice 0.01. (B) reads outside the disk and ring, floor = 0, off by
+0.5, more than twice 0.01. Controls reject both values.

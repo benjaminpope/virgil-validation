@@ -203,3 +203,43 @@ def test_pixel_scale_only_scales_the_lengths():
     assert abs(g["pa_std"] - f["pa_std"]) <= 0.02
     for k in ("asymmetry", "central_fraction"):
         assert abs(g[k] - f[k]) <= 1e-3
+
+
+PEDESTAL = (20.0, 4.0, 0.6, 130.0, (3.0, -2.0))  # radius, sigma, a, pa, (East, North)
+PEDESTAL_LEVEL, PEDESTAL_RADIUS = 0.5, 60.0
+
+
+@functools.lru_cache(maxsize=None)
+def pedestal_features():
+    """An asymmetric ring on a uniform disk about its centre, wider than twice the ring radius."""
+    centre = PEDESTAL[4]
+    base = ring(*PEDESTAL)
+
+    def brightness(east, north):
+        inside = np.hypot(east - centre[0], north - centre[1]) < PEDESTAL_RADIUS
+        return base(east, north) + PEDESTAL_LEVEL * inside
+
+    return ring_features(pixel_mean(64, PS, brightness), PS)
+
+
+@pytest.mark.validates(NODE, roots=["mathematics"], kind="reference", headline="asymmetry_error")
+def test_asymmetric_ring_on_a_pedestal():
+    radius, sigma, a, _, _ = PEDESTAL
+    b, se = PEDESTAL_LEVEL, sigma_e(sigma)
+    width = FWHM * se
+    u = width * ((np.arange(100000) + 0.5) / 100000 - 0.5)
+    s = sigma / se * np.exp(-(u**2) / (2 * se**2))
+    floor = b + sigma / se * np.exp(-(radius**2) / (2 * se**2))
+    asymmetry = a / 2 * np.mean(s / (s + b))
+    f = pedestal_features()
+    record("asymmetry_expected", float(asymmetry))
+    assert record("floor_error", abs(f["floor"] - floor)) <= 0.01
+    assert record("width_error_px", abs(f["width"] - width) / PS) <= 1.0
+    assert record("asymmetry_error", abs(f["asymmetry"] - asymmetry)) <= 0.01
+
+
+@pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
+def test_wrong_floor_and_floor_subtracted_asymmetry_are_rejected():
+    f = pedestal_features()
+    assert abs(f["asymmetry"] - PEDESTAL[2] / 2) > 0.01, "asymmetry of I - I_floor"
+    assert abs(f["floor"]) > 0.01, "floor read outside the source"
