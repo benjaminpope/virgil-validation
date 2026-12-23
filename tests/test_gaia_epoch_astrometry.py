@@ -262,6 +262,10 @@ def test_term():
         return arguments(c)
 
     plain, jittered = data.term(params), data.term(params, jitter="s")
+    assert jittered.has_log_norm and not plain.has_log_norm  # fit adds the normalization only if told to
+    plain_loglike = reference.log_density(cp, expected(c), d_cp, 0.0)
+    plain_tol = np.sum(np.abs((cp - expected(c)) / d_cp) * TOL / d_cp) + 1e-12 * abs(plain_loglike)
+    assert abs(float(plain.loglike({})) - plain_loglike) <= plain_tol
     sigma = np.sqrt(d_cp**2 + 0.3**2)
     want = (cp - expected(c)) / sigma
     assert np.all(np.abs(np.asarray(plain({})) - (cp - expected(c)) / d_cp) <= TOL / d_cp)
@@ -276,6 +280,7 @@ def test_term():
 
 SOURCE = 4000000000000000001  # its neighbour differs by one, which a float cannot tell apart
 TANGENT = (123.456789012345, -45.678901234567)
+TRANSIT = 100000000000000001  # ids differ by one; floats this large are 16 or more apart
 NULL_TIME = -(2**63)
 NS_PER_DAY = 86400e9
 MJD_J2010 = 55197.0
@@ -294,7 +299,7 @@ def transits(source=SOURCE, offset=0.0):
                 source_id=source,
                 ra0=TANGENT[0],
                 dec0=TANGENT[1],
-                transit_id=1000 + i,
+                transit_id=TRANSIT + i,
                 obs_time_tcb=[int(t) for t in time],
                 obs_time_bary_corr=float(np.float32((-1) ** i * (3.1e11 - 4.0e10 * i))),
                 scan_pos_angle=[float((psi_start + 0.012 * m + 180.0) % 360.0 - 180.0) for m in j],
@@ -376,9 +381,12 @@ def write_votable(path, rows, release="Gaia DR4", datalink=False, without=()):
 
 
 def measurements(rows, keep_unused=False):
-    """The CCD measurements the file holds: ``(transit, mjd, cp, d_cp, psi, plxf)``, one row each, in time order."""
+    """The CCD measurements the file holds: ``(row, mjd, cp, d_cp, psi, plxf)``, one row each, in time order.
+
+    ``row`` numbers the transit: its id would not survive the float array.
+    """
     out = []
-    for row in rows:
+    for i, row in enumerate(rows):
         for m in range(1, N_CCD):  # AF1 to AF9
             values = (
                 row["obs_time_tcb"][m],
@@ -394,7 +402,7 @@ def measurements(rows, keep_unused=False):
             if not (keep_unused or row["used_by_agis_al"][m]):
                 continue
             mjd = MJD_J2010 + (time + correction) / NS_PER_DAY
-            out.append((row["transit_id"], mjd, cp, d_cp, psi, plxf))
+            out.append((i, mjd, cp, d_cp, psi, plxf))
     return np.array(sorted(out, key=lambda x: x[1]))
 
 
@@ -466,8 +474,21 @@ def test_from_votable_warns_and_keeps(tmp_path, flag):
     rows = transits()
     rows[1][flag] = True
     path = write_votable(tmp_path / "one.vot", rows)
-    with pytest.warns(UserWarning, match=flag):
+    with pytest.warns(UserWarning, match=f"are {flag}"):
         data = GaiaEpochAstrometry.from_votable(path)
+    check_read(data, measurements(rows))
+
+
+@READER
+@pytest.mark.parametrize("flag", ["multipeak", "blended"])
+def test_from_votable_does_not_warn_for_a_dropped_transit(tmp_path, flag):
+    rows = transits()
+    rows[4][flag] = rows[5][flag] = True  # neither has a parallax factor or a time, so neither is kept
+    path = write_votable(tmp_path / "one.vot", rows)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        data = GaiaEpochAstrometry.from_votable(path)
+    assert not [w for w in caught if f"are {flag}" in str(w.message)]
     check_read(data, measurements(rows))
 
 
