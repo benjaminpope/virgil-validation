@@ -93,11 +93,13 @@ class Call:
     """The arguments of one fit and of the report on it.
 
     ``image`` is "softmax", "sqrt", "linear", or "normalized" (linear with ``UNIT_SUM``); ``flux`` is the
-    starting image, unit sum for a softmax image and flux per pixel on a ``LinearImage``.
+    starting image, unit sum for a softmax image and flux per pixel on a ``LinearImage``. Optical data are fitted
+in two steps unless ``one_step`` (the bare shapes).
     """
 
-    def __init__(self, data, pixel_mas, reg, weight, settings, image, flux, reference_flux=None):
+    def __init__(self, data, pixel_mas, reg, weight, settings, image, flux, reference_flux=None, one_step=False):
         self.image, self.radio = image, data.kind == "radio"
+        self.staged = not (self.radio or one_step)
         observed = to_virgil(data)
         if image == "softmax":
             self.name, value = "log_brightness", np.log(flux)
@@ -199,8 +201,8 @@ class Call:
 
 def timed_fit(call):
     """``(result, seconds, first)``: the judged fit, the time of every ``fit`` call, compilation included,
-    and the V^2 stage of optical data (None for radio)."""
+    and the V^2 stage (None for a fit in one call)."""
     start = time.perf_counter()
-    result, first = (call.fit(), None) if call.radio else call.staged_fit()
+    result, first = call.staged_fit() if call.staged else (call.fit(), None)
     jax.block_until_ready(result.values)
     return result, time.perf_counter() - start, first

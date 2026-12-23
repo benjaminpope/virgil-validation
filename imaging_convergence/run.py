@@ -153,7 +153,7 @@ def fit_call(run, table, virgil, fit):
     if fit.image != "softmax":
         flux = flux * reference
     settings = cases.regularizer_settings(table, fit.reg, unit)
-    return virgil.Call(data, pixel_mas, fit.reg, weight, settings, fit.image, flux, reference)
+    return virgil.Call(data, pixel_mas, fit.reg, weight, settings, fit.image, flux, reference, one_step=spec.bare)
 
 
 def provenance(manifest, env, baseline):

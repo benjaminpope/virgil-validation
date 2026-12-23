@@ -625,6 +625,24 @@ def test_the_star_keeps_the_scored_optical_skies_off_a_null_and_the_bare_cells_a
         assert cases.components(table, radio) == table["morphology"][1]["components"]
 
 
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_bare_cells_are_one_call_and_the_binary_has_no_point(table, tmp_path):
+    binary = table["morphology"][2]["components"]
+    assert [c["type"] for c in binary] == ["gaussian", "gaussian"] and binary[0]["fwhm"] == 0.5
+
+    class Recorder:
+        def Call(self, *args, **kwargs):
+            return kwargs
+
+    run_ = Run(tmp_path)
+    for bare in (False, True):
+        fit = cases.FitSpec("bare" if bare else "main", cases.DataSpec(0, 1, 4, 0, 32, bare), "tsv", 1.0)
+        data, pixel_mas, unit = cases.make_dataset(table, fit.dataset, 101)
+        run_.dataset = lambda *_: (data, pixel_mas, unit)
+        run_.w_d = lambda *_: {"w_D": 1.0}
+        assert run.fit_call(run_, table, Recorder(), fit) == {"one_step": bare}
+
+
 @pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="guard")
 def test_an_optical_cell_whose_weight_solve_fails_takes_the_stand_ins(table, monkeypatch):
     spec = cases.DataSpec(0, 1, 4, 0, 32)  # the ring; 16 pixels would not hold it

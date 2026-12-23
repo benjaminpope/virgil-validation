@@ -92,9 +92,11 @@ components_optical = [
 ]
 
 [[morphology]]
-name = "binary_extended"     # a point and an off-centre extended companion, a few beams apart
+name = "binary_extended"     # a compact and an off-centre extended source, a few beams apart
+# The compact source is a Gaussian of FWHM 0.5 (2026-12-23): as a point it sat on a corner of four pixels and no
+# non-negative radio image fitted it.
 components = [
-    { type = "point", flux = 0.7, east = -1.0, north = -0.5 },
+    { type = "gaussian", flux = 0.7, fwhm = 0.5, east = -1.0, north = -0.5 },
     { type = "gaussian", flux = 0.3, fwhm = 1.5, east = 1.5, north = 1.0 },
 ]
 
@@ -133,6 +135,7 @@ seed = 0
 fwhm_units = 2.0
 # The flat arm starts from equal pixels. cal.flux starts at virgil's CalibrationNuisance.defaults().
 # Optical fits are staged (Ben, 2026-12-23): V^2 alone from this start, then all the data from that fit's model.
+# The bare cells are one call on all the data (2026-12-23): the V^2 step would steer them off the nulls they test.
 
 [priors]
 softmax = "virgil.imaging.image_priors: ImproperUniform on log_brightness"   # MEM

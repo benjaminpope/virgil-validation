@@ -104,12 +104,13 @@ Where the file leaves a choice, the check does this.
 
 **Pixels and starts.** MEM fits are the softmax `Image`. TSV and TV fits are non-negative pixels with
 `lbfgsb`: a `LinearImage`, with `regularize_unit_sum=True` in optical data. 0.4.2 has no such option, so the optical TSV and TV baselines are softmax; their
-pixels are read as the unit-sum image when the new virgil and the check take both objectives. Every optical
-fit, baselines and start-width pilots included, is two calls: V^2 alone, then all the data from that model.
+pixels are read as the unit-sum image when the new virgil and the check take both objectives. Every scored optical
+fit, baselines and start-width pilots included, is two calls (the bare cells are one): V^2 alone, then all the data from that model.
 The time recorded is that of both; the report and `converged` are those of the second.
 
 **Bare cells** (`[bare]` in the table): the optical ring, field disc and gapped disc without their star.
-Each must be refused and report `converged=False`. They are in no H3 stratum and no H4 pair.
+Each must be refused and report `converged=False`. They are fitted in one call, so that no V^2 step steers them
+off the nulls they test. They are in no H3 stratum and no H4 pair.
 
 Each stage refuses a virgil whose installed commit is not the manifest's full sha, or has uncommitted
 changes; a held-out run also refuses one with no commit to read, and any stage of it run from other or
