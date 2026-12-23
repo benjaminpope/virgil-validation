@@ -88,9 +88,9 @@ and the log density one at a time, and each must be refused by its own assertion
 
 ## Roots
 
-`from_votable` and its refusals rest on the published file layout: `standards`. The model and likelihood checks and the
+`from_votable` rests on the published file layout: `standards`. The model and likelihood checks and the
 controls take their signs from the Gaia documentation and their values from closed forms: `mathematics` and `standards`. The
-constructor's refusals, the reference's self-check and the import guard: `mathematics`.
+reference's self-check and the import guard: `mathematics`. The refusals of the constructor and of `from_votable`: `self-consistency`.
 
 ## Added after the independent review
 
@@ -111,3 +111,5 @@ These follow the review of the pull request, so they were chosen after the first
 - A real DR4 file: `from_votable` is read on a file the test writes.
 - The convention for the node on its own. A node turned by 180° and a flipped `phot_scale` sign cancel in this observable, so
   these checks would not see the two together: the node convention rests on `KeplerOrbit`'s own tests.
+
+Change of labels, after the runs (no check, value or limit changed): the two refusal tests have the root `self-consistency`. They check which inputs virgil refuses, which is documented behaviour; the numerical and reader checks keep their roots.

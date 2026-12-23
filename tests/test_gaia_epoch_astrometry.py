@@ -23,7 +23,7 @@ pytestmark = pytest.mark.x64
 NODE = "virgil.orbits.GaiaEpochAstrometry"
 CHECK = pytest.mark.validates(NODE, roots=["mathematics", "standards"])
 READER = pytest.mark.validates(NODE, roots=["standards"])  # the published file layout
-CONTRACT = pytest.mark.validates(NODE, roots=["mathematics"])  # what a Gaussian likelihood needs of its input
+DOCS = pytest.mark.validates(NODE, roots=["self-consistency"])  # refusals: documented behaviour, nothing outside virgil
 CONTROL = pytest.mark.validates(NODE, roots=["mathematics", "standards"], kind="control")
 
 DR4_EPOCH = 57936.375  # J2017.5 TCB as an MJD
@@ -495,7 +495,7 @@ def test_from_votable_does_not_warn_for_a_dropped_transit(tmp_path, flag):
 # ------------------------------------------------------------------ refusals
 
 
-@CONTRACT
+@DOCS
 @pytest.mark.parametrize(
     "changes",
     [
@@ -546,7 +546,7 @@ REFUSALS = {  # name: (error, rows, how the file is written, keywords of from_vo
 }
 
 
-@READER
+@DOCS
 @pytest.mark.parametrize("name", list(REFUSALS))
 def test_from_votable_refuses(tmp_path, name):
     error, rows, written, keywords = REFUSALS[name]
