@@ -5,13 +5,14 @@
 same way.
 
 ``near_side`` of the three flared disks: PDS 70, from the redshifted end of the CO disk (Keppler et al. 2019,
-arXiv:1902.07639, Fig. 5 and sect. 3.2), the clockwise motion of planet b (Keppler et al. 2018, arXiv:1806.11568, Table 4
+arXiv:1902.07639, Fig. 5 and sect. 3.2), the clockwise motion of planet b (Keppler et al. 2018, arXiv:1806.11568, Table 5
 and sect. 5.1; its 2018 epoch from Mueller et al. 2018, arXiv:1806.11567, Table C.1) and, separately, the measured offset of the disk's centre from the star (Hashimoto et al. 2012,
 arXiv:1208.2075, sect. 3.1 and Table 1).
 
-virgil's documentation puts the near side at pa + 90 deg and calls ``pa`` the major axis, either end. Entering the
-redshifted end as ``pa`` is our own choice, so the PDS 70 checks test the geometry (rotation sense with the sign of the
-inclination), not that label: for a counter-clockwise disk ``pa`` would have to be the blueshifted end.
+The papers supply the near side. virgil's documentation supplies what ``pa`` means (the near side is at pa + 90 deg), so
+PDS 70 is entered with its redshifted end as ``pa``. The PDS 70 checks show the code obeys that label and moves the raised
+ring away from the bright side. They do not test the label: with the code and the entered ``pa`` both reversed they would
+all still pass, so it stays a definition.
 
 Numbers and tolerances are fixed in ``design/trust_specs/tc23_orientation.md``.
 """
@@ -209,6 +210,7 @@ def test_control_afgl3068_wrong_readings_are_rejected(paper):
         for pa in np.arange(0.0, 360.0, 5.0)
     )
     arm = _virgil_arm(a, c, turns, nodes=6000)
+    # The North control only shows that the two readings of phi differ; it is not evidence for either.
     from_north = _largest_distance(arm, *_published_locus(**fit, zero="north")[:2])
     exchanged = _largest_distance(arm, *_published_locus(**fit, east_west_exchanged=True)[:2])
 
@@ -230,7 +232,7 @@ PA_HASHIMOTO_DEG, INC_HASHIMOTO_DEG = 158.6, 49.7  # Hashimoto et al. 2012
 OFFSET_PA_MEASURED_DEG = 87.9  # their ellipse centre minus the star, 44 +- 3 mas
 TOL_PA_DEG = 5.0
 
-# Planet b's position angle (year, deg, error): Keppler et al. 2018, Table 4, and the 2018 epoch from Mueller et al.
+# Planet b's position angle (year, deg, error): Keppler et al. 2018, Table 5, and the 2018 epoch from Mueller et al.
 # 2018 (arXiv:1806.11567), Table C.1, which repeats the earlier rows.
 PLANET_B = np.array(
     [
@@ -353,6 +355,62 @@ def test_pds70_forward_scattering_brightens_the_near_side(near_side_pa):
     errors = [_angle_apart(_forward_scattering_pa(cls, PA_REDSHIFTED_DEG), near_side_pa) for cls in CLASSES]
     record("max_photocentre_pa_error_deg", max(errors))
     assert max(errors) <= TOL_PA_DEG
+
+
+def _visibility_flux_centre_against(visibility, near_pa_deg):
+    """(across, along) in mas of the flux centre from the phases, relative to the line from the star towards ``near_pa_deg``."""
+    east, north = _photocentre_from_phase(visibility)
+    towards = np.array([np.sin(np.deg2rad(near_pa_deg)), np.cos(np.deg2rad(near_pa_deg))])
+    return float(abs(east * towards[1] - north * towards[0])), float(east * towards[0] + north * towards[1])
+
+
+def _on_near_side(across, along):
+    return across <= RING["pixel_scale_mas"] and along > RING["pixel_scale_mas"]
+
+
+@pytest.mark.validates(
+    *[f"virgil.models.{c}" for c in CLASSES],
+    roots=["literature"],
+    property="near_side",
+    headline="max_visibility_across_mas",
+)
+def test_pds70_visibilities_put_the_bright_side_on_the_near_side(near_side_pa):
+    """``model()``, with V = sum I exp(-2 pi i (u E + v N) / lambda), u East and v North."""
+    # the convention itself, on a point placed at the near side
+    spot = sky.point(100.0 * np.sin(np.deg2rad(near_side_pa)), 100.0 * np.cos(np.deg2rad(near_side_pa)))
+    across, along = _visibility_flux_centre_against(lambda u, v, w: sky.visibility(spot, u, v, w), near_side_pa)
+    assert across < 0.01 and abs(along - 100.0) < 0.01
+
+    acrosses, alongs = [], []
+    for cls in CLASSES:
+        disk = getattr(vm, cls)(**FORWARD[cls], **RING, pa=PA_REDSHIFTED_DEG, inc=INC_DEG, aspect=0.0)
+        across, along = _visibility_flux_centre_against(disk.model, near_side_pa)
+        assert _on_near_side(across, along), (cls, across, along)
+        acrosses.append(across)
+        alongs.append(along)
+    record("max_visibility_across_mas", max(acrosses))
+    record("min_visibility_along_mas", min(alongs))
+
+
+@pytest.mark.validates(
+    *[f"virgil.models.{c}" for c in CLASSES],
+    roots=["literature"],
+    kind="control",
+    headline="max_mirrored_along_mas",
+)
+def test_control_pds70_mirrored_visibility_signs_are_rejected(near_side_pa):
+    """The other sign in the exponent (the conjugate), and East mirrored (u -> -u)."""
+    alongs = []
+    for cls in CLASSES:
+        disk = getattr(vm, cls)(**FORWARD[cls], **RING, pa=PA_REDSHIFTED_DEG, inc=INC_DEG, aspect=0.0)
+        for mirrored in (
+            lambda u, v, w: np.conj(np.asarray(disk.model(u, v, w))),
+            lambda u, v, w: disk.model(-u, v, w),
+        ):
+            across, along = _visibility_flux_centre_against(mirrored, near_side_pa)
+            assert not _on_near_side(across, along), (cls, across, along)
+            alongs.append(along)
+    record("max_mirrored_along_mas", max(alongs))
 
 
 @pytest.mark.validates(

@@ -107,8 +107,8 @@ the offset of pa = 338.6° is on the far side of Hashimoto's.
 ## Planted mistakes
 
 In a private copy of virgil: the sign of pitch flipped in `ArchimedeanSpiral.curve`; East and North exchanged (in the curve,
-and in the flared disk's pixel coordinates); the sign of the height flipped in `FlaredDisk._centred_image`. A named test
-must fail for each.
+and in the flared disk's pixel coordinates); the sign of the height flipped in `FlaredDisk._centred_image`; `uu` to `-uu` in
+`_PixelRendered._centred_cvis` (added after review). A named test must fail for each.
 
 ## Changes after the first run
 
@@ -119,5 +119,5 @@ must fail for each.
 
 **Order of the 3σ amendment, as git shows it.** c2ea98ed fixes the limit; 7f8edb3e holds the eight-row test that failed it
 (committed after that first run); 982fc470 changes test and spec together, after the failure. Both papers also call the motion
-clockwise in words (Keppler et al. 2018, sect. 5.1; Mueller et al. 2018, orbit section), so the conclusion does not rest on
+clockwise in words (Keppler et al. 2018, sect. 5.1; Mueller et al. 2018, sect. 3.2), so the conclusion does not rest on
 the 4.9σ.
