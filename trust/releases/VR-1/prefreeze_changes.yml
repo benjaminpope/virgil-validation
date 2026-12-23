@@ -960,3 +960,339 @@
   reason: "F39 and F40 ledger entries: a new module pinning F39 as a strict xfail finding (raises=AssertionError, premises raising RuntimeError), with a passing check beside it. No existing test changes."
   second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted the module and both entries"
   ledger: F39
+- commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -26 +26 @@ from imaging_convergence.check import morozov, reference, report, simulate, tria"
+  class: function_removed
+  hunk_sha256: "0f46567b1675988e29bef4bc6ff7ac8fce4c3b9039bcce808c8251fc02882520"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the import from decrement also brings in Unconverged, which the rewritten and new tests use. Nothing is removed."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
+  ledger: null
+- commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -524 +524 @@ def test_flux_off_the_face_of_the_optimum_is_never_at_zero_distance():"
+  class: function_removed
+  hunk_sha256: "457ea2ae2c58554f8072eb02f3337e8c73ab189d65988ad40f152f9f5b92f1da"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the semidefinite-model test is renamed test_a_numerically_singular_model_has_no_decrement because the behaviour changed on purpose: decrement now raises where H is numerically singular (check_fit records it and judges the rest). On this 2 by 2 H the old bound was correct (the largest decrease is 1.5): refusing is deliberate caution, because on the pilot's certified TSV image the same route offered 2.7e8 nats on a J of 1594."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
+  ledger: null
+- commit: 0a752ef11883de99d5b24c63dc8f9ba05629fd57
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -527,2 +527,45 @@ def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():"
+  class: validates_changed
+  hunk_sha256: "b17ba33d36b9bf8a0a1fbc7882d9e2d061d2f05d8483799755eb0ad8734fc5d9"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the renamed test's two assertions on a returned bound are replaced by assertions that it raises, with no bound without the parts of H and a bound in (0.5, 1.5] with them (the true largest decrease is 1.5) at a feasible step (b + y >= 0, as the old test required of its step); two new tests with their validates markers, and the helper null_image, follow."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
+  ledger: null
+- commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -693 +735 @@ def test_a_decrement_bracket_that_straddles_the_target_is_an_error(monkeypatch):"
+  class: function_removed
+  hunk_sha256: "b42abe5c1c7e247caa830a067656daa85176d95fd2b0d958fc8dd433d0c878ca"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): a stand-in for decrement takes the new parts argument, here and in test_an_open_bracket_is_undecided_and_listed (the same line, one row). No assertion changes."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
+  ledger: null
+- commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1524 +1524 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: validates_changed
+  hunk_sha256: "312e3135dc95934026dfdc1ed162fd3077cf4d39830a7add04bc66350786ff27"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the headline becomes the z_max record; kind=finding is unchanged."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1526,0 +1527 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: skip_added
+  hunk_sha256: "e7d3b66d38161393214c51507b768e8c11fef21c389712e4267f997a0c488012"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the strict xfail becomes conditional on imaging.Z_TOL being absent (v0.4.2 and the VIRGIL_REF of tests.yml)."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1529,5 +1530 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: skip_added
+  hunk_sha256: "0c811b6e7028c8031bc52bf1dbff19a28e228ab9f9be9fd627b87c824e9d35a1"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the xfail reason states the verdict now asserted."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1571,0 +1569,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  class: skip_added
+  hunk_sha256: "4d952a889befbb6be15a66bcb23ae412867800a592f1901382b1c77d71576b4c"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: add the optimum control's report and the comment on the premise."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1592,6 +1592,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  class: skip_added
+  hunk_sha256: "025488cc877c857514ccca53a80bec298cf7e23a1a3f700ba16cb9f69a57faae"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the premise that the gradient exceeds 1e4 x the documented deadband is kept, and raises RuntimeError so that the xfail cannot absorb it; the want_grow error bound and its records give way to the verdict."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1598,0 +1596,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  class: skip_added
+  hunk_sha256: "77b8e7a4d2484f6d1c0a64d9d6c97d72680f5a0e774dd37337e0d02bab5d1950"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: assert converged True at the optimum and record both z_max values."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
+  file: tests/test_fetch_ci_evidence_pinned.py
+  hunk_header: "@@ -39,0 +40,3 @@ elif a[0] == \"api\":"
+  class: code_changed
+  hunk_sha256: "b97434efdfbea605865c3de3ca904cdad0c5c2a7ebca5b5443edbce5a8936c8f"
+  reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: the stub gh answers the jobs listing."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
+  file: tests/test_fetch_ci_evidence_pinned.py
+  hunk_header: "@@ -189,0 +193,26 @@ def test_a_short_sha_is_refused_and_a_refusal_leaves_no_stale_file(fetch):"
+  class: code_changed
+  hunk_sha256: "879bf1dd72ae8b506a03ee713f26781c2f53d9e3f8679f6b34fba84bc26424e1"
+  reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: two new tests, one for each refusal."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: src/crosscheck/starlet_kkt_ref.py
+  hunk_header: "@@ -45,0 +46 @@ import numpy as np"
+  class: code_changed
+  hunk_sha256: "7371d5ee80f2e87d10e23cdbbc5d4c51658f43cf20c1e7abf7301077c61b73e0"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: import astropy.io.fits, to read the OIFITS file."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 6e311290accf73442a7be7c737305476e06d4520
+  file: src/crosscheck/starlet_kkt_ref.py
+  hunk_header: "@@ -1345,0 +1347,85 @@ def radio_sigma_scale_group_ref("
+  class: code_changed
+  hunk_sha256: "fbc1fa4d692188aaaeca46ccfcca513ec76145e1e3e956b9fa6a35bf17c20b16"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: add kkt_flux_residual_ref and kkt_flux_z_ref: residuals, Jacobian, gradient and z, with no virgil code."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -7,0 +8 @@ from __future__ import annotations"
+  class: skip_added
+  hunk_sha256: "9ddb6b7d8339bd66dd8e91d9acaa165347dbf8ba9c441caaff2a347c008975fb"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: import contextlib."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 6e311290accf73442a7be7c737305476e06d4520
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1254,0 +1328,41 @@ def _three_ut_oidata(path, scene, seed: int = 1):"
+  class: skip_added
+  hunk_sha256: "11ddeeb7426dbf50c65c7d4c55763c7b7d6300d2e2a87b962e46b6fdd71e111f"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: add Z_CERT, the start= warning context and the helpers for our z (TSV gradient, softmax penalty, with the flux-scale assumption asserted)."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1325 +1439,2 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: skip_added
+  hunk_sha256: "35eb14cc43ce352b453f2e4221ba434672bf6383eaf68442fab8fb754a67cf33"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: sqrt image: the start= warning is expected."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1363,3 +1478 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: skip_added
+  hunk_sha256: "55f53710117d017fa5b54e464c2ef33d16ea1dc8c59a1e2971784328a9b06e4b"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: sqrt image: no start-scaled reference on the z certificate."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1514,2 +1627,12 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: skip_added
+  hunk_sha256: "0524cf2704f4dcad11c354686781b53a7c90e3b5dd74bf1e09c61530f88640a1"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: sqrt image: on the z certificate the exact zero pixel is not converged; z of the zero pixel and of the optimum."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1674 +1797,2 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: skip_added
+  hunk_sha256: "ff2926e9a0c799b008aa9b292d5a26499221b88aa594c436e368708e8ba6502c"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: bounded linear image: the start= warning is expected."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1705 +1829 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: skip_added
+  hunk_sha256: "9549f6774aaaaf2b43e18f6ea664eff2df8330b3e75c08e9483f930549780e4c"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: bounded linear image: no start-scaled reference on the z certificate (also the identical hunk at -1725)."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1711,7 +1835,8 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: skip_added
+  hunk_sha256: "d87be6a1768ff5cf931cbc7ceb526c7c46ee9b66e70da14bf8ba81614c08a125"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: bounded linear image: wrap a kkt_report call in the expected start= warning, nothing else."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1735,0 +1861,6 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: skip_added
+  hunk_sha256: "b7a84b91161795e3ca00c7d16c0e6346ad8f6d880cb436fce0c161ff116be896"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: bounded linear image: z and verdict of the non-stationary scene and of the optimum."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 6e311290accf73442a7be7c737305476e06d4520
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1836,0 +1968,5 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: skip_added
+  hunk_sha256: "69d3506e854daf2604b1439ccc8a064791809d024fad77f177a8b0239381c688"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: softmax image of fixed flux: z of the non-stationary scene."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1846 +1982,2 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: skip_added
+  hunk_sha256: "2070350e9f6c8f716a73384e62dad5d58a91bc0d80c2d7941f9d22ded08b5013"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: softmax image: the start= warning is expected."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1892,3 +2029 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: skip_added
+  hunk_sha256: "c3f65c32c2b0b03a2711b4704277b3d45b2f8eae0769871943f75ab3cd3e91f9"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: softmax image: no start-scaled reference on the z certificate."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1901 +2036,8 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: skip_added
+  hunk_sha256: "69cdfdc0dd45c73ec067164ac678070e9e8a8da58c1e9c1548ab10a15f17fa9d"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: softmax image: start= changes nothing on the z certificate; z and verdict of the fit."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 411804727406569dd37f88cfd14b64cf47a2c12d
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1911 +2053 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: validates_changed
+  hunk_sha256: "dabb022a337110a1b2b83a1c2d91b964819c5efd774f4363559c6724b9dde08e"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35 headline: the z error on the z certificate, grad_rel before it."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1948,2 +2091,4 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "7e9ade5edbf4f55535611d51e7d3037e356d8f2f402a16c165e8119b3ba19ae4"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: wrap a kkt_report call in the expected start= warning, nothing else."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 411804727406569dd37f88cfd14b64cf47a2c12d
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1953,2 +2098,9 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "428406e4f82b2381729cd9c7fa95bf191b15401c9347842a42b61f264f2aa268"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: on the z certificate the verdict rests on z, not on grad_rel (1 by construction)."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1998 +2150,2 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "0ccc16fb18f33c8de07f132ad2dd814e00ac813d8c0c361fce74247fbb059f4a"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: the start= warning is expected."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2004 +2157 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "c3fc0dc25ac733bcbb6d56b138f893e6b132343d5fb6fb20b64e0b855f47205b"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: the perturbed error is that of grad_norm alone on the z certificate."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2006,2 +2159 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "58e5e233dc96967c9c30ed057bf3cbd7d049913e81b33416e5b4fd602b77f65e"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: the perturbed error is that of grad_norm alone on the z certificate."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2008,0 +2161,2 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "d753dd4e21bdee7ca8c2d4b69d6504a5ab1d6c23fbf0ceda475f35dfbba66c5a"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: keep the grad_rel error before the z certificate."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 411804727406569dd37f88cfd14b64cf47a2c12d
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2012 +2166,8 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "6d5ebe75dd1610bd2e2d6a3dfabd2e706b898c02a32ca36833990a2faefca9f6"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: the images-only report of the perturbed flux is not converged on the z certificate; record the z error."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2019 +2180,2 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: skip_added
+  hunk_sha256: "fb4739edbd3be7cab393f56e48bfc7569922366d0afe8b7bf93aadede3ab133a"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F35: grad_rel above NUISANCE_TOL is asserted before the z certificate only."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 411804727406569dd37f88cfd14b64cf47a2c12d
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2026 +2188 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: validates_changed
+  hunk_sha256: "f23fab09daa9acc5f9934691f2d2c6b62e8b75fdeb5a84d34243cf98817ec32c"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30 headline: the z error on the z certificate, grad_rel before it."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2083 +2245,2 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: skip_added
+  hunk_sha256: "bbe08bbe45cd7c3a4f6672efe8a105a1d54e4c4875284055b1b7ed97afc6d6ea"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: the start= warning is expected."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 411804727406569dd37f88cfd14b64cf47a2c12d
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2090 +2253,7 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: skip_added
+  hunk_sha256: "7ea52843a159eea332f8879c8800c7ae5b8f3dacc320c4e13f315ab16aea7142"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: on the z certificate the verdict rests on z, not on grad_rel."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2122 +2292,2 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: skip_added
+  hunk_sha256: "3905fee46f229ed79c0d378f11bb701a728f96331992d5878b85e9420826d2f7"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: wrap a kkt_report call in the expected start= warning, nothing else."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2125 +2296,3 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: skip_added
+  hunk_sha256: "3ea9ad55d4622151d8658ab9fe2f8f67b57a4ecb6255255623fb256ab9b4b95c"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: the off-optimum error is that of grad_norm alone on the z certificate."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 411804727406569dd37f88cfd14b64cf47a2c12d
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2129 +2302,8 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: skip_added
+  hunk_sha256: "82bcda764ebf2f8bd8b9f9574bfb3c4ff2c1ab25f9fbc76a85db602e0ea6d88d"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: perturbed z and verdicts; record the z error."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
