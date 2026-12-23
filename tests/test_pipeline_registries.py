@@ -166,9 +166,9 @@ def star_data(tmp_path_factory):
     return OIData(str(path))
 
 
-@pytest.fixture(scope="module")
-def lobes(star_data, tmp_path_factory):
-    """Every ``LobeFit`` a uniform-disk fit with fitted error scales builds, recorded as the pipeline builds them."""
+@pytest.fixture(scope="module", params=["uniform", "limb_darkened"])
+def lobes(request, star_data, tmp_path_factory):
+    """Every ``LobeFit`` a fit with fitted error scales builds, recorded as the pipeline builds them."""
     made = []
 
     @dataclasses.dataclass(frozen=True)
@@ -180,17 +180,23 @@ def lobes(star_data, tmp_path_factory):
         warnings.simplefilter("ignore")
         patch.setattr(star, "LobeFit", Recorded)
         StarPipeline(
-            star_data, "uniform", output=tmp_path_factory.mktemp("run") / "star", error_scale="fit", n_scan=400,
+            star_data, request.param, output=tmp_path_factory.mktemp("run") / "star", error_scale="fit", n_scan=400,
             quicklook_execute=False,
         ).run(through="fit")
-    assert made
+    kind = vm.UniformDisk if request.param == "uniform" else vm.QuadraticLimbDarkenedDisk
+    assert any(type(f.model) is kind for f in made)
     return made
 
 
-def scores(data, diam, vis_scale, phi_scale):
-    """(χ², −2 ln L) of a uniform disk at the errors times the scales."""
+def scores(data, values, vis_scale, phi_scale):
+    """(χ², −2 ln L) of the disk of ``values`` (uniform, or limb-darkened) at the errors times the scales."""
     u, v, wl = (np.asarray(x, float) for x in (data.u, data.v, data.wavel))
-    vis = uniform_visibility(diam, np.hypot(u, v), wl)
+    diam = float(np.asarray(values["diam"]))
+    if "q1" in values:
+        law = limb.kipping_quadratic_u(float(np.asarray(values["q1"])), float(np.asarray(values["q2"])))
+        vis = limb.vis_hankel(u, v, wl, diam, limb.polynomial(law))
+    else:
+        vis = uniform_visibility(diam, np.hypot(u, v), wl)
     r_v2 = (np.asarray(data.vis, float) - vis**2) / (vis_scale * np.asarray(data.d_vis, float))
     phase = np.angle(vis + 0j)
     legs = [np.asarray(x) for x in (data.i_cps1, data.i_cps2, data.i_cps3)]
@@ -208,8 +214,8 @@ def check_lobe(data, lobe):
     diam = float(np.asarray(lobe.values["diam"]))
     s_v, s_p = lobe.scales["vis_scale"], lobe.scales["phi_scale"]
     assert 0.1 <= s_v <= 10.0 and 0.1 <= s_p <= 10.0  # the documented range of the fitted scales
-    chi2, _ = scores(data, diam, 1.0, 1.0)
-    fitted, m2 = scores(data, diam, s_v, s_p)
+    chi2, _ = scores(data, lobe.values, 1.0, 1.0)
+    fitted, m2 = scores(data, lobe.values, s_v, s_p)
     record("rel_dchi2", abs(lobe.chi2 / chi2 - 1.0))
     record("abs_dm2loglike", abs(lobe.m2loglike - m2))
     assert lobe.chi2 == pytest.approx(chi2, rel=1e-6)
@@ -217,14 +223,15 @@ def check_lobe(data, lobe):
     assert lobe.m2loglike == pytest.approx(m2, abs=1e-6)
     for up_v, up_p in ((1.02, 1.0), (0.98, 1.0), (1.0, 1.02), (1.0, 0.98)):
         if 0.1 <= s_v * up_v <= 10.0 and 0.1 <= s_p * up_p <= 10.0:
-            assert scores(data, diam, s_v * up_v, s_p * up_p)[1] > m2
+            assert scores(data, lobe.values, s_v * up_v, s_p * up_p)[1] > m2
     low, high = lobe.lobe["bounds"]
     assert low <= diam <= high
 
 
 def check_best(lobe):
     assert lobe.scales["vis_scale"] > 1.5 and lobe.scales["phi_scale"] > 1.2  # fitted and quoted errors differ
-    assert abs(float(np.asarray(lobe.values["diam"])) - TRUTH) < 0.02
+    if "q1" not in lobe.values:  # below the first null, limb darkening is degenerate with the diameter
+        assert abs(float(np.asarray(lobe.values["diam"])) - TRUTH) < 0.02
 
 
 def best_of(lobes):
@@ -362,3 +369,20 @@ def test_a_rings_run_recovers_the_simulated_ring(rings_run):
     assert ratio == pytest.approx(RATIO, abs=0.05)
     assert inc == pytest.approx(INC, abs=5.0)
     assert abs(d_pa) < 5.0
+    reported = result.summary["disk"]
+    assert reported["inc_deg"] == pytest.approx(INC, abs=5.0)
+    assert abs((reported["pa_deg"] - PA + 90.0) % 180.0 - 90.0) < 5.0
+
+
+@pytest.mark.validates(DISK_MODELS, DISK_MODEL, roots=DOCS)
+def test_a_gp_run_builds_a_radial_gp(rings_run):
+    _, output = rings_run
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = DiskPipeline(
+            OIData(str(output.parent / "ring.fits")), "gp", output=output.parent / "gp", ell_halffringes=[2.0], n_inc=4,
+            n_pa=4, r_out_mas=8.0, n_r=24, harmonic_degree=0, companion_step_mas=2.0, quicklook_execute=False,
+        ).run(through="profile")
+    (name,) = [p.name for p in (output.parent / "gp" / "models").iterdir() if p.name.startswith("gp")]
+    model = result.model(name)
+    assert len(parts(model, "RadialGP")) == 1 and not parts(model, "GaussianRing")

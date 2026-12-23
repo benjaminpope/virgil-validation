@@ -86,6 +86,7 @@ BAD = [
     dropped(("provenance", "run")),
     changed(("provenance", "date"), ""),
     changed(("provenance", "bound"), "upper"),
+    dropped(("provenance",)),
 ]
 
 
@@ -127,6 +128,12 @@ def test_end_values_are_accepted_and_large_widths_warn():
 
 
 @pytest.mark.validates(VALIDATE, roots=DOCS)
+@pytest.mark.parametrize("bound", ["lower", "estimate", None])
+def test_each_documented_bound_is_accepted(bound):
+    assert validate_noise_spec(changed(("provenance", "bound"), bound))["provenance"]["bound"] == bound
+
+
+@pytest.mark.validates(VALIDATE, roots=DOCS)
 def test_several_problems_are_all_listed():
     spec = full_record()
     spec["white"]["vis"] = -1.0
@@ -154,9 +161,16 @@ def test_three_forms_load_to_the_same_record(tmp_path):
     for other in (3, [full_record()], None):
         with pytest.raises(TypeError):
             load_noise_spec(other)
-    path.write_text(json.dumps(changed(("bogus",), 1)), encoding="utf-8")
-    with pytest.raises(ValueError):
-        load_noise_spec(path)
+    bad = changed(("bogus",), 1)
+    path.write_text(json.dumps(bad), encoding="utf-8")
+
+    class BadEmitter:
+        def to_noise_spec(self):
+            return copy.deepcopy(bad)
+
+    for form in (bad, path, BadEmitter()):
+        with pytest.raises(ValueError):
+            load_noise_spec(form)
 
 
 # --------------------------------------------------------------------- instrument
@@ -167,6 +181,7 @@ MATCH_CASES = [  # (spec instrument, recorded name(s), expected)
     ("gravity", "Gravity_FT", True),
     ("GRAVITY", "gravity", True),
     ("GRAVITY", "GRAVITYX", False),
+    ("GRAVITY", "GRAVITY2", False),
     ("GRAVITY_SC", "GRAVITY", False),
     ("GRAVITY", "PIONIER", False),
     ("GRAVITY", ["GRAVITY_SC", "GRAVITY_FT"], True),
@@ -418,6 +433,38 @@ def test_gain_widths_read_as_v2_widths_are_caught():
 
     with pytest.raises(AssertionError):
         check_gains(as_v2)
+
+
+def amplitude_loglike(amp, params, sigma, samples_key):
+    u, v, wl, _, _ = geometry()
+    model = np.abs(visibility(params, u, v, wl))
+    U = modes_of(model / 2.0, GAINS)  # modes_of carries the 2 of V squared: here a unit gain moves A by A
+    cov = np.diag(sigma**2) + U @ U.T
+    r = amp - model
+    sign, logdet = np.linalg.slogdet(cov)
+    assert sign > 0, samples_key
+    return -0.5 * (r @ np.linalg.solve(cov, r) + logdet + r.size * math.log(2.0 * math.pi))
+
+
+@pytest.mark.validates(APPLY, roots=MATHS)
+@pytest.mark.parametrize("form", ["vis", "visamp"])
+def test_gains_reach_amplitude_data(form):
+    u, v, wl, frame, base = geometry()
+    sigma = SIGMA_V2.copy()
+    amp = np.abs(visibility(MODELS[0], u, v, wl)) + 1.5 * sigma * np.cos(1.7 * np.arange(N_SAMPLE))
+    data = {"u": u, "v": v, "wavel": wl, "stations": np.array(PAIRS)[base], "frame": frame, "mjd": 60000.0 + 0.01 * frame}
+    if form == "vis":
+        data.update(vis=amp, d_vis=sigma, v2_flag=False)
+    else:
+        data.update(vis=amp, d_vis=sigma, vis_flag=np.ones(N_SAMPLE, bool))  # no visibilities but the extras
+        data["visamp"] = {"sample": np.arange(N_SAMPLE), "value": amp, "error": sigma,
+                          "flag": np.zeros(N_SAMPLE, bool), "amptyp": "absolute"}
+    out = apply_noise_spec(OIData(data), gains_spec(GAINS))
+    assert out.gains is not None
+    errors = [
+        abs(float(model_loglike(virgil_model(p), out)) - amplitude_loglike(amp, p, sigma, form)) for p in MODELS
+    ]
+    assert record("max_abs_dloglike", max(errors)) < 1e-8, errors
 
 
 # --------------------------------------------------------------------- apply: white, gains and closure offsets together
