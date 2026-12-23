@@ -26,7 +26,7 @@ Times are compared to 1e-7 d (float64 spacing at MJD 60000 is 7e-12 d; the limit
 |---|---|---|
 | A1 | Files at T, T + 1.2 and T + 10 d, and one file holding two blocks 1.2 d apart (at T + 20 and T + 21.2) | `gap_days` default (0.5): 5 nights, each one dataset at its own mean time. `gap_days=2.0`: 3 nights: the first two files are one night of two datasets (each keeps its time), the third file is one, and the two-block file is one dataset at the mean of its frames |
 | A2 | Files at T, T + 3, T + 6; `metadata` gives the second `mjd = T + 20` | 3 nights at T, T + 6, T + 20 in that order, the T + 20 night being the second file; the others keep their own times. Without `metadata`: T, T + 3, T + 6 |
-| A3 | `epoch`, keys by name or path; `exclude` by file name, night and dataset name | Two files given one `epoch` label are one night of that label, whatever their gap, each keeping its own time. Each form of `exclude` removes exactly the datasets named. `run.json` holds `{key: reason}` as given |
+| A3 | `epoch`, keys by name or path; `exclude` by file name, night and dataset name | Two files given one `epoch` label are one night of that label, whatever their gap, each keeping its own time. By file name, night and dataset name, `exclude` removes exactly the datasets named; the file excluded by name holds two nights (blocks 1.5 d apart), and both go. `run.json` holds `{key: reason}` as given |
 | A4 | `period_range` not set; `run(through="search")` | `summary` of the search stage, `p_range`, follows the documented window (below) |
 
 **Order of nights.** `from_oifits` and `pipeline.md` state no order. `OIData.split_by_epoch` documents "in time order", and
@@ -37,27 +37,36 @@ span; `p_min = 2 pi field night / (0.5 res)`, at least the night's length and 0.
 unflagged night positions, `night` the longest run of frames with no gap above half a day, and `res` the finest fringe
 spacing lambda / B_max.
 
-Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h (so `night` = 1/6 d); channels
-1.9 to 2.3 um; a point companion of flux ratio 0.2, at rest within a night, on a face-on circular orbit of radius 6 mas and
-period 13 d (so the median separation is 6 mas whichever nights are flagged); Gaussian noise, sigma_V2 = 0.005,
-sigma_CP = 0.3 deg. `res` is the smallest of lambda / |B| over the simulated samples. p_min is about 4 d, p_max 40 d.
+Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h, except the second night at -3, 0,
++3 h (so the longest night is 1/4 d and the median night 1/6 d); channels 1.9 to 2.3 um; a point companion of flux ratio 0.2,
+at rest within a night, on a circular orbit of radius 7.5 mas, inclination 50 deg, period 13 d, so the four separations are
+unequal (about 7.24, 5.07, 6.31, 5.48 mas: median 5.9, maximum 7.24); Gaussian noise, sigma_V2 = 0.005, sigma_CP = 0.3 deg.
+The last file's frames are stamped 100 d late and `metadata` gives its `mjd`. Search effort is virgil's default
+(`n_candidates`, `n_refine`, `max_steps`, `n_is` unset). `res` is the smallest of lambda / |B| over the simulated samples.
+p_min is about 6 d, p_max 40 d.
 
 Limits: `p_max` to 1e-9 relative (rounding only). `p_min` to 2 %: it is proportional to the fitted separation, whose noise
-is of order 0.02 mas (0.3 %) here, and the mistakes it should see are far larger (lambda's mean for its smallest: 10 %; the
-night length left out: a factor 6).
+is of order 0.02 mas (0.3 %) here, and the mistakes it should see are far larger (the largest separation for the median:
+23 %; the median night for the longest: 33 %; lambda's mean for its smallest: 10 %). virgil's documents differ here:
+`orbit_methods.md` says the median separation, the docstring of `period_window` says the largest; the test holds virgil to
+the former, which `pipeline.md` refers to.
+
+If this scene makes A4 take over about 60 s, the earlier scene (equal separations and nights) is kept and the claim is
+narrowed to `p_max` and the scaling of `p_min` with the separation, night length and resolution together.
 
 ## B. `DiskPipeline`
 
 | | What | Expected |
 |---|---|---|
 | B1 | `DiskPipeline(data)`; an unknown name | model `"gp"` (documented default), `error_mode` `"rescale"` (`"auto"` is rescale for `"gp"`, quoted for `"rings"`); `ValueError` for `"disk"`, `"GP"`, `""` |
-| B2 | `error_scale="rescale"` on errors quoted at half the true noise, `run(through="profile")` | `processed` errors, V² and closure phase, are the quoted ones times one factor s with `\|s / 2 - 1\| <= 5 / sqrt(N)`. With `error_scale="quoted"` they are the quoted ones exactly (1e-12) |
+| B2 | `error_scale="rescale"` on errors quoted at half the true noise, `run(through="profile")` | `processed` keeps the channels in `wavel_range` only; its errors, V² and closure phase, are the floored quoted ones times one factor s with `\|s / 2 - 1\| <= 5 / sqrt(N)`. With `error_scale="quoted"` they are the floored quoted ones |
 | B3 | `wavel_range` and `error_floor`, `error_scale="quoted"` | `processed` keeps the channels inside [min, max] and no other, with their values; each error is max(quoted, floor), phases in radians (1e-6 relative: FITS storage) |
 
 **B2 data.** Central point star and an inclined ring (radius 5 mas, Gaussian width 1.2 mas, flux 0.8 of the star,
-inclination 42 deg, position angle 68 deg); four UTs, 10 hour angles from -4 to 4 h, 6 channels from 1.9 to 2.3 um. True
-noise sigma_V2 = 0.01, sigma_CP = 1 deg (phase noise per baseline), written as 0.005 and 0.5 deg. N = 360 V² + 180
-independent closure phases = 540.
+inclination 42 deg, position angle 68 deg); four UTs, 10 hour angles from -4 to 4 h, 7 channels from 1.9 to 2.3 um, of which
+`wavel_range` drops the last. True noise sigma_V2 = 0.01, sigma_CP = 1 deg (phase noise per baseline), written as 0.005 and
+0.5 deg, except that one kept channel is quoted at sigma_V2 = 0.001; `error_floor={"vis": 0.005}` puts it back. N = 360 V² +
+180 independent closure phases = 540 are left.
 
 **B2 limit.** The documented scale is s² = chi² / (N - gamma), with gamma the number of parameters the data measure, so for a
 model that holds the truth s has a relative standard deviation of 1 / sqrt(2 (N - gamma)), at most 1 / sqrt(N) if gamma is at
@@ -76,23 +85,32 @@ Nights at 0, 2.3, 7.1, 12.4, 20 d, rounded to multiples of 2^-30 d; `t_anchor` t
 
 | | What | Expected |
 |---|---|---|
-| C1 | The same fit with `t_anchor`, `t_nights` and the nights' `t_ref` all shifted by 60000 d, same key | period, semimajor axis, inclination (best mode and posterior medians) and ln Z unchanged |
+| C1 | The same fit with `t_anchor`, `t_nights` and the nights' `t_ref` all shifted by 60000 d, same key | period, semimajor axis, inclination (best mode) and ln Z unchanged; the best mode's `zeta`, squared as a complex number, is e exp(2 pi i (t_anchor - t_peri) / P), to 0.02 |
 | C2 | Five nights without peaks, b_k distinct | ln Z = sum of b_k + ln B(1 + K, 9) - ln B(1, 9), K = 5, the outlier rate's Beta(1, 9) prior integrated; to 1e-9 |
 | C3 | A fit whose search finds nothing, given the full fit's modes as `shared` | ln Z of the full fit |
+| C3b | The full fit again, same key, given its first mode as `shared` | the importance samples (`x_is`) differ; ln Z of the full fit |
 
 **C1 limit, from float64.** Multiples of 2^-30 below 2^16 d have at most 46 significant bits, so `t + 60000` is exact and
 `(t + 60000) - (t_anchor + 60000)` is bit for bit `t - t_anchor`. A fit that uses times only relative to the anchor sees
 the same numbers, so with the same key it gives the same results: limits 1e-8 relative (P, a), 1e-6 deg (i) and 1e-6 nats
 (ln Z), which allow only for reduction order. (The same times are not exact in float32, where MJD 60000 is spaced by
-0.004 d.) The unshifted fit must also not fail, must have `log_z_error` below 0.1, and its posterior medians must be the
-truth to 1 % (P), 3 % (a) and 3 deg (i), so that "unchanged" is not two equal failures.
+0.004 d.) The unshifted fit must also not fail, must have `log_z_error` below 0.1, and its best mode must be the
+truth to 1 % (P), 3 % (a) and 3 deg (i), so that "unchanged" is not two equal failures. Neither fit draws a
+posterior (`posterior_draws=False`).
+
+**C1, the anchor.** The relation between `zeta` and the anchor is stated only in the docstring of virgil's
+`_orbit_coordinates.py` (`k + ih = e exp(i M_a) = zeta**2`, `M_a` the mean anomaly at the anchor), not in `position_leg`'s
+("the anchor time"). Here e = 0.3 and t_anchor - t_peri = 7.1 - 1.4 = 5.7 d of P = 12 d. The limit 0.02 is about the
+statistical width of e and M_a (0.1 mas errors on an 8.8 mas orbit); the data have no noise. A wrong anchor by one night
+moves the point by more than 0.3.
 
 **C2** repeats no TC10 check: TC10 compared `oracle_evidence` with this form; here it is `position_leg`'s own `log_z`.
 
 **C3, how the search is made to miss.** `position_leg` takes its minimal sets from the `plan` argument. The plan of a fit of
 nights without peaks holds no sets, so a fit given that plan finds no mode (`modes == []`, asserted): public arguments only.
 This compares virgil with itself (an agreement check of two importance estimates, different keys), not with an
-independent ln Z. Both fits must have `log_z_error` below 0.1, and `|difference| <= 5 sqrt(e1² + e2²)`. **Control:** the same
+independent ln Z. `|difference| <= 5 sqrt(e1² + e2²)`, and both fits must have `log_z_error` below 0.1; the same two limits hold for C3b.
+The root is `self-consistency`. **Control:** the same
 missed fit without `shared` must be at least 10 nats below (it samples the prior alone, against a mode five nights deep).
 
 ## Planted mistakes
@@ -108,6 +126,16 @@ Each alone in a private copy of virgil; each must fail the named check.
 | 5 | `position_leg` does not subtract `t_anchor` from `t_nights` | C1 |
 | 6 | `position_leg` leaves `shared` out of the mixture | C3 |
 
+Added after an independent review of the first tests, which planted mistakes they missed:
+
+| | Mistake | Check |
+|---|---|---|
+| 7 | the period window takes the largest separation, not the median | A4 (if the unequal scene is kept) |
+| 8 | `processed` rescales `self.data` instead of the floored, cut data | B2 |
+| 9 | `exclude` by file name removes only the file's first dataset | A3 |
+| 10 | `position_leg` subtracts the first night's time instead of `t_anchor` | C1 |
+| 11 | `shared` is used only when the search finds no mode | C3b |
+
 ## Not covered
 
 Errors for unknown `metadata` or `exclude` keys (no docstring states them). `gap_days` for an `Epochs` or dict input (not
@@ -120,15 +148,24 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | commit | what changed | changed after seeing a result | note |
 |---|---|---|---|
 | first | the file as above | no | before any run of the tests against virgil |
-| second | A4: the companion follows a circular 13 d orbit (it was at four unrelated position angles); search effort raised (`n_candidates` 4 to 8, `n_refine` 1 to 2, `max_steps` 5 to 60, `n_is` 20 to 100). No limit or expected value changed | yes | the first run stopped with a `ValueError` inside virgil (below) before reaching the check |
+| second | A4: the companion follows a circular 13 d orbit (it was at four unrelated position angles); search effort raised (`n_candidates` 4 to 8, `n_refine` 1 to 2, `max_steps` 5 to 60, `n_is` 20 to 100). No limit or expected value changed | yes | the first run stopped with a `ValueError` inside virgil before reaching the check. The `ValueError` also occurs at default effort (below) |
 | second | B2 is tier A and not `slow` (it takes under 30 s) | yes | so that every PR runs it |
+| third | A3: the file excluded by name holds two nights. A4: unequal separations, one longer night, one wrong stamp corrected through `metadata`, default search effort. B2: a `wavel_range` and a floor on the rescaled run (7 channels, 6 kept, so N and the limit are unchanged). C1: best mode only, no posterior draws (time), and the anchor check. C3: root `self-consistency`, ln Z asserted before its error, and C3b | yes (independent review) | committed before these checks first ran; no limit loosened |
 
 ## Found while running
 
-At `c24a2026`, with the first effort (`max_steps=5`, `n_is=20`), no period band had a finite evidence (flags
-`hessian-not-positive-definite`, `no-valid-mode`), and the `search` stage of `OrbitPipeline` raised
-`ValueError: zero-size array to reduction operation minimum` from its own plot (`ax.set_ylim(max(delta.min(), ...))` in
-`pipeline/orbit.py`), after writing `aliases.json`. The same line is in `1ef68e71`. The tests do not assert this behaviour.
+**The orbit `search` stage can raise from its own plot.** When no period band has a finite evidence (flags
+`hessian-not-positive-definite`, `no-valid-mode`), it writes `aliases.json` and then raises `ValueError: zero-size array to
+reduction operation minimum` at `ax.set_ylim(max(delta.min(), -200.0), 5.0)` in `pipeline/orbit.py`, where one would expect
+a "no orbit" verdict. Seen at `c24a2026` in the first run (A4's first scene, `max_steps=5`, `n_is=20`), and then, with a
+separate script, at both `c24a2026` and `1ef68e71` at virgil's default search effort: four unrelated position angles (20,
+75, 310, 160 deg, 6 mas), with `max_grid=41`, `primary_diam=None`, quicklook off and every other setting at its default. It
+is therefore not only a matter of too little effort. With A4's narrower settings (`a_range=(3, 9)`, `ecc_max=0.3`,
+`n_peaks=2`, `vis_amp` and `flip_flux` off) the same files completed, one band of three with a finite evidence, flagged
+`poor-fit`. The tests do not assert this behaviour.
+
+**The period window's separation.** `docs/orbit_methods.md` says the median separation of the unflagged night positions;
+the docstring of `period_window` (`aliases.py`) says the largest.
 
 `DiskPipeline.processed` says it is the data after the floor and, once the `profile` stage has estimated it, the error scale.
 With the default options (rescale) and before any run, reading it raises `RuntimeError` instead of returning the unscaled
