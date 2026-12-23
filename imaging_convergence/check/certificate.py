@@ -3,8 +3,8 @@
 ``J = chi^2 / 2 + penalty`` in nats. Three images, all with a flat prior on their pixels:
 
 - ``"softmax"``: a unit-sum image (fixed flux). In radio data its total flux is the fitted
-  nuisance ``cal.flux``, scored in ``ln F`` with the box of its LogUniform prior, which is flat there and so is
-  left out of J.
+  nuisance ``cal.flux``, scored in ``ln F``, where its LogUniform prior is flat and so is left out of J, with no
+  box, as virgil's ``lm``, ``lbfgs`` and ``adam`` fit it (their coordinate is unbounded).
 - ``"linear"``: pixel fluxes with the box ``[0, inf)``.
 - ``"sqrt"``: pixel fluxes held as their square roots; the same objective, never on a bound.
 
@@ -146,12 +146,10 @@ def floor_moves_j(problem, b, scale=1.0):
     return not bool(moved <= FLOOR_MOVE * max(1.0, abs(here)))
 
 
-def flux_at_bound(scale, d, h):
-    """cal.flux at a bound of its prior, or stepping past one, where virgil's z (no box) can differ. A flag only."""
+def flux_at_bound(scale):
+    """cal.flux within ``EDGE`` of a bound of its prior, in ln F: listed for Ben, never failed."""
     v, (lo, hi) = np.log(scale), np.log(FLUX_BOX)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        to = v - np.float64(d) / h
-    return bool(min(v - lo, hi - v) <= EDGE or not lo <= to <= hi)
+    return bool(min(v - lo, hi - v) <= EDGE)
 
 
 def certificate(problem, b, scale=1.0):
@@ -167,12 +165,12 @@ def certificate(problem, b, scale=1.0):
     worst = [np.max(np.abs(z))]
     z_scale, at_bound = None, False
     if problem.has_scale:
-        # cal.flux in the criteria's coordinate, ln F, where LogUniform is flat, with the prior's box. virgil's
-        # lm, lbfgs and adam fit logit(u), u the CDF position in ln F, with no box. Neither has a prior term and
-        # d / sqrt(H) does not depend on the coordinate, so the two z differ only where d / H passes an edge.
-        z_scale = nuisance_z(np.log(scale), gu, float(ju @ ju), np.log(FLUX_BOX))
+        # cal.flux in the criteria's coordinate, ln F, where LogUniform is flat, with no box. virgil's lm, lbfgs
+        # and adam fit logit(u), u the CDF position in ln F. Neither has a prior term, and d / sqrt(H) does not
+        # depend on the coordinate.
+        z_scale = nuisance_z(np.log(scale), gu, float(ju @ ju), (-np.inf, np.inf))
         worst.append(abs(z_scale))
-        at_bound = flux_at_bound(scale, gu, float(ju @ ju))
+        at_bound = flux_at_bound(scale)
     if not (np.all(np.isfinite(r)) and np.all(np.isfinite(d))):
         worst.append(np.nan)
     z_max = float(np.max(worst))

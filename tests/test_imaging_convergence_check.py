@@ -930,9 +930,8 @@ def test_a_fit_certified_where_the_pixel_floor_moves_j_fails_h1a():
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_a_total_flux_at_a_bound_of_its_prior_is_flagged():
     low, high = cert.FLUX_BOX
-    assert not cert.flux_at_bound(1.0, 0.0, 1.0) and not cert.flux_at_bound(1.0, 2.0, 1.0)
-    assert cert.flux_at_bound(low, 0.0, 1.0) and cert.flux_at_bound(high * (1.0 - 1e-4), 0.0, 1.0)
-    assert cert.flux_at_bound(1.0, -10.0, 1.0)  # the step would pass 100 Jy
+    assert not cert.flux_at_bound(1.0)
+    assert cert.flux_at_bound(low) and cert.flux_at_bound(high * (1.0 - 1e-4))
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")

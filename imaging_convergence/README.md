@@ -61,21 +61,18 @@ Where the file leaves a choice, the check does this.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
   found the mode and its eligibility the same with and without the floor in 12 radio MEM cells. It decides only
   which H2 trials are eligible, never a verdict on a fit: the decrement along the mode is floored.
-- **`cal.flux`** is scored in `ln F`, where its LogUniform prior is flat, with the prior's bounds as its box:
-  the criteria's coordinate. virgil's `lm`, `lbfgs` and `adam` fit it as `z = logit(u)`, `u` the CDF position
-  of F in that prior (virgil `_flat._FlatBijection`; [machinery](../docs/imaging/machinery.md#kkt-optimality-certificates)),
-  and its certificate puts no box on `z`. The prior is left out of J in both, and `d / sqrt(H)` does not depend on
-  the coordinate, so the two z agree unless the step `d / H` passes an edge of the prior (1e-4 or 100 Jy), where
-  the checker's is smaller. `lbfgsb` would fit F itself; virgil refuses it for a LogUniform prior, and so does
-  scoring.
+- **`cal.flux`** is scored in `ln F`, where its LogUniform prior is flat, with no box, as the criteria say for
+  virgil's `lm`, `lbfgs` and `adam`, which fit it as `z = logit(u)`, `u` the CDF position of F in that prior (virgil
+  `_flat._FlatBijection`; [machinery](../docs/imaging/machinery.md#kkt-optimality-certificates)). The prior is left
+  out of J in both, and `d / sqrt(H)` does not depend on the coordinate. `lbfgsb` would fit F itself; virgil refuses
+  it for a LogUniform prior, and so does scoring.
 - `image="normalized"` (optical TSV and TV): pixels >= 0 and the penalty on b / sum(b). J does not depend on the
   total, so mu = 0, the box step keeps the total and the penalty's Hessian is taken at b / sum(b) over sum(b)^2.
   There is no reference optimum: optical cells are not convex.
 - **Pixel floor** (Level 1 (d), virgil 0dbc62ff): `floor_moves_j` compares J at b and at b + 1e-12 max b for softmax and
   sqrt images (a linear or normalized image has no floor, as in virgil); an image
   where they differ by more than 1e-6 max(1, |J|) is not certified.
-- **`cal.flux` at a bound** (1e-4 or 100 Jy) is flagged for Ben, not failed: virgil puts no box on it there. The
-  flag is a flux within 0.1% of a bound, or a step that would pass one.
+- **`cal.flux` at a bound** (within 0.1% of 1e-4 or 100 Jy) is listed for Ben, not failed.
 - **A prior's curvature** (`prior_terms`) is coded and tested but no run uses it: the only nuisance fitted is
   `cal.flux`, and scoring refuses any other fitted parameter.
 - **chi^2** includes the closure-phase wrap-penalty rows; N counts V^2 and independent closure phases.
