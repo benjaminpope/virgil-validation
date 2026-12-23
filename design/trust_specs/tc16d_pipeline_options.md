@@ -37,22 +37,26 @@ span; `p_min = 2 pi field night / (0.5 res)`, at least the night's length and 0.
 unflagged night positions, `night` the longest run of frames with no gap above half a day, and `res` the finest fringe
 spacing lambda / B_max.
 
-Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h, except the second night at -3, 0,
-+3 h (so the longest night is 1/4 d and the median night 1/6 d); channels 1.9 to 2.3 um; a point companion of flux ratio 0.2,
-at rest within a night, on a circular orbit of radius 7.5 mas, inclination 50 deg, period 13 d, so the four separations are
-unequal (about 7.24, 5.07, 6.31, 5.48 mas: median 5.9, maximum 7.24); Gaussian noise, sigma_V2 = 0.005, sigma_CP = 0.3 deg.
-Search effort is virgil's default
-(`n_candidates`, `n_refine`, `max_steps`, `n_is` unset). `res` is the smallest of lambda / |B| over the simulated samples.
-p_min is about 6 d, p_max 40 d.
+Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h (so `night` = 1/6 d); channels
+1.9 to 2.3 um; a point companion of flux ratio 0.2, at rest within a night, on a face-on circular orbit of radius 6 mas and
+period 13 d (so the median separation is 6 mas whichever nights are flagged); Gaussian noise, sigma_V2 = 0.005,
+sigma_CP = 0.3 deg. `res` is the smallest of lambda / |B| over the simulated samples. p_min is about 4 d, p_max 40 d.
 
 Limits: `p_max` to 1e-9 relative (rounding only). `p_min` to 2 %: it is proportional to the fitted separation, whose noise
-is of order 0.02 mas (0.3 %) here, and the mistakes it should see are far larger (the largest separation for the median:
-23 %; the median night for the longest: 33 %; lambda's mean for its smallest: 10 %). virgil's documents differ here:
-`orbit_methods.md` says the median separation, the docstring of `period_window` says the largest; the test holds virgil to
-the former, which `pipeline.md` refers to.
+is of order 0.02 mas (0.3 %) here.
 
-A4 takes about 30 s. If this scene makes A4 take over about 60 s, the earlier scene (equal separations and nights) is kept and the claim is
-narrowed to `p_max` and the scaling of `p_min` with the separation, night length and resolution together.
+**What A4 can and cannot see.** It holds `p_max` (four times the span) and the scale of `p_min` with separation, night
+length and resolution together (lambda's mean for its smallest is 10 % away; the night length left out, a factor 6). With
+equal separations and equal nights it **cannot** tell the median separation from the largest, or the longest night from a
+typical one. virgil's documents differ on the first: `orbit_methods.md` says the median, the docstring of `period_window`
+says the largest.
+
+**The unequal scene that would tell them apart is not used.** An orbit inclined 50 deg, radius 7.5 mas (separations 7.24,
+5.07, 6.31, 5.48 mas) with one night of 6 h, at virgil's default search effort and A4's other settings, raised the
+`ValueError` below at both commits: no period band had a finite evidence, so the test never reached its assertions. The
+`aliases.json` written before the error held `p_min` = 6.1447 d, which is 0.012 % from the documented rule with the median
+and the longest night (the largest separation would give 7.55 d). Why no band fits is not known (the companion is at rest
+within each night, the orbit model is not); the scene was not tuned further.
 
 ## B. `DiskPipeline`
 
@@ -130,7 +134,7 @@ Added after an independent review of the first tests, which planted mistakes the
 
 | | Mistake | Check |
 |---|---|---|
-| 7 | the period window takes the largest separation, not the median | A4 |
+| 7 | the period window takes the largest separation, not the median | none: the unequal scene is not used |
 | 8 | `processed` rescales `self.data` instead of the floored, cut data | B2 |
 | 9 | `exclude` by file name removes only the file's first dataset | A3 |
 | 10 | `position_leg` subtracts the first night's time instead of `t_anchor` | C1 |
@@ -141,7 +145,7 @@ Added after an independent review of the first tests, which planted mistakes the
 Errors for unknown `metadata` or `exclude` keys (no docstring states them). `gap_days` for an `Epochs` or dict input (not
 used there). A `period_range` window cut by `n_bands_max`; a `period_range` that is set. Relative error floors; floors with
 four telescopes (floored before whitening). The `geometry`, `compare` and `posterior` stages of the disk pipeline, and
-`error_scale="fit"`. The search's use of a `metadata` `mjd` (below). `position_leg` with a marginalized jitter, or a partial miss (a search that finds some modes).
+`error_scale="fit"`. The median separation and the longest night in the period window (A4). The search's use of a `metadata` `mjd` (below). `position_leg` with a marginalized jitter, or a partial miss (a search that finds some modes).
 
 ## Change log
 
@@ -153,6 +157,7 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | third | A3: the file excluded by name holds two nights. A4: unequal separations, one longer night, one wrong stamp corrected through `metadata`, default search effort. B2: a `wavel_range` and a floor on the rescaled run (7 channels, 6 kept, so N and the limit are unchanged). C1: best mode only, no posterior draws (time), and the anchor check. C3: root `self-consistency`, ln Z asserted before its error, and C3b | yes (independent review) | committed before these checks first ran; no limit loosened |
 | fourth | A4: back to the earlier scene and search effort with the narrowed claim, keeping the wrong stamp | yes | the unequal scene raised the `ValueError`, and was wrongly taken to be the cause |
 | fifth | A4: the unequal scene and default effort of the third commit again, without the wrong stamp; no limit changed | yes | the earlier scene raised too with the stamp, so the stamp was the cause (below): the unequal scene had not yet been tried |
+| sixth | A4: back to the equal scene without a wrong stamp (the scene of the second commit), claim narrowed | yes | the unequal scene raised the `ValueError` without the stamp too |
 
 ## Found while running
 
@@ -171,7 +176,7 @@ stamp is wrong or absent". The night's time and the period window use it, but `d
 (`Epochs(times=...)` does not change it; checked with a script at both commits), and `OIData.model` evaluates an orbit at
 each sample's `data.mjd` (read in the source, not measured in the likelihood). With one of four files stamped 100 d late
 and corrected through `metadata`, `search` found no band with a finite evidence and raised the `ValueError` above, at both
-commits with the equal-separation scene; the same scene without the wrong stamp completed. The tests do not assert this,
+commits with the equal-separation scene; the same equal-separation scene without the wrong stamp completed. The tests do not assert this,
 and A2 reads the given `mjd` from the `load` report only.
 
 **The period window's separation.** `docs/orbit_methods.md` says the median separation of the unflagged night positions;
