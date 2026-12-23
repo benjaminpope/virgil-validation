@@ -60,7 +60,15 @@ limits it.
 
 Changed, with no ring or tolerance altered: the full check including pa runs on all five rings on 128 pixels of the same field
 (length tolerances still in the 3.52 μas pixel); on 64 pixels diameter, asymmetry and centre are asserted and the pa error is
-only recorded; ring 1's pa error at 128 pixels must be under a quarter of that at 64.
+only recorded.
+
+**After review of the PR.** The test that ring 1's pa error at 128 pixels is under a quarter of that at 64 was removed: it passed
+only while the 64-pixel error stayed large, so a better extractor would have failed it. The 1° limit on 128 pixels stays.
+
+**Finding, open.** Ring 1 at 64 pixels breaks criterion 1d of `design/m87_replication.md` (|Δη| ≤ 1° on a rendered analytic ring),
+on the grid that stage 1 uses, and uses most of the 2° allowed in 1b and 1c. It is a limit of our extractor, not of virgil. A
+`trust/ledger.yml` entry ruled `crosscheck`, a strict finding test at 64 pixels and any change to 1d are proposed for after the tag
+`vr1-results`: the VR-1 freeze excludes ledger changes and new xfails until then, and the criterion is the project owner's.
 
 ## Asymmetric ring on a pedestal (added 2026-12-24, before its first run)
 

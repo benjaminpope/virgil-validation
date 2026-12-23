@@ -102,17 +102,9 @@ def test_ring_features_recover_the_ring_on_128_pixels(i):
 def test_ring_features_recover_the_ring_on_64_pixels(i):
     f = features(i)
     check_lengths_and_asymmetry(f, i)
-    # pa is recorded, not asserted: ring 1 misses the 1 deg limit at this pixel size (1.65 deg),
-    # so this test does not claim that accuracy.
+    # FINDING: ring 1 (a = 0.3, sigma under one pixel) is off by 1.65 deg here, over the 1 deg of
+    # criterion 1d in design/m87_replication.md. Recorded, not asserted; no accuracy in pa is claimed.
     record("pa_error_deg", dangle(f["pa"], RINGS[i][3]))
-
-
-@pytest.mark.validates(NODE, roots=["mathematics"], kind="reference", headline="pa_error_ratio")
-def test_pa_error_of_ring_1_converges_with_pixel_size():
-    pa = RINGS[1][3]
-    fine, coarse = dangle(features(1, 128)["pa"], pa), dangle(features(1)["pa"], pa)
-    record("pa_error_128_deg", fine)
-    assert record("pa_error_ratio", fine / coarse) < 0.25
 
 
 @pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
