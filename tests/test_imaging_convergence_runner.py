@@ -517,3 +517,13 @@ def test_the_check_and_the_scorer_do_not_reach_virgil_through_the_bridge():
     independent = [*(ROOT / "imaging_convergence" / "check").rglob("*.py"), ROOT / "imaging_convergence" / "score.py"]
     assert len(independent) > 5
     assert not [p.name for p in independent if "virgil_bridge" in p.read_text()]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+@pytest.mark.parametrize("image", ["softmax", "linear"])
+def test_a_fitted_parameter_the_checker_does_not_model_is_refused(image):
+    values = {"log_brightness": np.zeros((2, 2))} if image == "softmax" else {"pixels": np.ones((2, 2))}
+    assert score.run_values(values, image)[0].shape == (4,)
+    for name in ("wavel_scale", "wavel_offset", "north_angle"):
+        with pytest.raises(ValueError, match=name):
+            score.run_values(values | {name: 1.0}, image)

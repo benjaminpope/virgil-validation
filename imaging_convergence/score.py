@@ -74,7 +74,14 @@ def check_one(run, table, fit, values, raw, converged, info=None):
 
 
 def run_values(values, image):
-    """``(b, scale)`` from a fit's saved values."""
+    """``(b, scale)`` from a fit's saved values.
+
+    The checker takes the model to be these pixels at the data's own u, v. It refuses any other fitted
+    parameter (a wavelength scale or offset, a north angle) rather than leaving it out without a word.
+    """
+    modelled = {"log_brightness", "cal.flux"} if image == "softmax" else {"pixels"}
+    if set(values) - modelled:
+        raise ValueError(f"the checker does not model the fitted {', '.join(sorted(set(values) - modelled))}")
     if image == "softmax":
         return softmax(np.asarray(values["log_brightness"], float).ravel()), float(values.get("cal.flux", 1.0))
     x = np.asarray(values["pixels"], float).ravel()
