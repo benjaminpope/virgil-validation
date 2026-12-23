@@ -79,3 +79,15 @@ Each is made by altering what virgil is given so that it returns what that wrong
 | proper motion's epoch taken from the orbit | offset + μ × (data `t_ref` − orbit `t_ref`)/365.25 |
 | jitter added linearly to the error | errors σ + s |
 | ascending node rotated by 180° | Ω → Ω + 180° |
+| sense of rotation reversed | i → 180° − i |
+
+Added after review of the first results. For positions alone, Ω + 180°, ω + 180° and −`phot_scale` are one and the same wrong
+version (each negates the orbit's offset on the sky), so those rows pin one overall sign between them, not three. Reversing the
+sense of rotation is not such a sign flip and is an independent control. The jitter control replaces the errors, the residuals
+and the log density one at a time, and each must be refused by its own assertion.
+
+## Roots
+
+`from_votable` and its refusals rest on the published file layout: `standards`. The model and likelihood checks and the
+controls take their signs from the Gaia documentation and their values from closed forms: `mathematics` and `standards`. The
+constructor's refusals, the reference's self-check and the import guard: `mathematics`.
