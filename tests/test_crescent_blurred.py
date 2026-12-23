@@ -296,7 +296,7 @@ REFUSED = [
 ]
 
 
-@pytest.mark.validates(CRESCENT, roots=ROOT)
+@pytest.mark.validates(CRESCENT, roots=["self-consistency"])
 @pytest.mark.parametrize("name,value", REFUSED)
 def test_crescent_refuses_shapes_outside_its_documented_ranges(name, value):
     good = dict(r_out=R, r_in=4.0, ecc=0.5, fade=0.5, pa=10.0)
@@ -577,7 +577,7 @@ def pixel_images():
     }
 
 
-@pytest.mark.validates(BLURRED, roots=ROOT)
+@pytest.mark.validates(BLURRED, roots=["self-consistency"])
 @pytest.mark.parametrize("kind", ["Image", "LinearImage"])
 def test_blurred_warns_only_when_the_image_is_blurred_already(kind):
     build = pixel_images()[kind]
@@ -589,13 +589,13 @@ def test_blurred_warns_only_when_the_image_is_blurred_already(kind):
         Blurred(build(), 1.0)
 
 
-@pytest.mark.validates(BLURRED, roots=ROOT)
+@pytest.mark.validates(BLURRED, roots=["self-consistency"])
 def test_blurred_refuses_a_negative_width():
     with pytest.raises(ValueError):
         Blurred(PointSource(), -0.1)
 
 
-@pytest.mark.validates(BLURRED, roots=ROOT)
+@pytest.mark.validates(BLURRED, roots=["self-consistency"])
 def test_blurred_is_unphysical_with_a_negative_width_or_an_unphysical_source():
     model = Blurred(Crescent(r_out=R, r_in=4.0, ecc=0.5), 1.0)
     assert bool(model.is_physical())

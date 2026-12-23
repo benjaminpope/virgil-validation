@@ -140,3 +140,5 @@ Four further gaps, found by the automated review of the first version; committed
 
 `Blurred.model_on_grid` with a lattice (`Image` sources); smearing through `OIData`; gradients; time-dependent sources; the
 accuracy of `Crescent` at z beyond 25.
+
+Change of labels, after the runs (no check, value or limit changed): the tests of refused shapes and widths, of the double-blur warning and of `is_physical` have the root `self-consistency`. They check documented behaviour; every numerical check keeps `mathematics`.
