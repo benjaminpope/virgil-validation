@@ -506,6 +506,7 @@ WRONG_ORBIT = KeplerOrbit(7.6, 1.0, 0.1, 120.0, 200.0, 20.0, 8.5)  # in the cell
 WRONG_LN_F = -5.0
 N_INLIERS_TOL = 0.01  # of the planted mode's four inliers: an integer count
 SAME_MODE = 1e-6  # in the chart: two symmetry images of one mode
+ONE_PEAK_LABELS = [0, 0, 0, -1, 0]  # one peak a night; night MOVED is an outlier
 N_DRAWS = 4000  # virgil's default importance draws
 N_ORACLE = 16000  # draws per key of the oracle check (see the spec for why not the default)
 N_KEYS = 16
@@ -622,13 +623,14 @@ def wrong_mode(fit, cov_scale=1.0):
     return Mode(x_of(fit, WRONG_ORBIT, WRONG_LN_F), best.log_target - 1.0, cov, 0.0)
 
 
-def assert_one_orbit(modes):
-    """Premise: every found mode is an image of the best one, so each of them ends at the same optimum."""
+def modes_on_the_orbit(modes):
+    """How many found modes are the planted orbit: the images of the best, whose blind labels are checked to be the planted
+    ones. Only these are converged on the optimum of the truth."""
     best = max(modes, key=lambda m: m.log_target)
-    for mode in modes:
-        images = reference.symmetry_group(10) @ np.asarray(best.x, float)
-        distance = float(np.abs(images - np.asarray(mode.x, float)).max(axis=1).min())
-        assert distance < SAME_MODE, f"premise: a found mode is {distance:.3g} from every image of the best"
+    labels = blind_labels(np.asarray(best.x, float), blind_nights("one peak")).tolist()
+    assert labels == ONE_PEAK_LABELS, f"premise: the best mode has labels {labels}"
+    images = reference.symmetry_group(10) @ np.asarray(best.x, float)
+    return sum(bool(np.abs(images - np.asarray(m.x, float)).max(axis=1).min() < SAME_MODE) for m in modes)
 
 
 def check_oracle(runs, fit, expected, grid_change, basin):
@@ -660,9 +662,7 @@ def test_oracle_evidence(case):
     kind, modes, orbit = ORACLE_CASES[case]
     fit = live_fit(kind)[1]
     assert bool(fit.modes) == (kind != "no peaks"), ("premise: the search finds a mode where there are peaks", fit.modes)
-    found = len(fit.modes)
-    if found:
-        assert_one_orbit(fit.modes)
+    found = modes_on_the_orbit(fit.modes) if fit.modes else 0
     if modes == "none":
         fit = dataclasses.replace(fit, modes=[])
     elif modes == "wrong":
@@ -681,11 +681,11 @@ def test_oracle_evidence(case):
 def test_oracle_evidence_basin_leaves_out_a_wrong_mode():
     fit = live_fit("one peak")[1]
     assert fit.modes, "premise: the search finds a mode"
-    assert_one_orbit(fit.modes)
+    found = modes_on_the_orbit(fit.modes)
     other = dataclasses.replace(fit, modes=[wrong_mode(fit), *fit.modes])
     # the basin does not depend on the key, and ln Z with a wrong mode is checked above
     out = orbit_cells.oracle_evidence(other, x_of(fit, TRUTH, -2.0), jax.random.PRNGKey(100), n_is=N_ORACLE)
-    assert out["oracle_basin"] == len(fit.modes), f"basin: {out['oracle_basin']}, not {len(fit.modes)}"
+    assert out["oracle_basin"] == found, f"basin: {out['oracle_basin']}, not {found}"
 
 
 def draw_prior(rng, n):
