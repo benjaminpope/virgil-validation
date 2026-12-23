@@ -68,6 +68,47 @@ def load(f, files):
     return o
 
 
+def mask_flagged(o, files):
+    """Give fouriever the samples ``sh.read_neutral`` keeps. At this commit it never reads the OIFITS FLAG column, so
+    a flagged sample with a zero error makes its chi2 infinite. Its arrays are rectangular (row x wavelength), so a
+    rejected sample is not dropped: its value is set to 0 and its error to infinity, which adds exactly 0 to chi2 and
+    leaves fouriever's likelihood code as it is. Returns the number of V2 and closure-phase samples rejected."""
+    from astropy.io import fits
+
+    columns = (("v2", "dv2", "OI_VIS2", "VIS2DATA", "VIS2ERR", 1.0),
+               ("cp", "dcp", "OI_T3", "T3PHI", "T3PHIERR", np.pi / 180.0))
+    masked = {"v2": 0, "cp": 0}
+    for path, observations in zip(files, o.data_list, strict=True):  # one OIFITS file per entry
+        with fits.open(path) as h:
+            for value, error, table, column, column_error, scale in columns:
+                t = h[table].data
+                read = np.concatenate([d[value] for d in observations])
+                raw = np.asarray(t[column], float).reshape(read.shape)
+                if not np.allclose(read, raw * scale, rtol=1e-6, atol=0.0, equal_nan=True):
+                    raise RuntimeError(f"{path.name}: fouriever's {value} rows are not in the file's order")
+                good = sh.good_samples(t, column, column_error).reshape(read.shape)
+                masked[value] += int((~good).sum())
+                first = 0
+                for d in observations:
+                    keep = good[first:first + len(d[value])]
+                    first += len(keep)
+                    d[value] = np.where(keep, d[value], 0.0)
+                    d[error] = np.where(keep, d[error], np.inf)
+    return masked
+
+
+def check_start(chi2):
+    """A non-finite chi2 at the start means the sampler cannot move: fail the run."""
+    if not np.isfinite(chi2):
+        raise RuntimeError(f"fouriever's chi2 at the start is {chi2}: the data it was given are unusable")
+
+
+def check_sampled(acceptance):
+    """A sampler that accepted no proposal has not sampled anything: fail the run."""
+    if not acceptance > 0.0:
+        raise RuntimeError(f"emcee accepted no proposal (mean acceptance fraction {acceptance})")
+
+
 def flat_data(o):
     """The data structures of the selected instrument, as ``uvfit.data.mcmc`` collects them, without covariances."""
     return [dict(d, covflag=False) for name, obs in zip(o.inst_list, o.data_list) if name == o.inst for d in obs]
@@ -96,8 +137,10 @@ def task_t4(f, sw, case, size, **_):
     files = sh.case_files(case)
     with sw("t_load"):
         o = load(f, files)
+    masked = mask_flagged(o, files)   # outside every timed region
     data = flat_data(o)
     start = sh.start_values(case)
+    check_start(float(f.util.chi2_bin(np.array([start[k] for k in MCMC_ORDER]), data, o.observables)))
     chain = sh.T4_FOURIEVER[size]
     samples = {}
 
@@ -111,12 +154,14 @@ def task_t4(f, sw, case, size, **_):
             o.mcmc(fit, cov=False, **chain)
         t2 = time.perf_counter()
         (sampler,) = f.kept
+        acceptance = float(np.mean(sampler.acceptance_fraction))
+        check_sampled(acceptance)
         x = sampler.get_chain()                       # (step, walker, parameter)
         samples[k] = x
         chains = {n: x[:, :, MCMC_ORDER.index(n)].T for n in sh.T4_NAMES}
         return chains, {"t_fit": t1 - t0, "t_sample": t2 - t1, "fit_converged": bool(res.success),
                         "fit_nfev": int(res.nfev), "walkers": int(x.shape[1]), "steps": int(x.shape[0]),
-                        "acceptance_fraction_mean": float(np.mean(sampler.acceptance_fraction))}
+                        "acceptance_fraction_mean": acceptance}
 
     runs = sh.mcmc_repeats(sw, run, size)
     its, acc, ndat = sh.mcmc_payload(case, files, runs)
@@ -126,6 +171,7 @@ def task_t4(f, sw, case, size, **_):
         tau = f.emcee.autocorr.integrated_time(samples[k], quiet=True)
         r["ess_min_emcee_tau"] = float(samples[k].shape[0] * samples[k].shape[1] / np.max(tau))
     acc.update(likelihood_mismatch(f, o, data, files, case))
+    acc["n_masked"] = masked
     return {"n_data": ndat, "n_param": 3, "iterations": its, "accuracy": acc,
             "settings": {"sampler": "uvfit.data.mcmc, sampler='emcee' (defaults), chain and corner plots not run",
                          "local_fit": "L-BFGS-B as one chi2map cell", "ftol": f.uvfit.ftol, "start": start,

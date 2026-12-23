@@ -237,3 +237,87 @@ def test_smoke_t4_row_is_valid(tmp_path, code):
     assert abs(post["flux"]["mean"] - 0.1) < 0.02
     if code == "fouriever":
         assert all(r["ess_min_ensemble"] > 0 for r in runs)
+
+
+def _flagged_copy(tmp_path):
+    """sim6 with four rejected samples: two V2 (flagged with a zero error; a NaN value) and two closure phases."""
+    from astropy.io import fits
+
+    path = tmp_path / "flagged.fits"
+    with fits.open(md.DATA / "sim6.fits") as h:
+        v2, t3 = h["OI_VIS2"].data, h["OI_T3"].data
+        v2["FLAG"][0, 0], v2["VIS2ERR"][0, 0] = True, 0.0
+        v2["VIS2DATA"][1, -1] = np.nan
+        t3["FLAG"][0, 0], t3["T3PHIERR"][0, 0] = True, 0.0
+        t3["T3PHIERR"][-1, -1] = 0.0
+        h.writeto(path)
+    return path
+
+
+@pytest.mark.skipif(not md.DATA.exists() or md.verify({"sim6.fits"}), reason="run make_data.py first")
+def test_mask_flagged_gives_fouriever_the_neutral_samples(tmp_path):
+    from astropy.io import fits
+    import run_fouriever as rf
+
+    path = _flagged_copy(tmp_path)
+    with fits.open(path) as h:   # the arrays as fouriever reads them, split into two "observations" of the rows
+        v, t = h["OI_VIS2"].data, h["OI_T3"].data
+        whole = {"v2": v["VIS2DATA"], "dv2": v["VIS2ERR"], "cp": np.deg2rad(t["T3PHI"]), "dcp": np.deg2rad(t["T3PHIERR"])}
+        whole = {k: np.array(x, float) for k, x in whole.items()}
+    observations = [{k: x[:3].copy() for k, x in whole.items()}, {k: x[3:].copy() for k, x in whole.items()}]
+    o = type("O", (), {"data_list": [observations]})()
+    assert rf.mask_flagged(o, [path]) == {"v2": 2, "cp": 2}
+    nd = sh.read_neutral([path])
+    for value, error, kept, kept_error in (("v2", "dv2", "v2", "dv2"), ("cp", "dcp", "cp", "dcp")):
+        x = np.concatenate([d[value] for d in observations])
+        dx = np.concatenate([d[error] for d in observations])
+        assert np.isfinite(x).all() and (dx > 0).all()
+        used = np.isfinite(dx)
+        np.testing.assert_allclose(x[used], nd[kept])
+        np.testing.assert_allclose(dx[used], nd[kept_error])
+
+
+@pytest.mark.skipif(not md.DATA.exists() or md.verify({"sim6.fits"}), reason="run make_data.py first")
+def test_fouriever_chi2_on_flagged_samples(tmp_path):
+    """In fouriever's environment: unmasked, the zero errors make its chi2 non-finite; masked, it is the neutral one."""
+    if not Path(FOURIEVER_PYTHON).exists():
+        pytest.skip("run env/setup_fouriever.sh first")
+    path = _flagged_copy(tmp_path)
+    code = f"""
+import sys, numpy as np
+sys.path.insert(0, {str(HERE)!r})
+import run_fouriever as rf, _shared as sh
+from pathlib import Path
+f = rf._imports()
+path = Path({str(path)!r})
+o = rf.load(f, [path])
+ref = sh.reference("B-sim-6")
+p = np.array([ref[k] for k in rf.MCMC_ORDER])
+before = f.util.chi2_bin(p, rf.flat_data(o), o.observables)
+rf.mask_flagged(o, [path])
+after = f.util.chi2_bin(p, rf.flat_data(o), o.observables)
+neutral = sh.neutral_chi2(sh.read_neutral([path]), ref)["chi2"]
+assert not np.isfinite(before), before
+assert abs(after / neutral - 1) < 1e-6, (after, neutral)
+"""
+    out = subprocess.run([FOURIEVER_PYTHON, "-c", code], capture_output=True, text=True, timeout=110)
+    assert out.returncode == 0, out.stderr[-1500:]
+
+
+def test_dead_sampler_or_infinite_chi2_fails_the_run():
+    import run_fouriever as rf
+
+    rf.check_start(78.0)
+    rf.check_sampled(0.4)
+    for bad in (np.inf, np.nan):
+        with pytest.raises(RuntimeError, match="chi2 at the start"):
+            rf.check_start(bad)
+    with pytest.raises(RuntimeError, match="accepted no proposal"):
+        rf.check_sampled(0.0)
+
+
+def test_a_worker_that_raises_gives_a_row_that_is_not_ok():
+    res = common.timed_process([sys.executable, "-c", "raise RuntimeError('emcee accepted no proposal')"], timeout=60)
+    row = common.row_from_process(res, case="B-real-pionier-T4", comparison="binary", code="fouriever",
+                                  config="native", threads=1, size="tiny")
+    assert row["status"] != "ok"

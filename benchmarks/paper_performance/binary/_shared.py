@@ -151,6 +151,12 @@ def free_names(case):
 # ---------------------------------------------------------------------------------------------------------------
 
 
+def good_samples(table, value, error):
+    """The samples of an OIFITS table that the neutral scorer keeps: unflagged, with a finite value and a positive
+    error (boolean, row x wavelength)."""
+    return ~np.asarray(table["FLAG"], bool) & np.isfinite(table[value]) & (table[error] > 0)
+
+
 def read_neutral(files):
     """Unflagged V2 and closure-phase samples of OIFITS files, as flat arrays (angles in radians)."""
     from astropy.io import fits
@@ -162,14 +168,14 @@ def read_neutral(files):
             wl = np.asarray(h["OI_WAVELENGTH"].data["EFF_WAVE"], float)
             n = wl.size
             d = h["OI_VIS2"].data
-            ok = ~np.asarray(d["FLAG"], bool) & np.isfinite(d["VIS2DATA"]) & (d["VIS2ERR"] > 0)
+            ok = good_samples(d, "VIS2DATA", "VIS2ERR").reshape(len(d), n)
             for key, col in (("u", "UCOORD"), ("v", "VCOORD")):
                 out[key].append(np.broadcast_to(np.asarray(d[col], float)[:, None], (len(d), n))[ok])
             out["wl"].append(np.broadcast_to(wl[None, :], (len(d), n))[ok])
             out["v2"].append(np.asarray(d["VIS2DATA"], float)[ok])
             out["dv2"].append(np.asarray(d["VIS2ERR"], float)[ok])
             t = h["OI_T3"].data
-            ok = ~np.asarray(t["FLAG"], bool) & np.isfinite(t["T3PHI"]) & (t["T3PHIERR"] > 0)
+            ok = good_samples(t, "T3PHI", "T3PHIERR").reshape(len(t), n)
             for key, col in (("u1", "U1COORD"), ("v1", "V1COORD"), ("u2", "U2COORD"), ("v2_", "V2COORD")):
                 out[key].append(np.broadcast_to(np.asarray(t[col], float)[:, None], (len(t), n))[ok])
             out["wl3"].append(np.broadcast_to(wl[None, :], (len(t), n))[ok])
