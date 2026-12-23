@@ -531,6 +531,7 @@ def test_a_numerically_singular_model_has_no_decrement():
     with pytest.raises(Unconverged) as err:
         decrement(H, g, b, False, (np.array([[1.0, 1.0]]), np.zeros((2, 2))))
     assert 0.5 < err.value.lower <= 1.5 + 1e-9
+    assert np.all(b + err.value.y >= 0.0)
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
