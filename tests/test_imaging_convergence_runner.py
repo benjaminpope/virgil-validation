@@ -492,8 +492,8 @@ def test_no_fit_has_an_image_flux_and_the_report_gets_the_fits_priors(table, mon
     bridge = run.bridge()
     seen = []
     monkeypatch.setattr(bridge.fitting, "fit", lambda model, priors, *args, **kwargs: seen.append(priors))
-    monkeypatch.setattr(bridge.imaging, "kkt_report",
-                        lambda result, priors, *args, **kwargs: seen.append(priors) or {"images": {}})  # fmt: skip
+    monkeypatch.setattr(bridge.imaging, "kkt_report",  # not in the virgil CI pins
+                        lambda result, priors, *args, **kwargs: seen.append(priors) or {"images": {}}, raising=False)  # fmt: skip
     npix = 8
     flat = np.full((npix, npix), 1.0 / npix**2)
     for index, entry in enumerate(table["data"]):
