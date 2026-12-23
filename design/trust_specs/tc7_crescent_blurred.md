@@ -1,0 +1,87 @@
+# TC7: `virgil.models.Crescent` and `virgil.models.Blurred`
+
+Written and committed before the test first ran against virgil. These checks were chosen after VR-1's first look, aimed at nodes
+the trust graph showed as unverified.
+
+One module, `tests/test_crescent_blurred.py`, with separate checks for the two nodes. Roots: mathematics. No test builds a random
+generator: every input is fixed, so there is nothing to sweep over seeds.
+
+## Expected values and where they come from
+
+`tests/_crescent_reference.py` is written by a Sonnet subagent in an empty folder from the reference spec of the TC7 brief
+(NumPy and SciPy only). It has not seen virgil. It integrates the brightness over each disk by quadrature and states its error;
+its self-checks compare with closed forms.
+
+### Mapping to virgil's conventions
+
+virgil's `docs/conventions.md`, "Baselines and the Fourier sign": V = ∬ I exp[−2πi(ux + vy)] dx dy / ∬ I dx dy, "with x = `dra`
+and y = `ddec` in radians and u, v in cycles per radian", and models take u, v and the wavelength in metres. A source offset to
+(dra, ddec) has the factor exp[−2πi(u·dra + v·ddec)]. "Sky coordinates and images": `dra` is positive East, `ddec` positive
+North, position angle runs from North through East, and `render` puts row 0 at the top (North) and column 0 on the left (East).
+The `Crescent` docstring: `pa` is the "position angle of the bright (thick) side in degrees, North to East".
+
+So the reference's n is virgil's `pa` unchanged, and
+
+    V_virgil(u, v, λ) = V_ref(u/λ, v/λ) · exp[−2πi (u·dra + v·ddec)/λ]   (dra, ddec in radians).
+
+The disks, the displacement e(R − r) and the slash 1 − f/2 + f·x/(2R) are stated in the same words in the docstring and in
+`docs/api/models/notes.md`, "Crescent" (R = `r_out`, r = `r_in`, e = `ecc`, f = `fade`).
+
+## `virgil.models.Crescent`
+
+R = 10 mas. Baselines: |q| such that z = 2π|q|R is 0, 0.5, 2, 3.83, 5.5, 7.02, 10, 17 and 25 (past the second null of the
+uniform disk, z = 7.02), at seven azimuths, evaluated at 1.65 and 2.2 µm in turn. Cases: uniform ring (`ecc` = `fade` = 0);
+filled disk (`r_in` = 0); `ecc` = 1; `fade` = 1; general shapes at `pa` 35°, 125°, 215° and 305°; one with `dra`, `ddec` and a
+`flux` other than 1.
+
+- **Visibility.** Complex values against the reference. Tolerance 1e-8 in |ΔV|: the reference's quadrature is good to 1e-10 or
+  better and float64 arithmetic to about 1e-13, so a larger difference is not the reference's. A crescent wrong in any of the ways
+  below differs by more than 1e-2.
+- **Zero baseline.** V = 1 to 1e-12.
+- **Brightness centroid from the phase.** At z = 1e-3 the phase is −2πq·c, with c the centroid (first order in q; the next term
+  is of relative order z², about 1e-6 of c ≲ 3 mas). The centroid from virgil's phase must match the reference's to 1e-4 mas, and
+  for each quadrant case its East and North signs must be those of sin `pa` and cos `pa`.
+- **Brightness centroid from `render`** (independent of the phase sign). 512² pixels over 25 mas (h = 0.049 mas), the four
+  quadrant cases. Same signs, and the reference's centroid to 0.05 mas (about one pixel: a hard-edged disk drawn on pixel
+  centres).
+- **Refusals** (docstring: "0 <= r_in < r_out", `ecc` and `fade` "in [0, 1]"): `ValueError` for `r_in` = `r_out`, `r_in` >
+  `r_out`, `r_in` < 0, and `ecc` and `fade` just outside each end of [0, 1]; `is_physical()` false for the same values put in
+  with `.set`.
+
+**Wrong versions** (the visibility check must reject each). Each is the test's own quadrature of a brightness with one thing
+changed; with nothing changed it must match the reference to 1e-9, so that each differs from the truth only by its own change.
+
+1. inner disk displaced towards the bright side;
+2. slash of the wrong sign;
+3. slash scaled by R instead of 2R;
+4. the inner disk's slash measured from its own centre;
+5. `pa` measured North to West;
+6. displacement e·R instead of e(R − r).
+
+## `virgil.models.Blurred`
+
+**Expected value** (mathematics, the convolution theorem): the visibility of the unblurred source times the transform of a
+unit-flux circular Gaussian of the stated FWHM, from the reference.
+
+- A centred uniform disk, an offset uniform disk, an offset crescent, a two-component `System`, and wrappers of a wrapper
+  (`Blurred(Rotated(·))`, `Rotated(Blurred(·))`, `Blurred(Blurred(·))`), at FWHM 0.3, 1.5 and 4 mas. Tolerance 1e-8 (as above).
+  Here the unblurred values are virgil's own: the check is of the blur.
+- A blurred point source, centred and offset, against the closed form exp[−(πw|q|)²/(4 ln 2)]·exp(−2πiq·d), with no virgil value
+  on the expected side. Tolerance 1e-12.
+- `fwhm` = 0 gives the source's visibilities to 1e-14.
+- `Blurred(Blurred(s, a), b)` equals `Blurred(s, √(a² + b²))` to 1e-12.
+- **`render`.** A blurred uniform disk, centred and offset, has the exact continuum brightness P(|p + σZ| < R) (a noncentral χ²
+  cumulative distribution, two degrees of freedom; σ = w/(2√(2 ln 2))) divided by πR². 800² pixels over 40 mas (h = 0.05 mas),
+  R = 3 mas, w = 4 mas. Compared more than 3w from every edge of the field, after scaling `render`'s unit sum by 1/h². Tolerance
+  h/σ = 0.029 of the peak expected brightness: the drawn disk has a hard edge sampled at pixel centres, so it differs from the
+  true disk in a band about h wide, and the Gaussian averages that band over a length of order σ.
+- Wrapping an `Image` or a `LinearImage` that has `blur_fwhm_mas` set warns (`UserWarning`); wrapping one without does not.
+- `fwhm` < 0 raises `ValueError`.
+
+**Wrong versions** (the visibility checks must reject each): the FWHM used as the standard deviation; the taper applied twice;
+the Gaussian centred on the source's offset, which adds the phase of that offset a second time. The first two must also be
+rejected by the `render` comparison.
+
+## Not covered
+
+`Blurred.model_on_grid`; gradients; time-dependent sources; the accuracy of `Crescent` at z beyond 25.
