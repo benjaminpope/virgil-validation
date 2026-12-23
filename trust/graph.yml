@@ -1309,6 +1309,14 @@ nodes:
   crosscheck.chi2: {layer: references}
   crosscheck.tails: {layer: references, depends: [crosscheck.chi2], doc: inference/grid_limits.md}
   crosscheck.astrometry: {layer: references, doc: method/index.md}
+  crosscheck.noise_family: {layer: references, doc: method/index.md#noise-scale-check-n6}  # N6: Holm family and materiality verdicts
+  crosscheck.noise_oracle: {layer: references, doc: method/index.md#noise-scale-check-n6}  # N6: dense restricted maximum likelihood for the noise scales
+  crosscheck.noise_sim: {layer: references, depends: [crosscheck.array, crosscheck.oifits_writer, crosscheck.sky], doc: method/index.md#noise-scale-check-n6}  # N6: synthetic draws
+  crosscheck.noise_radio: {layer: references, depends: [crosscheck.noise_sim, crosscheck.sky], doc: method/index.md#noise-scale-check-n6}  # N6: per-ddid scales and the CV score
+  crosscheck.noise_imaging: {layer: references, depends: [crosscheck.noise_sim, crosscheck.oifits_writer, crosscheck.sky], doc: method/index.md#noise-scale-check-n6}  # N6: imaging truth and data
+  virgil_bridge.noise_scale: {layer: references, depends: [virgil.detection.rescale_errors, virgil.fitting.fit, virgil.inference.laplace_cov, virgil.models.BinaryModelCartesian, virgil.models.PointSource, virgil.oidata.OIData], doc: method/index.md#noise-scale-check-n6}  # N6: virgil's scales and intervals, public API
+  virgil_bridge.noise_radio: {layer: references, depends: [virgil.crossval.cv_task, virgil.models.PointSource, virgil.models.System, virgil.radio.CalibrationNuisance, virgil.radio.ComplexVisData], doc: method/index.md#noise-scale-check-n6}  # N6: virgil's per-ddid scales and CV fit
+  virgil_bridge.noise_imaging: {layer: references, depends: [virgil.fields.GaussianField, virgil.fitting.fit, virgil.imaging.error_scale, virgil.imaging.image_priors, virgil.models.Image, virgil.models.System, virgil.oidata.OIData], doc: method/index.md#noise-scale-check-n6}  # N6: virgil's imaging refit loop (needs error_scale(full=True))
   crosscheck.oifits_writer: {layer: references}
   crosscheck.simulate: {layer: references, depends: [crosscheck.array, crosscheck.oifits_writer]}
   crosscheck.orbits: {layer: references}
