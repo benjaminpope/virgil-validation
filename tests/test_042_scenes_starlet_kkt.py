@@ -1635,7 +1635,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
         assert _z_ref(tmp_path / "sqrt.fits", n, scale, f_opt, g_me).max() < vi.Z_TOL  # and the fit of part 2 is stationary
     else:
         assert rep_zero["converged"] is True
-    # Pin virgil 0.4.2's sqrt(f_peak / f_i) scaling at 1e-6*x_peak (F31 strict xfail below tests documented reach=1)
+    # Pin virgil 0.4.2's sqrt(f_peak / f_i) scaling at 1e-6*x_peak (F31, below, checks the verdict)
     assert float(rep_dark_lo["images"]["env"]["want_grow"]) == want_lo_sq["want_grow"] == 0.0
     assert abs(want_lo_flux["want_grow"] - 1.0 / (n * n)) < 1e-15
 
@@ -1644,16 +1644,13 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     "virgil.fitting.kkt_report",
     roots=["mathematics"],
     kind="finding",
-    headline="sqrt_dark_want_grow_err",
+    headline="sqrt_dark_z_max",
 )
 @pytest.mark.xfail(
+    not hasattr(vi, "Z_TOL"),  # no z certificate: before virgil#855, as v0.4.2 and the VIRGIL_REF of tests.yml are
     strict=True,
     raises=AssertionError,
-    reason=(
-        "F31: kkt_report docstring states LinearImage('sqrt') uses the same want_grow rule as "
-        "'softmax' (reach = 1), whereas _want_grow multiplies the dark-pixel deadband by "
-        "sqrt(f_peak / f_i) > 1000, suppressing >3e4x negative flux gradients to want_grow == 0.0"
-    ),
+    reason="F31: kkt_report certifies converged = True with a starved dark pixel; fixed on main for 0.4.3 (virgil#855)",
 )
 def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
     n, scale, flux = 8, 1.0, 0.30
@@ -1692,6 +1689,9 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
         data_pk,
         reg_pk,
     )
+    rep_opt = vfit.kkt_report(done_pk, vi.image_priors(m_masked), data_pk, reg_pk)
+
+    # Premise, from our own flux-space gradient: the data want the starved pixel lit, far past the deadband
     f_lo = x_lo**2
     gd_lo = np.asarray(
         jax.grad(
@@ -1712,13 +1712,13 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
         x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="flux"
     )
     doc_deadband = 3.0 * want_doc["scale"] * max(want_doc["kkt_rel"], float(vfit.KKT_TOL))
-    assert -(gd_lo + gp_lo)[peak_rc] > 1e4 * doc_deadband
-    err = abs(float(rep_lo["images"]["env"]["want_grow"]) - want_doc["want_grow"])
-    record("sqrt_dark_want_grow_err", err)
-    record("virgil_want_grow", float(rep_lo["images"]["env"]["want_grow"]))
-    record("doc_want_grow", want_doc["want_grow"])
-    assert err < 1e-12
+    if not -(gd_lo + gp_lo)[peak_rc] > 1e4 * doc_deadband:  # not an AssertionError: the xfail must not absorb it
+        raise RuntimeError("F31 premise: the starved pixel is not far from stationary")
+
     assert rep_lo["converged"] is False
+    assert rep_opt["converged"] is True
+    record("sqrt_dark_z_max", float(rep_lo["images"]["env"]["z_max"]))
+    record("optimum_z_max", float(rep_opt["images"]["env"]["z_max"]))
 
 
 @pytest.mark.validates(

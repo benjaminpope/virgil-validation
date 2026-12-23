@@ -29,7 +29,8 @@
 # evidence at the same commit, each with a .source.json. With --commit our run is the newest manual run of this
 # checkout's HEAD, and no older one stands in for it; with --run the commit is the one the run's header names.
 # Both or neither are written, and no other commit's evidence ever stands in. virgil's push runs leave out its
-# integration tests, so a successful scheduled or manual virgil run of the commit must hold the evidence.
+# integration tests, so a successful scheduled or full manual virgil run of the commit must hold the evidence
+# (a manual run without the macOS jobs is not a full one), and no newer run of the commit may have failed.
 #
 # writes OUTDIR/push/evidence.jsonl, OUTDIR/full/evidence.jsonl and, when
 # the full run fetched it, OUTDIR/full/virgil-evidence.jsonl. Beside them
@@ -164,11 +165,12 @@ choose_virgil() {  # choose_virgil TMP < runs
   python3 -I -c '
 import pathlib, sys, xml.etree.ElementTree as ET
 
-runs = []
+runs, every = [], []
 for line in sys.stdin.read().split("\n"):
     if not line:
         continue
     created, run, event, conclusion = line.split()
+    every.append((created, run, event, conclusion))
     xml = pathlib.Path(sys.argv[1], "virgil-" + run, "junit-evidence.xml")
     if not xml.is_file():
         continue
@@ -178,23 +180,32 @@ for line in sys.stdin.read().split("\n"):
             ids.add(case.get("classname", "") + "::" + case.get("name", ""))
         crashed |= any("crashed while running" in (e.get("message", "") + (e.text or ""))
                        for e in case if e.tag in ("failure", "error"))
-    runs.append((created, run, event, conclusion, ids, crashed))
+    fast = event == "workflow_dispatch" and not pathlib.Path(sys.argv[1], "full-" + run).is_file()
+    runs.append((created, run, event, conclusion, ids, crashed, fast))
 if not runs:
     sys.exit("no virgil run of this commit has evidence")
 union = set().union(*(r[4] for r in runs))
 runs.sort(reverse=True)
-for created, run, event, conclusion, ids, crashed in runs:
-    if event != "push" and conclusion == "success" and ids and ids == union and not crashed:
+for created, run, event, conclusion, ids, crashed, fast in runs:
+    if event != "push" and conclusion == "success" and ids and ids == union and not crashed and not fast:
+        for later, other, kind, ended in sorted(every, reverse=True):
+            if later <= created or ended in ("success", "skipped", "neutral"):
+                continue
+            note = f"virgil run {other} ({kind}) of this commit is newer than run {run} and concluded {ended}"
+            if ended != "cancelled":
+                sys.exit(note + ": settle it before pinning")
+            print(note, file=sys.stderr)
         print(run, created, event, conclusion, len(ids))
         sys.exit(0)
-for created, run, event, conclusion, ids, crashed in runs:
+for created, run, event, conclusion, ids, crashed, fast in runs:
     why = ("a push run leaves out the integration tests" if event == "push"
+           else "a manual run without the macOS jobs is not the full suite" if fast
            else f"concluded {conclusion}, not success" if conclusion != "success"
            else "a test worker crashed, so tests may be missing" if crashed
            else f"lacks {len(union - ids)} of the {len(union)} tests other runs of this commit hold")
     print(f"virgil run {run} ({event}, {len(ids)} tests): {why}", file=sys.stderr)
 sys.exit("virgil evidence of this commit is incomplete: it needs a successful scheduled or full run "
-         "(gh workflow run tests.yml -R benjaminpope/virgil --ref <branch or tag at the commit> -f nightly=true)")
+         "(gh workflow run tests.yml -R benjaminpope/virgil --ref <branch or tag at the commit>)")
 ' "$1"
 }
 
@@ -231,6 +242,11 @@ gh workflow run tests.yml -R $repo --ref <branch> -f virgil_ref=$commit"
       --jq '.artifacts[] | select((.name | startswith("virgil-evidence-")) and (.expired | not)) | .name') \
       || die "looking up the artefacts of virgil run $run failed"
     [ -n "$name" ] || continue
+    if [ "$event" = workflow_dispatch ]; then  # only the full tier has macOS jobs
+      got=$(gh api "repos/$virgil_repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[].name') \
+        || die "listing the jobs of virgil run $run failed"
+      ! grep -q '^macos' <<< "$got" || touch "$tmp/full-$run"
+    fi
     gh run download "$run" -R "$virgil_repo" -n "${name%%$'\n'*}" -D "$tmp/virgil-$run" || die "downloading virgil run $run failed"
   done <<< "$runs"
   got=$(choose_virgil "$tmp" <<< "$runs") || die "no usable virgil evidence for $commit"

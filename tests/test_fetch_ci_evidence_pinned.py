@@ -37,6 +37,9 @@ if a[:2] == ["run", "list"]:
     jq(sorted(runs, key=lambda r: r["createdAt"], reverse=True)[: int(opt("-L"))])
 elif a[0] == "api":
     path = next(x for x in a if x.startswith("repos/")).split("?")[0].split("/")
+    if path[-1] == "jobs":
+        run = next(r for r in data["/".join(path[1:3])] if str(r["databaseId"]) == path[5])
+        jq({"jobs": [{"name": n} for n in run.get("jobs", [])]})
     found = artefacts("/".join(path[1:3]))
     if path[4] == "runs":
         found = [x for x in found if str(x["workflow_run"]["id"]) == path[5]]
@@ -187,3 +190,29 @@ def test_a_short_sha_is_refused_and_a_refusal_leaves_no_stale_file(fetch):
     proc, out = fetch("--commit", SHA, vv=vv)
     assert proc.returncode != 0
     assert list(out.iterdir()) == []
+
+
+@GUARD
+def test_a_newer_failed_virgil_run_of_the_commit_stops_the_fetch(fetch):
+    good = theirs(7, 11, "schedule", ["fast"])
+    for newer in (theirs(8, 12, "workflow_dispatch", ["fast"], conclusion="failure"),
+                  run_of(8, 12, "schedule", {}, conclusion="timed_out")):  # no artefact either
+        proc, out = fetch("--commit", SHA, vv=[ours(50, 10)], virgil=[good, newer])
+        assert proc.returncode != 0 and "is newer than run 7" in proc.stderr, proc.stderr
+        assert not out.exists()
+    older = theirs(6, 9, "schedule", ["fast"], conclusion="failure")
+    cancelled = run_of(8, 12, "schedule", {}, conclusion="cancelled")
+    proc, out = fetch("--commit", SHA, vv=[ours(50, 10)], virgil=[older, good, cancelled])
+    assert proc.returncode == 0, proc.stderr
+    assert "concluded cancelled" in proc.stderr
+
+
+@GUARD
+def test_a_manual_virgil_run_counts_only_if_it_ran_the_full_tier(fetch):
+    manual = {**theirs(7, 11, "workflow_dispatch", ["fast"]), "jobs": ["ubuntu-26.04 py3.12 1/4"]}
+    proc, out = fetch("--commit", SHA, vv=[ours(50, 10)], virgil=[manual])
+    assert proc.returncode != 0 and "not the full suite" in proc.stderr, proc.stderr
+    assert not out.exists()
+    manual["jobs"].append("macos-26 py3.12 1/4")
+    proc, out = fetch("--commit", SHA, vv=[ours(50, 10)], virgil=[manual])
+    assert proc.returncode == 0, proc.stderr

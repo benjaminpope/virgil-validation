@@ -260,8 +260,9 @@ replace its row with a local rerun.
    `virgil_commit` `R` and `virgil_dirty` false, then commit and push.
 3. Dispatch our suite on that branch:
    `gh workflow run tests.yml -R benjaminpope/virgil-validation --ref <branch> -f virgil_ref=R`.
-4. virgil needs a successful scheduled or full run at `R`; its push runs leave out
-   the integration tests. The release gate's full dispatch is enough.
+4. virgil needs a successful scheduled or full run at `R`; its push runs, and
+   manual runs of the fast or nightly tier, do not count. The release gate's full
+   dispatch is enough. A newer failed run at `R` stops the fetch.
 5. When both have finished, run `scripts/fetch_ci_evidence.sh --commit R <dir>`
    with the branch still at the dispatched commit (only the newest dispatch of
    `HEAD` is read) and copy `<dir>/latest.jsonl` and `<dir>/virgil.jsonl` to
@@ -380,6 +381,21 @@ reason, and a rerun at the release commit replaces it.
 
 `tests/test_gate_criteria.py` checks that each gate script is wired this way, has
 no override flag, and that every criteria file is tracked and has its change log.
+
+### Noise-scale check (N6)
+
+virgil 0.4.3's noise-scale model is checked on synthetic data against a dense
+restricted-maximum-likelihood reference written here: the calibration and
+coverage of the fitted scales, the imaging refit loop, the radio per-`ddid`
+scales and the cross-validation score. The criteria are
+`design/n6_noise_criteria.yml`, run by `scripts/n6_noise.py`. The references are
+`src/crosscheck/noise_*.py`, and virgil's side, through its public API, is in
+`src/virgil_bridge/noise_*.py`. The recorded run has not been made.
+
+Four of the 32 tests in the family (check 2, arm B) rescale the errors at the
+single-star null, where the companion left out inflates them several-fold. These
+tests are one-sided, so intervals that are too wide pass: a pass there is not
+evidence of calibration.
 
 ### Cost tiers
 
