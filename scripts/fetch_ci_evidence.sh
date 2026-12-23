@@ -26,9 +26,10 @@
 #
 # The evidence to pin for a release (docs/method/index.md): OUTDIR/latest.jsonl from this repository's
 # ref-evidence-* artefact at that virgil commit, and OUTDIR/virgil.jsonl ingested from virgil's own float64
-# evidence at the same commit, each with a .source.json. With --run the commit is the one the run's header names.
+# evidence at the same commit, each with a .source.json. With --commit our run is the newest manual run of this
+# checkout's HEAD, and no older one stands in for it; with --run the commit is the one the run's header names.
 # Both or neither are written, and no other commit's evidence ever stands in. virgil's push runs leave out its
-# integration tests, so a scheduled or manual virgil run of the commit must hold the evidence.
+# integration tests, so a successful scheduled or manual virgil run of the commit must hold the evidence.
 #
 # writes OUTDIR/push/evidence.jsonl, OUTDIR/full/evidence.jsonl and, when
 # the full run fetched it, OUTDIR/full/virgil-evidence.jsonl. Beside them
@@ -183,37 +184,43 @@ if not runs:
 union = set().union(*(r[4] for r in runs))
 runs.sort(reverse=True)
 for created, run, event, conclusion, ids, crashed in runs:
-    if event != "push" and ids and ids == union and not crashed:
+    if event != "push" and conclusion == "success" and ids and ids == union and not crashed:
         print(run, created, event, conclusion, len(ids))
         sys.exit(0)
 for created, run, event, conclusion, ids, crashed in runs:
     why = ("a push run leaves out the integration tests" if event == "push"
+           else f"concluded {conclusion}, not success" if conclusion != "success"
            else "a test worker crashed, so tests may be missing" if crashed
            else f"lacks {len(union - ids)} of the {len(union)} tests other runs of this commit hold")
     print(f"virgil run {run} ({event}, {len(ids)} tests): {why}", file=sys.stderr)
-sys.exit("virgil evidence of this commit is incomplete: it needs a scheduled or full run "
+sys.exit("virgil evidence of this commit is incomplete: it needs a successful scheduled or full run "
          "(gh workflow run tests.yml -R benjaminpope/virgil --ref <branch or tag at the commit> -f nightly=true)")
 ' "$1"
 }
 
 fetch_pinned() {  # OUTDIR/{latest,virgil}.jsonl for the virgil commit $commit, or that of the run $named_run
-  local tmp list created id vv name got url runs run event conclusion n chosen=
+  local tmp list created id=$named_run status head= vv name got runs run event conclusion n
   tmp=$(mktemp -d)
   trap "rm -rf '${tmp:?}'" EXIT
   rm -f "${out:?}/latest.jsonl" "${out:?}/virgil.jsonl" "${out:?}/latest.source.json" "${out:?}/virgil.source.json"
 
-  url="repos/$repo/actions/artifacts?per_page=100"
-  [ -z "$named_run" ] || url="repos/$repo/actions/runs/$named_run/artifacts?per_page=100"
-  list=$(gh api --paginate "$url" --jq '.artifacts[] | select((.name | startswith("ref-evidence-")) and (.expired | not))
-    | "\(.created_at) \(.workflow_run.id) \(.workflow_run.head_sha) \(.name)"') || die "listing the ref-evidence artefacts failed"
-  while read -r created id vv name; do
-    [ -n "$id" ] || continue
-    gh run download "$id" -R "$repo" -n "$name" -D "$tmp/ref-$id" || die "downloading $name of run $id failed"
-    if got=$(check_ref "$tmp/ref-$id" "$commit"); then chosen=$id commit=$got; break; fi
-    echo "run $id: $got" >&2
-  done <<< "$(sort -r <<< "$list")"
-  [ -n "$chosen" ] || die "no complete ref-evidence for ${commit:+virgil $commit}${named_run:+run $named_run}; dispatch: \
-gh workflow run tests.yml -R $repo -f virgil_ref=${commit:-<sha>}"
+  if [ -z "$named_run" ]; then  # the newest dispatch of HEAD, finished or not: it alone may be pinned
+    head=$(git -C "$root" rev-parse HEAD) || die "cannot read the HEAD of $root"
+    list=$(gh run list -R "$repo" -w tests.yml -e workflow_dispatch --commit "$head" -L 100 --json databaseId,createdAt,status \
+      --jq '.[] | "\(.createdAt) \(.databaseId) \(.status)"') || die "listing the dispatched runs of $head failed"
+    read -r created id status <<< "$(sort -r <<< "$list")"
+    [ -n "$id" ] || die "no dispatched run at this checkout's HEAD $head; dispatch: \
+gh workflow run tests.yml -R $repo --ref <branch> -f virgil_ref=$commit"
+    [ "$status" = completed ] || die "run $id, the newest at HEAD, is $status"
+  fi
+  list=$(gh api "repos/$repo/actions/runs/$id/artifacts?per_page=100" --jq '.artifacts[]
+    | select((.name | startswith("ref-evidence-")) and (.expired | not)) | "\(.workflow_run.head_sha) \(.name)"') \
+    || die "looking up the artefacts of run $id failed"
+  read -r vv name <<< "$list"
+  [ -n "$name" ] || die "run $id has no ref-evidence artefact"
+  gh run download "$id" -R "$repo" -n "$name" -D "$tmp/ref" || die "downloading $name of run $id failed"
+  got=$(check_ref "$tmp/ref" "$commit") || die "run $id cannot be pinned: $got"
+  commit=$got
 
   runs=$(gh run list -R "$virgil_repo" -w tests.yml --commit "$commit" -L 100 --json databaseId,createdAt,event,status,conclusion \
     --jq '.[] | select(.status == "completed" and .event != "pull_request") | "\(.createdAt) \(.databaseId) \(.event) \(.conclusion)"') \
@@ -232,13 +239,13 @@ gh workflow run tests.yml -R $repo -f virgil_ref=${commit:-<sha>}"
     --commit "$commit" --run-url "https://github.com/$virgil_repo/actions/runs/$run" || die "ingesting virgil run $run failed"
 
   mkdir -p "$out"
-  cp "$tmp/ref-$chosen/evidence.jsonl" "$out/latest.jsonl"
+  cp "$tmp/ref/evidence.jsonl" "$out/latest.jsonl"
   cp "$tmp/virgil.jsonl" "$out/virgil.jsonl"
   printf '{"run_id": %s, "vv_commit": "%s", "virgil_commit": "%s", "url": "https://github.com/%s/actions/runs/%s"}\n' \
-    "$chosen" "$vv" "$commit" "$repo" "$chosen" > "$out/latest.source.json"
+    "$id" "$vv" "$commit" "$repo" "$id" > "$out/latest.source.json"
   printf '{"run_id": %s, "date": "%s", "event": "%s", "conclusion": "%s", "virgil_commit": "%s", "url": "https://github.com/%s/actions/runs/%s"}\n' \
     "$run" "$created" "$event" "$conclusion" "$commit" "$virgil_repo" "$run" > "$out/virgil.source.json"
-  echo "$out: virgil $commit, validation run $chosen, virgil run $run ($event, $n tests)"
+  echo "$out: virgil $commit, validation run $id, virgil run $run ($event, $n tests)"
 }
 
 if [ -n "$commit$named_run" ]; then fetch_pinned; exit 0; fi

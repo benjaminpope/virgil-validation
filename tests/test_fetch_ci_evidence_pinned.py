@@ -14,6 +14,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "fetch_ci_evidence.sh"
 SHA, OTHER = "a" * 40, "b" * 40
+HEAD = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
 VV, VIRGIL = "o/r", "benjaminpope/virgil"
 GUARD = pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
 
@@ -49,26 +50,26 @@ else:
 """
 
 
-def run_of(number, day, event, artefacts, sha=SHA):
+def run_of(number, day, event, artefacts, sha=SHA, conclusion="success", status="completed"):
     return {"databaseId": number, "createdAt": f"2026-12-{day:02d}T00:00:00Z", "headSha": sha, "event": event,
-            "status": "completed", "conclusion": "success", "artefacts": artefacts}
+            "status": status, "conclusion": conclusion, "artefacts": artefacts}
 
 
-def ours(number, day, virgil=SHA, errors="", prefix="ref-evidence"):
+def ours(number, day, virgil=SHA, errors="", prefix="ref-evidence", head=HEAD, dirty=False, markexpr=""):
     """A validation run's artefact: evidence.jsonl at ``virgil``."""
-    header = {"record": "run", "virgil": {"commit": virgil, "dirty": False},
-              "invocation": {"markexpr": "", "keyword": "", "deselected": 0}}
+    header = {"record": "run", "virgil": {"commit": virgil, "dirty": dirty},
+              "invocation": {"markexpr": markexpr, "keyword": "", "deselected": 0}}
     files = {"evidence.jsonl": json.dumps(header) + "\n", "collection_errors.txt": errors}
-    return run_of(number, day, "workflow_dispatch", {f"{prefix}-workflow_dispatch-{number}": files}, sha="c" * 40)
+    return run_of(number, day, "workflow_dispatch", {f"{prefix}-workflow_dispatch-{number}": files}, sha=head)
 
 
-def theirs(number, day, event, tests, sha=SHA):
+def theirs(number, day, event, tests, sha=SHA, conclusion="success", failure=""):
     """A virgil run's artefact: the JUnit file, holding ``tests``."""
     cases = "".join(
         f'<testcase classname="t" name="{t}"><properties><property name="validates" '
-        f"""value='{{"nodes": ["virgil.x"]}}'/></properties></testcase>""" for t in tests)
+        f"""value='{{"nodes": ["virgil.x"]}}'/></properties>{failure}</testcase>""" for t in tests)
     files = {"junit-evidence.xml": f"<testsuites><testsuite>{cases}</testsuite></testsuites>"}
-    return run_of(number, day, event, {"virgil-evidence-ubuntu": files}, sha=sha)
+    return run_of(number, day, event, {"virgil-evidence-ubuntu": files}, sha=sha, conclusion=conclusion)
 
 
 @pytest.fixture
@@ -108,7 +109,7 @@ def test_the_default_mode_ignores_a_newer_ref_evidence_run(fetch):
 
 @GUARD
 def test_a_named_commit_with_only_a_nightly_run_gives_both_files_at_that_commit(fetch):
-    vv = [ours(50, 10), ours(90, 20, virgil=OTHER)]  # the newer run tested another commit
+    vv = [ours(50, 10), ours(90, 20, virgil=OTHER, head="c" * 40)]  # the newer run is from another vv commit
     virgil = [theirs(7, 11, "schedule", ["fast", "integration"]), theirs(8, 21, "schedule", ["fast"], sha=OTHER)]
     for args in (["--commit", SHA], ["--run", "50"]):
         proc, out = fetch(*args, vv=vv, virgil=virgil)
@@ -121,10 +122,10 @@ def test_a_named_commit_with_only_a_nightly_run_gives_both_files_at_that_commit(
 
 @GUARD
 def test_a_named_commit_with_nothing_fails_and_writes_nothing(fetch):
-    vv, virgil = [ours(90, 20, virgil=OTHER)], [theirs(8, 21, "schedule", ["fast"], sha=OTHER)]
+    vv, virgil = [ours(90, 20, head="c" * 40)], [theirs(8, 21, "schedule", ["fast"], sha=OTHER)]
     proc, out = fetch("--commit", SHA, vv=vv, virgil=virgil)
     assert proc.returncode != 0
-    assert f"no complete ref-evidence for virgil {SHA}" in proc.stderr
+    assert f"no dispatched run at this checkout's HEAD {HEAD}" in proc.stderr
     assert not out.exists()
     proc, out = fetch("--commit", SHA, vv=[ours(50, 10)], virgil=virgil)
     assert proc.returncode != 0
@@ -145,3 +146,44 @@ def test_incomplete_evidence_of_a_named_commit_is_refused(fetch):
     proc, out = fetch("--commit", SHA, vv=[ours(50, 10)], virgil=[push, nightly, theirs(9, 12, "schedule", ["fast"])])
     assert proc.returncode == 0, proc.stderr
     assert json.loads((out / "virgil.source.json").read_text())["run_id"] == 7
+
+
+@GUARD
+def test_an_older_run_never_stands_in_for_the_newest_at_head(fetch):
+    good, virgil = ours(50, 10), [theirs(7, 11, "schedule", ["fast"])]
+    for newest, why in (
+        (ours(90, 20, errors="tests/test_x.py\n"), "could not be collected"),
+        (ours(90, 20, virgil=OTHER), f"ran virgil {OTHER}"),
+        (run_of(90, 20, "workflow_dispatch", {}, sha=HEAD, conclusion="cancelled"), "no ref-evidence artefact"),
+        (run_of(90, 20, "workflow_dispatch", {}, sha=HEAD, status="in_progress"), "is in_progress"),
+    ):
+        proc, out = fetch("--commit", SHA, vv=[good, newest], virgil=virgil)
+        assert proc.returncode != 0 and why in proc.stderr, proc.stderr
+        assert not out.exists()
+
+
+@GUARD
+def test_a_dirty_or_filtered_run_and_a_cancelled_or_crashed_virgil_run_are_refused(fetch):
+    nightly = theirs(7, 11, "schedule", ["fast"])
+    crash = '<failure message="worker gw0 crashed while running"/>'
+    for vv, virgil, why in (
+        (ours(50, 10, dirty=True), nightly, "not recorded as clean"),
+        (ours(50, 10, markexpr="not slow"), nightly, "not the whole suite"),
+        (ours(50, 10), theirs(7, 11, "schedule", ["fast"], conclusion="cancelled"), "concluded cancelled"),
+        (ours(50, 10), theirs(7, 11, "schedule", ["fast"], failure=crash), "worker crashed"),
+    ):
+        proc, out = fetch("--commit", SHA, vv=[vv], virgil=[virgil])
+        assert proc.returncode != 0 and why in proc.stderr, proc.stderr
+        assert not out.exists()
+
+
+@GUARD
+def test_a_short_sha_is_refused_and_a_refusal_leaves_no_stale_file(fetch):
+    vv, virgil = [ours(50, 10)], [theirs(7, 11, "schedule", ["fast"])]
+    proc, out = fetch("--commit", SHA[:12], vv=vv, virgil=virgil)
+    assert proc.returncode != 0 and "full 40-hex" in proc.stderr
+    proc, out = fetch("--commit", SHA, vv=vv, virgil=virgil)
+    assert proc.returncode == 0, proc.stderr
+    proc, out = fetch("--commit", SHA, vv=vv)
+    assert proc.returncode != 0
+    assert list(out.iterdir()) == []
