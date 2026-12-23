@@ -91,3 +91,23 @@ and the log density one at a time, and each must be refused by its own assertion
 `from_votable` and its refusals rest on the published file layout: `standards`. The model and likelihood checks and the
 controls take their signs from the Gaia documentation and their values from closed forms: `mathematics` and `standards`. The
 constructor's refusals, the reference's self-check and the import guard: `mathematics`.
+
+## Added after the independent review
+
+These follow the review of the pull request, so they were chosen after the first results.
+
+- `term`: the term with a fitted jitter reports `has_log_norm` and the one without does not (`fit` uses it to decide whether to
+  add the normalization), and the plain term's `loglike` is compared with the reference's log density as well as the jittered
+  one's.
+- Transit ids in the test file are 64-bit integers near 1e17 that differ by 1, as real ids do, so that reading them through a
+  float would merge distinct transits.
+- The `multipeak` and `blended` warning is documented for a kept transit, so flagging only dropped transits must not warn.
+
+## Not covered
+
+- Use of the term inside `fit`, or `numpyro_model`.
+- Gradients.
+- Unbound orbits.
+- A real DR4 file: `from_votable` is read on a file the test writes.
+- The convention for the node on its own. A node turned by 180° and a flipped `phot_scale` sign cancel in this observable, so
+  these checks would not see the two together: the node convention rests on `KeplerOrbit`'s own tests.
