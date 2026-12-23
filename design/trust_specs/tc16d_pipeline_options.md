@@ -105,8 +105,8 @@ posterior (`posterior_draws=False`).
 **C1, the anchor.** The relation between `zeta` and the anchor is stated only in the docstring of virgil's
 `_orbit_coordinates.py` (`k + ih = e exp(i M_a) = zeta**2`, `M_a` the mean anomaly at the anchor), not in `position_leg`'s
 ("the anchor time"). Here e = 0.3 and t_anchor - t_peri = 7.1 - 1.4 = 5.7 d of P = 12 d. The limit 0.02 is about the
-statistical width of e and M_a (0.1 mas errors on an 8.8 mas orbit); the data have no noise. A wrong anchor by one night
-moves the point by more than 0.3.
+statistical width of e and M_a (0.1 mas errors on an 8.8 mas orbit); the data have no noise. Another night taken as the
+anchor moves the point by at least 0.14 (the night at 20 d, nearly one period on), the first night by 0.58.
 
 **C2** repeats no TC10 check: TC10 compared `oracle_evidence` with this form; here it is `position_leg`'s own `log_z`.
 
@@ -158,6 +158,7 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | fourth | A4: back to the earlier scene and search effort with the narrowed claim, keeping the wrong stamp | yes | the unequal scene raised the `ValueError`, and was wrongly taken to be the cause |
 | fifth | A4: the unequal scene and default effort of the third commit again, without the wrong stamp; no limit changed | yes | the earlier scene raised too with the stamp, so the stamp was the cause (below): the unequal scene had not yet been tried |
 | sixth | A4: back to the equal scene without a wrong stamp (the scene of the second commit), claim narrowed | yes | the unequal scene raised the `ValueError` without the stamp too |
+| seventh | C1: the sentence on how far a wrong anchor moves the point was wrong; no check or limit changed | no (arithmetic) | |
 
 ## Found while running
 
