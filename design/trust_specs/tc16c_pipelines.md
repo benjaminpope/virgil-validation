@@ -58,7 +58,9 @@ them with `OIData.with_error_scale`, so a broken error scale shows.
 
 - data simulated with the East axis mirrored (rejected by values);
 - data simulated with companion and primary exchanged, that is both offsets negated (rejected by values);
-- the same data with errors scaled by a further 2, and by 1/2 (rejected by errors and by chi-squared).
+- the same data with errors scaled by a further 2 (rejected by errors), and by 1/2 (rejected by errors and by
+  chi-squared). Chi-squared is not asked to reject the factor 2: it divides chi-squared by 4, which the window
+  `nu +- 4 sqrt(2 nu)` still contains when `nu <= 57` (dLux, nu = 32: the window reaches zero).
 
 The first two control fits must also pass "values" against their own truth, so the rejection is due to the geometry.
 They start from their own truth plus the same start offset.
@@ -130,3 +132,4 @@ The mirrored and exchanged virgil fits must also fail the 0.25 s agreement with 
 | commit | what changed | changed after seeing a result | note |
 |---|---|---|---|
 | first | the file as above | no | before any run of the tests against virgil |
+| second | control "errors times 2": rejected by errors only, no longer also by chi-squared | yes | The first run (virgil 1ef68e71) showed the dLux control's chi-squared, 10.3, inside 32 +- 32. An arithmetic mistake in the first version: that window cannot exclude chi-squared / 4. virgil met its limits; no limit on virgil's fit changed. |

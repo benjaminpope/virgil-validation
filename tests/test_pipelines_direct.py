@@ -124,9 +124,10 @@ def check_pipeline(run, truth, kind, predict):
         assert "values" in rejections(got, truth, p, nu), (name, got["values"])
         p_wrong, _ = predict(wrong)
         assert "values" not in rejections(got, wrong, p_wrong, nu), (name, got["values"], wrong)
-    for factor in (2.0, 0.5):
+    # chi-squared cannot reject errors twice too large when nu is small: its 4-sigma window then reaches down to zero
+    for factor, criteria in ((2.0, {"errors"}), (0.5, {"errors", "chi2"})):
         got = controls[factor] = run(truth, factor)
-        assert {"errors", "chi2"} <= rejections(got, truth, p, nu), (factor, got["sigma"] / p, got["chi2"], nu)
+        assert criteria <= rejections(got, truth, p, nu), (factor, got["sigma"] / p, got["chi2"], nu)
     return main, p, controls
 
 
