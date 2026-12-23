@@ -18,7 +18,7 @@ import numpy as np
 from scipy.linalg import cho_factor, cho_solve, eigvalsh
 
 from .certificate import GUARD_NATS, LEVEL2_NATS, agrees, certificate, verdict
-from .decrement import Unconverged, decrement
+from .decrement import Unconverged, decrement, free_total
 from .reference import mem_factor, widths
 
 FIRING_RTOL = 1e-6
@@ -71,6 +71,10 @@ def check_fit(problem, b, scale, report, has_converged=True):
         low = None
     if low is not None and np.isfinite(low) and low > GUARD_NATS:
         # correct only if the checker has a feasible point at least as good (the dual bound does not count)
+        if problem.image == "normalized" and np.isfinite(cert["z_max"]):
+            # virgil's guard leaves a unit-sum image's total free, so any such feasible point serves
+            free = free_total(H, g, problem.penalty_gradient(b), b, parts, low * (1.0 - FIRING_RTOL))[0]
+            feasible = free if feasible is None else max(feasible, free)
         if feasible is None or not feasible >= low * (1.0 - FIRING_RTOL):
             open_ = exact is not None and exact.upper >= low * (1.0 - FIRING_RTOL)
             what = "guard undecided, re-solve" if open_ else "guard"

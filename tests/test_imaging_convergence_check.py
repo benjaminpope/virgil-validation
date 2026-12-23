@@ -23,7 +23,7 @@ from crosscheck import sky  # noqa: E402
 from imaging_convergence.check import certificate as cert  # noqa: E402
 from imaging_convergence.check import data as D  # noqa: E402
 from imaging_convergence.check import morozov, reference, report, simulate, trials  # noqa: E402
-from imaging_convergence.check.decrement import Solution, Unconverged, decrement  # noqa: E402
+from imaging_convergence.check.decrement import Solution, Unconverged, decrement, free_total  # noqa: E402
 from imaging_convergence.check.penalties import Penalty  # noqa: E402
 
 
@@ -1047,6 +1047,41 @@ def test_a_normalized_optimum_with_zero_pixels_certifies_whatever_its_total():
     moved = b.copy()
     moved[np.argmax(b)] *= 1.5
     assert cert.certificate(prob, moved)["z_max"] > cert.Z_TOL
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+@pytest.mark.parametrize("kind", ["tsv", "tv"])
+def test_the_free_total_step_of_a_unit_sum_image_decreases_the_full_model_by_what_it_says(kind):
+    """``free_total`` against the full Hessian, assembled by differences of the penalty's gradient."""
+    prob, b = normalized_problem(kind, 30.0), 1.7 * sparse_image()
+    H, g, parts = prob.model_parts(b)
+    g_penalty = prob.penalty_gradient(b)
+    step = 1e-6 * b.sum() / b.size
+    P = np.array([(prob.penalty_gradient(b + step * e) - prob.penalty_gradient(b - step * e)) / (2 * step)
+                  for e in np.where(np.eye(b.size) > 0, 1.0, 0.0)])  # fmt: skip
+    full = parts[0].T @ parts[0] + 0.5 * (P + P.T)
+    interior = b > step  # the box's corner has no two-sided difference
+    assert np.allclose((full @ b)[interior], -g_penalty[interior], rtol=1e-4, atol=1e-6 * np.abs(g_penalty).max())
+    held = decrement(H, g, b, True, parts).lower
+    target = 10.0 * held + 1.0
+    value, y = free_total(H, g, g_penalty, b, parts, target)
+    assert value >= target > held and np.all(b + y >= -1e-9 * b.max()) and abs(y.sum()) > 0.1 * b.sum()
+    a = y.sum() / b.sum()
+    z = y - a * b
+    exact = -(g @ z - a * (g_penalty @ z) + 0.5 * z @ (parts[0].T @ (parts[0] @ z) + parts[1] @ z))
+    assert value == pytest.approx(exact, rel=1e-8)
+    assert value == pytest.approx(-(g @ y + 0.5 * y @ full @ y), rel=1e-3)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_guard_firing_on_a_unit_sum_image_is_confirmed_with_the_total_free():
+    prob, b = normalized_problem("tsv", 30.0), 1.7 * sparse_image()
+    H, g, parts = prob.model_parts(b)
+    held = decrement(H, g, b, True, parts).lower
+    low = 10.0 * held + 1.0  # more than any step at fixed total reaches
+    said = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": cert.certificate(prob, b)["z_max"]}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": low, "decrement_upper": None}
+    assert not any("guard" in f for f in report.check_fit(prob, b, 1.0, said)["failures"])
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")

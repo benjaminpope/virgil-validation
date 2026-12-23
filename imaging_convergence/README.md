@@ -67,7 +67,10 @@ Where the file leaves a choice, the check does this.
   out of J in both, and `d / sqrt(H)` does not depend on the coordinate. `lbfgsb` would fit F itself; virgil refuses
   it for a LogUniform prior, and so does scoring.
 - `image="normalized"` (optical TSV and TV): pixels >= 0 and the penalty on b / sum(b). J does not depend on the
-  total, so mu = 0, the box step keeps the total and the penalty's Hessian is taken at b / sum(b) over sum(b)^2.
+  total, so mu = 0 and z does not depend on the total. virgil's guard leaves the total free (with Gauss-Newton data
+  curvature H is then indefinite), so a firing is confirmed at any feasible point with the total free
+  (`decrement.free_total`). The check's own exact decrement, which is listed and not gated, is at fixed total: with
+  the total free the quadratic model has no lower limit. The penalty's Hessian is taken at b / sum(b) over sum(b)^2.
   There is no reference optimum: optical cells are not convex.
 - **Pixel floor** (Level 1 (d), virgil 0dbc62ff): `floor_moves_j` compares J at b and at b + 1e-12 max b for softmax and
   sqrt images (a linear or normalized image has no floor, as in virgil); an image

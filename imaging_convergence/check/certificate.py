@@ -69,14 +69,17 @@ class Problem:
         """``r, J, ju, g, gu`` at the floored image: ``g`` and ``gu`` are dJ/db and dJ/dln(scale)."""
         bf = self.floored(b)
         r, J, ju = self.response.residuals(bf, self.model, scale if self.has_scale else 1.0, jacobian=True)
-        g = J.T @ r
+        g = J.T @ r + self.penalty_gradient(b)
+        return r, J, ju, g, float(ju @ r)
+
+    def penalty_gradient(self, b):
+        """The penalty's gradient in pixel flux, at the floored image."""
+        bf = self.floored(b)
         gp = self.penalty.gradient(self._beta(bf))
         if self.fixed_flux:
             s = bf.sum()
-            g = g + (gp - (bf / s) @ gp) / s
-        else:
-            g = g + gp / self.reference_flux
-        return r, J, ju, g, float(ju @ r)
+            return (gp - (bf / s) @ gp) / s
+        return gp / self.reference_flux
 
     def penalty_hessian(self, b):
         """The penalty's Hessian in pixel flux. For a unit-sum penalty it holds on directions of zero net flux."""
