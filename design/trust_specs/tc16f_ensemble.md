@@ -95,19 +95,33 @@ the case is about them, so each case drops for one reason only.
 | D1 | two L-curve groups (11 weights, half a decade apart, the corner at different weights) and one GP group; `window_dex` 0.5, 1 and 2 | kept: the weights from the corner down `window_dex` decades, each group by its own corner, and every GP member; the rest `"window"`. A member outside the window with a quarter of the chi² does not set the best |
 | D2 | one NaN and one inf chi² on one dataset | both `"diverged"`, the others kept |
 | D3 | two datasets (100 and 10 points); one member 2.1 times the best on the second only (its total is fine), one at 1.99, one at 2.01 | ratio 2: the 2.1 and 2.01 are `"chi2"`; ratio 3: all kept |
-| D4 | totals 0.75, 1.01, 1.02, 1.03, 1.04, 1.17, 1.19 | median 1.03, 1.4826 x MAD = 0.029652; `mad_cut` 5 drops 1.19 only (`"outlier"`, limit 1.1783), 3 drops 1.17 and 1.19 (limit 1.1190); the low one stays (one-sided) |
+| D4 | total chi² per point 0.75, 1.01, 1.02, 1.03, 1.04, 1.17, 1.19, each made of two datasets of 100 and 50 points with chi² per point `(t - d/2, t + d)`, whose pooled value `(100 (t - d/2) + 50 (t + d)) / 150` is `t`; `d` is -0.7 for `t` = 1.19, +0.7 for 1.01, 0 otherwise; and three members at 30 on both, which the chi² cut refuses. `chi2_ratio` 4 keeps the tilted members (the smallest per dataset are 0.66 and 0.49; the largest tilted values, 1.54 and 1.71, are under 4 times those) | median 1.03 and 1.4826 x MAD = 0.029652 over the members the chi² cut left; `mad_cut` 5 drops 1.19 only (`"outlier"`, limit 1.1783), 3 drops 1.17 and 1.19 (limit 1.1190); the low one stays (one-sided). With the three 30s in the median the limit would be 1.74 and nothing would be an outlier; a plain mean of the two datasets (`t + d/4`) would give 1.015 and 1.185 for the tilted pair. The first `trace` entry is the chi² of the lowest-total member (the 0.75), not of the lowest on the first dataset (0.66) |
 | D5 | D2-D4's survivors | `mean.brightness` is the sum over kept of `f_i b_i`, normalized; `mean.flux` is `F/(1-F)`, `F` the mean of `f_i = flux/(1+flux)`; `std` is the standard deviation of `f_i b_i` over kept, divided by `F`; the `model`'s visibilities are the mean of the kept members' normalized visibilities; `chi2_red` is the test's chi² of that model |
-| D6 | members on grids 9 x 2.0, 8 x 1.5, 6 x 1.5 mas, and a chi²-rejected one on 40 x 0.5 mas | the common grid is 12 x 1.5 mas; `mean` and `std` as D5 after the test's own conservative resampling |
+| D6 | members on grids 9 x 1.9 (field 17.1 mas), 8 x 1.5, 6 x 1.5 mas, and a chi²-rejected one on 40 x 0.5 mas | the common grid is 12 x 1.5 mas: the finest pixels, and the smallest whole number of them that covers 17.1 mas (17.1/1.5 = 11.4; 11 pixels would crop); `mean` and `std` as D5 after the test's own conservative resampling |
 | D7 | running mean: truth, two perturbations calibrated so that the mean of the first two is 0.6 rtol above the best and of the first three 1.4 rtol, a second copy of the truth, a gross outlier; `mean_rtol` default sqrt(2/N), 2 sqrt(2/N) and 0 | the documented greedy rule, run by the test with its own chi²: in order of chi², kept only if the mean stays within `(1 + rtol)` of the **best** member's (the third is refused at the default, though it is within rtol of the running mean; the one after it is still tried); `trace` and `reason` `"mean"` |
-| D8 | two datasets: 540 insensitive points and 18 sensitive; a member whose mean is 1.5 rtol high on the second only, under the total's rtol | `"mean"`: every dataset is judged |
+| D8 | two datasets: 540 insensitive points and 18 sensitive; a second member that takes the mean of the two 0.6, or 1.5, times the second dataset's own `sqrt(2/18)` above the best on that dataset (a fraction 0.2, or 0.5) | 0.6: kept (it is above `sqrt(2/540)` and `sqrt(2/558)`, so a tolerance from another N would refuse it). 1.5: `"mean"`, although the pooled chi² is within `sqrt(2/558)`: every dataset is judged, each with its own N |
 | D9 | `min_kept` | a `UserWarning` when fewer are kept, none otherwise |
+| D10 | `star=False`, one GP group; data with V² and absolute phases, so that no 180° ambiguity is considered; `max_shift_mas` 5: unit-sum Gaussians of sigma 1.0, 1.3, 0.8 mas on 25 pixels of 1 mas at (East, North) = (0, 0), (1, -1), (-1, 2) mas; the second has the lowest chi² and is not first in the list | all kept; `mean.brightness` and `std` (population) are those of the three Gaussians sampled at the **best** member's position (1, -1), and the `model`'s visibilities are the mean of theirs (`docs/imaging_ensemble.md` step 3: recentre each on the best member) |
+| D11 | the members of D1-D4 | `Member.chi2_red` is its `FitResult`'s `chi2/ndata`, dataset by dataset; `Member.gp` is the `GPFit` holding its result for a GP member and None for an L-curve member (both from the `Member` docstring) |
 
 Limits: rounding (1e-9 relative to the peak for images and `std`, 1e-10 for visibilities, 1e-8 relative for chi²);
-`mean.brightness` 3e-6 of the peak, because `Image.from_brightness` raises pixels below 1e-6 of the peak.
+`mean.brightness` 3e-6 of the peak, because `Image.from_brightness` raises pixels below 1e-6 of the peak. D10: the
+shifts are whole pixels and the tails outside the grid are below 1e-13, so its images and `std` are held to 1e-9 of the
+peak, with the floor applied to the expected mean.
 
 Readings: "standard deviation" is the population one (NumPy's default; no document says); with members of different flux
 the member's quantity is its pixel flux in the whole normalized sky (`imaging_ensemble.md`: "the image's pixels the mean
 of their fluxes").
+
+## Readings to check
+
+- `chi2_ratio` is "times the best's" (the page: "times the best member's"). `combine` takes each dataset's own minimum; the
+  words also allow the values of the best member. No check here tells them apart, on purpose.
+- "`mad_cut` robust deviations above the median total" comes after the chi² cut ("Drop ..., then those ..."), so the median
+  and MAD are those of the members still in (D4).
+- "In order of χ²" is read as the total χ² per point, the one single χ² a member has (`Member.total_chi2_red`).
+- "The finest pixels and the largest field" is read as the smallest whole number of finest pixels that covers the field.
+- Without a star, "the mean scene" (`model`) is the mean of the members as recentred (D10).
 
 ## Planted mistakes
 
@@ -205,10 +219,12 @@ the aperture. No check was changed for them.
 
 ## Not covered
 
-`draw_groups`, `evidence_grid`, `ensemble` and `Ensemble.summary`. Recentring and flipping without a star (tested in
-`test_042_lcurve_ensemble_radio.py`), and `mean`/`std` with `star=False`. Rotated members. `max_chi2_red` (deprecated).
-StarletL1's scales and value. The fits that `run_group` and `evidence_grid` make (the stand-ins replace them). `"dirty"`
-for mixed DISCO data. `combine` when an L-curve has no corner.
+`draw_groups`, `evidence_grid`, `ensemble` and `Ensemble.summary`. Without a star: flipping by 180° (no docstring or page
+of `combine` documents it), the default `max_shift_mas`, and shifts of part of a pixel. Rotated members. A star with a flux
+other than 1 (`run_group` makes only 1). The form of the `env.flux` prior (log-uniform: only a code comment says so).
+An L-curve with no corner: `combine` keeps every member, which no docstring or page says; a gap in the documentation, not
+a fault. `max_chi2_red` (deprecated). StarletL1's scales and value. The fits that `run_group` and `evidence_grid` make (the
+stand-ins replace them). `"dirty"` for mixed DISCO data.
 
 ## Change log
 
@@ -216,4 +232,11 @@ for mixed DISCO data. `combine` when an L-curve has no corner.
 |---|---|---|---|
 | first | the file as above | no | before any run of the tests against virgil |
 | e25b13d3 | the headline metric of B1 is now `n_members` and that of C1 `scene_scatter`, recorded by every case | yes | the first run at c24a2026 gave 30 passed, 6 failed, each "headline ... is not a recorded metric"; no check, limit or expected value changed |
-| next | "Found while running" and "Observed" written; the audit attributed | yes | text only |
+| 7c43421e | "Found while running" and "Observed" written; the audit attributed | yes | text only |
+| next | D4: two unequal datasets per member, three members refused by the chi² cut, and the first `trace` entry | yes | reason: review (a plain mean for the total, a median over refused members, and ordering by the first dataset all passed) |
+| next | D6: the widest member is 9 x 1.9 mas, not 9 x 2.0, so the field is not a whole number of pixels | yes | reason: review (rounding the grid down passed) |
+| next | D8: two cases, 0.6 and 1.5 times the dataset's own tolerance; the headline is now `max_image_error`, virgil's mean against the test's, in place of the test's own `excess_over_rtol` | yes | reason: review (a tolerance from the pooled N passed; the old headline never touched virgil) |
+| next | D10 added, `star=False`; the reviewer's case, with absolute phases added (so the unflipped branch is the only one) and the best member moved off the centre and off the head of the list | yes | reason: review (no recentring, a model not moved, and a mean that was the best member all passed). The author's two changes to the reviewer's case were made before it ran |
+| next | D11 added: `Member.chi2_red` and `Member.gp` | yes | reason: review (both mistakes passed) |
+| next | B1 records `len(group.gp)`, not the expected number | yes | reason: review |
+| next | "Readings to check" added; "Not covered" rewritten, and the claim that recentring is tested in `test_042_lcurve_ensemble_radio.py` withdrawn (a mistake in it survives that file) | yes | reason: review. That the mistake survives `test_042` is the reviewer's result, not rerun by the author |
