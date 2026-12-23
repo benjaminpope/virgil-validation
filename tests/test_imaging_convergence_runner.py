@@ -261,6 +261,14 @@ def test_a_report_in_the_checkers_terms():
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_an_unknown_guard_string_is_not_read_as_a_flag():
+    for guard in ("weird", "passed with notes", "skipped: unheard of"):
+        read = score.as_checked({"guard": guard})
+        # neither a boolean: check_fit refuses both
+        assert read["guard_skipped"] == guard == read["non_finite"]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_every_start_has_defined_closure_phases_on_the_largest_field():
     table = cases.load_table()
     widths = [table["start"]["fwhm_units"], *table["morozov"]["start_widths_units"]]

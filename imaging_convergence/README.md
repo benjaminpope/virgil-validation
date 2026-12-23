@@ -58,8 +58,8 @@ Where the file leaves a choice, the check does this.
   the coordinate, so the two z agree unless the step `d / H` passes an edge of the prior (1e-4 or 100 Jy), where
   the checker's is smaller. `lbfgsb` would fit F itself; virgil refuses it for a LogUniform prior, and so does
   scoring.
-- **Pixel floor** (Level 1 (d), virgil 0dbc62ff): `floor_moves_j` compares J at b and at b + 1e-12 max b, for
-  every image type; an image where they differ by more than 1e-6 max(1, |J|) is not certified.
+- **Pixel floor** (Level 1 (d), virgil 0dbc62ff): `floor_moves_j` compares J at b and at b + 1e-12 max b for softmax and
+  sqrt images (a linear image has no floor, as in virgil; the criteria's wording does not yet say so); an image where they differ by more than 1e-6 max(1, |J|) is not certified.
 - **`cal.flux` at a bound** (1e-4 or 100 Jy) is flagged for Ben, not failed: virgil puts no box on it there. The
   flag is a flux within 0.1% of a bound, or a step that would pass one.
 - **A prior's curvature** (`prior_terms`) is coded and tested but no run uses it: the only nuisance fitted is

@@ -561,7 +561,7 @@ def test_a_fit_on_a_visibility_null_gets_no_decrement():
     # scored from the assembled H, this image was offered a "decrease" of 2.7e8 nats on a J of 1594
     prob, b = null_image()
     assert np.abs(prob.response.visibility(b, "unit")).min() < 1e-11
-    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.0024282751196912948}
+    said = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": 0.0024282751196912948}
     said |= {"guard_skipped": False, "non_finite": False, "decrement_upper": None}
     said |= {"decrement_lower": 1.2092619655248166e-05}
     out = report.check_fit(prob, b, 1.0, said)
@@ -851,9 +851,11 @@ def test_a_fit_certified_on_a_closure_phase_null_fails_h1a():
 
 
 def moved_by_the_floor(limits):
-    """A radio fit that is exact, so J = 0, with errors set so that the pixel floor moves J by ``limits`` x 1e-6."""
+    """A radio fit that is exact, so J = 0, with errors set so that the pixel floor moves J by ``limits`` x 1e-6.
+
+    A square-root image: it is floored, and in radio data its model is linear in b."""
     data = radio_data()
-    prob = problem(data, "tsv", 0.0, "linear")
+    prob = problem(data, "tsv", 0.0, "sqrt")
     b = random_image()
     data.vis = prob.response.A @ b
     data.weight = np.ones_like(data.weight)
@@ -870,6 +872,26 @@ def test_the_pixel_floor_may_move_j_by_its_limit_and_no_more():
         assert cert.floor_moves_j(prob, b) is moves
         assert cert.certificate(prob, b)["floor_moves_J"] is moves
     assert cert.verdict(0.01, 1e-5) and not cert.verdict(0.01, 1e-5, floor_moves_J=True)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_linear_image_has_no_floor_to_move_j():
+    prob, b = moved_by_the_floor(2.0)
+    linear = problem(prob.response.data, "tsv", 0.0, "linear")
+    assert cert.floor_moves_j(prob, b) and not cert.floor_moves_j(linear, b)
+    assert not cert.certificate(linear, b)["floor_moves_J"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize("key, value", [("path", None), ("path", "weird"), ("guard_skipped", None),
+                                        ("guard_skipped", "weird"), ("non_finite", None), ("level", True),
+                                        ("decrement_lower", -5.0), ("decrement_upper", -1e-3)])  # fmt: skip
+def test_a_malformed_report_fails(optimum, key, value):
+    prob, ref = optimum
+    good = honest(prob, ref.b)
+    assert report.check_fit(prob, ref.b, 1.0, good)["failures"] == []
+    out = report.check_fit(prob, ref.b, 1.0, good | {key: value})
+    assert any(key in f for f in out["failures"]), out["failures"]
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
