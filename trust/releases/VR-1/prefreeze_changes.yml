@@ -1312,3 +1312,19 @@
   reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: perturbed z and verdicts; record the z error."
   second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: null
+- commit: dc5d0f5fea8db3ba2f1ee55e10db523fbdb6dbb4
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -384,0 +385 @@ def honest(prob, b, **change):"
+  class: function_removed
+  hunk_sha256: "5023e1e3ef832dcc6834166b4f2caf5f5c464240bf8ef7761f5f4a31007516bc"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): the stand-in report built by honest() now also carries guard_convex (True unless the image is unit-sum), a key the checker requires and checks from this change. One line is added; no assertion changes and nothing is removed."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: dc5d0f5fea8db3ba2f1ee55e10db523fbdb6dbb4
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -527,2 +546,49 @@ def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():"
+  class: validates_changed
+  hunk_sha256: "7689676283477f9c2c4eb4813cb2dcd810dfd8e38004e52be9b6d81a540971bc"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395 with #404): the same hunk as the row for 0ac0959b, with one added line. The renamed test's two assertions on a returned bound are replaced by assertions that it raises, with no bound without the parts of H and a bound in (0.5, 1.5] with them (the true largest decrease is 1.5) at a feasible step; two new tests with their validates markers and the helper null_image follow. The image of test_a_fit_on_a_visibility_null_gets_no_decrement is on a closure-phase null, so its stand-in report says certified=False and converged=False, and a report claiming True must fail. The added line gives that stand-in report guard_convex, a key the checker now requires."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
