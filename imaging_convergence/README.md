@@ -98,8 +98,7 @@ Where the file leaves a choice, the check does this.
 | `starts-report --out D [D ...]` | NumPy | pilot only: certified, stalled and chi^2/N by width, beside that best |
 
 **Pixels and starts.** MEM fits are the softmax `Image`. TSV and TV fits are non-negative pixels with
-`lbfgsb`: a `LinearImage`, with the unit-sum option in optical data (`UNIT_SUM` in the bridge, a placeholder
-name until virgil has it). 0.4.2 has no such option, so the optical TSV and TV baselines are softmax; their
+`lbfgsb`: a `LinearImage`, with `regularize_unit_sum=True` in optical data. 0.4.2 has no such option, so the optical TSV and TV baselines are softmax; their
 pixels are read as the unit-sum image when the new virgil and the check take both objectives. Every optical
 fit, baselines and start-width pilots included, is two calls: V^2 alone, then all the data from that model.
 The time recorded is that of both; the report and `converged` are those of the second.

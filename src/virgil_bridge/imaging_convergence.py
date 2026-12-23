@@ -23,8 +23,8 @@ from virgil import fitting, imaging, models, radio  # noqa: E402
 from virgil.oidata import OIData  # noqa: E402
 
 BASELINE_VERSION = "0.4.2"
-# The LinearImage option that shows the regularizers the unit-sum image (virgil 0.4.3): a placeholder name
-UNIT_SUM = {"unit_sum_penalty": True}
+# The LinearImage option that shows the regularizers the unit-sum image (virgil 0.4.3, K4)
+UNIT_SUM = {"regularize_unit_sum": True}
 
 
 def installed_commit():
