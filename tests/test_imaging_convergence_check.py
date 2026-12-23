@@ -385,6 +385,27 @@ def honest(prob, b, **change):
     return base | change
 
 
+@pytest.mark.validates("imaging_convergence.check", roots=["standards"], kind="guard")
+def test_numbers_must_agree_only_where_a_side_certifies(optimum):
+    prob, ref = optimum
+    off = ref.b * (1.0 + np.random.default_rng(5).uniform(-0.5, 0.5, ref.b.shape))  # nobody certifies this
+    refused, approved = honest(prob, off), honest(prob, ref.b)
+    assert not refused["certified"] and approved["certified"]
+
+    # both refuse and the numbers differ: listed, not failed
+    out = report.check_fit(prob, off, 1.0, refused | {"z_max": 2.0 * refused["z_max"]})
+    assert out["refused_by_both"] and not out["failures"] and "z_max" in out["listed"][0]
+
+    # virgil certifies and the numbers differ; so does a refusal where the checker certifies
+    for b, said in ((ref.b, approved), (ref.b, approved | {"certified": False, "converged": False})):
+        out = report.check_fit(prob, b, 1.0, said | {"z_max": said["z_max"] + 0.05})
+        assert not out["refused_by_both"] and any(f.startswith("z_max") for f in out["failures"])
+
+    # virgil certifies what the checker refuses
+    out = report.check_fit(prob, off, 1.0, refused | {"certified": True, "converged": True, "z_max": 0.0})
+    assert not out["refused_by_both"] and any("certified reported True" in f for f in out["failures"])
+
+
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_the_trials_do_what_the_criteria_say(optimum):
     prob, ref = optimum

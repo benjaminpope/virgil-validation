@@ -6,12 +6,17 @@ Only the new ``kkt_report`` of a 0.4.2 fit has no ``converged``, and the caller 
 ``certified`` and ``converged`` must be booleans, and a report without a ``z_max`` fails. Path 3
 (Hutchinson) is allowed only above 1024 coordinates and data rows; there ``z_max`` is not
 reproduced, and ``z_checked`` is False.
+
+Numbers must agree wherever either side certifies (Ben, 2026-12-23). Where both refuse, only the refusals
+must: differences in z_max, the guard and the decrement bounds are ``listed``, not failures. virgil refuses when
+``certified`` and ``converged`` are False; the checker when its **own** z_max refuses, or it confirms a fired
+guard. A malformed or self-contradicting report fails either way.
 """
 
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve, eigvalsh
 
-from .certificate import GUARD_NATS, LEVEL2_NATS, agrees, certificate, verdict
+from .certificate import GUARD_NATS, LEVEL2_NATS, Z_TOL, agrees, certificate, verdict
 from .decrement import Unconverged, decrement
 from .reference import mem_factor, widths
 
@@ -27,6 +32,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
     keys = KEYS + (("converged",) if has_converged else ())
     lacking = [k for k in keys if k not in report]
     failures = [f"the report lacks {', '.join(lacking)}"] if lacking else []
+    differences = []  # between the checker's numbers and the reported ones
     exact, unsettled, feasible = None, None, None
     if np.isfinite(cert["z_max"]):
         H, g, parts = problem.model_parts(b, scale)
@@ -47,7 +53,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
     if reported_z is None:
         failures.append("no z_max reported")
     elif z_checked and not agrees(cert["z_max"], reported_z):
-        failures.append(f"z_max: checker {cert['z_max']:.9g}, reported {float(reported_z):.9g}")
+        differences.append(f"z_max: checker {cert['z_max']:.9g}, reported {float(reported_z):.9g}")
 
     low = report.get("decrement_lower")
     skipped = bool(report.get("guard_skipped"))
@@ -59,7 +65,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
             open_ = exact is not None and exact.upper >= low * (1.0 - FIRING_RTOL)
             what = "guard undecided, re-solve" if open_ else "guard"
             what = f"guard undecided ({unsettled})" if unsettled else what
-            failures.append(f"{what}: reported lower bound {low:.9g}, checker's best feasible point gives {feasible}")
+            differences.append(f"{what}: reported lower bound {low:.9g}, checker's best feasible point gives {feasible}")
 
     level = report.get("level")
     upper = report.get("decrement_upper")
@@ -75,14 +81,26 @@ def check_fit(problem, b, scale, report, has_converged=True):
     # a Level 2 bound that certifies, beaten by a feasible point of the checker's
     if upper is not None and np.isfinite(upper) and feasible is not None:
         if feasible > LEVEL2_NATS and feasible > upper * (1.0 + FIRING_RTOL):
-            failures.append(f"decrement_upper {upper:.9g} is below a feasible point's {feasible:.9g}")
+            differences.append(f"decrement_upper {upper:.9g} is below a feasible point's {feasible:.9g}")
     if "level" in report and level not in (1, 2):
         failures.append(f"level reported {level!r}")
     for key in ("certified", "converged"):
         if key in report and not (isinstance(report[key], (bool, np.bool_)) and bool(report[key]) == ours):
             failures.append(f"{key} reported {report[key]!r}, the numbers give {ours}")
 
+    fired = low is not None and np.isfinite(low) and low > GUARD_NATS
+    refuses = bool(
+        not cert["z_max"] <= Z_TOL  # a NaN refuses
+        or (fired and feasible is not None and feasible > GUARD_NATS)
+    )
+    claims = [report.get(key) for key in ("certified", "converged") if key in keys]
+    both = refuses and all(isinstance(c, (bool, np.bool_)) and not c for c in claims)
+    if not both:
+        failures += differences
+
     return {
+        "refused_by_both": both,
+        "listed": differences if both else [],
         "z_max": cert["z_max"],
         "z_checked": bool(z_checked),
         "verdict_from_report": bool(ours),
