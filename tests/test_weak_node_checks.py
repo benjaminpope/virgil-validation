@@ -230,7 +230,7 @@ def test_gauss_newton_mass_entry_by_entry(tmp_path, case):
         no_jacobian, _ = reference_covariance(data, specs, values, sites, no_prior=("flux",))
         record("jacobian_difference", float(np.max(entry_errors(no_jacobian, want))))
         assert np.max(entry_errors(no_jacobian, want)) > 1e-4
-        record("jacobian_share_of_flux_precision", float(2 * sigmoid(to_z(specs["flux"], 0.205)) / precision[f, f]))
+        record("jacobian_share_of_flux_precision", float(prior_curvature(specs["flux"], to_z(specs["flux"], 0.205)) / precision[f, f]))
 
 
 # --------------------------------------------------------------------------- 2. write_oifits from an OIData
@@ -398,7 +398,7 @@ def frame_of(rows, stations, values, flags, column):
     return matches[0]
 
 
-@pytest.mark.validates("virgil.oifits.write_oifits", roots=["mathematics"])
+@pytest.mark.validates("virgil.oifits.write_oifits", roots=["self-consistency"])
 @pytest.mark.parametrize("seconds_apart", [0.0, 3.0])
 def test_write_oifits_keeps_frames_at_one_time_apart(tmp_path, seconds_apart):
     rec = oidata_record(True)
@@ -423,7 +423,7 @@ def test_write_oifits_keeps_frames_at_one_time_apart(tmp_path, seconds_apart):
         assert sorted(frames) == [0, 1]
 
 
-@pytest.mark.validates("virgil.oifits.write_oifits", roots=["mathematics"])
+@pytest.mark.validates("virgil.oifits.write_oifits", roots=["self-consistency"])
 def test_write_oifits_overwrite(tmp_path):
     first, second = OIData(oidata_record(True, seed=1)), OIData(oidata_record(True, seed=2))
     path = tmp_path / "new" / "o.fits"
@@ -532,7 +532,7 @@ def test_gp_priors_forms_and_bounds():
             ), key
 
 
-@pytest.mark.validates("virgil.models.gp_priors", roots=["mathematics"])
+@pytest.mark.validates("virgil.models.gp_priors", roots=["self-consistency"])
 @pytest.mark.parametrize("given", [(), ("sigma",), ("ell",), ("ell_theta",)], ids=["none", "sigma", "ell", "ell_theta"])
 def test_gp_priors_fixed_hyperparameters_are_left_out(given):
     priors = vm.gp_priors(gp_scene(), **{name: BOUNDS[name] for name in given})
@@ -553,7 +553,7 @@ BARE_KEYS = [
 ]
 
 
-@pytest.mark.validates("virgil.models.gp_priors", roots=["mathematics"])
+@pytest.mark.validates("virgil.models.gp_priors", roots=["self-consistency"])
 @pytest.mark.parametrize("rotated", [False, True], ids=["bare", "rotated"])
 def test_gp_priors_of_a_disk_on_its_own(rotated):
     disk = vm.MultipoleDisk(

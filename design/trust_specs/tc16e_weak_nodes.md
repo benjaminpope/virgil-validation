@@ -207,6 +207,8 @@ correlated closure phases, gains, models that return one scene per dataset.
 | review | (NaN, 5) dropped from M1; the two readings stated | yes (reason: review) | the docstring's formula and prose disagree |
 | review | three likelihood terms, one with two residuals and one with `loglike`; N6; tied sites | no (reason: review) | the square of a sum, one callable only, `flat_coordinates` ignored, own `loglike` ignored and no tied site passed |
 | review, tests | units compared as units, not as strings | yes (reason: review) | the first run of the new assertion failed on `MJD`, which virgil writes as `d`, FITS's symbol for the day the standard asks for; the other 18 cases passed |
+| review of PR #417 | the recorded share of the Jacobian term used 2t for 2t(1 - t): 0.14 becomes 0.058; nothing asserts on it | yes | error found by the reviewer |
+| review of PR #417 | the tests of `overwrite`, of frames at one time and of the two `gp_priors` key lists have the root `self-consistency`, not `mathematics` | no | they check documented behaviour, not a closed form |
 
 ## Observed (c24a2026)
 
@@ -217,7 +219,7 @@ correlated closure phases, gains, models that return one scene per dataset.
 |---|---|
 | largest normalized entry error of the mass matrix | 1.7e-9 (G1), 3.8e-9 (G2) |
 | control: differentiating through the scale | 0.20 in the (ln s_V, ln s_V) entry |
-| control: the Jacobian term left out | 0.071 (the term is 0.14 of the precision of f) |
+| control: the Jacobian term left out | 0.071 (the term is 0.058 of the precision of f) |
 | largest log-density error: `gp_priors`, `numpyro_model` | 4e-16, 1e-13 nats |
 | largest count error, systematic resampling | 0.97 (limit 1) |
 | largest moment error after the moves | 1.0 sd (limit 5) |
