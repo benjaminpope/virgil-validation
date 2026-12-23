@@ -175,7 +175,8 @@ softmax_radio = "fit(model, priors, (), [reg], init=init, likelihoods=[data.term
 normalized_oi = "as softmax_oi with image = LinearImage(parametrization='linear', <unit-sum option>) and method='lbfgsb'"
 sqrt = "fit(LinearImage(parametrization='sqrt'), ..., dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
 linear = "fit(LinearImage(parametrization='linear'), ..., method='lbfgsb', dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
-newton_polish = "newton_polish(result, priors, data, [reg], level=2, max_steps=300): virgil package I6. The polish arm is not runnable yet."
+# the polish arm (virgil package I6): the sqrt call with method='lbfgsb', then this, on the same terms
+newton_polish = "newton_polish(result, priors, data, [reg], likelihoods=..., level=2, max_steps=300)"
 
 [polish]
 max_steps = 300              # of newton_polish, set explicitly

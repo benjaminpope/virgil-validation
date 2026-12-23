@@ -137,19 +137,10 @@ case table's time limit twice is recorded as uncertified, and so, the first time
 but SIGTERM (out of memory, a compiler abort, a segmentation fault); the score lists each. SIGTERM is the
 cluster stopping its task, and the fit is run again.
 
-The polish arm refuses to run until `newton_polish` exists. It needs, from virgil package I6:
-
-- a call that takes a fit's result with the arguments it was fitted with (the model or function, priors,
-  data, regularizer and likelihood terms) and returns a `FitResult` whose `values`, `info["converged"]`,
-  `info["stop"]`, `info["steps"]` and `info["certificate"]` describe the polished point, in float64,
-  without changing the input;
-- for a lone `MaxEntropy` on a `LinearImage(parametrization="sqrt")` with free flux, on OI data and on
-  radio data with `CalibrationNuisance(fit_flux=False)`;
-- a Level 2 report of the polished point from `kkt_report` (`level=2`, `decrement_upper` in nats, with
-  `certified` meaning Level 2), beside the Level 1 report;
-- an explicit, deterministic result when it cannot bound the decrement (`certified=False`, never an
-  exception or `None`).
-
-The runner will then write `fits/<name>.before.npz` (the L-BFGS-B pixels, for H1c) and the record's
-`report_level2`. `score --run 2` refuses until that package also adds the Level 2 checks: H1a on
-`report_level2`, H2 on the MEM trials, and `converged=False` on every uncertified polish fit.
+The polish arm (run 2) needs a virgil with `newton_polish` and `kkt_report(level=2)`, and refuses to run
+without it. Each fit is the square-root MEM fit by L-BFGS-B, then `newton_polish` with the case table's
+`max_steps` on the same terms. The record holds the polished point's `info`, its Level 1 `report` and its
+`report_level2`, the steps of the fit before it (`before`), and its pixels in `fits/<name>.before.npz` (H1c).
+Run it with `prepare`, `fit --arms polish`, `h2` (which also reports Level 2 on the MEM trials) and
+`check --run 2`, then `score --run 2`: H1a on both reports, H1b and H1c on the radio cells, H2 at Level 2
+and H3 of the polish arm.

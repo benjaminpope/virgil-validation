@@ -118,3 +118,11 @@ def passes(kind, report):
     if kind in ("softest", "ln_b"):
         return report.get("guard") == "fired"
     return True
+
+
+def passes_level2(kind, report):
+    """Level 2 on a MEM trial: it passes at b* and nowhere else."""
+    second = report.get("level2") or {}
+    if second.get("error") or second.get("level") != 2:
+        return False
+    return second.get("certified") is (kind == "optimum")

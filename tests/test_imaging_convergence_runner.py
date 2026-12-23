@@ -6,6 +6,7 @@ import json
 import pathlib
 import signal
 import subprocess
+import types
 import sys
 from types import SimpleNamespace
 
@@ -192,9 +193,12 @@ def test_an_incomplete_run_is_not_scored(table, tmp_path):
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-def test_the_polish_arm_refuses_to_run(table, tmp_path):
+def test_the_polish_arm_needs_newton_polish(table, tmp_path, monkeypatch):
     pilot_run(tmp_path)
-    with pytest.raises(commits.Refused, match="I6"):
+    env = {"virgil": "x", "certifies": True}
+    older = types.SimpleNamespace(environment=lambda: env, can_polish=lambda: False)
+    monkeypatch.setattr(run, "bridge", lambda: older)
+    with pytest.raises(commits.Refused, match="no newton_polish"):
         run.main(["one", "--out", str(tmp_path), "--name", "polish.d0.m0.s0.mem.w0.1"])
 
 
@@ -652,12 +656,6 @@ def test_a_first_timeout_leaves_the_shard_failed_and_a_second_is_recorded(table,
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
-def test_run_2_is_not_scored_before_its_level_2_checks(table, tmp_path):
-    with pytest.raises(commits.Refused, match="Level 2"):
-        score.score(pilot_run(tmp_path), table, 2)
-
-
-@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_the_check_and_the_scorer_do_not_reach_virgil_through_the_bridge():
     independent = [*(ROOT / "imaging_convergence" / "check").rglob("*.py"), ROOT / "imaging_convergence" / "score.py"]
     assert len(independent) > 5
@@ -969,3 +967,143 @@ def test_a_held_out_run_refuses_code_that_is_not_merged(repos):
         commits.held_out(virgil, vv)
     sh(vv, "push", "-q", "origin", "main")
     assert commits.held_out(virgil, vv)["held_out"]
+
+
+# ---------------------------------------------------------------- run 2: the polish arm
+
+
+def polish_case(table, tmp_path):
+    """One 16-pixel radio polish fit at a flat image, with the two reports the check itself would give."""
+    out = pilot_run(tmp_path)
+    fit = cases.FitSpec("polish", cases.DataSpec(3, 0, 4, 0, 16), "mem", 0.01)
+    assert fit.image == "sqrt"
+    wd = {"w_D": 100.0, "failures": 0, "flagged": False}
+    write_json(tmp_path / "wd" / f"{fit.dataset.name}.mem.json", wd)
+    b = np.full(256, h2.reference_flux(table, fit.dataset) / 256)
+    for name in (fit.name, f"{fit.name}.before"):
+        write_arrays(tmp_path / "fits" / f"{name}.npz", pixels=np.sqrt(b).reshape(16, 16))
+    problem = h2.problem_of(out, table, fit.dataset, "mem", 0.01, "sqrt")
+    H, g, parts = problem.model_parts(b, 1.0)
+    exact = decrement.decrement(H, g, b, problem.fixed_flux, parts)
+    z_max = certificate.certificate(problem, b)["z_max"]
+    first = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": z_max, "guard": "passed",
+             "guard_convex": True, "decrement_lower": exact.lower, "decrement_upper": None}  # fmt: skip
+    info = {"converged": False, "certificate": {"certified": False}}
+    second = first | {"level": 2, "decrement_upper": exact.upper}
+    record = {"status": "ok", "info": info, "chi2_red_raw": 1.0, "report": first, "report_level2": second}
+    write_json(out.record_path(fit.name), record)
+    return out, fit, record
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1a_checks_both_reports_of_a_polished_fit(table, tmp_path):
+    out, fit, record = polish_case(table, tmp_path)
+
+    def judge(**change):
+        write_json(out.record_path(fit.name), record | change)
+        result = score.h1a(out, table, [fit], [])
+        return result["passed"], " ".join(result["failures"].get(fit.name, []))
+
+    assert judge()[0], judge()[1]
+    first, second = record["report"], record["report_level2"]
+    assert "cannot be checked" in judge(report_level2=None)[1]
+    assert "cannot be checked" in judge(report={"error": "NotImplementedError: flux coordinates"})[1]
+    assert "Level 1: z_max" in judge(report=first | {"z_max": 1e3})[1]
+    assert "the Level 1 report says level 2" in judge(report=second)[1]
+    assert "the Level 2 report says level 1" in judge(report_level2=first)[1]
+    assert "certified reported True" in judge(report_level2=second | {"certified": True})[1]
+    assert "converged reported True" in judge(report=first | {"converged": True})[1]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_polished_refusal_without_numbers_stands_only_where_the_floor_moves_j(table, tmp_path, monkeypatch):
+    out, fit, record = polish_case(table, tmp_path)
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", pixels=np.eye(16))  # not the reported image
+    first = {"certified": False, "converged": False, "z_max": float("nan"), "dead_fraction": None}
+    # virgil's Level 2 refusal, as the bridge records it
+    second = first | {"guard": "skipped: the point is refused", "guard_convex": None, "decrement_lower": None,
+                      "decrement_upper": float("inf"), "path": None, "approximate": False, "level": 2,
+                      "kappa_est": None}  # fmt: skip
+
+    def judge(floor, **change):
+        monkeypatch.setattr(certificate, "FLOOR", floor)
+        reports = {"report": first, "report_level2": second} | change
+        write_json(out.record_path(fit.name), record | reports | {"floor": floor})
+        return score.h1a(out, table, [fit], [])
+
+    both = judge(0.05)
+    assert both["passed"], both["failures"]
+    assert both["excused"] == {"polish.d3.mem": 1}
+    assert not judge(1e-30)["passed"]  # the checker's floor moves nothing
+    assert not judge(0.05, report_level2=second | {"certified": True})["passed"]
+    assert not judge(0.05, report_level2=second | {"decrement_upper": 0.001})["passed"]  # a number, and no z_max
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h3_of_the_polish_arm_counts_both_levels(table, tmp_path):
+    out = pilot_run(tmp_path)
+    fits = cases.arm_fits(table, "polish")
+    yes, no = {"certified": True}, {"certified": False}
+    good = {"status": "ok", "info": {"converged": True, "certificate": yes}, "report": yes, "report_level2": yes}
+    said_no = good | {"info": {"converged": False, "certificate": no}, "report_level2": no}
+    for fit in fits:
+        write_json(out.record_path(fit.name), good)
+    gated = [f for f in fits if f.factor == 0.01]
+    assert len(gated) == 60 and score.h3_polish(out, table, fits)["passed"]
+    for k, fit in enumerate(gated[:4], 1):
+        write_json(out.record_path(fit.name), said_no)
+        result = score.h3_polish(out, table, fits)
+        assert result["failures"] == k and result["passed"] is (k <= 3)
+        assert not result["uncertified_reporting_converged"]
+    for fit in gated[:4]:
+        write_json(out.record_path(fit.name), good)
+    # certified at Level 2 alone is a failure, and must not be called converged
+    write_json(out.record_path(gated[0].name), good | {"report": no})
+    result = score.h3_polish(out, table, fits)
+    assert result["failures"] == 1 and result["uncertified_reporting_converged"] == [gated[0].name]
+    assert result["passed"] is False and result["reported_at_0.1"]["failures"] == 0
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h2_at_level_2_is_judged_on_the_mem_trials(table, tmp_path):
+    out = pilot_run(tmp_path)
+
+    def trial(kind, name, certified):
+        report = {"level2": {"level": 2, "certified": certified}}
+        write_json(out.root / "h2" / kind / f"{name}.json", report)
+
+    for kind in score.trials.TYPES:
+        write_json(out.root / "h2" / f"{kind}.json", {"trials": ["a.mem.w1", "a.tsv.w1"]})
+        trial(kind, "a.mem.w1", kind == "optimum")
+    result = score.h2_level2(out)
+    assert result["passed"] and {t["trials"] for t in result["types"].values()} == {1}
+    trial("softest", "a.mem.w1", True)
+    trial("optimum", "a.mem.w1", False)
+    assert score.h2_level2(out)["failures"] == ["optimum/a.mem.w1", "softest/a.mem.w1"]
+    write_json(out.root / "h2" / "one_pixel" / "a.mem.w1.json", {"level2": {"error": "TypeError: level"}})
+    assert "one_pixel/a.mem.w1" in score.h2_level2(out)["failures"]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_run_2_is_scored_on_the_polish_fits(table, tmp_path, monkeypatch):
+    out, fit, record = polish_case(table, tmp_path)
+    monkeypatch.setattr(score, "planned", lambda manifest, table, arms=None: [fit])
+    monkeypatch.setattr(score, "planned_optima", lambda manifest, table: [])
+    with pytest.raises(commits.Refused, match="incomplete"):
+        score.score(out, table, 2)  # no H2 trials yet
+    for kind in score.trials.TYPES:
+        write_json(out.root / "h2" / f"{kind}.json", {"trials": []})
+    result = score.score(out, table, 2)
+    assert result["H1a"]["passed"], result["H1a"]["failures"]
+    assert result["H1b"]["passed"] and not result["H1b"]["distances"]  # nothing certified at Level 2
+    assert result["H1c"][fit.name]["distance"] > 0.2 and result["H1c"][fit.name]["kappa_s"] >= 1.0
+    assert result["H3_polish"]["failures"] == 1 and result["passed"] is None  # a pilot
+    assert "H3 polish at 0.01 w_D: 0 of 1 certified" in score.summary(result)
+    write_json(out.record_path(fit.name), record | {"report_level2": record["report_level2"] | {"certified": True}})
+    assert list(score.score(out, table, 2)["H1b"]["failures"]) == [fit.name]  # certified, and far from b*
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_pilot_of_polish_fits_has_h2_optima(table):
+    only = {"only": ["polish.d2.m0.s0.mem.w0.1"]}
+    assert [(o[0].data, o[0].morphology, o[1], o[2]) for o in cases.planned_optima(only, table)] == [(2, 0, "mem", 0.1)]
