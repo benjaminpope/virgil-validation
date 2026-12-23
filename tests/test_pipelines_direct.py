@@ -112,10 +112,11 @@ def check_pipeline(run, truth, kind, predict):
     p, nu = predict(truth)
     main = run(truth, 1.0)
     pulls = np.abs(main["values"] - truth) / p
+    # assert before recording: record() refuses a NaN, which would hide the criterion that failed
+    assert not rejections(main, truth, p, nu), (main["values"], truth, pulls, main["sigma"] / p, main["chi2"], nu)
     record("max_abs_pull", pulls.max())
     record("max_abs_sigma_ratio_minus_1", np.max(np.abs(main["sigma"] / p - 1)))
     record("chi2_over_nu", main["chi2"] / nu)
-    assert not rejections(main, truth, p, nu), (main["values"], truth, pulls, main["sigma"] / p, main["chi2"], nu)
 
     controls = {}
     for name, sign in (("mirrored East", MIRRORED_EAST[kind]), ("exchanged", EXCHANGED[kind])):
