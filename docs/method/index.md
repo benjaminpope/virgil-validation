@@ -260,8 +260,9 @@ replace its row with a local rerun.
    `virgil_commit` `R` and `virgil_dirty` false, then commit and push.
 3. Dispatch our suite on that branch:
    `gh workflow run tests.yml -R benjaminpope/virgil-validation --ref <branch> -f virgil_ref=R`.
-4. virgil needs a successful scheduled or full run at `R`; its push runs leave out
-   the integration tests. The release gate's full dispatch is enough.
+4. virgil needs a successful scheduled or full run at `R`; its push runs, and
+   manual runs of the fast or nightly tier, do not count. The release gate's full
+   dispatch is enough. A newer failed run at `R` stops the fetch.
 5. When both have finished, run `scripts/fetch_ci_evidence.sh --commit R <dir>`
    with the branch still at the dispatched commit (only the newest dispatch of
    `HEAD` is read) and copy `<dir>/latest.jsonl` and `<dir>/virgil.jsonl` to
