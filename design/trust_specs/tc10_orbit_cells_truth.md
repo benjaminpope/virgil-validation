@@ -1,9 +1,10 @@
 # TC10: `virgil.orbit_cells.truth_chart`, `block_variance`, `oracle_evidence` and `persist_arrays`
 
-Sections 1 and 2 were written and committed before their tests first ran against virgil. These checks were chosen after VR-1's first look, aimed at nodes
-the trust graph showed as unverified. Neither function needs a fit.
+Sections 1 and 2 were written and committed before their tests first ran against virgil. All these checks were
+chosen after VR-1's first look, aimed at nodes the trust graph showed as unverified. Neither function of sections 1 and 2
+needs a fit.
 
-Sources: the docstrings of both functions; virgil's `design/orbit_alias_cycles.md` (OAC) and `design/orbit_census_criteria.md`
+Sources: the docstrings of the functions; virgil's `design/orbit_alias_cycles.md` (OAC) and `design/orbit_census_criteria.md`
 (CC), identical on these points at `1ef68e71` and `c24a2026`. No page under virgil's `docs/` covers them.
 
 ## Reference
@@ -113,22 +114,30 @@ n_effective of at least 50, and the bound on the sets left out is below 0.002. B
 `oracle_basin` at least 1. (c) The same nights without peaks, against the analytic ln Z = sum of b_k + ln B(6, 9) - ln B(1, 9):
 `oracle_basin` 0.
 
-**Each case, 16 keys.** With mean and scatter s of `oracle_log_z`:
+**Each case, 16 keys of `n_is` = 16000 draws** (see the change below). With mean and scatter s of `oracle_log_z`:
 
 - |mean - ln Z| < 6.5 s / sqrt(16) + the reference's grid change (none in (c)). 6.5 is Student's t with 15 degrees of
   freedom at a two-sided false-alarm rate of 1e-5.
 - s < 0.1, so that noise cannot buy a pass. If it fails, `n_is` is raised, not the limit.
 - s^2 over the mean of `oracle_log_z_error`^2 within 0.1 to 5.
 - `oracle_gap` = `oracle_log_z` - `fit.log_z` and `oracle_sd` = the two errors in quadrature, to 1e-9 (docstring).
-- 0 < `oracle_ess` <= 4000, the default number of draws.
+- 0 < `oracle_ess` <= `n_is`.
+
+**Change after the first run of this section (`n_is` 4000 to 16000).** The first run failed one control: the test-side version
+for "the prior share missing from q" had dropped the prior's term and kept the 0.9 on the modes, which is a different fault
+and one that changes nothing (+0.0001). That was an error in the test, not in virgil; every check of virgil passed. Written
+as intended it shifts ln Z by -0.105, but at 4000 draws the scatter over keys was 0.05 and the limit 0.081, too close to reject
+it at every seed. As the rule above says for noise, the draws were raised and the limit formula was not changed.
 
 **Must be rejected**, by a test-side estimator built from the blind mixture and integrand, which passes without a fault: the
-optimum not added (case (a)); the 16-fold split missing from q; the prior share missing from q; the gap negated. Its optimum
+optimum not added (case (a)); the 16-fold split missing from q; the prior share missing from q (q is the modes' mixture alone,
+with no 0.1 of the prior, which shifts ln Z by ln 0.9 = -0.105); the gap negated. Its optimum
 is the mode the fit found, not one found from the truth.
 
 **Not checked.** `oracle_laplace` (open: it is not a Laplace ln Z of the cell; it lies about 1.2 nats below ln Z here). The
 radius within which a mode counts towards `oracle_basin`. Modes in `shared`, which the function drops. Errors below about
-0.06 nats.
+0.06 nats. A q that drops the prior's own term but keeps the factor 0.9 on the modes: near the modes it is the same q, and
+it moves ln Z by 0.0001.
 
 ## 4. `persist_arrays`
 
