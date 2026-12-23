@@ -158,6 +158,20 @@ Added after an independent review of the first tests, which planted mistakes the
 | 10 | `position_leg` subtracts the first night's time instead of `t_anchor` | C1 |
 | 11 | `shared` is used only when the search finds no mode | C3b |
 
+## Observed
+
+The same at `c24a2026` and `1ef68e71`, with the checks of the eighth commit.
+
+| Check | Observed | Limit |
+|---|---|---|
+| A4 | `p_range` = (6.1447, 40.0) d: `p_min` 0.012 % from the rule; 19 % from the largest-separation value, 50 % from the typical-night value | 2 %; both controls more than 2 % |
+| B2 | s / 2 = 1.0557 | \|s / 2 - 1\| <= 0.152 |
+| C3b | 373 of 20000 draws near the moved mean, 0 without `shared`; ln Z differs by 0.0013 | 337.5 +/- 91; at most 16.9 |
+
+B2's s / 2 at the test's seed is 2.6 standard deviations (1 / sqrt(2 N) = 0.022) from 1. With the noise seeds of B2 and A4
+replaced by 1, 2 and 3 (copies of the test file, `c24a2026` only), s / 2 = 1.008, 1.008 and 0.998, and A4's `p_min` stayed
+within 0.07 % of the rule.
+
 ## Not covered
 
 Errors for unknown `metadata` or `exclude` keys (no docstring states them). `gap_days` for an `Epochs` or dict input (not
@@ -178,6 +192,7 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | sixth | A4: back to the equal scene without a wrong stamp (the scene of the second commit), claim narrowed | yes | the unequal scene raised the `ValueError` without the stamp too |
 | seventh | C1: the sentence on how far a wrong anchor moves the point was wrong; no check or limit changed | no (arithmetic) | |
 | eighth | A4: the unequal scene and one longer night replace the equal scene, `p_range` read from `aliases.json`, compared through `period_window_bounds`, two controls. C3b: a mode the search did not find, counted against its weight (it was: the samples differ). B2: 5 / sqrt(N) to 5 / sqrt(2 N), a tighter limit. C1: headline metric `zeta2_error` (was `log_z_shift`). The `metadata` `mjd` finding reworded from measurements | yes (second review) | known before this commit: A4's `p_min` on this scene, B2's observed value, and C3b's counts from one trial script at n = 2000 (37 to 39 near the moved mean, expected 34, none without `shared`) |
+| ninth | observed values added; no check or limit changed | yes | |
 
 ## Found while running
 
@@ -189,7 +204,8 @@ separate script, at both `c24a2026` and `1ef68e71` at virgil's default search ef
 75, 310, 160 deg, 6 mas), with `max_grid=41`, `primary_diam=None`, quicklook off and every other setting at its default. It
 is therefore not only a matter of too little effort. With A4's narrower settings (`a_range=(3, 9)`, `ecc_max=0.3`,
 `n_peaks=2`, `vis_amp` and `flip_flux` off) the same files completed, one band of three with a finite evidence, flagged
-`poor-fit`. The tests do not assert this behaviour.
+`poor-fit`. A4's scene, with the test's settings, raises it at both commits (one band, `no-valid-mode`). The tests do not
+assert this behaviour.
 
 **A `metadata` `mjd` does not reach the per-sample likelihood.** `from_oifits` documents `mjd` as "the night's time, when
 the file's stamp is wrong or absent". The night's time and the period window use it, and so does `Epochs.loglike`, but

@@ -9,7 +9,7 @@ import jax
 import numpy as np
 import pytest
 from astropy.io import fits
-from scipy import special
+from scipy import special, stats
 
 from crosscheck import orbit_cells_ref as ref
 from crosscheck import simulate, sky
@@ -124,37 +124,56 @@ def test_a3_metadata_epoch_and_exclude(tmp_path):
 
 @pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT, headline="p_min_rel_err")
 def test_a4_period_window_default(tmp_path):
-    """``p_max``, and the scale of ``p_min``. Equal separations and nights: median and largest are not told apart."""
-    centres, hours, sep = [0.0, 3.1, 7.4, 10.0], [-2.0, 0.0, 2.0], 6.0
+    """``p_max``, and ``p_min`` with the median separation (not the largest) and the longest night (not a typical one)."""
+    centres = [0.0, 3.1, 7.4, 10.0]
+    night_hours = [[-2.0, 0.0, 2.0], [-3.0, 0.0, 3.0], [-2.0, 0.0, 2.0], [-2.0, 0.0, 2.0]]  # the second night is longer
+    radius, inc = 7.5, math.radians(50.0)  # a circular orbit of 13 d, at rest within a night
     wavelengths = np.linspace(1.9e-6, 2.3e-6, 4)
     rng = np.random.default_rng(1604)
-    paths, finest = [], []
-    for k, t in enumerate(centres):
-        angle = math.radians(20.0) + 2 * math.pi * t / 13.0  # a circular face-on orbit of 13 d, at rest within a night
+    paths, finest, seps = [], [], []
+    for k, (t, hours) in enumerate(zip(centres, night_hours)):
+        angle = math.radians(20.0) + 2 * math.pi * t / 13.0
+        dra, ddec = radius * math.sin(angle) * math.cos(inc), radius * math.cos(angle)
+        seps.append(math.hypot(dra, ddec))
         path = write_file(
             tmp_path / f"n{k}.fits", [T0 + t + h / 24 for h in hours], n_tel=4, wavelengths=wavelengths, hours=hours,
-            vis=binary(sep * math.sin(angle), sep * math.cos(angle), 0.2), sigma_v2=0.005, sigma_cp_deg=0.3, rng=rng,
+            vis=binary(dra, ddec, 0.2), sigma_v2=0.005, sigma_cp_deg=0.3, rng=rng,
         )
         paths.append(path)
         with fits.open(path) as h:
             d = h["OI_VIS2"].data
             baseline = np.hypot(d["UCOORD"], d["VCOORD"]).max()
             finest.append(float(np.min(h["OI_WAVELENGTH"].data["EFF_WAVE"])) / baseline / MAS)
-    night = (max(hours) - min(hours)) / 24
-    p_min = 2 * math.pi * sep * night / (0.5 * min(finest))
-    p_max = 4 * (max(centres) - min(centres))
+    lengths = [(max(hours) - min(hours)) / 24 for hours in night_hours]
+
+    def window(field, night):
+        return ref.period_window_bounds(centres, field, night, resolution=min(finest))
+
+    p_min, p_max = window(np.median(seps), max(lengths))
 
     pipe = vp.OrbitPipeline.from_oifits(
         paths, output=tmp_path / "run", a_range=(3.0, 9.0), ecc_max=0.3, max_grid=41, n_peaks=2, primary_diam=None,
         vis_amp=False, flip_flux=False, n_candidates=8, n_refine=2, max_steps=60, n_is=100, quicklook_execute=False,
     )
-    pipe.run(through="search")
-    got = json.loads((tmp_path / "run" / "stages" / "search" / "report.json").read_text())["p_range"]
+    aliases = tmp_path / "run" / "stages" / "search" / "aliases.json"
+    try:
+        pipe.run(through="search")
+    except ValueError:
+        # virgil writes aliases.json, then raises from the stage's plot when no period band has a finite evidence, as
+        # here. Either outcome is accepted, so that a fix in virgil does not break this test of the window.
+        if not aliases.exists():
+            raise
+    got = json.loads(aliases.read_text())["p_range"]
 
+    largest = window(max(seps), max(lengths))[0]
+    typical = window(np.median(seps), np.median(lengths))[0]
     record("p_min_rel_err", abs(got[0] / p_min - 1))
     record("p_max_rel_err", abs(got[1] / p_max - 1))
+    record("p_min_rel_err_largest_separation", abs(got[0] / largest - 1))
+    record("p_min_rel_err_typical_night", abs(got[0] / typical - 1))
     assert abs(got[1] / p_max - 1) <= 1e-9, (got, p_max)
     assert abs(got[0] / p_min - 1) <= 0.02, (got, p_min)
+    assert abs(got[0] / largest - 1) > 0.02 and abs(got[0] / typical - 1) > 0.02, (got, largest, typical)
 
 
 # --------------------------------------------------------------------------- DiskPipeline
@@ -220,7 +239,7 @@ def test_b2_error_scale_rescale(tmp_path):
     record("error_scale_over_injected", scale / factor)
     record("scale_rel_err", abs(scale / factor - 1))
     assert np.ptp(ratios) <= 1e-12 * scale, (ratios.min(), ratios.max())
-    assert abs(scale / factor - 1) <= 5 / math.sqrt(n_data), scale
+    assert abs(scale / factor - 1) <= 5 / math.sqrt(2 * n_data), scale
 
 
 @pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=ROOT)
@@ -307,7 +326,7 @@ def orbit_numbers(fit):
     return np.array([float(mode["period"][0]), float(mode["a"][0]), inc]), zeta**2
 
 
-@pytest.mark.validates("virgil.orbit_cells.position_leg", roots=ROOT, headline="log_z_shift")
+@pytest.mark.validates("virgil.orbit_cells.position_leg", roots=ROOT, headline="zeta2_error")
 def test_c1_common_origin():
     plain, shifted = [position_fit(1, offset=offset, posterior_draws=False) for offset in (0.0, OFFSET)]
     assert not plain.failed and plain.log_z_error < 0.1, (plain.log_z, plain.log_z_error)
@@ -341,6 +360,15 @@ def test_c2_no_peaks_log_z():
     assert abs(fit.log_z - want) <= 1e-9, (fit.log_z, want)
 
 
+ALPHA, DF, IMAGES = 0.1, 5.0, 16  # virgil.mode_search.ALPHA and DF; the order of the target's symmetry group
+N_SHARE = 20000
+
+
+def laplace_ln_z(mode):
+    cov = np.asarray(mode.cov, float)
+    return mode.log_target + 0.5 * len(cov) * math.log(2 * math.pi) + 0.5 * np.linalg.slogdet(cov)[1]
+
+
 @pytest.mark.validates("virgil.orbit_cells.position_leg", roots=["self-consistency"], headline="log_z_diff")
 def test_c3_shared_modes_recover_a_missed_mode():
     full = position_fit(3, posterior_draws=False)
@@ -355,10 +383,31 @@ def test_c3_shared_modes_recover_a_missed_mode():
     assert abs(missed.log_z - full.log_z) <= 5 * math.hypot(full.log_z_error, missed.log_z_error), (missed.log_z, full.log_z)
     assert missed.log_z_error < 0.1, (missed.log_z, missed.log_z_error, full.log_z)
 
-    # a search that finds its modes itself still samples the shared ones: same key, other samples, same ln Z
-    extra = position_fit(3, shared=full.modes[:1], posterior_draws=False)
+    # a search that finds its modes itself still samples a shared mode that it did not find: its first mode, moved by
+    # 20 of its own widths, where the target is negligible
+    first = full.modes[0]
+    chol = np.linalg.cholesky(np.asarray(first.cov, float))
+    step = 20 * chol @ np.ones(len(chol)) / math.sqrt(len(chol))
+    moved = dataclasses.replace(first, x=np.asarray(first.x, float) + step)
+    bare, extra = [position_fit(3, shared=shared, n_is=N_SHARE, posterior_draws=False) for shared in ((), [moved])]
     assert extra.modes, extra
-    assert not np.array_equal(np.asarray(extra.x_is), np.asarray(full.x_is)), "shared left the importance samples unchanged"
-    record("log_z_diff_extra_component", abs(extra.log_z - full.log_z))
-    assert abs(extra.log_z - full.log_z) <= 5 * math.hypot(full.log_z_error, extra.log_z_error), (extra.log_z, full.log_z)
+
+    # q = ALPHA prior + (1 - ALPHA) sum_m w_m t_DF, w_m the Laplace evidence of mode m split over its IMAGES images
+    lz = np.array([laplace_ln_z(mode) for mode in [*extra.modes, moved]])
+    weight = math.exp(lz[-1] - special.logsumexp(lz))
+    radius2 = len(chol) * stats.f.ppf(0.9, len(chol), DF)  # holds 0.9 of the draws of one component
+    p = 0.9 * (1 - ALPHA) * weight / IMAGES
+    near = [
+        int(np.sum(np.sum(np.linalg.solve(chol, (np.asarray(fit.x_is) - moved.x).T) ** 2, axis=0) <= radius2))
+        for fit in (bare, extra)
+    ]
+    expected, limit = N_SHARE * p, 5 * math.sqrt(N_SHARE * p * (1 - p))
+    assert len(extra.x_is) == len(bare.x_is) == N_SHARE
+    record("near_moved_without_shared", near[0])
+    record("near_moved_with_shared", near[1])
+    record("near_moved_expected", expected)
+    record("log_z_diff_extra_component", abs(extra.log_z - bare.log_z))
+    assert near[0] <= expected / 20, (near, expected)
+    assert abs(near[1] - expected) <= limit, (near, expected, limit)
+    assert abs(extra.log_z - bare.log_z) <= 5 * math.hypot(bare.log_z_error, extra.log_z_error), (extra.log_z, bare.log_z)
     assert extra.log_z_error < 0.1, (extra.log_z, extra.log_z_error)
