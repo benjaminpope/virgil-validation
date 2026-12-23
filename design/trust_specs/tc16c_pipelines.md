@@ -133,3 +133,4 @@ The mirrored and exchanged virgil fits must also fail the 0.25 s agreement with 
 |---|---|---|---|
 | first | the file as above | no | before any run of the tests against virgil |
 | second | control "errors times 2": rejected by errors only, no longer also by chi-squared | yes | The first run (virgil 1ef68e71) showed the dLux control's chi-squared, 10.3, inside 32 +- 32. An arithmetic mistake in the first version: that window cannot exclude chi-squared / 4. virgil met its limits; no limit on virgil's fit changed. |
+| third | each test asserts the criteria before recording its metrics | yes | Seen with a planted fit that returns its start: a NaN covariance made record() raise before the dLux criterion was asserted. No limit or scene changed. |
