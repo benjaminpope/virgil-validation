@@ -512,6 +512,7 @@ N_ORACLE = 16000  # draws per key of the oracle check (see the spec for why not 
 N_ORACLE_WRONG_TRUTH = 64000  # that case puts few draws on the planted mode at some seeds (see the spec)
 N_KEYS = 16
 STUDENT = 6.5  # t, 15 degrees of freedom, two-sided false-alarm rate 1e-5
+ESS_FACTOR = 2.0  # virgil's effective sample size against the test-side oracle's, medians over the keys
 LN_Z_TOL = 1e-9
 LN_W_TOL = 1e-7
 CONDITION = 1e6
@@ -521,10 +522,10 @@ CONDITION = 1e6
 def states():
     """Each night's (dRA, dDec, rates, ln f): the truth plus noise clipped at 2 sigma, with one night moved off the orbit."""
     rng = np.random.default_rng(0)
-    position, rate = TRUTH.relative(NIGHT_T), TRUTH.relative_velocity(NIGHT_T)
-    m = np.stack(
-        [*(np.asarray(v, float) for v in position[:2]), *(np.asarray(v, float) for v in rate[:2]), np.full(5, -2.0)], 1
-    )
+    A, B, F, G = reference.thiele_innes(float(TRUTH.a_mas), *np.radians([float(TRUTH.inc), float(TRUTH.omega), float(TRUTH.Omega)]))
+    n = 2 * np.pi / float(TRUTH.period)
+    x, y, dx, dy = reference._basis(n * (NIGHT_T - TRUTH.t_ref - float(TRUTH.dt_peri)), float(TRUTH.ecc), n)
+    m = np.stack([B * x + G * y, A * x + F * y, B * dx + G * dy, A * dx + F * dy, np.full(5, -2.0)], 1)
     m += np.clip(rng.standard_normal((5, 5)), -2, 2) * ERRORS
     m[MOVED, :4] = [-7, -5, 3, -3] if m[MOVED, 0] > 0 else [7, 5, -3, 3]
     return m
@@ -675,6 +676,10 @@ def test_oracle_evidence(case):
     # the found modes count only if the fit keeps them and the oracle is started at the truth
     basin = found if modes == "as found" and orbit == "truth" else 0
     offset, scatter = check_oracle(runs, fit, expected, change, basin, n_is)
+    if case in ("missed mode", "mode found"):  # the mixture is then the one that own_oracle builds
+        ess, own_ess = [np.median([r["oracle_ess"] for r in rows]) for rows in (runs, own_oracle()[0])]
+        record("oracle_ess_ratio", ess / own_ess)
+        assert 1 / ESS_FACTOR < ess / own_ess < ESS_FACTOR, f"ess: median {ess:.0f}, test-side {own_ess:.0f}"
     record("oracle_ln_z_offset", offset)
     record("oracle_ln_z_scatter", scatter)
 

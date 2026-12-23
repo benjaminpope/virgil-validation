@@ -167,6 +167,8 @@ below raises `n_is`, not the limit, so this case alone now uses 64000 draws per 
   to see an error twice too large).
 - `oracle_gap` = `oracle_log_z` - `fit.log_z` and `oracle_sd` = the two errors in quadrature, to 1e-9 (docstring).
 - 0 < `oracle_ess` <= `n_is`.
+- In (a) and (b) the mixture is the one the test-side oracle builds (below), so the median `oracle_ess` over the keys is within a
+  factor of 2 of its median. The factor was fixed before the ratio was seen; the variance band alone allows about 5 to 10.
 
 **Change after the first run of this section (`n_is` 4000 to 16000).** The first run failed one control: the test-side version
 for "the prior share missing from q" had dropped the prior's term and kept the 0.9 on the modes, which is a different fault
@@ -255,4 +257,5 @@ not saved). A mode at its star-swapped image (labelled outlier on every night by
 | ee966bfe | the control's figures corrected; what "blind" covers | yes | same review; wording only |
 | 9f9dac38 | section 3: the premise "every found mode is an image of the best" replaced by counting the found modes that are | yes | after a 10-offset seed sweep: the premise failed at offsets 3, 6, 8, 9 and 10, where the data also give a distinct three-inlier mode; `oracle_basin` given that mode alone was 0; the expected count stays an exact integer |
 | 991ce184 | section 3: records that "wrong truth" exceeds the scatter bound at seed offset 9 | yes | after the second 10-offset sweep; text only, no check or limit changed |
-| this commit | `n_is` 16000 to 64000 in "wrong truth" only | yes | after its scatter failed at seed offset 9; the rule above names this remedy; no limit changed. With it the case passes at the default seeds at both commits, and at offset 9 |
+| 5e5d325f | `n_is` 16000 to 64000 in "wrong truth" only | yes | after its scatter failed at seed offset 9; the rule above names this remedy; no limit changed. With it the case passes at the default seeds at both commits, and at offset 9 |
+| this commit | section 3: `oracle_ess` against the test-side oracle, within a factor of 2; the nights are made with the blind orbit, not `KeplerOrbit` | no | review of PR #416; the factor was set before the ratio was seen |
