@@ -83,6 +83,8 @@ Where the file leaves a choice, the check does this.
 - **Fallback weight.** An optical cell whose w_D solve raises takes the w_D of complex visibilities of the same
   true sky on the same baselines (`cases.stand_in`, noise `sigma_V2 / 2` in Re and Im, spawn key with a 1 after
   the dataset's). The record keeps why; the score lists the cell and every fit that uses it.
+- **Almost no penalty.** A cell with no root at the bracket's low end, its stand-in included, is fitted there. Its
+  fits stay counted in H3; the score gives, per stratum, how many they are and how many certify.
 
 ## The case table and the runner
 

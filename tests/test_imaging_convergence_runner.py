@@ -220,6 +220,17 @@ def test_h3_counts_against_fixed_denominators(table, tmp_path):
     assert result["reported_at_0.01"]["d0.mem"] == {"n": len(weak), "uncertified": 1}
     assert sum(entry["uncertified"] for entry in result["reported_flat"].values()) == len(flat) == 360
     assert result["strata"]["d1.tv"]["n"] == 81
+    # fits with almost no penalty stay counted, and are shown beside the count with how many certify
+    for fit, weight in ((stratum[0], 1e-4), (stratum[6], 1e-4), (stratum[12], 37.0)):
+        write_json(out.root / "wd" / f"{fit.dataset.name}.tv.json", {"w_D": weight, "flagged": True, "failures": 0})
+    result = score.h3_score(out, table, fits)
+    bare = [f for f in stratum if f.dataset.name in {stratum[0].dataset.name, stratum[6].dataset.name}]
+    broken = sum(f in stratum[:5] for f in bare)
+    entry = result["strata"]["d1.tv"]
+    assert (entry["n"], entry["uncertified"]) == (81, 5)
+    assert (entry["unpenalized"], entry["unpenalized_certified"]) == (len(bare), len(bare) - broken)
+    lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": score.w_d_report(out), "H3": result})
+    assert f"H3 d1.tv: 76 of 81 certified; {len(bare)} with almost no penalty, {len(bare) - broken} of them" in lines
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")

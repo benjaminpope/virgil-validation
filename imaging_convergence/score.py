@@ -248,9 +248,17 @@ def clopper_pearson(k, n, level=0.95):
     return [low, high]
 
 
+def unpenalized_cells(run, table):
+    """The cells with no root for w_D that sit at the bracket's low end: fitted with almost no penalty."""
+    floor = table["morozov"]["bracket"][0] * (1.0 + 1e-6)
+    cells = {path.stem: read_json(path) for path in sorted((run.root / "wd").glob("*.json"))}
+    return {name for name, cell in cells.items() if cell["flagged"] and cell["w_D"] <= floor}
+
+
 def h3_score(run, table, fits):
     """Uncertified fits per stratum (data type x regularizer), weights of 0.1 w_D and above."""
     counts, converged_wrongly, reported = {}, [], {"at_0.01": {}, "flat": {}}
+    unpenalized = unpenalized_cells(run, table)  # counted like the rest, and shown beside the count
     for fit in fits:
         if fit.arm not in ("main", "oversampling", "flat"):
             continue
@@ -268,13 +276,17 @@ def h3_score(run, table, fits):
             converged_wrongly.append(fit.name)
         if ungated:
             continue
-        stratum = counts.setdefault(key, [0, 0])
+        stratum = counts.setdefault(key, [0, 0, 0, 0])
         stratum[0] += 1
         stratum[1] += not ok
+        if f"{fit.dataset.name}.{fit.reg}" in unpenalized:
+            stratum[2] += 1
+            stratum[3] += ok
     strata = {
         key: {"n": n, "uncertified": k, "interval_95": clopper_pearson(k, n),
+              "unpenalized": bare, "unpenalized_certified": bare_ok,
               "passed": n == H3_MAIN["n"] and k <= H3_MAIN["allowed"]}
-        for key, (n, k) in sorted(counts.items())
+        for key, (n, k, bare, bare_ok) in sorted(counts.items())
     }  # fmt: skip
     return {
         "passed": len(strata) == 4 * len(cases.regularizers(table))
@@ -437,5 +449,10 @@ def summary(result):
         f"  w_D: {sum(wd['failed_solves'].values())} failed solves above the best objective, "
         f"in {len(wd['failed_solves'])} of {wd['cells']} cells; {len(wd['flagged'])} cells flagged"
     )
+    for key, s in (result.get("H3") or {}).get("strata", {}).items():
+        lines.append(
+            f"  H3 {key}: {s['n'] - s['uncertified']} of {s['n']} certified; {s['unpenalized']} with almost no "
+            f"penalty, {s['unpenalized_certified']} of them certified"
+        )
     lines += [f"  for Ben: {line}" for line in result["for_ben"]]
     return "\n".join(lines)
