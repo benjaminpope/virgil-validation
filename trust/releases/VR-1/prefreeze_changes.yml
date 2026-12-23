@@ -984,6 +984,14 @@
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the renamed test's two assertions on a returned bound are replaced by assertions that it raises, with no bound without the parts of H and a bound in (0.5, 1.5] with them (the true largest decrease is 1.5) at a feasible step (b + y >= 0, as the old test required of its step); two new tests with their validates markers, and the helper null_image, follow."
   second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
   ledger: null
+- commit: 0ac0959bb66907f2b6bc2d0d36aace217afe5156
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -527,2 +545,48 @@ def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():"
+  class: validates_changed
+  hunk_sha256: "bf13e091419874f0891d84ded454c4a13041761834c8ee2af4b723f284611c02"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395 with #404): the same hunk as the row for 0a752ef1, after #404's rule that an image on a closure-phase null is not certified (Level 1 (c)). The image of test_a_fit_on_a_visibility_null_gets_no_decrement is on such a null, so the stand-in report now says certified=False and converged=False (virgil sets both when it refuses). Its earlier assertions are unchanged, and one is added: the same report claiming certified=True and converged=True must find closure_null and fail on \"certified reported True\". The docstring of null_image now says that the certification it records is that of virgil 45f86708, before the rule."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
 - commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
   file: tests/test_imaging_convergence_check.py
   hunk_header: "@@ -693 +735 @@ def test_a_decrement_bracket_that_straddles_the_target_is_an_error(monkeypatch):"
