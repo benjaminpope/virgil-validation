@@ -62,6 +62,8 @@ jobs:
         ref: [tag, pin]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-vv
         with:
           virgil_ref: ${{ matrix.ref == 'tag' && needs.plan.outputs.tag || needs.plan.outputs.pin }}
@@ -92,7 +94,8 @@ jobs:
     if: needs.plan.outputs.suite == 'true'
     name: suite-${{ matrix.ref }}-${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # rehearsal 1: coverage shards of the same split took up to 51 min
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +103,8 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-vv
         with:
           virgil_ref: ${{ matrix.ref == 'tag' && needs.plan.outputs.tag || needs.plan.outputs.pin }}
@@ -171,7 +176,8 @@ jobs:
     if: needs.plan.outputs.suite == 'true'
     name: platform-${{ matrix.case }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # rehearsal 1: the macOS case was cancelled at 90 min
+    timeout-minutes: 240
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -182,6 +188,8 @@ jobs:
           - {case: float32-all, os: ubuntu-latest, select: "not slow and not external and not campaign", plugin: "-p vv_float32_plugin"}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-vv
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
@@ -242,10 +250,13 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-vv
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+          lock: "true"
       - name: tests under coverage
         env:
           VV_REQUIRE_VLTI: "1"
@@ -253,7 +264,9 @@ jobs:
           PYTHONUNBUFFERED: "1"
           COVERAGE_FILE: coverage-data
         run: |
-          uv pip install --python .venv/bin/python coverage pytest-cov
+          # coverage is in the lock; pytest-cov is not, and --no-deps keeps every locked version where it is
+          uv pip install --python .venv/bin/python --no-deps pytest-cov==7.1.0
+          uv pip check --python .venv/bin/python
           rc=0
           set -o pipefail
           .venv/bin/python -m pytest --continue-on-collection-errors --shard ${{ matrix.shard }}/$SHARDS -q -o faulthandler_timeout=1200 \
@@ -293,7 +306,7 @@ jobs:
       - name: report
         run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python pyyaml coverage
+          uv pip install --python .venv/bin/python pyyaml "$(grep '^coverage==' requirements-vr1.txt)"
           args=""
           for k in $(seq 1 $SHARDS); do
             d=parts/coverage-shard-$k
@@ -341,17 +354,21 @@ jobs:
     if: needs.plan.outputs.suite == 'true'
     name: sweep-${{ matrix.offset }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # rehearsal 1: the offsets that finished took 89 to 117 min and the others were cancelled at 120
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
         offset: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-vv
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+          lock: "true"
       - uses: actions/download-artifact@v4
         with:
           name: sweep-classification
@@ -412,17 +429,21 @@ jobs:
     if: needs.sweep-more-plan.outputs.any == 'true'
     name: sweep-more-${{ strategy.job-index }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # four offsets per job, never run yet: GitHub's limit for a hosted job
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         offsets: ${{ fromJSON(needs.sweep-more-plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-vv
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
           vlti_ref: ${{ needs.plan.outputs.vlti_ref }}
+          lock: "true"
       - uses: actions/download-artifact@v4
         with:
           name: sweep-stage2-plan
@@ -533,6 +554,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/setup-vv
         with:
           virgil_ref: ${{ needs.plan.outputs.tag }}
