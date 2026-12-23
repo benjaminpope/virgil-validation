@@ -149,3 +149,9 @@ Written before these additions first ran. Expected values from the same sources;
 
 Not covered: gains on anything but V² and amplitude; the choice among several rings; `StarModel` labels and other descriptive
 fields; `StarPipeline`'s default `model=None`; side-lobe diameters are only held inside their bounds, not shown to be minima.
+
+After the first run of these additions: the premise that the best lobe's diameter is within 0.02 mas of 1 mas holds for the
+uniform fit only. Below the first null limb darkening is degenerate with the diameter (`docs/pipeline.md`, the `resolution`
+check), so the limb-darkened fit puts it elsewhere (1.066 mas at `1ef68e71`) while passing every other check on a
+`LobeFit`. An omission in the spec, not a fault in virgil; no tolerance changes. `VISAMP`-alone data are written with an
+empty `vis`.
