@@ -777,7 +777,6 @@ def test_the_distance_at_the_fitted_image_takes_its_sigma_there(optimum):
     assert report.fitted_distance(prob, b, ref) == pytest.approx(0.01 * ref.b[j] / reference.widths(prob, b)[j])
 
 
-
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_a_level_2_bound_is_checked_where_the_model_is_singular(optimum, monkeypatch):
     prob, ref = optimum
