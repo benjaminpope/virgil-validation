@@ -137,3 +137,5 @@ deviation s, normalization included.
 (4) `inflate(sigma, reference, scale, absolute, relative, combine)`: scale sigma first; then either the root sum of squares of
 the scaled sigma, the absolute term and relative*|reference|, or the largest of them; a term given as None is left out.
 (5) `gaussian_loglike(y, m, s)`: the sum of independent Gaussian log densities, normalization included."
+
+Change of labels, after the runs (no check, value or limit changed): the refusal and acceptance tests of `validate_mixed_disco_record` with their controls, and the leaf-placement and refusal tests of `build_model`, have the root `self-consistency`, not `mathematics`. They compare virgil with its own documentation and no calculation from outside enters. `validate_mixed_disco_record` therefore has no strong root here.

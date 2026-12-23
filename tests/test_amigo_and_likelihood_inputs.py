@@ -258,12 +258,12 @@ def check_a3(case):
 
 
 @pytest.mark.parametrize("case", list(REFUSALS))
-@pytest.mark.validates(VALIDATE, roots=ROOTS)
+@pytest.mark.validates(VALIDATE, roots=["self-consistency"])
 def test_an_inconsistent_record_is_refused(case):
     check_a3(case)
 
 
-@pytest.mark.validates(VALIDATE, roots=ROOTS)
+@pytest.mark.validates(VALIDATE, roots=["self-consistency"])
 def test_a_consistent_record_is_accepted_with_or_without_its_covariance():
     rec = make_record(14)
     for good in (rec, dict(rec, disco_covariance=np.diag(rec["disco_sigma"] ** 2))):
@@ -483,7 +483,7 @@ def check_c3():
                 virgil.likelihood.build_model(model, names, given)
 
 
-@pytest.mark.validates(BUILD, roots=ROOTS)
+@pytest.mark.validates(BUILD, roots=["self-consistency"])
 def test_each_value_lands_on_its_own_leaf_and_the_rest_are_unchanged():
     check_c1()
 
@@ -493,7 +493,7 @@ def test_a_class_and_a_template_give_the_same_binary():
     check_c2()
 
 
-@pytest.mark.validates(BUILD, roots=ROOTS)
+@pytest.mark.validates(BUILD, roots=["self-consistency"])
 def test_unequal_numbers_of_names_and_values_are_refused():
     check_c3()
 
@@ -638,7 +638,7 @@ LOST_CHECKS = {
 
 
 @pytest.mark.parametrize("wrong", list(LOST_CHECKS))
-@pytest.mark.validates(VALIDATE, roots=ROOTS, kind="control")
+@pytest.mark.validates(VALIDATE, roots=["self-consistency"], kind="control")
 def test_control_a_lost_check_is_noticed(monkeypatch, wrong):
     fragment, cases = LOST_CHECKS[wrong]
     real = virgil.amigo.validate_mixed_disco_record
@@ -659,7 +659,7 @@ def test_control_a_lost_check_is_noticed(monkeypatch, wrong):
         rejects(check_a3, case)
 
 
-@pytest.mark.validates(VALIDATE, roots=ROOTS, kind="control")
+@pytest.mark.validates(VALIDATE, roots=["self-consistency"], kind="control")
 def test_control_a_nan_check_in_place_of_the_finite_check_is_noticed(monkeypatch):
     real = virgil.amigo.validate_mixed_disco_record
 
