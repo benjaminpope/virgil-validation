@@ -630,7 +630,7 @@ def test_control_wrong_fields_are_rejected(monkeypatch, wrong):
 
 # wrong version: (fragment of the refusal it loses, the cases that must then fail)
 LOST_CHECKS = {
-    "5-finite": (NOT_FINITE, [c for c in REFUSALS if c.startswith("nan-")] + ["covariance-not-finite"]),
+    "5-finite": (NOT_FINITE, [c for c in REFUSALS if c.startswith(("nan-", "infinite-"))] + ["covariance-not-finite"]),
     "6-ordering": (UNORDERED, ["sigma-out-of-order"]),
     "7-diagonal-against-sigma": (UNLIKE_SIGMA, ["covariance-unlike-sigma"]),
     "8-phase-operator-shape": (OPERATOR_SHAPE, ["phase-operator-shape"]),
@@ -657,6 +657,23 @@ def test_control_a_lost_check_is_noticed(monkeypatch, wrong):
     monkeypatch.setattr(virgil.amigo, "validate_mixed_disco_record", lenient)
     for case in cases:
         rejects(check_a3, case)
+
+
+@pytest.mark.validates(VALIDATE, roots=ROOTS, kind="control")
+def test_control_a_nan_check_in_place_of_the_finite_check_is_noticed(monkeypatch):
+    real = virgil.amigo.validate_mixed_disco_record
+
+    def nan_only(rec):
+        try:
+            real(rec)
+        except ValueError as error:
+            if NOT_FINITE not in str(error) or any(np.isnan(np.asarray(x, float)).any() for x in rec.values() if np.ndim(x)):
+                raise
+
+    check_a3("infinite-u")
+    monkeypatch.setattr(virgil.amigo, "validate_mixed_disco_record", nan_only)
+    check_a3("nan-u")
+    rejects(check_a3, "infinite-u")
 
 
 def _extras_scaled(real):

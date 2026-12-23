@@ -97,8 +97,8 @@ planted in a private copy of virgil.
 | 15 | `loglike` drops its options | D1, D2 |
 | 16 | the log σ term of the normalization dropped | D1, A2 |
 
-Mistakes the review found uncaught, each caught by the cases added above and planted in a private copy of virgil only (no
-control in the file):
+Mistakes the review found uncaught, each caught by the cases added above and planted in a private copy of virgil only (the
+last also has a control in the file, added after the PR review, as `infinite-u` was to the control of wrong version 5):
 
 | Mistake | Check |
 | - | - |
@@ -111,8 +111,10 @@ control in the file):
 ## Not covered
 
 - Phases in `loglike` (von Mises) and correlated closure phases.
-- A record with a NaN, zero or negative `wavelength_m`: it passes validation. This is a finding for the pull request, with no
-  assertion.
+- A record with a NaN, zero or negative `wavelength_m`: it passes validation. This is a finding, with no assertion here. Strict
+  finding tests (also for a misspelt `where` and a `wavelength_m` of shape (n_uv, 1)) and `trust/ledger.yml` entries are queued
+  for after the tag `vr1-results`: the VR-1 freeze counts a new file with an xfail as an added skip, and excludes the ledger.
+- `uv_grid`.
 - virgil's thresholds for calling a covariance diagonal (and its diagonal equal to σ²) and sigmas ordered (undocumented): the
   cases are far from them, so a diagonal tolerance of 1e-1 relative would pass. *(This and the next three added after review.)*
 - `build_model` with a plain function as the model.
