@@ -1021,7 +1021,7 @@
   hunk_header: "@@ -1705 +1763 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
   class: code_changed
   hunk_sha256: "9549f6774aaaaf2b43e18f6ea664eff2df8330b3e75c08e9483f930549780e4c"
-  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This row also covers the identical hunk @@ -1725 +1784. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
   second_reader: null
   ledger: null
 - commit: 1c780a8800924edfa294412a30b13f5292e0951a
@@ -1029,14 +1029,6 @@
   hunk_header: "@@ -1711,7 +1769,8 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
   class: code_changed
   hunk_sha256: "d87be6a1768ff5cf931cbc7ceb526c7c46ee9b66e70da14bf8ba81614c08a125"
-  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
-  second_reader: null
-  ledger: null
-- commit: 1c780a8800924edfa294412a30b13f5292e0951a
-  file: tests/test_042_scenes_starlet_kkt.py
-  hunk_header: "@@ -1725 +1784 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
-  class: code_changed
-  hunk_sha256: "9549f6774aaaaf2b43e18f6ea664eff2df8330b3e75c08e9483f930549780e4c"
   reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
   second_reader: null
   ledger: null
