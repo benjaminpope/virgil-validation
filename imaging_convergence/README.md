@@ -130,7 +130,9 @@ H4 gates on virgil's J, as the criteria say; pairs where the check's J orders ol
 listed beside it. A 0.4.2 fit that itself failed gives no pair; the score counts and lists those.
 
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
-with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.
+with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2. Both runs also
+need the pixel-floor fix: where the floor moves J by more than half a nat, `kkt_report` returns a refusal
+without numbers. Without it `kkt_report` raises there, and a raised report fails H1a.
 
 A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
 case table's time limit twice is recorded as uncertified, and so, the first time, is one ended by any signal
@@ -138,8 +140,8 @@ but SIGTERM (out of memory, a compiler abort, a segmentation fault); the score l
 cluster stopping its task, and the fit is run again.
 
 The polish arm (run 2) needs a virgil with `newton_polish` and `kkt_report(level=2)`, and refuses to run
-without it. Each fit is the square-root MEM fit by L-BFGS-B (`method="lbfgsb"`; a record of any other is refused), then `newton_polish` with the case table's
-`max_steps` on the same terms. The record holds the polished point's `info`, its Level 1 `report` and its
+without it. Each fit is the square-root MEM fit by L-BFGS-B (`method="lbfgsb"`; a record of any
+other is refused), then `newton_polish` with the case table's `max_steps` on the same terms. The record holds the polished point's `info`, its Level 1 `report` and its
 `report_level2`, the steps of the fit before it (`before`), and its pixels in `fits/<name>.before.npz` (H1c).
 Run it with `prepare`, `fit --arms polish`, `h2` (which also reports Level 2 on the MEM trials) and
 `check --run 2`, then `score --run 2`: H1a on both reports, H1b and H1c on the radio cells, H2 at Level 2
