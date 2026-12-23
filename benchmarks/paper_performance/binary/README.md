@@ -97,6 +97,9 @@ slower than fouriever. That route is not part of T4.
 * fouriever's source is not edited: the runner sets `np.infty` (removed in NumPy 2), keeps the `EnsembleSampler` object
   to read the chain, and replaces the chain and corner plots with no-ops, which is in fouriever's favour. Its repository holds about 1.7 GB of data
   files, so `env/fetch_fouriever.sh` fetches only the source at the pinned commit.
+* **Flagged samples**: at that commit fouriever does not read the OIFITS FLAG column, so the runner gives the rejected
+  samples (28 flagged V2 with zero error on B-real-pionier; none in the simulated files) value 0 and error infinity, which
+  adds nothing to its chi2 (CHANGES.md, 2026-12-23).
 
 ## Gate (before any timing)
 
