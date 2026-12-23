@@ -966,7 +966,7 @@
   class: skip_added
   hunk_sha256: "455cb2eba4719e4e597e10e55f1038252baf45cc72c9e67b87dba28bee01c239"
   reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: import virgil_source for that guard."
-  second_reader: null
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: F31
 - commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
   file: tests/test_042_scenes_starlet_kkt.py
@@ -974,7 +974,7 @@
   class: skip_added
   hunk_sha256: "9919f567bc4f0f5b2b7b8d6ebd34142f2b8a7c36c27bdb87b2cdb5feaea2aaef"
   reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: the two commits that lack the fix (F31_UNFIXED)."
-  second_reader: null
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: F31
 - commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
   file: tests/test_042_scenes_starlet_kkt.py
@@ -982,15 +982,15 @@
   class: skip_added
   hunk_sha256: "6fda595530320edc437fc38b4611771da7db4a9549bb085d6f00aa39a3153afa"
   reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: remove kind=finding and the xfail marker; the headline is now the z_max record."
-  second_reader: null
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: F31
 - commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
   file: tests/test_042_scenes_starlet_kkt.py
   hunk_header: "@@ -1572,26 +1567,6 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
   class: skip_added
   hunk_sha256: "3f58a5580d2d96f1a3f8ba5a80df19f9b96e845bbbffba59fe91aa93360e3a23"
-  reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: remove the want_grow oracle and its error bound, which only served the old assertion; add the optimum control, the guard and the two records."
-  second_reader: null
+  reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: remove the want_grow oracle and its error bound, which only served the old assertion; add the optimum control, the guard and the two records. The premise check that the gradient exceeds 1e4 x the documented deadband went with it; the verdict is still asserted."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: F31
 - commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
   file: tests/test_042_scenes_starlet_kkt.py
@@ -998,7 +998,7 @@
   class: skip_added
   hunk_sha256: "49ff8468e362b9df15b30e564bd7122d1ac43348ac4e965ed1e0b4360efcb7d8"
   reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: assert converged True at the optimum."
-  second_reader: null
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: F31
 - commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
   file: tests/test_fetch_ci_evidence_pinned.py
@@ -1006,7 +1006,7 @@
   class: code_changed
   hunk_sha256: "b97434efdfbea605865c3de3ca904cdad0c5c2a7ebca5b5443edbce5a8936c8f"
   reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: the stub gh answers the jobs listing."
-  second_reader: null
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: null
 - commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
   file: tests/test_fetch_ci_evidence_pinned.py
@@ -1014,5 +1014,5 @@
   class: code_changed
   hunk_sha256: "879bf1dd72ae8b506a03ee713f26781c2f53d9e3f8679f6b34fba84bc26424e1"
   reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: two new tests, one for each refusal."
-  second_reader: null
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: null
