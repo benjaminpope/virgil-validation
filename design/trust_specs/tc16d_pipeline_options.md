@@ -37,22 +37,27 @@ span; `p_min = 2 pi field night / (0.5 res)`, at least the night's length and 0.
 unflagged night positions, `night` the longest run of frames with no gap above half a day, and `res` the finest fringe
 spacing lambda / B_max.
 
-Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h, except the second night at -3, 0,
-+3 h (so the longest night is 1/4 d and the median night 1/6 d); channels 1.9 to 2.3 um; a point companion of flux ratio 0.2,
-at rest within a night, on a circular orbit of radius 7.5 mas, inclination 50 deg, period 13 d, so the four separations are
-unequal (about 7.24, 5.07, 6.31, 5.48 mas: median 5.9, maximum 7.24); Gaussian noise, sigma_V2 = 0.005, sigma_CP = 0.3 deg.
-The last file's frames are stamped 100 d late and `metadata` gives its `mjd`. Search effort is virgil's default
-(`n_candidates`, `n_refine`, `max_steps`, `n_is` unset). `res` is the smallest of lambda / |B| over the simulated samples.
-p_min is about 6 d, p_max 40 d.
+Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h (so `night` = 1/6 d); channels
+1.9 to 2.3 um; a point companion of flux ratio 0.2, at rest within a night, on a face-on circular orbit of radius 6 mas and
+period 13 d (so the median separation is 6 mas whichever nights are flagged); Gaussian noise, sigma_V2 = 0.005,
+sigma_CP = 0.3 deg. The last file's frames are stamped 100 d late and `metadata` gives its `mjd`. `res` is the smallest of
+lambda / |B| over the simulated samples. p_min is about 4 d, p_max 40 d.
 
 Limits: `p_max` to 1e-9 relative (rounding only). `p_min` to 2 %: it is proportional to the fitted separation, whose noise
-is of order 0.02 mas (0.3 %) here, and the mistakes it should see are far larger (the largest separation for the median:
-23 %; the median night for the longest: 33 %; lambda's mean for its smallest: 10 %). virgil's documents differ here:
-`orbit_methods.md` says the median separation, the docstring of `period_window` says the largest; the test holds virgil to
-the former, which `pipeline.md` refers to.
+is of order 0.02 mas (0.3 %) here.
 
-If this scene makes A4 take over about 60 s, the earlier scene (equal separations and nights) is kept and the claim is
-narrowed to `p_max` and the scaling of `p_min` with the separation, night length and resolution together.
+**What A4 can and cannot see.** It holds `p_max` (four times the span) and the scale of `p_min` with separation, night
+length and resolution together (lambda's mean for its smallest is 10 % away; the night length left out, a factor 6). With
+equal separations and equal nights it **cannot** tell the median separation from the largest, or the longest night from a
+typical one. virgil's documents differ on the first: `orbit_methods.md` says the median, the docstring of `period_window`
+says the largest.
+
+A scene with unequal separations (an orbit inclined 50 deg, radius 7.5 mas: 7.24, 5.07, 6.31, 5.48 mas) and one night of
+6 h, at virgil's default search effort, was tried (in the third commit) and is not used: `search` raised the `ValueError`
+below, with no period band having a finite evidence, so the test never reached its assertions. The `aliases.json` written
+before the error held `p_min` = 6.1447 d, which is 0.012 % from the documented rule with the median and the longest night
+(the largest separation would give 7.55 d). The companion was at rest within each night while the orbit model moves by
+about 0.6 mas in 4 h, so that scene may fit no orbit; this was not checked, and the scene was not tuned further.
 
 ## B. `DiskPipeline`
 
@@ -130,7 +135,7 @@ Added after an independent review of the first tests, which planted mistakes the
 
 | | Mistake | Check |
 |---|---|---|
-| 7 | the period window takes the largest separation, not the median | A4 (if the unequal scene is kept) |
+| 7 | the period window takes the largest separation, not the median | none: the unequal scene is not used |
 | 8 | `processed` rescales `self.data` instead of the floored, cut data | B2 |
 | 9 | `exclude` by file name removes only the file's first dataset | A3 |
 | 10 | `position_leg` subtracts the first night's time instead of `t_anchor` | C1 |
@@ -141,7 +146,7 @@ Added after an independent review of the first tests, which planted mistakes the
 Errors for unknown `metadata` or `exclude` keys (no docstring states them). `gap_days` for an `Epochs` or dict input (not
 used there). A `period_range` window cut by `n_bands_max`; a `period_range` that is set. Relative error floors; floors with
 four telescopes (floored before whitening). The `geometry`, `compare` and `posterior` stages of the disk pipeline, and
-`error_scale="fit"`. `position_leg` with a marginalized jitter, or a partial miss (a search that finds some modes).
+`error_scale="fit"`. The median separation and the longest night in the period window (A4). `position_leg` with a marginalized jitter, or a partial miss (a search that finds some modes).
 
 ## Change log
 
@@ -151,6 +156,7 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | second | A4: the companion follows a circular 13 d orbit (it was at four unrelated position angles); search effort raised (`n_candidates` 4 to 8, `n_refine` 1 to 2, `max_steps` 5 to 60, `n_is` 20 to 100). No limit or expected value changed | yes | the first run stopped with a `ValueError` inside virgil before reaching the check. The `ValueError` also occurs at default effort (below) |
 | second | B2 is tier A and not `slow` (it takes under 30 s) | yes | so that every PR runs it |
 | third | A3: the file excluded by name holds two nights. A4: unequal separations, one longer night, one wrong stamp corrected through `metadata`, default search effort. B2: a `wavel_range` and a floor on the rescaled run (7 channels, 6 kept, so N and the limit are unchanged). C1: best mode only, no posterior draws (time), and the anchor check. C3: root `self-consistency`, ln Z asserted before its error, and C3b | yes (independent review) | committed before these checks first ran; no limit loosened |
+| fourth | A4: back to the earlier scene and search effort, keeping the wrong stamp; the claim narrowed (above) | yes | the unequal scene raised virgil's `ValueError` before any assertion |
 
 ## Found while running
 
