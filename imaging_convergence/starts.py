@@ -5,6 +5,7 @@ objective throughout, so that a fit and the check's own solve are on one scale.
 """
 
 import numpy as np
+from scipy.optimize import minimize
 
 from . import commits, h2
 from .check import morozov
@@ -31,6 +32,14 @@ def refuse_held_out(manifest):
         raise commits.Refused("a held-out run has one start width: the comparison is the pilot's")
 
 
+def on_the_objective(problem, b):
+    """A radio ``LinearImage`` penalizes ``b / F0``, not the unit-sum image of the w_D solve: minimize its own J."""
+    out = minimize(lambda x: (problem.value(x), problem.linearize(x)[3]), b, jac=True, method="L-BFGS-B",
+                   bounds=[(0.0, None)] * b.size,
+                   options={"maxiter": 20000, "maxfun": 40000, "ftol": 1e-13, "gtol": 1e-7})  # fmt: skip
+    return out.x
+
+
 def best(run, table, fit):
     """The check's lowest objective at the fit's weight, over the w_D starts and the compared widths."""
     path = run.root / FOLDER / f"{fit.name}.best.json"
@@ -41,10 +50,13 @@ def best(run, table, fit):
         for width in sorted(set(widths(table)) | set(table["morozov"]["start_widths_units"])):
             start = morozov.moments_image(fit.dataset.npix, pixel_mas, width * unit)
             out = morozov.solve(problem.response, problem.penalty, start, table["morozov"]["max_iter"])
-            flux = out.image.sum()  # the total flux of radio data; V^2 and closure phases do not see it
+            image = out.image
+            if fit.dataset.radio and fit.image == "linear":
+                image = on_the_objective(problem, image)
+            flux = image.sum()  # the total flux of radio data; V^2 and closure phases do not see it
             solves[f"{width:g}"] = {
-                "J": problem.value(out.image, flux),
-                "chi2_red": problem.chi2_red(out.image, flux),
+                "J": problem.value(image, flux),
+                "chi2_red": problem.chi2_red(image, flux),
                 "converged": out.converged,
             }
         lowest = min(solves.values(), key=lambda s: s["J"] if np.isfinite(s["J"]) else np.inf)

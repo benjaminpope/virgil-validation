@@ -4,6 +4,9 @@ The pass rules are virgil's `design/imaging_convergence_criteria.md` (binding; n
 changes them). This folder holds the independent check (`check/`), the case table and the runner.
 Results stay in this repository.
 
+**Draft, 2026-12-23.** The pixel types, the staged start, the star in three optical scenes, the bare cells
+and the fallback weight follow Ben's rulings of 2026-12-23 and need the criteria's edit before any held-out run.
+
 ## `check/`: the independent check
 
 NumPy and SciPy only, with no virgil import (a guard in the test file). Tested against closed
@@ -72,6 +75,10 @@ Where the file leaves a choice, the check does this.
   including the 32x32 datasets of the H2 trials, from the same fixed starting images at every weight.
   A weight whose chi^2/N misses the tolerance is flagged.
 
+- **Fallback weight.** An optical cell whose w_D solve raises takes the w_D of complex visibilities of the same
+  true sky on the same baselines (`cases.stand_in`, noise `sigma_V2 / 2` in Re and Im, spawn key with a 1 after
+  the dataset's). The record keeps why; the score lists the cell and every fit that uses it.
+
 ## The case table and the runner
 
 `cases.toml` holds the frozen inputs, each with its reason; `cases.py` reads it. Only
@@ -81,7 +88,7 @@ Where the file leaves a choice, the check does this.
 |---|---|---|
 | `manifest --out D (--held-out --virgil-repo R \| --pilot 101) --virgil-commit A --baseline-commit B` | at submission | the criteria commit, seeds and case table, or a refusal |
 | `prepare --out D [--shard i/N]` | NumPy | every dataset once, and its w_D |
-| `fit --out D --arms main,oversampling,flat [--shard i/N]` | new virgil | one process per fit, with its `kkt_report` |
+| `fit --out D --arms main,oversampling,flat,bare [--shard i/N]` | new virgil | one process per fit, with its `kkt_report` |
 | `fit --out D --arms baseline [--shard i/N]` | virgil 0.4.2 | the H4 baselines |
 | `rereport --out D [--shard i/N]` | new virgil | the new report on the 0.4.2 fits, and both objectives |
 | `h2 --out D` | new virgil | b*, the trials and their reports |
@@ -89,6 +96,16 @@ Where the file leaves a choice, the check does this.
 | `score --out D --run 1` | NumPy | H1-H4; refused while a record is missing; also lists each w_D's flag and failed solves |
 | `starts --out D [--shard i/N]` | new virgil | pilot only: each main-arm fit from start widths 1.5 and 2, and the check's best objective |
 | `starts-report --out D [D ...]` | NumPy | pilot only: certified, stalled and chi^2/N by width, beside that best |
+
+**Pixels and starts.** MEM fits are the softmax `Image`. TSV and TV fits are non-negative pixels with
+`lbfgsb`: a `LinearImage`, with the unit-sum option in optical data (`UNIT_SUM` in the bridge, a placeholder
+name until virgil has it). 0.4.2 has no such option, so the optical TSV and TV baselines are softmax; their
+pixels are read as the unit-sum image when the new virgil and the check take both objectives. Every optical
+fit, baselines and start-width pilots included, is two calls: V^2 alone, then all the data from that model.
+The time recorded is that of both; the report and `converged` are those of the second.
+
+**Bare cells** (`[bare]` in the table): the optical ring, field disc and gapped disc without their star.
+Each must be refused and report `converged=False`. They are in no H3 stratum and no H4 pair.
 
 Each stage refuses a virgil whose installed commit is not the manifest's full sha, or has uncommitted
 changes; a held-out run also refuses one with no commit to read, and any stage of it run from other or
@@ -99,7 +116,8 @@ The virgil commit is not set here: the job passes it, and it must contain PR 878
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.
 
 A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
-case table's time limit twice, or is killed for memory, is recorded as uncertified.
+case table's time limit twice, or is killed for memory, is recorded as uncertified. An LLVM abort is a loss to
+the cluster: no record is written, however often it happens, and the fit is run again.
 
 The polish arm refuses to run until `newton_polish` exists. It needs, from virgil package I6:
 

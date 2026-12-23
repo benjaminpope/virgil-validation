@@ -73,6 +73,8 @@ sigma_jy = 0.005
 
 # ----------------------------------------------------------------- morphologies (units of lambda/B_max)
 # All fit inside the smallest field used (8 units: 32 pixels at n = 4).
+# components_optical (Ben, 2026-12-23): in optical data the ring, field disc and gapped disc hold half the light
+# and an off-centre star the other half. Radio data, and the bare cells, see components.
 
 [[morphology]]
 name = "point_disc"          # a compact source on a resolved disc a few beams across
@@ -84,6 +86,10 @@ components = [
 [[morphology]]
 name = "ring"                # a resolved ring one beam wide
 components = [{ type = "annulus", flux = 1.0, diam_in = 3.0, diam_out = 5.0 }]
+components_optical = [
+    { type = "annulus", flux = 0.5, diam_in = 3.0, diam_out = 5.0 },
+    { type = "gaussian", flux = 0.5, fwhm = 0.5, east = -1.0, north = -0.5 },
+]
 
 [[morphology]]
 name = "binary_extended"     # a point and an off-centre extended companion, a few beams apart
@@ -95,6 +101,10 @@ components = [
 [[morphology]]
 name = "field_disc"          # a disc filling most of the smallest field (7 of 8 units)
 components = [{ type = "disc", flux = 1.0, diam = 7.0 }]
+components_optical = [
+    { type = "disc", flux = 0.5, diam = 7.0 },
+    { type = "gaussian", flux = 0.5, fwhm = 0.5, east = -1.0, north = -0.5 },
+]
 
 [[morphology]]
 name = "gapped_disc"         # equal surface brightness inside 2.5 and between 4 and 6 units
@@ -102,6 +112,17 @@ components = [
     { type = "disc", flux = 0.2381, diam = 2.5 },
     { type = "annulus", flux = 0.7619, diam_in = 4.0, diam_out = 6.0 },
 ]
+components_optical = [
+    { type = "disc", flux = 0.11905, diam = 2.5 },
+    { type = "annulus", flux = 0.38095, diam_in = 4.0, diam_out = 6.0 },
+    { type = "gaussian", flux = 0.5, fwhm = 0.5, east = -1.0, north = -0.5 },
+]
+
+# Optical shapes without the star, only to check that virgil refuses them: each with every regularizer
+[bare]
+morphologies = ["ring", "field_disc", "gapped_disc"]
+factor = 1.0                 # times w_D
+seed = 0
 
 # ----------------------------------------------------------------- starts, priors, regularizers
 
@@ -111,11 +132,12 @@ components = [
 # field: every closure phase of the start is then round-off, and a gradient solver cannot leave it.
 fwhm_units = 2.0
 # The flat arm starts from equal pixels. cal.flux starts at virgil's CalibrationNuisance.defaults().
+# Optical fits are staged (Ben, 2026-12-23): V^2 alone from this start, then all the data from that fit's model.
 
 [priors]
-softmax = "virgil.imaging.image_priors: ImproperUniform on log_brightness"
+softmax = "virgil.imaging.image_priors: ImproperUniform on log_brightness"   # MEM
 cal_flux = "CalibrationNuisance default: LogUniform(1e-4, 1e2)"
-linear = "virgil.imaging.image_priors: flat on pixels; box [0, inf) from method='lbfgsb' for 'linear'"
+linear = "virgil.imaging.image_priors: flat on pixels; box [0, inf) from method='lbfgsb' for 'linear'"   # TSV, TV
 
 [regularizers]
 order = ["mem", "tsv", "tv"]       # criteria
@@ -129,18 +151,28 @@ solver = "imaging_convergence.check.morozov.morozov_weight: L-BFGS-B in pixels =
 # so each weight keeps the lowest objective of these moments starts.
 start_widths_units = [1.0, 1.5, 2.0]  # at 3 the start's |V| is ~1e-14 on the 64-pixel OI fields: no phases
 bracket = [1e-4, 1e10]
+# An optical cell whose solve fails takes the weight from complex visibilities of the same sky, which no fit
+# sees (cases.stand_in); it is flagged, and its fits stay in every denominator. A radio cell has no fallback.
 tolerance = 0.01             # |chi2/N - 1|
 max_iter = 20000
 
 # ----------------------------------------------------------------- virgil calls
 
 [calls]
-# radio: model(**values) returns scene(values); oi: the Image itself is the model.
-softmax_oi = "fit(image, priors, data, [reg], init=init, dtype='float64')"
+# Pixels (Ben, 2026-12-23): MEM keeps virgil's softmax Image; TSV and TV use non-negative pixels, a LinearImage
+# with method='lbfgsb', and in optical data with the option that shows the regularizers the unit-sum image
+# (virgil 0.4.2 has no such option: its optical baselines are softmax). Optical fits are two calls: the first on
+# data.select(observables='vis') with certify=False, the second on all the data with init=stage.values, judged.
+# radio: model(**values) returns scene(values); oi: the image itself is the model.
+softmax_oi = "stage = fit(image, priors, data.select(observables='vis'), [reg], init=init, certify=False, dtype='float64'); fit(image, priors, data, [reg], init=stage.values, dtype='float64')"
 softmax_radio = "fit(model, priors, (), [reg], init=init, likelihoods=[data.term(scene, CalibrationNuisance(data, gains=False, offsets=False, sigmas=False, alpha=False))], dtype='float64')"
+normalized_oi = "as softmax_oi with image = LinearImage(parametrization='linear', <unit-sum option>) and method='lbfgsb'"
 sqrt = "fit(LinearImage(parametrization='sqrt'), ..., dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
 linear = "fit(LinearImage(parametrization='linear'), ..., method='lbfgsb', dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
-newton_polish = "not set: virgil package I6. The polish arm refuses to run."
+newton_polish = "newton_polish(result, priors, data, [reg], level=2, max_steps=300): virgil package I6. The polish arm is not runnable yet."
+
+[polish]
+max_steps = 300              # of newton_polish, set explicitly
 
 [job]
 time_limit_s = 3600          # per fit, the fit and its report; to be checked against the pilot's timings

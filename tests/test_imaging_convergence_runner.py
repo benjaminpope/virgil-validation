@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from imaging_convergence import cases, commits, h2, run, score, starts  # noqa: E402
 from imaging_convergence.check import data as obs  # noqa: E402
-from imaging_convergence.check import certificate, decrement, morozov  # noqa: E402
+from imaging_convergence.check import certificate, decrement, morozov, simulate  # noqa: E402
 from imaging_convergence.records import Run, read_json, write_arrays, write_json  # noqa: E402
 
 
@@ -30,9 +30,9 @@ def table():
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_the_arms_have_the_criteria_counts(table):
     counts = {arm: len(cases.arm_fits(table, arm)) for arm in cases.ARMS}
-    assert counts == {"main": 720, "oversampling": 576, "baseline": 720, "flat": 360, "polish": 120}
-    assert sum(counts.values()) == 2496
-    assert len(cases.all_fits(table)) == 2376
+    assert counts == {"main": 720, "oversampling": 576, "baseline": 720, "flat": 360, "bare": 18, "polish": 120}
+    assert sum(counts.values()) == 2514
+    assert len(cases.all_fits(table)) == 2394
     names = [fit.name for fit in cases.all_fits(table, cases.ARMS)]
     assert len(set(names)) == len(names)
     assert len(cases.h2_optima(table)) == 360
@@ -75,11 +75,12 @@ def test_the_mask_has_no_repeated_baseline(table):
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_every_morphology_fits_the_smallest_field(table):
     field = table["grid"]["npix_h2"] / table["grid"]["n_main"]  # units of lambda/B_max
-    for entry in table["morphology"]:
-        for c in entry["components"]:
+    skies = [(m["name"], m[key]) for m in table["morphology"] for key in ("components", "components_optical") if key in m]
+    for name, components in skies:
+        for c in components:
             reach = c.get("diam", c.get("diam_out", 2.0 * c.get("fwhm", 0.0))) / 2.0
-            assert np.hypot(c.get("east", 0.0), c.get("north", 0.0)) + reach < field / 2.0, entry["name"]
-        assert sum(c["flux"] for c in entry["components"]) == pytest.approx(1.0, abs=1e-3)
+            assert np.hypot(c.get("east", 0.0), c.get("north", 0.0)) + reach < field / 2.0, name
+        assert sum(c["flux"] for c in components) == pytest.approx(1.0, abs=1e-3)
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
@@ -226,7 +227,7 @@ def test_failed_weight_solves_are_counted_in_the_results(tmp_path):
     for name, failures, flagged in (("a.mem", 2, False), ("a.tv", 0, True)):
         write_json(tmp_path / "wd" / f"{name}.json", {"w_D": 1.0, "failures": failures, "flagged": flagged})
     wd = score.w_d_report(Run(tmp_path))
-    assert wd == {"cells": 2, "failed_solves": {"a.mem": 2}, "flagged": ["a.tv"]}
+    assert wd == {"cells": 2, "failed_solves": {"a.mem": 2}, "flagged": ["a.tv"], "fallback": []}
     lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": wd})
     assert "2 failed solves above the best objective, in 1 of 2 cells; 1 cells flagged" in lines
 
@@ -541,3 +542,92 @@ def test_a_flux_fitted_in_another_coordinate_is_refused(monkeypatch):
     fit = SimpleNamespace(dataset=None, reg="tsv", factor=1.0, image="softmax")
     with pytest.raises(ValueError, match="lbfgsb"):
         score.check_one(None, None, fit, {}, {}, True, {"method": "lbfgsb"})
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_the_pixel_type_of_each_family(table):
+    def image(arm, data, reg):
+        return cases.FitSpec(arm, cases.DataSpec(data, 1, 4, 0, 64), reg, 1.0).image
+
+    for data, tsv in ((0, "normalized"), (1, "normalized"), (2, "linear"), (3, "linear")):
+        assert image("main", data, "mem") == image("baseline", data, "mem") == "softmax"
+        assert image("main", data, "tsv") == image("main", data, "tv") == image("oversampling", data, "tv") == tsv
+        assert image("baseline", data, "tsv") == ("softmax" if tsv == "normalized" else "linear")
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="guard")
+def test_the_star_keeps_the_scored_optical_skies_off_a_null_and_the_bare_cells_apart(table):
+    names = [m["name"] for m in table["morphology"]]
+    for data in (0, 1):
+        uvw = cases.layout(table["data"][data])
+        unit = cases.unit_mas(table["data"][data], uvw)
+        for name in table["bare"]["morphologies"]:
+            spec = cases.DataSpec(data, names.index(name), 4, 0, 64)
+            bare = cases.DataSpec(data, names.index(name), 4, 0, 64, True)
+            assert bare.name == f"{spec.name}.bare"
+            for one, lowest in ((spec, 0.1), (bare, 0.0)):
+                sky = simulate.scene(cases.components(table, one), unit)
+                amplitude = np.abs(sky(uvw[0] / uvw[2], uvw[1] / uvw[2]))
+                assert amplitude.min() / amplitude.max() >= lowest
+            assert cases.components(table, bare) == table["morphology"][spec.morphology]["components"]
+        radio = cases.DataSpec(data + 2, 1, 4, 0, 64)
+        assert cases.components(table, radio) == table["morphology"][1]["components"]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="guard")
+def test_an_optical_cell_whose_weight_solve_fails_takes_the_stand_ins(table, monkeypatch):
+    spec = cases.DataSpec(0, 1, 4, 0, 32)  # the ring; 16 pixels would not hold it
+    data, pixel_mas, unit = cases.make_dataset(table, spec, 101)
+    solve = morozov.morozov_weight
+
+    def fails_on_the_data(response, *args, **kwargs):
+        if response.data.kind == "oi":
+            raise morozov.SolveFailed("no minimum")
+        return solve(response, *args, **kwargs)
+
+    monkeypatch.setattr(cases.morozov, "morozov_weight", fails_on_the_data)
+    out = cases.find_w_d(table, data, spec, pixel_mas, unit, "tsv", 101)
+    assert out["fallback"] == "no minimum" and out["flagged"] and out["w_D"] > 0
+    assert out["chi2_red"] == pytest.approx(1.0, abs=table["morozov"]["tolerance"] + 1e-6)
+    radio = cases.DataSpec(3, 1, 4, 0, 32)
+    observed, pixel_mas, unit = cases.make_dataset(table, radio, 101)
+    monkeypatch.setattr(cases.morozov, "morozov_weight", lambda *a, **k: (_ for _ in ()).throw(morozov.SolveFailed("no")))
+    with pytest.raises(morozov.SolveFailed):
+        cases.find_w_d(table, observed, radio, pixel_mas, unit, "tsv", 101)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_compiler_abort_is_rerun_and_never_counted(table, tmp_path, monkeypatch):
+    out = pilot_run(tmp_path)
+    name = "main.d3.m0.s0.mem.w1"
+
+    def aborted(*args, **kwargs):
+        return SimpleNamespace(returncode=-6, stderr="LLVM ERROR: Unable to allocate section memory!\n")
+
+    monkeypatch.setattr(run.subprocess, "run", aborted)
+    broken = []
+    for _ in range(3):
+        run.fit_in_process(out, table, name, broken)
+    assert broken == [(name, "llvm abort")] * 3 and not out.record_path(name).exists()
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_bare_shape_passes_only_if_refused_and_reported_not_converged(table, tmp_path, monkeypatch):
+    out = Run(tmp_path)
+    fits = cases.arm_fits(table, "bare")[:4]
+    answers = [(False, False, "ok"), (True, True, "ok"), (False, True, "ok"), (False, False, "error")]
+    for fit, (certified, converged, status) in zip(fits, answers):
+        info = {"certificate": {"certified": certified}, "converged": converged}
+        write_json(out.record_path(fit.name), {"status": status, "info": info})
+    monkeypatch.setattr(score, "checked", lambda *a: {"closure_null": False})
+    result = score.bare_score(out, table, fits)
+    assert not result["passed"] and result["failures"] == [f.name for f in fits[1:]] and len(result["for_ben"]) == 3
+    assert score.bare_score(out, table, fits[:1])["passed"]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="guard")
+def test_an_old_optical_softmax_image_is_read_as_the_new_fits_pixels():
+    values = {"log_brightness": np.log(np.array([[1.0, 2.0], [3.0, 4.0]]))}
+    pixels = run.in_new_pixels(values, "softmax", "normalized")["pixels"]
+    np.testing.assert_allclose(pixels, [[0.1, 0.2], [0.3, 0.4]])
+    assert run.in_new_pixels(values, "softmax", "softmax") is values

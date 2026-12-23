@@ -19,6 +19,7 @@ import time
 import traceback
 
 import numpy as np
+from scipy.special import softmax
 
 from . import cases, commits, h2, starts
 from .cases import ROOT, planned, planned_optima
@@ -115,6 +116,8 @@ def one(args):
         raise commits.Refused(f"the baselines run on virgil {virgil.BASELINE_VERSION}, not {env['virgil']}")
     if not baseline and not env["certifies"]:
         raise commits.Refused(f"virgil {env['virgil']} has no certificate")
+    if fit.image == "normalized" and not virgil.has_unit_sum():  # else every such fit is an "error"
+        raise commits.Refused(f"virgil {env['virgil']} has no LinearImage option {sorted(virgil.UNIT_SUM)}")
     commits.same_virgil(manifest, env, baseline)
     record = {"name": fit.name, **provenance(manifest, env, baseline)}
     # outside the try: a missing dataset or weight, a checker fault or a full disk is not virgil's failure
@@ -122,7 +125,7 @@ def one(args):
     problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, fit.image)
     try:
         call = fit_call(run, table, virgil, fit)
-        result, seconds = virgil.timed_fit(call)
+        result, seconds, first = virgil.timed_fit(call)
         b, scale = call.image_and_flux(result.values)
         report = None if baseline else call.report(result)
     except Exception as err:  # noqa: BLE001 - criteria: an exception counts as uncertified
@@ -132,6 +135,8 @@ def one(args):
         record.update(status="ok", seconds=seconds, info=info, chi2_red_raw=problem.chi2_red(b, scale), report=report)
         if width is not None:
             record.update(width=width, checker_J=problem.value(b, scale))
+        if first is not None:  # the V^2 stage, whose time is part of ``seconds``
+            record["stage1"] = {k: first.info.get(k) for k in ("steps", "stop", "converged", "loss")}
         write_arrays(run.root / folder / f"{key}.npz", **result.values)
     record["peak_rss_gb"] = peak_rss_gb()
     write_json(run.record_path(key, folder), record)
@@ -216,7 +221,8 @@ def fit_in_process(run, table, name, broken, width=None):
         return
     command = [sys.executable, "-m", "imaging_convergence.run", "one", "--out", str(run.root), "--name", name, *extra]
     try:
-        code = subprocess.run(command, timeout=table["job"]["time_limit_s"]).returncode
+        done = subprocess.run(command, timeout=table["job"]["time_limit_s"], stderr=subprocess.PIPE,
+                              encoding="utf-8", errors="replace")  # fmt: skip
     except subprocess.TimeoutExpired:
         note(attempts, "timeout")
         if count(attempts, "timeout") >= 2:
@@ -224,7 +230,12 @@ def fit_in_process(run, table, name, broken, width=None):
         else:
             broken.append((key, "timeout"))
         return
-    if code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
+    code, said = done.returncode, getattr(done, "stderr", None) or ""
+    sys.stderr.write(said)
+    if code < 0 and "LLVM ERROR" in said:  # the compiler aborted: lost to the cluster, rerun, never counted
+        note(attempts, "llvm")
+        broken.append((key, "llvm abort"))
+    elif code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
         uncertified(run, key, folder, "killed")
     elif code != 0:
         note(attempts, "crash")
@@ -271,23 +282,34 @@ def rereport(args):
             continue
         old_record, new_record = read_json(run.record_path(fit.name)), read_json(run.record_path(new))
         out = {"name": fit.name, "new": new, "environment": virgil.environment()}
-        call = fit_call(run, table, virgil, cases.FitSpec("main", fit.dataset, fit.reg, fit.factor))
-        problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, "softmax")
+        spec = cases.FitSpec("main", fit.dataset, fit.reg, fit.factor)
+        call, own = fit_call(run, table, virgil, spec), fit_call(run, table, virgil, fit)
+        problem = h2.problem_of(run, table, fit.dataset, fit.reg, fit.factor, spec.image)
         for label, name, record in (("old", fit.name, old_record), ("new", new, new_record)):
             if record["status"] != "ok":
                 out[f"{label}_objective"] = None
                 continue
-            values = run.values(name)
+            values = saved = run.values(name)
+            if label == "old":  # both objectives are of the new fit's parametrization
+                values = in_new_pixels(saved, fit.image, spec.image)
             out[f"checker_{label}_J"] = problem.value(*call.image_and_flux(values))
             try:
                 out[f"{label}_objective"] = call.objective(values)
-                if label == "old":
-                    out["report"] = call.report(call.result_at(values, record["info"].get("method")))
+                if label == "old":  # certified as it was fitted
+                    out["report"] = own.report(own.result_at(saved, record["info"].get("method")))
             except Exception as err:  # noqa: BLE001 - recorded; a missing objective counts as worse
                 out[f"{label}_objective"] = None
                 out[f"{label}_error"] = f"{type(err).__name__}: {err}"[:500]
         write_json(path, out)
         print(fit.name, out.get("old_objective"), out.get("new_objective"), flush=True)
+
+
+def in_new_pixels(values, old, new):
+    """A 0.4.2 fit's values as the new fit's: an optical softmax image as its unit-sum pixels."""
+    if old == "softmax" and new == "normalized":
+        x = np.asarray(values["log_brightness"], float)
+        return {"pixels": softmax(x.ravel()).reshape(x.shape)}
+    return values
 
 
 def run_h2(args):

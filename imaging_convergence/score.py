@@ -181,6 +181,33 @@ def h2_score(run):
     }
 
 
+def bare_score(run, table, fits):
+    """The bare optical shapes: each must be refused and reported as not converged. In no H3 stratum and no
+    H4 pair. An error or a crash reports nothing, so it does not pass."""
+    out, failed, off_null = {}, [], []
+    for fit in fits:
+        if fit.arm != "bare":
+            continue
+        record = read_json(run.record_path(fit.name))
+        info = record.get("info") or {}
+        refused = record["status"] == "ok" and (info.get("certificate") or {}).get("certified") is False
+        refused = refused and info.get("converged") is False
+        check = checked(run, table, fit, False)
+        on_null = None if check is None else check.get("closure_null")
+        out[fit.name] = {"status": record["status"], "refused": refused, "closure_null": on_null}
+        if not refused:
+            failed.append(fit.name)
+            if on_null is False:
+                off_null.append(fit.name)
+    return {
+        "passed": not failed,
+        "n": len(out),
+        "fits": out,
+        "failures": failed,
+        "for_ben": [f"bare: not refused, and the image is on no closure-phase null: {name}" for name in off_null],
+    }
+
+
 def clopper_pearson(k, n, level=0.95):
     a = (1.0 - level) / 2.0
     low = 0.0 if k == 0 else float(beta.ppf(a, k, n - k + 1))
@@ -336,6 +363,7 @@ def w_d_report(run):
         "cells": len(cells),
         "failed_solves": {name: cell["failures"] for name, cell in cells.items() if cell["failures"]},
         "flagged": [name for name, cell in cells.items() if cell["flagged"]],
+        "fallback": sorted(name for name, cell in cells.items() if cell.get("fallback")),
     }
 
 
@@ -355,8 +383,12 @@ def score(run, table, which):
     out["H2"] = h2_score(run) if optima else None
     out["H3"] = h3_score(run, table, fits)
     out["H4"] = h4_score(run, table, fits)
-    rules = ["H1a", "H2", "H3", "H4"]
+    out["bare"] = bare_score(run, table, fits)
+    rules = ["H1a", "H2", "H3", "H4", "bare"]
     out["for_ben"] = [line for rule in rules for line in (out[rule] or {}).get("for_ben", [])]
+    for cell in out["w_D"]["fallback"]:
+        used = [f.name for f in fits if f"{f.dataset.name}.{f.reg}" == cell]
+        out["for_ben"].append(f"w_D: the fallback weight in {cell}, used by {', '.join(used)}")
     # A pilot is never evidence for H1-H4.
     out["passed"] = all((out[rule] or {}).get("passed") for rule in rules) if manifest["held_out"] else None
     return out
@@ -364,7 +396,7 @@ def score(run, table, which):
 
 def summary(result):
     lines = [f"run {result['run']}: passed={result['passed']}"]
-    for rule in ("H1a", "H1b", "H2", "H3", "H3_polish", "H4"):
+    for rule in ("H1a", "H1b", "H2", "H3", "H3_polish", "H4", "bare"):
         if result.get(rule):
             lines.append(f"  {rule}: {'passed' if result[rule]['passed'] else 'not passed'}")
     wd = result["w_D"]

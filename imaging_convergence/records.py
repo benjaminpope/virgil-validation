@@ -77,5 +77,5 @@ class Run:
         path = self.root / "wd" / f"{spec.name}.{reg}.json"
         if not path.exists():
             data, pixel_mas, unit = self.dataset(table, spec)
-            write_json(path, cases.find_w_d(table, data, spec, pixel_mas, unit, reg))
+            write_json(path, cases.find_w_d(table, data, spec, pixel_mas, unit, reg, self.manifest["entropy"]))
         return read_json(path)

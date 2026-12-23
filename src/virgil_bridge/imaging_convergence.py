@@ -23,6 +23,8 @@ from virgil import fitting, imaging, models, radio  # noqa: E402
 from virgil.oidata import OIData  # noqa: E402
 
 BASELINE_VERSION = "0.4.2"
+# The LinearImage option that shows the regularizers the unit-sum image (virgil 0.4.3): a placeholder name
+UNIT_SUM = {"unit_sum_penalty": True}
 
 
 def installed_commit():
@@ -64,6 +66,11 @@ def certifies():
     return "certify" in inspect.signature(fitting.fit).parameters
 
 
+def has_unit_sum():
+    """Whether this virgil's ``LinearImage`` takes the ``UNIT_SUM`` option."""
+    return set(UNIT_SUM) <= set(inspect.signature(models.LinearImage.__init__).parameters)
+
+
 def to_virgil(data):
     """The checker's saved arrays as virgil's data object."""
     if data.kind == "radio":
@@ -85,8 +92,8 @@ def regularizer(name, weight, settings):
 class Call:
     """The arguments of one fit and of the report on it.
 
-    ``image`` is "softmax", "sqrt" or "linear"; ``flux`` is the starting image, unit sum for a
-    softmax image and flux per pixel on a ``LinearImage``.
+    ``image`` is "softmax", "sqrt", "linear", or "normalized" (linear with ``UNIT_SUM``); ``flux`` is the
+    starting image, unit sum for a softmax image and flux per pixel on a ``LinearImage``.
     """
 
     def __init__(self, data, pixel_mas, reg, weight, settings, image, flux, reference_flux=None):
@@ -97,8 +104,13 @@ class Call:
             template = models.Image(value, pixel_scale_mas=pixel_mas)
         else:
             self.name, value = "pixels", np.sqrt(flux) if image == "sqrt" else np.asarray(flux, float)
+            options = dict(UNIT_SUM) if image == "normalized" else {}
             template = models.LinearImage(
-                value, pixel_scale_mas=pixel_mas, parametrization=image, reference_flux=reference_flux
+                value,
+                pixel_scale_mas=pixel_mas,
+                parametrization="sqrt" if image == "sqrt" else "linear",
+                reference_flux=reference_flux,
+                **options,
             )
         self.template = template
         self.priors = dict(imaging.image_priors(template))
@@ -122,20 +134,26 @@ class Call:
             if image == "softmax":
                 self.model = lambda **values: scene(values)
 
-    def fit(self, init=None, **kwargs):
-        """virgil's default method (L-BFGS-B for linear pixels) and step limit, in float64."""
-        if self.image == "linear":
+    def fit(self, init=None, data=None, **kwargs):
+        """virgil's default method (L-BFGS-B for non-negative pixels) and step limit, in float64."""
+        if self.image in ("linear", "normalized"):
             kwargs.setdefault("method", "lbfgsb")
         return fitting.fit(
             self.model,
             self.priors,
-            self.data,
+            self.data if data is None else data,
             self.regularizers,
             init=self.init if init is None else init,
             likelihoods=list(self.likelihoods),
             dtype="float64",
             **kwargs,
         )
+
+    def staged_fit(self):
+        """Optical data: V^2 alone from the start, then all the data from that fit's model; ``(result, first)``."""
+        kwargs = {"certify": False} if certifies() else {}
+        first = self.fit(data=self.data.select(observables="vis"), **kwargs)
+        return self.fit(init=first.values), first
 
     def objective(self, values):
         """J at ``values``: the loss of a fit that takes no step."""
@@ -167,7 +185,7 @@ class Call:
 
         ``kkt_report`` takes the coordinate of ``cal.flux`` from the method, so a saved fit passes its own.
         """
-        method = method or ("lbfgsb" if self.image == "linear" else "lbfgs")
+        method = method or ("lbfgsb" if self.image in ("linear", "normalized") else "lbfgs")
         model = self.template.set(self.name, values[self.name])
         return fitting.FitResult(model=model, values=values, info={"method": method})
 
@@ -180,8 +198,9 @@ class Call:
 
 
 def timed_fit(call):
-    """``(result, seconds)`` of the ``fit`` call, compilation included."""
+    """``(result, seconds, first)``: the judged fit, the time of every ``fit`` call, compilation included,
+    and the V^2 stage of optical data (None for radio)."""
     start = time.perf_counter()
-    result = call.fit()
+    result, first = (call.fit(), None) if call.radio else call.staged_fit()
     jax.block_until_ready(result.values)
-    return result, time.perf_counter() - start
+    return result, time.perf_counter() - start, first

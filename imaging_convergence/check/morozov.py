@@ -12,7 +12,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy.optimize import brentq, minimize
 
-from .data import MAS, pixel_offsets
+from .data import MAS, Response, pixel_offsets
 from .penalties import Penalty
 
 MIN_START_VISIBILITY = 1e-10  # below this a closure phase is round-off
@@ -20,6 +20,21 @@ RESTARTS = 5  # a fresh L-BFGS memory often gets a failed line search going agai
 MAX_GRADIENT = 1.0  # in x, p = x^2 / n: minima are reached to ~1e-3, stalled solves stop above ~1e2
 FAILED_SLACK = 0.01  # nats by which a failed solve may undercut the best converged one
 ANCHOR_WIDTH = 0.1  # holds the total of an image that V^2 and closure phases cannot see
+
+
+class UnitFlux(Response):
+    """Complex visibilities of a unit-flux image: no flux is fitted, and chi^2 is convex in the image."""
+
+    def residuals(self, b, model="unit", scale=1.0, jacobian=False):
+        return super().residuals(b, "unit", 1.0, jacobian)
+
+    def gradient(self, b, model="unit", scale=1.0):
+        return super().gradient(b, "unit", 1.0)
+
+
+def free_flux(response):
+    """Whether the data set the image's total: radio visibilities, unless the flux is fixed at 1."""
+    return response.data.kind == "radio" and not isinstance(response, UnitFlux)
 
 
 class Morozov(NamedTuple):
@@ -60,7 +75,7 @@ def check_start(response, start):
 
 def solve(response, penalty, start, max_iter=20000):
     """The MAP pixel fluxes at one weight from one start, held as ``p = x^2 / n`` to stay positive."""
-    radio = response.data.kind == "radio"
+    radio = free_flux(response)
     model = "flux" if radio else "unit"
     n = penalty.n
 
@@ -102,7 +117,7 @@ def morozov_weight(
     weight is solved from every start of the same fixed set and the lowest converged objective is kept.
     """
     N = response.data.n_independent
-    model = "flux" if response.data.kind == "radio" else "unit"
+    model = "flux" if free_flux(response) else "unit"
     starts = np.atleast_2d(np.asarray(start, float))
     for one in starts:
         check_start(response, one)

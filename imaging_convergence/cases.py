@@ -8,12 +8,14 @@ import numpy as np
 
 from .check import data as obs
 from .check import morozov, simulate
+from .check.data import RadioData, Response
 
 TABLE_PATH = pathlib.Path(__file__).with_name("cases.toml")
 ROOT = pathlib.Path(__file__).parents[1]
-ARMS_RUN1 = ("main", "oversampling", "baseline", "flat")
+ARMS_RUN1 = ("main", "oversampling", "baseline", "flat", "bare")
 ARMS = ARMS_RUN1 + ("polish",)
 RADIO = (2, 3)
+OPTICAL = (0, 1)
 
 
 def load_table(path=TABLE_PATH):
@@ -34,10 +36,12 @@ class DataSpec:
     sampling: int
     seed: int
     npix: int
+    bare: bool = False  # optical: the shape without its star, only to check that virgil refuses it
 
     @property
     def name(self):
-        return f"d{self.data}.m{self.morphology}.n{self.sampling}.s{self.seed}.p{self.npix}"
+        bare = ".bare" if self.bare else ""
+        return f"d{self.data}.m{self.morphology}.n{self.sampling}.s{self.seed}.p{self.npix}{bare}"
 
     @property
     def radio(self):
@@ -61,8 +65,16 @@ class FitSpec:
 
     @property
     def image(self):
-        """'softmax' in run 1; 'sqrt' (MEM) in the polish arm."""
-        return "sqrt" if self.arm == "polish" else "softmax"
+        """MEM: 'softmax' ('sqrt' in the polish arm). TSV and TV: non-negative pixels, 'linear' for radio and
+        'normalized' (the penalty on the unit-sum image) for optical; 0.4.2 has no such option, so the optical
+        baselines stay 'softmax'."""
+        if self.arm == "polish":
+            return "sqrt"
+        if self.reg == "mem":
+            return "softmax"
+        if self.dataset.radio:
+            return "linear"
+        return "softmax" if self.arm == "baseline" else "normalized"
 
     @property
     def start(self):
@@ -73,6 +85,7 @@ def arm_fits(table, arm):
     """Every fit of one arm, in a fixed order."""
     grid, factors = table["grid"], table["weights"]["factors"]
     datas, morphs, samplings, regs = range(4), range(5), [grid["n_main"]], regularizers(table)
+    seeds = grid["seeds"]
     if arm == "oversampling":
         names = [m["name"] for m in table["morphology"]]
         morphs, samplings = [names.index("ring"), names.index("field_disc")], grid["n_oversampling"]
@@ -80,16 +93,20 @@ def arm_fits(table, arm):
         datas = RADIO
     elif arm == "polish":
         regs, factors = ["mem"], [0.1, 0.01]
+    elif arm == "bare":
+        names = [m["name"] for m in table["morphology"]]
+        datas, morphs = OPTICAL, [names.index(name) for name in table["bare"]["morphologies"]]
+        factors, seeds = [table["bare"]["factor"]], [table["bare"]["seed"]]
     elif arm not in ("main", "baseline"):
         raise ValueError(f"unknown arm {arm!r}")
     return [
-        FitSpec(arm, DataSpec(d, m, n, s, grid["npix"]), reg, factor)
+        FitSpec(arm, DataSpec(d, m, n, s, grid["npix"], arm == "bare"), reg, factor)
         for d in datas
         for m in morphs
         for n in samplings
         for reg in regs
         for factor in factors
-        for s in grid["seeds"]
+        for s in seeds
     ]
 
 
@@ -145,12 +162,20 @@ def unit_mas(entry, uvw):
     return float(1.0 / np.hypot(u, v).max() / obs.MAS)
 
 
+def components(table, spec):
+    """The sky of one dataset: optical data see ``components_optical`` where a morphology has one."""
+    morphology = table["morphology"][spec.morphology]
+    if spec.radio or spec.bare:
+        return morphology["components"]
+    return morphology.get("components_optical", morphology["components"])
+
+
 def make_dataset(table, spec, entropy):
     """Simulate one dataset; returns (data, pixel scale in mas, lambda/B_max in mas)."""
     entry = table["data"][spec.data]
     uvw = layout(entry)
     unit = unit_mas(entry, uvw)
-    sky = simulate.scene(table["morphology"][spec.morphology]["components"], unit)
+    sky = simulate.scene(components(table, spec), unit)
     generator = simulate.rng(entropy, spec.data, spec.morphology, spec.sampling, spec.seed, spec.npix)
     if spec.radio:
         data = simulate.simulate_radio(uvw, sky, entry["total_flux_jy"], entry["sigma_jy"], generator)
@@ -178,24 +203,55 @@ def start_image(table, spec, pixel_mas, unit, kind="moments"):
     return morozov.moments_image(n, pixel_mas, table["start"]["fwhm_units"] * unit).reshape(n, n)
 
 
-def find_w_d(table, data, spec, pixel_mas, unit, reg):
-    """Morozov's weight of one dataset and regularizer, with its chi2/N and flag."""
-    from .check.data import Response
+def stand_in(table, spec, entropy):
+    """The data of the fallback weight on an optical cell, which no fit sees.
 
+    The same sky on the same baselines as complex visibilities of a unit-flux image, with noise
+    ``sigma_V2 / 2`` in Re and in Im, from the dataset's spawn key with a 1 after it.
+    """
+    entry = table["data"][spec.data]
+    uvw = layout(entry)
+    u, v = uvw[0] / uvw[2], uvw[1] / uvw[2]
+    sky = simulate.scene(components(table, spec), unit_mas(entry, uvw))
+    key = (spec.data, spec.morphology, spec.sampling, spec.seed, spec.npix, 1)
+    noise = np.random.default_rng(np.random.SeedSequence(entropy, spawn_key=key)).standard_normal((2, len(u)))
+    sigma = entry["sigma_vis2"] / 2.0
+    return RadioData(u=u, v=v, vis=sky(u, v) + sigma * (noise[0] + 1j * noise[1]),
+                     weight=np.full(len(u), sigma**-2.0), freq=np.zeros(len(u)))  # fmt: skip
+
+
+def find_w_d(table, data, spec, pixel_mas, unit, reg, entropy):
+    """Morozov's weight of one dataset and regularizer, with its chi2/N and flag.
+
+    An optical cell whose solve fails takes the weight of its ``stand_in``, a convex problem, and is
+    flagged; a radio cell has none.
+    """
     settings = table["morozov"]
     starts = [
         morozov.moments_image(spec.npix, pixel_mas, width * unit) for width in settings["start_widths_units"]
     ]
-    out = morozov.morozov_weight(
-        Response(data, spec.npix, pixel_mas),
-        reg,
-        np.stack(starts),
-        bracket=tuple(settings["bracket"]),
-        tolerance=settings["tolerance"],
-        max_iter=settings["max_iter"],
-        **regularizer_settings(table, reg, unit),
-    )
-    return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged, "evaluations": out.evaluations, "failures": out.failures}
+
+    def solve(response):
+        return morozov.morozov_weight(
+            response,
+            reg,
+            np.stack(starts),
+            bracket=tuple(settings["bracket"]),
+            tolerance=settings["tolerance"],
+            max_iter=settings["max_iter"],
+            **regularizer_settings(table, reg, unit),
+        )
+
+    reason = None
+    try:
+        out = solve(Response(data, spec.npix, pixel_mas))
+    except morozov.SolveFailed as error:
+        if spec.radio:
+            raise
+        reason = str(error)
+        out = solve(morozov.UnitFlux(stand_in(table, spec, entropy), spec.npix, pixel_mas))
+    return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged or reason is not None,
+            "fallback": reason, "evaluations": out.evaluations, "failures": out.failures}  # fmt: skip
 
 
 def planned(manifest, table, arms=ARMS_RUN1):
