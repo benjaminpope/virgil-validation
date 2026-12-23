@@ -731,6 +731,10 @@ def test_bare_cells_are_one_call_and_the_binary_has_no_point(table, tmp_path):
         run_.dataset = lambda *_: (data, pixel_mas, unit)
         run_.w_d = lambda *_: {"w_D": 1.0}
         assert run.fit_call(run_, table, Recorder(), fit) == {"one_step": bare}
+    polish = cases.FitSpec("polish", cases.DataSpec(0, 1, 4, 0, 32), "mem", 0.1)
+    data, pixel_mas, unit = cases.make_dataset(table, polish.dataset, 101)
+    run_.dataset = lambda *_: (data, pixel_mas, unit)
+    assert run.fit_call(run_, table, Recorder(), polish) == {"one_step": False, "method": "lbfgsb"}
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="guard")

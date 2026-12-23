@@ -163,9 +163,9 @@ def fit_call(run, table, virgil, fit):
     if fit.image != "softmax":
         flux = flux * reference
     settings = cases.regularizer_settings(table, fit.reg, unit)
-    method = "lbfgsb" if fit.arm == "polish" else None  # the criteria: L-BFGS-B, then newton_polish
-    return virgil.Call(data, pixel_mas, fit.reg, weight, settings, fit.image, flux, reference, one_step=spec.bare,
-                       method=method)  # fmt: skip
+    # the criteria: the polish arm fits by L-BFGS-B, then newton_polish; every other arm names no method here
+    named = {"method": "lbfgsb"} if fit.arm == "polish" else {}
+    return virgil.Call(data, pixel_mas, fit.reg, weight, settings, fit.image, flux, reference, one_step=spec.bare, **named)
 
 
 def provenance(manifest, env, baseline):
