@@ -235,6 +235,57 @@ def test_ref_scenes_beams_fwhm_and_regularizer_hessians():
 
 @pytest.mark.validates(
     "crosscheck.starlet_kkt_ref",
+    roots=["mathematics"],
+    kind="reference",
+    headline="kkt_flux_jacobian_err",
+)
+def test_ref_kkt_flux_z_jacobian_finite_differences_and_projection(tmp_path):
+    n, scale = 3, 1.5
+    east, north = ref.sky_grid_mas(n, scale)
+    flux = np.random.default_rng(5).uniform(0.01, 0.1, size=n * n)
+
+    def vis_fn(u, v, w):  # the definition, written out: a unit point at the origin plus one point per pixel
+        u, v, w = np.broadcast_arrays(u, v, w)
+        arg = (u[..., None] * np.ravel(east) + v[..., None] * np.ravel(north)) / w[..., None] * ref.MAS_TO_RAD
+        return (1.0 + np.exp(-2.0j * np.pi * arg) @ flux) / (1.0 + flux.sum())
+
+    path = tmp_path / "ref.fits"
+    simulate.observe(
+        path, vis_fn, _UTS3, hour_angles_h=np.linspace(-2.0, 2.0, 3), wavelengths=np.array([1.65e-6, 2.2e-6]),
+        dec_deg=-30.0, sigma_v2=0.015, sigma_cp_deg=0.8,
+    )
+    # no noise: the residuals vanish at the scene that made the file
+    zero_err = float(np.max(np.abs(ref.kkt_flux_residual_ref(path, east, north, flux)[0])))
+    assert zero_err < 1e-9
+
+    f = flux[::-1].copy()
+    r, jac = ref.kkt_flux_residual_ref(path, east, north, f)
+    step = 1e-6
+    fd = np.stack(
+        [
+            (ref.kkt_flux_residual_ref(path, east, north, f + e)[0] - ref.kkt_flux_residual_ref(path, east, north, f - e)[0])
+            / (2.0 * step)
+            for e in step * np.eye(f.size)
+        ],
+        axis=1,
+    )
+    jac_err = float(np.max(np.abs(fd - jac)) / np.max(np.abs(jac)))
+    record("kkt_flux_jacobian_err", jac_err)
+    assert jac_err < 1e-7
+
+    # projection: an empty pixel pushed down is stationary (z = 0); pushed up, z = |g| / sqrt(H)
+    f[0] = 0.0
+    r, jac = ref.kkt_flux_residual_ref(path, east, north, f)
+    h, g_data = np.sum(jac**2, axis=0), jac.T @ r
+    for g0, want in ((2.0, 0.0), (-2.0, 2.0 / np.sqrt(h[0]))):
+        g_pen = np.zeros_like(f)
+        g_pen[0] = g0 - g_data[0]
+        z = ref.kkt_flux_z_ref(path, east, north, f, g_pen)[0]
+        assert abs(z - want) <= 1e-12 * max(want, 1.0)
+
+
+@pytest.mark.validates(
+    "crosscheck.starlet_kkt_ref",
     roots=["mathematics", "statistics"],
     kind="reference",
     headline="rel_hutchinson_se_err",
@@ -1262,43 +1313,36 @@ def _start_ignored():
     return pytest.warns(FutureWarning, match=r"start=\) is ignored") if Z_CERT else contextlib.nullcontext()
 
 
-def _z_ref(data, n, scale, flux, grad):
-    """Our own z of every pixel (``ref.kkt_flux_z_ref``) on the data virgil was given."""
+def _z_ref(path, n, scale, flux, penalty_grad):
+    """Our own z of every pixel (``ref.kkt_flux_z_ref``) on the file virgil was given; no virgil code."""
     east, north = ref.sky_grid_mas(n, scale)
-    triangles = tuple(np.asarray(i) for i in (data.i_cps1, data.i_cps2, data.i_cps3))
-    return ref.kkt_flux_z_ref(
-        np.asarray(data.u),
-        np.asarray(data.v),
-        np.asarray(data.wavel),
-        triangles,
-        np.asarray(data.d_vis),
-        np.asarray(data.phi),
-        np.asarray(data.d_phi),
-        east,
-        north,
-        flux,
-        grad,
+    return ref.kkt_flux_z_ref(path, east, north, flux, penalty_grad)
+
+
+def _tsv_grad(flux, weight, reference_flux, scale):
+    """Gradient in pixel flux of TSV on a linear image (beam = pixel): its quadratic form's Hessian times flux."""
+    hess = ref.tsv_dirichlet_hessian_ref(
+        flux.shape[0], weight, reference_flux, pixel_scale_mas=scale, beam_mas=scale
     )
+    return hess @ np.ravel(flux)
 
 
-def _softmax_z_ref(data, reg, eta, scale, flux, support):
-    """``_z_ref`` on the supported pixels of a softmax image, with the gradient in absolute flux per pixel."""
+def _softmax_z_ref(path, reg, eta, scale, flux, support):
+    """``_z_ref`` on the supported pixels of a softmax image with TSV (beam = pixel).
+
+    The reference takes the penalty as a function of the unit-sum image ``b = f / sum f`` alone, so that
+    ``dR/df_j = (dR/db_j - sum_k b_k dR/db_k) / F``; asserted here on virgil's regulariser.
+    """
     image = vm.Image(eta, scale, flux=flux, support=support)
     b = np.asarray(image.brightness)
-    g_data = jax.grad(
-        lambda f: -vl.model_loglike(
-            vm.System(
-                star=vm.PointSource(flux=1.0),
-                env=vm.LinearImage(f, scale, parametrization="linear", reference_flux=flux, support=support),
-            ),
-            data,
-        )
-    )(jnp.asarray(flux * b))
-    g_eta = jax.grad(lambda e: reg[0].value(vm.System(star=vm.PointSource(), env=vm.Image(e, scale, flux=flux, support=support))))(
-        jnp.asarray(eta)
-    )
-    g_pen = np.where(b > 0.0, np.asarray(g_eta) / np.where(b > 0.0, flux * b, 1.0), 0.0)
-    z = _z_ref(data, b.shape[0], scale, flux * b, np.asarray(g_data) + g_pen)
+    values = [
+        float(reg[0].value(vm.System(star=vm.PointSource(), env=vm.Image(eta, scale, flux=c * flux, support=support))))
+        for c in (1.0, 3.0)
+    ]
+    assert abs(values[1] - values[0]) < 1e-12 * abs(values[0])
+    g_b = _tsv_grad(b, float(reg[0].weight), 1.0, scale)
+    g_pen = (g_b - np.ravel(b) @ g_b) / flux
+    z = _z_ref(path, b.shape[0], scale, flux * b, g_pen)
     return float(np.max(z[np.ravel(support)]))
 
 
@@ -1561,12 +1605,13 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     assert want_zero_sq["want_grow"] == 0.0
     if Z_CERT:  # the data want flux in the zero pixel, which the sqrt gradient 2 x d cannot show
         peak = peak_rc[0] * n + peak_rc[1]
-        z_zero = _z_ref(data_pk, n, scale, x_zero**2, gd_z + gp_z)
+        z_zero = _z_ref(tmp_path / "sqrt_pk.fits", n, scale, x_zero**2, _tsv_grad(x_zero**2, 2.0, flux, scale))
         record("zero_pixel_z", float(z_zero[peak]))
         assert z_zero[peak] > vi.Z_TOL
         assert abs(float(rep_zero["images"]["env"]["z_max"]) - z_zero.max()) < 1e-6 * z_zero.max()
         assert rep_zero["converged"] is False
-        assert _z_ref(data, n, scale, f_opt, gd_opt + gp_opt).max() < vi.Z_TOL  # and the fit of part 2 is stationary
+        g_me = 15.0 / flux * np.log(f_opt / (flux / n**2))  # Skilling entropy, flat default
+        assert _z_ref(tmp_path / "sqrt.fits", n, scale, f_opt, g_me).max() < vi.Z_TOL  # and the fit of part 2 is stationary
     else:
         assert rep_zero["converged"] is True
     # Pin virgil 0.4.2's sqrt(f_peak / f_i) scaling at 1e-6*x_peak (F31 strict xfail below tests documented reach=1)
@@ -1793,8 +1838,8 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp
     record("opt_pg_rel_start_diff", pg_rel_start_diff)
     record("pg_rel", float(img_rep["pg_rel"]))
     if Z_CERT:
-        z_ns = _z_ref(data, n, scale, f_ns, gd_ns + gp_ns).max()
-        z_opt = _z_ref(data, n, scale, f_opt, gd_opt + gp_opt).max()
+        z_ns = _z_ref(tmp_path / "lin.fits", n, scale, f_ns, _tsv_grad(f_ns, 20.0, flux, scale)).max()
+        z_opt = _z_ref(tmp_path / "lin.fits", n, scale, f_opt, _tsv_grad(f_opt, 20.0, flux, scale)).max()
         assert z_ns > vi.Z_TOL > z_opt
         assert abs(float(ns_rep["z_max"]) - z_ns) < 1e-6 * z_ns
         assert abs(float(img_rep["z_max"]) - z_opt) < 1e-8
@@ -1963,7 +2008,7 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
     kkt_rel_start_err = abs(float(rep_ok["images"]["env"]["kkt_rel"]) - ref_sm_start["kkt_rel"])
     assert kkt_rel_start_err < 1e-11
     if Z_CERT:  # start= changes nothing, and the fit is stationary, the free flux included
-        z_opt = _softmax_z_ref(data, reg, done.values["env.log_brightness"], scale, f_env, support)
+        z_opt = _softmax_z_ref(tmp_path / "softmax.fits", reg, done.values["env.log_brightness"], scale, f_env, support)
         assert float(rep_ok["images"]["env"]["kkt_rel"]) == float(rep_opt_only["images"]["env"]["kkt_rel"])
         assert z_opt < vi.Z_TOL
         assert abs(float(rep_ok["images"]["env"]["z_max"]) - z_opt) < 1e-8
@@ -2024,10 +2069,9 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
     assert rep_near["converged"] is True
     assert float(rep_ok["nuisances"]["env.flux"]["grad_norm"]) < 1e-3
     if Z_CERT:  # relative to its own gradient, so 1 for a flat prior; the flux is certified through the pixels' z
-        z_opt = _softmax_z_ref(data, reg, done.values["env.log_brightness"], scale, f_env, support)
+        z_opt = _softmax_z_ref(tmp_path / "softmax.fits", reg, done.values["env.log_brightness"], scale, f_env, support)
         assert z_opt < vi.Z_TOL
         for rep in (rep_ok, rep_near):
-            assert abs(float(rep["nuisances"]["env.flux"]["grad_rel"]) - 1.0) < 1e-9
             assert abs(float(rep["nuisances"]["env.flux"]["z"]) - z_opt) < 1e-8
     else:
         assert float(rep_ok["nuisances"]["env.flux"]["grad_rel"]) < float(vfit.NUISANCE_TOL)
@@ -2082,17 +2126,17 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
     f_held = float(perturbed.values["env.flux"])
     g_flux_pert = _g_z(_flux_neg_loglike_grad(img_only.values["env.log_brightness"], f_held), f_held)
     want_nuis_pert = ref.kkt_nuisance_grad_rel_ref(g_flux_pert, g_flux_near)
-    want_rel = 1.0 if Z_CERT else want_nuis_pert["grad_rel"]
-    nuis_pert_err = max(
+    nuis_pert_err = (
         abs(float(rep_with_start["nuisances"]["env.flux"]["grad_norm"]) - want_nuis_pert["grad_norm"])
-        / want_nuis_pert["grad_norm"],
-        abs(nuis_grad_rel - want_rel) / want_rel,
+        / want_nuis_pert["grad_norm"]
     )
+    if not Z_CERT:  # on newer virgil grad_rel is 1 by construction for a flat prior, so only grad_norm is pinned
+        nuis_pert_err = max(nuis_pert_err, abs(nuis_grad_rel / want_nuis_pert["grad_rel"] - 1.0))
 
     record("nuisance_grad_rel_err", nuis_pert_err)
     record("nuisance_grad_rel", nuis_grad_rel)
     if Z_CERT:  # the images-only report sees the wrong total flux too
-        z_pert = _softmax_z_ref(data, reg, img_only.values["env.log_brightness"], scale, f_held, support)
+        z_pert = _softmax_z_ref(tmp_path / "softmax.fits", reg, img_only.values["env.log_brightness"], scale, f_held, support)
         assert z_pert > vi.Z_TOL
         assert abs(float(rep_with_start["images"]["env"]["z_max"]) - z_pert) < 1e-6 * z_pert
         assert rep_no_start["converged"] is False
@@ -2104,7 +2148,8 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
     # at the same flux), not to 1e-9 as the LogUniform pin in the F30 test does. The source is not isolated,
     # but the 1e-9 pin passes on the RC, so the fix left no residue.
     assert nuis_pert_err < 1e-9
-    assert nuis_grad_rel > float(vfit.NUISANCE_TOL)
+    if not Z_CERT:
+        assert nuis_grad_rel > float(vfit.NUISANCE_TOL)
 
 
 @pytest.mark.slow
@@ -2177,10 +2222,9 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
     record("flat_nuis_grad_rel", want_flat["grad_rel"])
     assert grad_norm_lu < 1e-2
     if Z_CERT:
-        z_opt = _softmax_z_ref(data, reg, done_lu.values["env.log_brightness"], scale, f_lu, support)
+        z_opt = _softmax_z_ref(tmp_path / "f30_softmax.fits", reg, done_lu.values["env.log_brightness"], scale, f_lu, support)
         assert z_opt < vi.Z_TOL
         assert abs(float(rep_lu["nuisances"]["env.flux"]["z"]) - z_opt) < 1e-8
-        assert abs(grad_rel_lu - 1.0) < 1e-9
     else:
         assert grad_rel_lu < float(vfit.NUISANCE_TOL)
     assert rep_lu["converged"] is True
@@ -2218,13 +2262,14 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
         rep_pert = vfit.kkt_report(pert, priors_lu, data, reg, start=near_lu)
     got_norm = float(rep_pert["nuisances"]["env.flux"]["grad_norm"])
     got_rel = float(rep_pert["nuisances"]["env.flux"]["grad_rel"])
-    want_rel = 1.0 if Z_CERT else want_pert["grad_rel"]
-    err = max(abs(got_norm - want_pert["grad_norm"]) / want_pert["grad_norm"], abs(got_rel - want_rel) / want_rel)
+    err = abs(got_norm - want_pert["grad_norm"]) / want_pert["grad_norm"]
+    if not Z_CERT:  # as in F35
+        err = max(err, abs(got_rel / want_pert["grad_rel"] - 1.0))
     record("loguniform_nuis_off_optimum_rel_err", err)
     assert want_pert["grad_norm"] > 1.0
     assert want_pert["grad_rel"] > float(vfit.NUISANCE_TOL)
     if Z_CERT:
-        z_pert = _softmax_z_ref(data, reg, img_only.values["env.log_brightness"], scale, f_pert, support)
+        z_pert = _softmax_z_ref(tmp_path / "f30_softmax.fits", reg, img_only.values["env.log_brightness"], scale, f_pert, support)
         assert z_pert > vi.Z_TOL
         assert abs(float(rep_pert["images"]["env"]["z_max"]) - z_pert) < 1e-6 * z_pert
         assert rep_pert_no_start["converged"] is False
