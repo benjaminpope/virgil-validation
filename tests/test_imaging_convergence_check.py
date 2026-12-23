@@ -385,6 +385,24 @@ def honest(prob, b, **change):
     return base | change
 
 
+@pytest.mark.validates("imaging_convergence.check", roots=["standards"], kind="guard")
+def test_numbers_may_differ_only_on_a_refused_null_or_floor(monkeypatch):
+    prob, b = problem(radio_data(), "mem", 2.0, "sqrt"), random_image()
+
+    def judge(**said):
+        refused = honest(prob, b)
+        assert not refused["certified"]  # a random image: z_max refuses it
+        return report.check_fit(prob, b, 1.0, refused | {"z_max": 2.0 * refused["z_max"]} | said)
+
+    out = judge()  # both refuse, but for neither of the two reasons
+    assert not out["refused_by_both"] and any(f.startswith("z_max") for f in out["failures"])
+    monkeypatch.setattr(cert, "FLOOR", 0.05)  # the floor now moves J
+    out = judge()
+    assert out["refused_by_both"] and not out["failures"] and "z_max" in out["listed"][0]
+    out = judge(certified=True, converged=True)  # virgil certifies what the checker refuses
+    assert not out["refused_by_both"] and any("certified reported True" in f for f in out["failures"])
+
+
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
 def test_the_trials_do_what_the_criteria_say(optimum):
     prob, ref = optimum

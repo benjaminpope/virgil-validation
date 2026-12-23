@@ -49,6 +49,10 @@ Where the file leaves a choice, the check does this.
   1e-6 nats. A decrement bracket too wide to say which side of a threshold it is on is an error too.
 - **A report** must carry every key; the checker decides from the coordinate and row counts whether path 3
   was allowed.
+- **Where both refuse** (Ben, 2026-12-23, narrowed to what has been seen), the numbers need not match only where
+  the checker itself finds a closure null or a J that the pixel floor moves; there differences in `z_max`, the
+  guard and the decrement bounds are listed. A raised `kkt_report` is a refusal only for the reason named in
+  `score.REFUSALS`, where the fit claims nothing and the checker's own floor moves J by more than half a nat.
 - **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
   Ben's decision.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review

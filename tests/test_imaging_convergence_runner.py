@@ -389,6 +389,49 @@ def test_h1a_fails_a_missing_report_and_a_fit_that_disagrees_with_it(table, tmp_
     assert not claimed["passed"] and any("fit says certified=True" in f for f in claimed["failures"][fit.name])
 
 
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1a_where_both_refuse_only_the_refusals_must_match(table, tmp_path, monkeypatch):
+    out, fit, record = h1a_case(table, tmp_path)
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16))  # not the reported image
+    wrong = record["report"] | {"z_max": 1e3}
+
+    def judge(floor, **change):
+        monkeypatch.setattr(certificate, "FLOOR", floor)
+        write_json(out.record_path(fit.name), record | {"report": wrong, "floor": floor} | change)
+        return score.h1a(out, table, [fit], [])
+
+    assert not judge(1e-30)["passed"]  # refused, but the checker finds no floor to blame
+    both = judge(0.05)
+    assert both["passed"] and "z_max" in " ".join(both["refused_by_both"][fit.name]), both["failures"]
+    assert any("refused by both" in line for line in both["for_ben"])
+    # virgil certifies what the checker refuses
+    one = judge(0.05, report=wrong | {"certified": True}, info={"converged": True, "certificate": {"certified": True}})
+    assert not one["passed"] and any("certified reported True" in f for f in one["failures"][fit.name])
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h1a_takes_a_raised_report_as_a_refusal_only_by_name(table, tmp_path, monkeypatch):
+    out, fit, record = h1a_case(table, tmp_path)
+    write_arrays(tmp_path / "fits" / f"{fit.name}.npz", log_brightness=np.eye(16))
+    raised = {"error": score.REFUSALS[0]}
+
+    def judge(floor, **change):
+        monkeypatch.setattr(certificate, "FLOOR", floor)
+        write_json(out.record_path(fit.name), record | {"report": raised, "floor": floor} | change)
+        return score.h1a(out, table, [fit], [])
+
+    both = judge(0.05)  # a floor this large moves J by far more than half a nat
+    assert both["passed"] and "virgil raised" in both["refused_by_both"][fit.name][0], both["failures"]
+    for change in (
+        {"report": {"error": "NotImplementedError: the certificate needs a plain flux of the image."}},
+        {"report": {"error": "ValueError: the certificate's flux coordinates do not reproduce this model."}},
+        {"info": {"converged": True, "certificate": {"certified": None}}},  # virgil approves, the raise refuses
+    ):
+        failed = judge(0.05, **change)
+        assert not failed["passed"] and "cannot be checked" in failed["failures"][fit.name][0]
+    assert not judge(1e-30)["passed"]  # the same message, and the checker's floor moves nothing
+
+
 def h4_case(table, tmp_path):
     """One 0.4.2 pair in each of the twelve strata, every new objective equal to the old."""
     out = Run(tmp_path)
