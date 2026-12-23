@@ -1,0 +1,122 @@
+# TC16d: options of `OrbitPipeline`, `DiskPipeline` and `position_leg` that no test set
+
+Six planted mistakes passed the existing tests of these three nodes, because the option that carries each was never given a
+value that matters. The new tests (`tests/test_pipeline_options.py`) set those options, through virgil's public API only,
+and mostly need no fit.
+
+This file is committed before the new tests first run against virgil.
+
+## This is not a blind test
+
+virgil's source was read (the planted mistakes are lines of it). virgil is expected to pass. Expected values come from
+arithmetic or from the test's own simulation (`crosscheck`), never from virgil's output, except where a row says that two
+virgil runs are compared with each other (C1, C3).
+
+Sources: the docstrings of `OrbitPipeline`, `OrbitPipeline.from_oifits`, `DiskPipeline`, `position_leg`, `Epochs`,
+`OIData.split_by_epoch` and `OIData.with_error_floor`; virgil's `docs/pipeline.md` and `docs/orbit_methods.md` (the same
+text for `pipeline.md` at `1ef68e71` and `c24a2026`); `design/orbit_alias_cycles.md` for the prior of the outlier rate.
+
+## A. `OrbitPipeline.from_oifits`
+
+Nights are read from the report of the `load` stage (`run(through="load")`, "groups the data into nights as given and
+records the nights"). Each file holds a different number of frames, so its number of V² points says which file a row is.
+Times are compared to 1e-7 d (float64 spacing at MJD 60000 is 7e-12 d; the limit is 9 ms, far below any gap used).
+
+| | What | Expected |
+|---|---|---|
+| A1 | Files at T, T + 1.2 and T + 10 d, and one file holding two blocks 1.2 d apart (at T + 20 and T + 21.2) | `gap_days` default (0.5): 5 nights, each one dataset at its own mean time. `gap_days=2.0`: 3 nights: the first two files are one night of two datasets (each keeps its time), the third file is one, and the two-block file is one dataset at the mean of its frames |
+| A2 | Files at T, T + 3, T + 6; `metadata` gives the second `mjd = T + 20` | 3 nights at T, T + 6, T + 20 in that order, the T + 20 night being the second file; the others keep their own times. Without `metadata`: T, T + 3, T + 6 |
+| A3 | `epoch`, keys by name or path; `exclude` by file name, night and dataset name | Two files given one `epoch` label are one night of that label, whatever their gap, each keeping its own time. Each form of `exclude` removes exactly the datasets named. `run.json` holds `{key: reason}` as given |
+| A4 | `period_range` not set; `run(through="search")` | `summary` of the search stage, `p_range`, follows the documented window (below) |
+
+**Order of nights.** `from_oifits` and `pipeline.md` state no order. `OIData.split_by_epoch` documents "in time order", and
+A2 asserts time order for the nights: the reading that a documented order means.
+
+**A4, the documented rule** (`orbit_methods.md`, "Period window", which `pipeline.md` refers to): `p_max` is four times the
+span; `p_min = 2 pi field night / (0.5 res)`, at least the night's length and 0.2 d, with `field` the median separation of the
+unflagged night positions, `night` the longest run of frames with no gap above half a day, and `res` the finest fringe
+spacing lambda / B_max.
+
+Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h (so `night` = 1/6 d); channels
+1.9 to 2.3 um; a point companion of flux ratio 0.2, at rest within a night, 6 mas from the primary on every night at four
+position angles (so the median separation is 6 mas whichever nights are flagged); Gaussian noise, sigma_V2 = 0.005,
+sigma_CP = 0.3 deg. `res` is the smallest of lambda / |B| over the simulated samples. p_min is about 4 d, p_max 40 d.
+
+Limits: `p_max` to 1e-9 relative (rounding only). `p_min` to 2 %: it is proportional to the fitted separation, whose noise
+is of order 0.02 mas (0.3 %) here, and the mistakes it should see are far larger (lambda's mean for its smallest: 10 %; the
+night length left out: a factor 6).
+
+## B. `DiskPipeline`
+
+| | What | Expected |
+|---|---|---|
+| B1 | `DiskPipeline(data)`; an unknown name | model `"gp"` (documented default), `error_mode` `"rescale"` (`"auto"` is rescale for `"gp"`, quoted for `"rings"`); `ValueError` for `"disk"`, `"GP"`, `""` |
+| B2 | `error_scale="rescale"` on errors quoted at half the true noise, `run(through="profile")` | `processed` errors, V² and closure phase, are the quoted ones times one factor s with `\|s / 2 - 1\| <= 5 / sqrt(N)`. With `error_scale="quoted"` they are the quoted ones exactly (1e-12) |
+| B3 | `wavel_range` and `error_floor`, `error_scale="quoted"` | `processed` keeps the channels inside [min, max] and no other, with their values; each error is max(quoted, floor), phases in radians (1e-6 relative: FITS storage) |
+
+**B2 data.** Central point star and an inclined ring (radius 5 mas, Gaussian width 1.2 mas, flux 0.8 of the star,
+inclination 42 deg, position angle 68 deg); four UTs, 10 hour angles from -4 to 4 h, 6 channels from 1.9 to 2.3 um. True
+noise sigma_V2 = 0.01, sigma_CP = 1 deg (phase noise per baseline), written as 0.005 and 0.5 deg. N = 360 V² + 180
+independent closure phases = 540.
+
+**B2 limit.** The documented scale is s² = chi² / (N - gamma), with gamma the number of parameters the data measure, so for a
+model that holds the truth s has a relative standard deviation of 1 / sqrt(2 (N - gamma)), at most 1 / sqrt(N) if gamma is at
+most N / 2. The limit is five of those, 0.215: s in [1.57, 2.43]. The inverse factor, 0.5, is far outside. A model that did not
+hold the truth would raise s; the ring is smooth and the noise large enough for the default process to hold it.
+
+**B3 data.** Three UTs, 3 hour angles, 5 channels (1.9 to 2.3 um), quoted errors by channel V² (0.005, 0.01, 0.03, 0.04,
+0.05) and closure phase (0.5, 1, 2, 3, 4) deg; `wavel_range=[1.95e-6, 2.25e-6]`, `error_floor={"vis": 0.02, "phi": 0.03}`.
+
+## C. `virgil.orbit_cells.position_leg`
+
+Nights are `NightSummary` objects made by the test: positions, velocities and flux from `crosscheck.orbit_cells_ref.sky_state`
+with no noise, one frame a night, errors 0.1 mas, 0.3 mas/d and 0.05 in ln f, one error block with n = chi² = 20, peak
+log-likelihood 100, b_k = -20. Truth: P 12 d, periastron 1.4 d, e 0.3, i 46 deg, omega 38, Omega 115, a 8.8 mas, flux 0.2.
+Nights at 0, 2.3, 7.1, 12.4, 20 d, rounded to multiples of 2^-30 d; `t_anchor` the third night; cell P from 8 to 40/3 d.
+
+| | What | Expected |
+|---|---|---|
+| C1 | The same fit with `t_anchor`, `t_nights` and the nights' `t_ref` all shifted by 60000 d, same key | period, semimajor axis, inclination (best mode and posterior medians) and ln Z unchanged |
+| C2 | Five nights without peaks, b_k distinct | ln Z = sum of b_k + ln B(1 + K, 9) - ln B(1, 9), K = 5, the outlier rate's Beta(1, 9) prior integrated; to 1e-9 |
+| C3 | A fit whose search finds nothing, given the full fit's modes as `shared` | ln Z of the full fit |
+
+**C1 limit, from float64.** Multiples of 2^-30 below 2^16 d have at most 46 significant bits, so `t + 60000` is exact and
+`(t + 60000) - (t_anchor + 60000)` is bit for bit `t - t_anchor`. A fit that uses times only relative to the anchor sees
+the same numbers, so with the same key it gives the same results: limits 1e-8 relative (P, a), 1e-6 deg (i) and 1e-6 nats
+(ln Z), which allow only for reduction order. (The same times are not exact in float32, where MJD 60000 is spaced by
+0.004 d.) The unshifted fit must also not fail, must have `log_z_error` below 0.1, and its posterior medians must be the
+truth to 1 % (P), 3 % (a) and 3 deg (i), so that "unchanged" is not two equal failures.
+
+**C2** repeats no TC10 check: TC10 compared `oracle_evidence` with this form; here it is `position_leg`'s own `log_z`.
+
+**C3, how the search is made to miss.** `position_leg` takes its minimal sets from the `plan` argument. The plan of a fit of
+nights without peaks holds no sets, so a fit given that plan finds no mode (`modes == []`, asserted): public arguments only.
+This compares virgil with itself (an agreement check of two importance estimates, different keys), not with an
+independent ln Z. Both fits must have `log_z_error` below 0.1, and `|difference| <= 5 sqrt(e1² + e2²)`. **Control:** the same
+missed fit without `shared` must be at least 10 nats below (it samples the prior alone, against a mode five nights deep).
+
+## Planted mistakes
+
+Each alone in a private copy of virgil; each must fail the named check.
+
+| | Mistake | Check |
+|---|---|---|
+| 1 | `from_oifits` reads with the default `gap_days`, whatever was passed | A1 |
+| 2 | `Epochs(mapping, times=keep or None)` -> `Epochs(mapping)` | A2 |
+| 3 | `with_error_scale(factor)` -> `with_error_scale(1.0 / factor)` in `DiskPipeline.processed` | B2 |
+| 4 | `DiskPipeline._default_model` returns `"rings"` | B1 |
+| 5 | `position_leg` does not subtract `t_anchor` from `t_nights` | C1 |
+| 6 | `position_leg` leaves `shared` out of the mixture | C3 |
+
+## Not covered
+
+Errors for unknown `metadata` or `exclude` keys (no docstring states them). `gap_days` for an `Epochs` or dict input (not
+used there). A `period_range` window cut by `n_bands_max`; a `period_range` that is set. Relative error floors; floors with
+four telescopes (floored before whitening). The `geometry`, `compare` and `posterior` stages of the disk pipeline, and
+`error_scale="fit"`. `position_leg` with a marginalized jitter, or a partial miss (a search that finds some modes).
+
+## Change log
+
+| commit | what changed | changed after seeing a result | note |
+|---|---|---|---|
+| first | the file as above | no | before any run of the tests against virgil |
