@@ -382,6 +382,7 @@ def honest(prob, b, **change):
     ok = cert.verdict(out["z_max"], low)
     base = {"certified": ok, "converged": ok, "z_max": out["z_max"], "decrement_lower": low, "path": "linear"}
     base |= {"level": 1, "guard_skipped": False, "non_finite": False, "decrement_upper": None}
+    base |= {"guard_convex": prob.image != "normalized"}
     return base | change
 
 
@@ -582,6 +583,7 @@ def test_a_fit_on_a_visibility_null_gets_no_decrement():
     said = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": 0.0024282751196912948}
     said |= {"guard_skipped": False, "non_finite": False, "decrement_upper": None}
     said |= {"decrement_lower": 1.2092619655248166e-05}
+    said |= {"guard_convex": prob.image != "normalized"}
     out = report.check_fit(prob, b, 1.0, said)
     assert out["decrement_lower"] is None and out["above_half_nat"] and "singular" in out["decrement_unsettled"]
     # scored from the parts, the feasible decrease of this nonnegative model cannot exceed J
@@ -863,6 +865,7 @@ def test_a_fit_certified_on_a_closure_phase_null_fails_h1a():
     prob, b = binary_on_two_pixels(0.0, on_null=True)
     said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.01}
     said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": 1e-5, "decrement_upper": None}
+    said |= {"guard_convex": prob.image != "normalized"}
     assert cert.verdict(0.01, 1e-5) and not cert.verdict(0.01, 1e-5, closure_null=True)
     out = report.check_fit(prob, b, 1.0, said)
     assert out["closure_null"] and not out["verdict_from_report"]
@@ -917,11 +920,28 @@ def test_a_malformed_report_fails(optimum, key, value):
     assert any(key in f for f in out["failures"]), out["failures"]
 
 
+@pytest.mark.validates("imaging_convergence.check", roots=["standards"], kind="guard")
+def test_guard_convex_is_false_on_a_unit_sum_image_alone(optimum):
+    prob, ref = optimum
+    summed = normalized_problem("tsv", 30.0), sparse_image()
+    for (p, b), wanted in (((prob, ref.b), True), (summed, False)):
+        good = honest(p, b, guard_convex=wanted)
+        assert not any("guard_convex" in f for f in report.check_fit(p, b, 1.0, good)["failures"])
+        for wrong in (not wanted, None):
+            out = report.check_fit(p, b, 1.0, good | {"guard_convex": wrong})
+            assert any("guard_convex" in f for f in out["failures"]), (wanted, wrong)
+        skipped = good | {"guard_skipped": True, "decrement_lower": None}
+        assert any("guard_convex" in f for f in report.check_fit(p, b, 1.0, skipped)["failures"])
+        out = report.check_fit(p, b, 1.0, skipped | {"guard_convex": None})
+        assert not any("guard_convex" in f for f in out["failures"])
+
+
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_a_fit_certified_where_the_pixel_floor_moves_j_fails_h1a():
     prob, b = moved_by_the_floor(2.0)
     said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.01}
     said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": 1e-5, "decrement_upper": None}
+    said |= {"guard_convex": prob.image != "normalized"}
     out = report.check_fit(prob, b, 1.0, said)
     assert out["floor_moves_J"] and not out["verdict_from_report"]
     assert "certified reported True, the numbers give False" in out["failures"]
@@ -1081,6 +1101,7 @@ def test_a_guard_firing_on_a_unit_sum_image_is_confirmed_with_the_total_free():
     low = 10.0 * held + 1.0  # more than any step at fixed total reaches
     said = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": cert.certificate(prob, b)["z_max"]}
     said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": low, "decrement_upper": None}
+    said |= {"guard_convex": prob.image != "normalized"}
     assert not any("guard" in f for f in report.check_fit(prob, b, 1.0, said)["failures"])
     # the same bound on a unit-sum softmax image, whose total is held, is one no feasible point reaches
     held_prob = problem(oi_data(), "tsv", 30.0, "softmax")

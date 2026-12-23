@@ -54,7 +54,7 @@ def as_checked(raw, converged=None):
     """A ``kkt_report`` record in the checker's terms; an unknown guard string is passed on, to be refused."""
     guard = raw.get("guard") or ""
     # a key the report lacks stays missing: the check fails it, rather than filling in a default
-    keys = ("certified", "level", "path", "z_max", "decrement_lower", "decrement_upper")
+    keys = ("certified", "level", "path", "z_max", "decrement_lower", "decrement_upper", "guard_convex")
     out = {key: raw[key] for key in keys if key in raw}
     if guard:
         known = guard in GUARDS
@@ -335,6 +335,7 @@ def h4_score(run, table, fits):
     pairs, worse_radio, worse_oi, unknown, ratios, mismatched = {}, [], [], [], [], []
     disagrees = []  # the criteria gate on virgil's J; the check's own is reported beside it
     weak = set() if run.manifest["held_out"] else weak_cells(run, table)  # a pilot counts none of theirs
+    old_failed, old_refused = [], []  # 0.4.2 fits that give no pair, though not for being uncertified
     not_counted = 0
     for fit in fits:
         if fit.arm != "baseline":
@@ -342,13 +343,18 @@ def h4_score(run, table, fits):
         entry = read_json(run.record_path(fit.name, "rereport"))
         old_record, new_record = read_json(run.record_path(fit.name)), read_json(run.record_path(entry["new"]))
         if old_record["status"] != "ok":
-            continue  # no 0.4.2 result, so no pair
+            old_failed.append(fit.name)  # no 0.4.2 result, so no pair
+            continue
         if f"{fit.dataset.name}.{fit.reg}" in weak:
             not_counted += 1
             continue
         raw = entry.get("report") or {"error": "no report"}
         if raw.get("error"):
-            unknown.append(f"{fit.name}: {raw['error']}")
+            # a raised report that H1a excuses certifies nothing, so there is no pair; any other error is unknown
+            if raw["error"] in REFUSALS and checked(run, table, fit, True).get("refused_by_both"):
+                old_refused.append(fit.name)
+            else:
+                unknown.append(f"{fit.name}: {raw['error']}")
             continue
         if raw.get("certified") is not True:
             continue
@@ -385,6 +391,8 @@ def h4_score(run, table, fits):
         "passed": False if worse_radio or unknown or mismatched or worse_oi else
         None if not_counted else not empty,
         "not_counted_in_weak_cells": not_counted,
+        "old_fit_failed": old_failed,
+        "old_report_refused": old_refused,
         "pairs": {key: len(value) for key, value in sorted(pairs.items())},
         "pair_table": pairs,
         "worse_radio": worse_radio,
@@ -470,9 +478,16 @@ def score(run, table, which):
     out["compiler_aborts"] = [f.name for f in fits if read_json(run.record_path(f.name))["status"] == "compiler-abort"]
     rules = ["H1a", "H2", "H3", "H4", "bare"]
     out["for_ben"] = [line for rule in rules for line in (out[rule] or {}).get("for_ben", [])]
-    for cell in out["w_D"]["fallback"]:
+    out["killed_by_signal"] = {}
+    for fit in fits:
+        status = read_json(run.record_path(fit.name))["status"]
+        if status in ("killed", "crash"):  # beside the compiler's aborts
+            out["killed_by_signal"][fit.name] = status
+    # every cell with no root; its fits are scored like any other
+    for cell in sorted({*out["w_D"]["flagged"], *out["w_D"]["fallback"]}):
         used = [f.name for f in fits if f"{f.dataset.name}.{f.reg}" == cell]
-        out["for_ben"].append(f"w_D: the fallback weight in {cell}, used by {', '.join(used)}")
+        what = "the fallback weight" if cell in out["w_D"]["fallback"] else "no root for the weight"
+        out["for_ben"].append(f"w_D: {what} in {cell}, used by {', '.join(used)}")
     # A pilot is never evidence for H1-H4.
     out["passed"] = all((out[rule] or {}).get("passed") for rule in rules) if manifest["held_out"] else None
     return out
@@ -499,5 +514,11 @@ def summary(result):
     for name, count in (result.get("H1a") or {}).get("excused", {}).items():
         lines.append(f"  H1a excused, refused by both: {count} in {name}")
     lines += [f"  compiler abort, counted as uncertified: {name}" for name in result.get("compiler_aborts", [])]
+    for name, status in result.get("killed_by_signal", {}).items():
+        lines.append(f"  ended by a signal ({status}), counted as uncertified: {name}")
+    for key, what in (("old_fit_failed", "the fit failed"), ("old_report_refused", "its report was refused")):
+        names = (result.get("H4") or {}).get(key)
+        if names:
+            lines.append(f"  H4: {len(names)} 0.4.2 fits give no pair because {what}: {', '.join(names)}")
     lines += [f"  for Ben: {line}" for line in result["for_ben"]]
     return "\n".join(lines)

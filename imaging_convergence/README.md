@@ -91,7 +91,7 @@ Where the file leaves a choice, the check does this.
   (`morozov.lowest_chi2_red`). A cell with no root at the bracket's low end without a stand-in keeps that weight,
   as before. Both kinds stay counted in H3, and the score shows each stratum with and without their fits. A pilot
   counts no certification in them: not in H3, H4's pairs, the H1a list of certified fits above half a nat, or
-  the start-width report.
+  the start-width report. The score names every cell with no root, and the fits that use it, for Ben.
 
 ## The case table and the runner
 
@@ -125,15 +125,18 @@ exception from the fit does.
 
 Each stage refuses a virgil whose installed commit is not the manifest's full sha, or has uncommitted
 changes; a held-out run also refuses one with no commit to read, and any stage of it run from other or
-edited checker code. H4 gates on virgil's J, as the criteria say; pairs where the check's J orders old and
-new differently are listed beside it.
+edited checker code, and its manifest is made only from a virgil-validation commit that is on `origin/main`.
+H4 gates on virgil's J, as the criteria say; pairs where the check's J orders old and new differently are
+listed beside it. A 0.4.2 fit gives no pair where it failed, or where its new report raised and H1a excuses
+that; the score counts and lists both.
 
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
 with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2.
 
 A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
-case table's time limit twice, is killed for memory, or is aborted by the compiler (`LLVM ERROR`) is recorded as
-uncertified; the score lists every compiler abort.
+case table's time limit twice is recorded as uncertified, and so, the first time, is one ended by any signal
+but SIGTERM (out of memory, a compiler abort, a segmentation fault); the score lists each. SIGTERM is the
+cluster stopping its task, and the fit is run again.
 
 The polish arm refuses to run until `newton_polish` exists. It needs, from virgil package I6:
 

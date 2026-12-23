@@ -1,10 +1,11 @@
 """H1 on one fit: the checker's numbers beside the reported ones.
 
 A report is ``{"certified", "converged", "level", "path", "z_max", "guard_skipped",
-"non_finite", "decrement_lower", "decrement_upper"}``, every key present (a bound may be None).
+"non_finite", "decrement_lower", "decrement_upper", "guard_convex"}``, every key present (a bound may be None).
 Only the new ``kkt_report`` of a 0.4.2 fit has no ``converged``, and the caller says so.
 ``certified``, ``converged`` and the two flags must be booleans, ``path`` and ``level`` known values, a bound
-not negative, and a report without a ``z_max`` fails. Path 3
+not negative, and a report without a ``z_max`` fails. ``guard_convex`` is False on a unit-sum image, True on any
+other, and None where the guard is skipped. Path 3
 (Hutchinson) is allowed only above 1024 coordinates and data rows; there ``z_max`` is not
 reproduced, and ``z_checked`` is False.
 
@@ -24,7 +25,7 @@ from .reference import mem_factor, widths
 FIRING_RTOL = 1e-6
 EXACT_UP_TO = 1024  # paths 1 and 2: min(coordinates, data rows)
 PATHS = ("linear", "exact", "hutchinson")
-KEYS = ("certified", "level", "path", "z_max", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper")
+KEYS = ("certified", "level", "path", "z_max", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper", "guard_convex")
 
 
 def check_fit(problem, b, scale, report, has_converged=True):
@@ -53,6 +54,12 @@ def check_fit(problem, b, scale, report, has_converged=True):
     for key in ("decrement_lower", "decrement_upper"):
         if report.get(key) is not None and report[key] < 0.0:  # both bound a decrease
             failures.append(f"{key} reported negative: {report[key]!r}")
+    if "guard_convex" in report and "guard_skipped" in report:
+        convex = report["guard_convex"]
+        # the guard leaves a unit-sum image's total free, and virgil says it is not a convex problem there
+        wanted = None if report["guard_skipped"] else problem.image != "normalized"
+        if not (convex is None if wanted is None else isinstance(convex, (bool, np.bool_)) and convex == wanted):
+            failures.append(f"guard_convex reported {convex!r}, expected {wanted}")
     reported_z = report.get("z_max")
     coordinates = b.size + int(problem.has_scale)
     rows = problem.response.residuals(problem.floored(b), problem.model, scale if problem.has_scale else 1.0).size

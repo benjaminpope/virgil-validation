@@ -232,16 +232,13 @@ def fit_in_process(run, table, name, broken, width=None):
         return
     code, said = done.returncode, getattr(done, "stderr", None) or ""
     sys.stderr.write(said)
-    if code < 0 and "LLVM ERROR" in said:  # the compiler aborted, which the criteria count as uncertified
-        uncertified(run, key, folder, "compiler-abort")
-    elif code == -signal.SIGKILL:  # out of memory, which the criteria count as uncertified
-        uncertified(run, key, folder, "killed")
+    if code == -signal.SIGTERM:  # the cluster stopping its task, which the criteria rerun
+        broken.append((key, code))
+    elif code < 0:  # any other signal, which the criteria count as uncertified: never rerun
+        status = "compiler-abort" if "LLVM ERROR" in said else "killed" if code == -signal.SIGKILL else "crash"
+        uncertified(run, key, folder, status)
     elif code != 0:
-        note(attempts, "crash")
-        if count(attempts, "crash") >= 2 and code < 0:
-            uncertified(run, key, folder, "crash")
-        else:
-            broken.append((key, code))
+        broken.append((key, code))
 
 
 def stop_if(broken):

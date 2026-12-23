@@ -4,6 +4,7 @@ import dataclasses
 import itertools
 import json
 import pathlib
+import signal
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -124,6 +125,8 @@ def repos(tmp_path):
     commit_file(origin, commits.CRITERIA, "Case-table commit: not set.\n")
     sh(tmp_path, "clone", "-q", str(origin), str(virgil))
     table_commit = commit_file(vv, "imaging_convergence/cases.toml", "a = 1\n")
+    sh(tmp_path, "clone", "-q", "--bare", str(vv), "vv.git")
+    sh(vv, "remote", "add", "origin", str(tmp_path / "vv.git"))
     return origin, virgil, vv, table_commit
 
 
@@ -395,6 +398,7 @@ def h1a_case(table, tmp_path):
     low = decrement.decrement(H, g, b, True).lower
     raw = {"certified": False, "level": 1, "path": "exact", "z_max": z_max, "guard": "passed",
            "decrement_lower": low, "decrement_upper": None}  # fmt: skip
+    raw |= {"guard_convex": True}
     info = {"converged": False, "certificate": {"certified": False}}
     return out, fit, {"status": "ok", "info": info, "chi2_red_raw": 1.0, "report": raw}
 
@@ -893,3 +897,87 @@ def test_virgils_radio_objective_of_a_linear_image_is_taken_without_moving_it(ta
     theirs = [call.objective({"pixels": b}) for b in images]
     ours = [problem.value(b.ravel()) for b in images]
     assert theirs[0] - theirs[1] == pytest.approx(ours[0] - ours[1], rel=1e-8)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+@pytest.mark.parametrize("code, said, status", [
+    (-signal.SIGSEGV, "", "crash"),
+    (-signal.SIGABRT, "", "crash"),
+    (-signal.SIGABRT, "LLVM compilation error: Cannot allocate memory", "crash"),
+    (-signal.SIGKILL, "", "killed"),
+    (-signal.SIGTERM, "", None),  # the cluster's own stop: rerun
+    (1, "LLVM ERROR in a traceback", None),
+])  # fmt: skip
+def test_a_fit_ended_by_a_signal_is_uncertified_the_first_time(table, tmp_path, monkeypatch, code, said, status):
+    out = pilot_run(tmp_path)
+    name = "main.d3.m0.s0.mem.w1"
+    calls = []
+
+    def ended(*args, **kwargs):
+        calls.append(code)
+        return SimpleNamespace(returncode=code, stderr=said)
+
+    monkeypatch.setattr(run.subprocess, "run", ended)
+    broken = []
+    run.fit_in_process(out, table, name, broken)
+    run.fit_in_process(out, table, name, broken)
+    if status is None:  # no record however often: run again
+        assert broken == [(name, code)] * 2 == [(name, c) for c in calls] and not out.record_path(name).exists()
+    else:
+        assert not broken and len(calls) == 1 and read_json(out.record_path(name))["status"] == status
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_the_score_lists_fits_ended_by_a_signal_and_names_every_cell_with_no_root(table, tmp_path):
+    name = "main.d0.m0.s0.mem.w1"
+    out = pilot_run(tmp_path, only=[name])
+    fit = cases.fit_by_name(table, name)
+    cell = f"{fit.dataset.name}.{fit.reg}"
+    write_json(out.record_path(name), {"name": name, "status": "crash"})
+    write_json(out.root / "wd" / f"{cell}.json", {"w_D": 1e-4, "flagged": True, "failures": 0})
+    for kind in score.trials.TYPES:
+        write_json(out.root / "h2" / f"{kind}.json", {"trials": []})
+    result = score.score(out, table, 1)
+    assert result["killed_by_signal"] == {name: "crash"}
+    assert f"w_D: no root for the weight in {cell}, used by {name}" in result["for_ben"]
+    assert f"ended by a signal (crash), counted as uncertified: {name}" in score.summary(result)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_h4_takes_an_excused_raised_report_as_no_pair_and_lists_it(table, tmp_path, monkeypatch):
+    out, fit, record = h1a_case(table, tmp_path)
+    old = cases.FitSpec("baseline", fit.dataset, fit.reg, fit.factor)
+    write_arrays(tmp_path / "fits" / f"{old.name}.npz", log_brightness=np.eye(16), **{"cal.flux": 1.0})
+    write_json(out.record_path(fit.name), record)
+    rereport = {"new": fit.name, "report": {"error": score.REFUSALS[0]}}
+
+    def h4(floor, **change):
+        monkeypatch.setattr(certificate, "FLOOR", floor)
+        write_json(out.record_path(old.name), record | {"report": None, "floor": floor} | change)
+        write_json(out.record_path(old.name, "rereport"), rereport)
+        return score.h4_score(out, table, [old])
+
+    excused = h4(0.05)
+    assert excused["old_report_refused"] == [old.name] and excused["undetermined"] == []
+    assert not excused["pairs"] and not excused["old_fit_failed"]
+    wd = {"cells": 0, "failed_solves": {}, "flagged": []}
+    lines = score.summary({"run": 1, "passed": None, "for_ben": [], "w_D": wd, "H4": excused})
+    assert f"1 0.4.2 fits give no pair because its report was refused: {old.name}" in lines
+    # the same message where the checker's floor moves nothing is not excused
+    unexplained = h4(1e-30)
+    assert not unexplained["passed"] and not unexplained["old_report_refused"]
+    assert len(unexplained["undetermined"]) == 1
+    failed = h4(0.05, status="error")
+    assert failed["old_fit_failed"] == [old.name] and not failed["old_report_refused"]
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
+def test_a_held_out_run_refuses_code_that_is_not_merged(repos):
+    origin, virgil, vv, table_commit = repos
+    commit_file(origin, commits.CRITERIA, f"Case-table commit: {table_commit}.\n")
+    assert commits.held_out(virgil, vv)["held_out"]
+    commit_file(vv, "src/x.py", "a = 2\n")
+    with pytest.raises(commits.Refused, match="not on its origin/main"):
+        commits.held_out(virgil, vv)
+    sh(vv, "push", "-q", "origin", "main")
+    assert commits.held_out(virgil, vv)["held_out"]

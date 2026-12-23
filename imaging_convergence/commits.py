@@ -100,6 +100,9 @@ def held_out(virgil_repo, vv_repo, claimed=None):
     ours = git(vv_repo, "log", "-1", "--format=%H", "--", "imaging_convergence/cases.toml")
     if ours != table_commit:
         raise Refused(f"the case table is at {ours}, the criteria name {table_commit}")
+    git(vv_repo, "fetch", "--quiet", "origin")
+    if git(vv_repo, "log", "--format=%H", f"origin/main..{head}"):
+        raise Refused(f"virgil-validation {head} is not on its origin/main: a held-out run uses merged code only")
     return {
         "held_out": True,
         "entropy": entropy_of(commit),
