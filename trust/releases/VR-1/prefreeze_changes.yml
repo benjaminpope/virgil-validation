@@ -962,43 +962,51 @@
   ledger: F39
 - commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
   file: tests/test_042_scenes_starlet_kkt.py
-  hunk_header: "@@ -20,0 +21 @@ from crosscheck import simulate, starlet_kkt_ref as ref"
-  class: skip_added
-  hunk_sha256: "455cb2eba4719e4e597e10e55f1038252baf45cc72c9e67b87dba28bee01c239"
-  reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: import virgil_source for that guard."
-  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  hunk_header: "@@ -1524 +1524 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: validates_changed
+  hunk_sha256: "312e3135dc95934026dfdc1ed162fd3077cf4d39830a7add04bc66350786ff27"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the headline becomes the z_max record; kind=finding is unchanged."
+  second_reader: null
   ledger: F31
-- commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
   file: tests/test_042_scenes_starlet_kkt.py
-  hunk_header: "@@ -1519,0 +1521,4 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  hunk_header: "@@ -1526,0 +1527 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
   class: skip_added
-  hunk_sha256: "9919f567bc4f0f5b2b7b8d6ebd34142f2b8a7c36c27bdb87b2cdb5feaea2aaef"
-  reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: the two commits that lack the fix (F31_UNFIXED)."
-  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  hunk_sha256: "e7d3b66d38161393214c51507b768e8c11fef21c389712e4267f997a0c488012"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the strict xfail becomes conditional on imaging.Z_TOL being absent (v0.4.2 and the VIRGIL_REF of tests.yml)."
+  second_reader: null
   ledger: F31
-- commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
   file: tests/test_042_scenes_starlet_kkt.py
-  hunk_header: "@@ -1523,11 +1528 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  hunk_header: "@@ -1529,5 +1530 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
   class: skip_added
-  hunk_sha256: "6fda595530320edc437fc38b4611771da7db4a9549bb085d6f00aa39a3153afa"
-  reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: remove kind=finding and the xfail marker; the headline is now the z_max record."
-  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  hunk_sha256: "0c811b6e7028c8031bc52bf1dbff19a28e228ab9f9be9fd627b87c824e9d35a1"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the xfail reason states the verdict now asserted."
+  second_reader: null
   ledger: F31
-- commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
   file: tests/test_042_scenes_starlet_kkt.py
-  hunk_header: "@@ -1572,26 +1567,6 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  hunk_header: "@@ -1571,0 +1569,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
   class: skip_added
-  hunk_sha256: "3f58a5580d2d96f1a3f8ba5a80df19f9b96e845bbbffba59fe91aa93360e3a23"
-  reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: remove the want_grow oracle and its error bound, which only served the old assertion; add the optimum control, the guard and the two records. The premise check that the gradient exceeds 1e4 x the documented deadband went with it; the verdict is still asserted."
-  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  hunk_sha256: "4d952a889befbb6be15a66bcb23ae412867800a592f1901382b1c77d71576b4c"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: add the optimum control's report and the comment on the premise."
+  second_reader: null
   ledger: F31
-- commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
   file: tests/test_042_scenes_starlet_kkt.py
-  hunk_header: "@@ -1598,0 +1574 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  hunk_header: "@@ -1592,6 +1592,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
   class: skip_added
-  hunk_sha256: "49ff8468e362b9df15b30e564bd7122d1ac43348ac4e965ed1e0b4360efcb7d8"
-  reason: "Made after VR-1's first look. F31 is fixed in virgil#855: the test drops its strict finding xfail and asserts the verdict (converged False on the scene, True at the optimum) instead of want_grow, with no tolerance changed; on v0.4.2 and the VIRGIL_REF of tests.yml, which predate the fix, it xfails at run time. This hunk: assert converged True at the optimum."
-  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  hunk_sha256: "025488cc877c857514ccca53a80bec298cf7e23a1a3f700ba16cb9f69a57faae"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the premise that the gradient exceeds 1e4 x the documented deadband is kept, and raises RuntimeError so that the xfail cannot absorb it; the want_grow error bound and its records give way to the verdict."
+  second_reader: null
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1598,0 +1596,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  class: skip_added
+  hunk_sha256: "77b8e7a4d2484f6d1c0a64d9d6c97d72680f5a0e774dd37337e0d02bab5d1950"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: assert converged True at the optimum and record both z_max values."
+  second_reader: null
   ledger: F31
 - commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
   file: tests/test_fetch_ci_evidence_pinned.py
