@@ -21,8 +21,10 @@ from virgil.orbits import GaiaEpochAstrometry, KeplerOrbit
 pytestmark = pytest.mark.x64
 
 NODE = "virgil.orbits.GaiaEpochAstrometry"
-CHECK = pytest.mark.validates(NODE, roots=["mathematics"])
-CONTROL = pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
+CHECK = pytest.mark.validates(NODE, roots=["mathematics", "standards"])
+READER = pytest.mark.validates(NODE, roots=["standards"])  # the published file layout
+CONTRACT = pytest.mark.validates(NODE, roots=["mathematics"])  # what a Gaussian likelihood needs of its input
+CONTROL = pytest.mark.validates(NODE, roots=["mathematics", "standards"], kind="control")
 
 DR4_EPOCH = 57936.375  # J2017.5 TCB as an MJD
 TOL = 1e-8  # mas; see the spec
@@ -423,7 +425,7 @@ def check_read(data, want):
     assert np.max(np.abs(turn)) <= 1e-10, "scan angle"
 
 
-@CHECK
+@READER
 @pytest.mark.parametrize("keep_unused", [False, True], ids=["AGIS only", "all CCDs"])
 def test_from_votable(tmp_path, keep_unused):
     rows = transits()
@@ -434,7 +436,7 @@ def test_from_votable(tmp_path, keep_unused):
     check_read(data, want)
 
 
-@CHECK
+@READER
 def test_from_votable_merged(tmp_path):
     rows = transits()
     want = merged(rows)
@@ -445,7 +447,7 @@ def test_from_votable_merged(tmp_path):
     check_read(data, want)
 
 
-@CHECK
+@READER
 @pytest.mark.parametrize("datalink", [False, True], ids=["table", "datalink"])
 def test_from_votable_picks_the_source(tmp_path, datalink):
     first, second = transits(SOURCE), transits(SOURCE + 1, offset=40.0)
@@ -458,7 +460,7 @@ def test_from_votable_picks_the_source(tmp_path, datalink):
         check_read(GaiaEpochAstrometry.from_votable(path, source_id=source), measurements(rows))
 
 
-@CHECK
+@READER
 @pytest.mark.parametrize("flag", ["multipeak", "blended"])
 def test_from_votable_warns_and_keeps(tmp_path, flag):
     rows = transits()
@@ -472,7 +474,7 @@ def test_from_votable_warns_and_keeps(tmp_path, flag):
 # ------------------------------------------------------------------ refusals
 
 
-@CHECK
+@CONTRACT
 @pytest.mark.parametrize(
     "changes",
     [
@@ -523,7 +525,7 @@ REFUSALS = {  # name: (error, rows, how the file is written, keywords of from_vo
 }
 
 
-@CHECK
+@READER
 @pytest.mark.parametrize("name", list(REFUSALS))
 def test_from_votable_refuses(tmp_path, name):
     error, rows, written, keywords = REFUSALS[name]
@@ -566,6 +568,12 @@ def node_turned(c):
     return virgil_model(dataclasses.replace(c, orbit=orbit))
 
 
+def sense_reversed(c):
+    """Not a sign flip: for positions alone the node, omega and +phot_scale mistakes are all the same one."""
+    orbit = dataclasses.replace(c.orbit, inc=180.0 - c.orbit.inc)
+    return virgil_model(dataclasses.replace(c, orbit=orbit))
+
+
 WRONG = {  # name: (wrong version, the checks' cases it is tried on)
     "sin and cos of the scan angle swapped": (swapped, bound_orbits),
     "scan angle negated": (negated, bound_orbits),
@@ -574,6 +582,7 @@ WRONG = {  # name: (wrong version, the checks' cases it is tried on)
     "years of 365 d": (years_of_365, lambda: [single_terms()["proper motion"]]),
     "proper motion epoch from the orbit": (epoch_from_orbit, two_reference_times),
     "node rotated by 180 deg": (node_turned, lambda: [single_terms()["orbit"]]),
+    "sense of rotation reversed": (sense_reversed, lambda: [single_terms()["orbit"]]),
 }
 
 
@@ -589,11 +598,20 @@ def test_wrong_version_is_rejected(name):
 
 
 @CONTROL
-def test_jitter_added_linearly_is_rejected():
-    def linear(c, cp, d_cp, jitter):
-        return virgil_likelihood(c, cp, d_cp + jitter, 0.0)
+@pytest.mark.parametrize(
+    "part, message",
+    [(0, "errors"), (1, "residuals differ"), (2, "log density differs")],
+    ids=["errors", "residuals", "log density"],
+)
+def test_jitter_added_linearly_is_rejected(part, message):
+    """One part at a time, so that each assertion of the check is shown to refuse it on its own."""
 
-    with pytest.raises(AssertionError):
+    def linear(c, cp, d_cp, jitter):
+        parts = list(virgil_likelihood(c, cp, d_cp, jitter))
+        parts[part] = virgil_likelihood(c, cp, d_cp + jitter, 0.0)[part]
+        return parts
+
+    with pytest.raises(AssertionError, match=message):
         check_likelihood(linear)
 
 
