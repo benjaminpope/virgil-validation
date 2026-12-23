@@ -31,6 +31,7 @@ uncertainties give less than 0.04″ at 12″. Kim states none, so the same 0.15
 **Checks.**
 
 - Curve: the largest distance from virgil's `curve()` to the published locus, and from the locus to the curve, both ≤ 0.15″.
+  Distances are from a point to the nearest line segment, so they do not depend on the spacing of the nodes.
 - Rendered image (3 turns, width 0.5″, 16″ field, 320 pixels): on rays every 15° of position angle, every published
   winding with radius from 1″ to 0.5″ inside the end of the arm has a brightness maximum, and the flux-weighted radius
   within ±0.5″ of that maximum is within 0.15″ of the published radius.
@@ -70,7 +71,9 @@ Had the planet moved counter-clockwise it would be at 70.4°.
 near side is at pa + 90° (`FlaredDisk` docstring), so this disk is entered as pa = 160.4°, its redshifted end. The tests show
 that the code obeys that label and moves the raised ring away from the bright, forward-scattering side. They do not test the
 label: with both the code and the entered `pa` reversed, every check still passes (turning `pa` by 180° flips y), so the
-label stays a definition. Whether this closes ledger D24 is Ben's decision.
+label stays a definition. Whether this closes ledger D24 is Ben's decision. So the tests carry no `property="near_side"`
+or `"winding_sense"`: `scripts/trust.py` takes a passing `literature` check with that property as confirming the convention, which
+would settle it at the next evidence regeneration. If Ben accepts them, add the property and update D24 and the graph together.
 
 **Checks.**
 
@@ -78,13 +81,15 @@ label stays a definition. Whether this closes ledger D24 is Ben's decision.
   than 3σ. The computed near side is pa + 90°.
 - Raised surface, isotropic scattering (g = 0; σ_θ = 10⁶°; n = 0), for all three models: radius 500 mas, FWHM 150 mas,
   aspect 0.13 (see below), flaring 1.25, i = 51.7°, pa = 160.4°. Fit an ellipse to the brightness
-  maxima on rays every 5°. Its centre lies within **5°** of the far side, PA 70.4°, and more than one pixel from the star.
-  5° covers the spread of the published disk position angles (156.7° to 160.4°).
-- Forward scattering on a flat disk (aspect 0; g = 0.5, σ_θ = 60°, n = 3), all three models: the photocentre is within 5°
+  maxima on rays every 5°. Its centre lies within **1°** of the far side, PA 70.4°, and more than one pixel from the star.
+  virgil is given pa exactly, so the published spread of position angles does not enter. The shift is 31 mas, so 1° is 0.5 mas,
+  a fifteenth of a pixel, left for the pixels and the ellipse fit.
+- Forward scattering on a flat disk (aspect 0; g = 0.5, σ_θ = 60°, n = 3), all three models: the photocentre is within 1°
   of the near side, 250.4°.
 - Measured offset, pa = 158.6°, i = 49.7°: virgil's ellipse-centre offset and Hashimoto's are on the same side (less than
   90° apart). Only the side is tested: the measured offset is 19° off the minor axis, and virgil uses sin i where an exact
-  surface has tan i, so neither its direction nor its size is compared more closely.
+  surface has tan i, so neither its direction nor its size is compared more closely. This check does not notice East and
+  North exchanged in the disk (the angle becomes about 66°); the other three do.
 
 **Aspect.** Keppler et al. 2018, Table 3 and eq. 4, give their radiative-transfer model a small-grain scale height
 h = 13 au × (r / 100 au)^1.25. So 0.13 is h/r at 100 au for the dust, not a measured height of a scattering surface, and it
@@ -112,10 +117,12 @@ and in the flared disk's pixel coordinates); the sign of the height flipped in `
 
 ## Changes after the first run
 
-| commit | change | made after seeing a result |
-| --- | --- | --- |
-| 982fc470 | Rotation-sense guard: added the two 2018 rows of Mueller et al. 2018 to Keppler et al. 2018's eight. The eight alone give -2.60 +- 0.89 deg/yr (2.9 sigma), under the 3 sigma fixed beforehand; the threshold is unchanged. With the ten rows: -2.64 +- 0.54 (4.9 sigma); with one row per epoch, as the paired filters are not independent, 3.9 sigma. Sign, near side and every virgil tolerance are unchanged. | yes |
-| the next commit after 9714f5c3 | Review corrections: Table 4 to Table 5 for planet b; wording of what `pa` and the root mean, of the aspect and of the North control; a visibility check added, with its tolerance, before it first ran. No earlier tolerance changes. | yes |
+| commit | change | made after seeing a result | note |
+| --- | --- | --- | --- |
+| 982fc470 | Rotation-sense guard: added the two 2018 rows of Mueller et al. 2018 to Keppler et al. 2018's eight. The eight alone give -2.60 +- 0.89 deg/yr (2.9 sigma), under the 3 sigma fixed beforehand; the threshold is unchanged. With the ten rows: -2.64 +- 0.54 (4.9 sigma); with one row per epoch, as the paired filters are not independent, 3.9 sigma. Sign, near side and every virgil tolerance are unchanged. | yes | |
+| 1e62a5bd | Review corrections: Table 4 to Table 5 for planet b; wording of what `pa` and the root mean, of the aspect and of the North control; a visibility check added, with its tolerance, before it first ran. No earlier tolerance changes. | yes | |
+| 02466109 | Tests: the visibility check and its two controls, as fixed in 1e62a5bd; wording. | no | |
+| the commit "TC23: leave the conventions to Ben" | `property=` removed from seven tests; angle tolerance 5° to 1°; curve distance measured to segments, not nodes. | yes | From the PR review. The angle error was known to be 0.04° when the limit was tightened. |
 
 **Order of the 3σ amendment, as git shows it.** c2ea98ed fixes the limit; 7f8edb3e holds the eight-row test that failed it
 (committed after that first run); 982fc470 changes test and spec together, after the failure. Both papers also call the motion

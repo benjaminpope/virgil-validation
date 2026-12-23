@@ -99,12 +99,23 @@ def _virgil_arm(a, c, turns, pitch_sign=1.0, pa_deg=None, **kwargs):
     )
 
 
+def _distance_to_polyline(points, line):
+    """Distance from each point to the polyline: the nearer of the two segments that meet at its nearest node."""
+    nearest = cKDTree(line).query(points)[1]
+    distances = []
+    for start in (np.clip(nearest - 1, 0, len(line) - 2), np.clip(nearest, 0, len(line) - 2)):
+        a, step = line[start], line[start + 1] - line[start]
+        along = np.clip(((points - a) * step).sum(1) / (step * step).sum(1), 0.0, 1.0)
+        distances.append(np.linalg.norm(points - a - along[:, None] * step, axis=1))
+    return np.minimum(*distances)
+
+
 def _largest_distance(model, east, north):
     """Largest distance (mas) from virgil's curve to the locus or from the locus to the curve."""
     x, y, _ = model.curve()
     curve = np.column_stack([np.asarray(x), np.asarray(y)])
     locus = np.column_stack([east, north])
-    return float(max(cKDTree(locus).query(curve)[0].max(), cKDTree(curve).query(locus)[0].max()))
+    return float(max(_distance_to_polyline(curve, locus).max(), _distance_to_polyline(locus, curve).max()))
 
 
 def _photocentre_from_phase(visibility):
@@ -119,7 +130,6 @@ def _photocentre_from_phase(visibility):
 @pytest.mark.validates(
     "virgil.models.ArchimedeanSpiral",
     roots=["literature"],
-    property="winding_sense",
     headline="max_distance_mas",
 )
 @pytest.mark.parametrize("paper", sorted(PUBLISHED))
@@ -135,7 +145,6 @@ def test_afgl3068_curve_follows_the_published_arm(paper):
 @pytest.mark.validates(
     "virgil.models.ArchimedeanSpiral",
     roots=["literature"],
-    property="winding_sense",
     headline="max_radius_error_mas",
 )
 @pytest.mark.parametrize("paper", sorted(PUBLISHED))
@@ -171,7 +180,6 @@ def test_afgl3068_rendered_arm_is_where_it_was_published(paper):
 @pytest.mark.validates(
     "virgil.models.ArchimedeanSpiral",
     roots=["literature"],
-    property="winding_sense",
     headline="photocentre_error_mas",
 )
 @pytest.mark.parametrize("paper", sorted(PUBLISHED))
@@ -230,7 +238,7 @@ def test_control_afgl3068_wrong_readings_are_rejected(paper):
 PA_REDSHIFTED_DEG, INC_DEG = 160.4, 51.7  # Keppler et al. 2019, CO
 PA_HASHIMOTO_DEG, INC_HASHIMOTO_DEG = 158.6, 49.7  # Hashimoto et al. 2012
 OFFSET_PA_MEASURED_DEG = 87.9  # their ellipse centre minus the star, 44 +- 3 mas
-TOL_PA_DEG = 5.0
+TOL_PA_DEG = 1.0  # 0.5 mas, a fifteenth of a pixel, at the ring shift's 31 mas; virgil is given pa exactly
 
 # Planet b's position angle (year, deg, error): Keppler et al. 2018, Table 5, and the 2018 epoch from Mueller et al.
 # 2018 (arXiv:1806.11567), Table C.1, which repeats the earlier rows.
@@ -329,7 +337,6 @@ def near_side_pa():
 @pytest.mark.validates(
     *[f"virgil.models.{c}" for c in CLASSES],
     roots=["literature"],
-    property="near_side",
     headline="max_offset_pa_error_deg",
 )
 def test_pds70_raised_surface_shifts_the_ring_to_the_far_side(near_side_pa):
@@ -348,7 +355,6 @@ def test_pds70_raised_surface_shifts_the_ring_to_the_far_side(near_side_pa):
 @pytest.mark.validates(
     *[f"virgil.models.{c}" for c in CLASSES],
     roots=["literature"],
-    property="near_side",
     headline="max_photocentre_pa_error_deg",
 )
 def test_pds70_forward_scattering_brightens_the_near_side(near_side_pa):
@@ -371,7 +377,6 @@ def _on_near_side(across, along):
 @pytest.mark.validates(
     *[f"virgil.models.{c}" for c in CLASSES],
     roots=["literature"],
-    property="near_side",
     headline="max_visibility_across_mas",
 )
 def test_pds70_visibilities_put_the_bright_side_on_the_near_side(near_side_pa):
@@ -416,7 +421,6 @@ def test_control_pds70_mirrored_visibility_signs_are_rejected(near_side_pa):
 @pytest.mark.validates(
     *[f"virgil.models.{c}" for c in CLASSES],
     roots=["literature"],
-    property="near_side",
     headline="max_angle_to_measured_offset_deg",
 )
 def test_pds70_ring_offset_is_on_the_side_hashimoto_measured():
