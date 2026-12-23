@@ -124,6 +124,18 @@ comparison is tightened; no other tolerance, expected value or input above chang
   above: 512² pixels over 48 mas. Tolerance 1e-12 of the peak (float64 roundoff; no pixel centre is within 1e-9 mas of an edge,
   which the test asserts). Wrong version: the inner radius 2 % too large, at the four quadrant cases.
 
+## Changes after the pull-request review
+
+Four further gaps, found by the automated review of the first version; committed before the added checks first ran.
+
+- **The `Crescent` flux** of the offset case is invisible in a single component, whose V is normalized. It is now checked in
+  `System(star=PointSource(), ring=crescent)` against (2.5 V_ref exp(−2πiq·d) + 1)/3.5, tolerance 1e-8. Wrong version: the
+  crescent weighted by 1.
+- **Where `Crescent.render` puts its origin.** The centroid tolerance (0.05 mas) is as large as a 512² pixel over 25 mas; the
+  pixel-by-pixel comparison above pins the geometry. Added wrong version of that comparison: shifted East by half a pixel.
+- **Two widths in quadrature** compared virgil with virgil, and holds for any Gaussian scale. `Blurred(Blurred(s, 1.5), 4.0)`
+  is now compared with `s` times the reference's Gaussian at the quadrature sum of the widths, tolerance 1e-8.
+
 ## Not covered
 
 `Blurred.model_on_grid` with a lattice (`Image` sources); smearing through `OIData`; gradients; time-dependent sources; the
