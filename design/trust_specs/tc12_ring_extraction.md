@@ -1,0 +1,49 @@
+# TC12: the ring-feature extractor
+
+Written and committed before the test first ran. Node: `crosscheck.ring_extraction` (`ring_features`, `ring_image`), whose only
+checks sit in a file that imports `virgil_bridge`. `tests/test_ring_extraction_direct.py` imports neither that bridge, the
+pre-registration module nor virgil.
+
+The test makes its own images: I = exp(−(r − R)²/2σ²) (1 + a cos(θ − pa)), r and θ = atan2(East, North) about (East, North),
+row 0 North, column 0 East, each pixel the mean over 8 × 8 midpoint sub-samples (the `ring_image` docstring). Pixel h = 225/64 μas.
+
+## Expected values
+
+**`ring_image`** equals that generator to 1e-12 (roundoff: the same sample points).
+
+**Centre, diameter, pa, asymmetry** on five rings (pa in all four quadrants, East ≠ North): 2R, pa, a/2, the offsets. The radial
+and azimuthal factors separate, so r_pk = R and every radius has A = a/2. Tolerances as `tests/test_m87_rings.py`: 0.25 h,
+1°, 0.01, 0.25 h.
+
+**Sampling.** Pixel averaging (variance h²/12) and bilinear sampling (on average h²/6) broaden the radial profile to
+σe² = σ² + h²/4, and lower a ring's peak to σ/σe.
+
+**Width** (eq 6), a = 0: FWHM of I − I_floor, I_floor the brightness at 2R.
+- Ring on a pedestal b = 0.5 everywhere (R = 21, σ = 5): I_floor = b and W = 2.3548 σe. (Without subtraction the half level
+  gives 2σe √(2 ln(2/(1 − b σe/σ))), 1.8 pixels wider.) Tolerance one pixel; `floor` = b within 0.01.
+- Ring (σ = 3) on a uniform inner floor 0.1 for r < 12: I_floor = 0, W = 2.3548 σe (one pixel); f_c = 0.1 σe/σ (0.02).
+
+**Central fraction** (eq 9) depends on the disk radius only if the interior is not uniform. Interior b (1 − r²/ρ²) for r < ρ
+(b = 0.4, ρ = 13; ring R = 21, σ = 3). The mean over r < D is b (1 − D²/2ρ²); smoothing adds ½ (h²/4) ∇²I = −b h²/(2ρ²).
+So f_c = b (1 − (D² + h²)/(2ρ²)) σe/σ with D = fc_radius · 21, for fc_radius 0.2 and 0.4. Tolerance 0.02.
+
+**`diameter_std`**: a ring with r_pk(θ) = R (1 + e cos 2(θ − φ)), R = 21, e = 0.1, σ = 4. Mean radius R (diameter 2R), standard
+deviation R e/√2, so `diameter_std` = √2 R e. Both to 0.25 h.
+
+**`pa_std`**: orientation twisting with radius, pa(r) = pa₀ + κ (r − R)² (a = 0.3, σ = 5, κ = 0.8°/μas²). A linear twist would be
+degenerate with a shifted centre; a quadratic one leaves r_pk = R. Smoothing g(u) e^{iκu²}, u = r − R, with variance v = h²/4
+gives the phase κ_e u² + const, κ_e = κ (σ²/(σ² + v))² / (1 + 4κ²s⁴), s² = σ² v/(σ² + v). The band is u uniform in ±L,
+L = W/2 = 1.1774 σe; `pa_std` is the circular SD of κ_e u² over it (about 7°). Tolerance 1.5°: the band's edges are only known
+to half a radial sample (h/8), which moves L² by 14 %.
+
+**Units.** pixel_scale × 1000 scales centre, diameter, width and their SDs by 1000 and leaves pa, pa_std, asymmetry and central
+fraction unchanged. Tolerance from the optimiser's xatol (1e-3 h): 2e-3 h in lengths (before scaling), 0.02° in angles, 1e-3 in
+ratios.
+
+**Controls**, each outside tolerance on all five rings: North-South flip (pa → 180° − pa, North → −North), East-West flip
+(pa → −pa, East → −East), radius as diameter, a as the asymmetry, East and North of the centre exchanged.
+
+## Not covered
+
+`width_std`, `asymmetry_std`, non-default `floor_factor`, `n_theta`, `oversample`, `r_min` and `search`, noisy or
+multi-component images, and width or central fraction with a ≠ 0.
