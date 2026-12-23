@@ -1,5 +1,8 @@
 """Independent numerical reference written from SPEC.md (NumPy and SciPy only).
 
+SPEC.md and the self-check scripts named at the foot of this file (check_r12.py, check_r3.py) were the author's working
+files and are not in this repository. design/trust_specs/tc10_orbit_cells_truth.md describes this module and its sources.
+
 Orbit:  Ddec = A X + F Y,  DRA = B X + G Y,  X = cos E - e,  Y = sqrt(1-e^2) sin E.
 u = (A+G) + i(B-F) = a(1+cos i) e^{i(w+O)},  V = (A-G) - i(B+F) = a(1-cos i) e^{i(w-O)}.
 
@@ -1086,5 +1089,6 @@ def log_evidence(nights, *, P_lo, P_hi, a_lo, a_hi, e_max, f_min, S,
     return result
 
 
+# check_r12.py and check_r3.py, named below, are not in this repository (see the module docstring).
 if __name__ == "__main__":
     print("Self-checks are in check_r12.py and check_r3.py (run them separately).")

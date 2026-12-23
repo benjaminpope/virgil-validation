@@ -16,6 +16,11 @@ fixes them: the order of the vector (w_P, y_z[4], w_a, y_ζ[2], w_f, w_s[G], w_J
 ln f, ln s and σ_J. So what is checked is that `truth_chart` composes these charts correctly, not that the charts themselves are
 the only possible ones. The file also holds the evidence integral (its part R3), which sections 3 and 4 use.
 
+**What "blind" covers.** The constants nu = 5, a prior share of 0.1 in q, the Beta(1, 9) outlier fraction, the symmetry group of
+16 and the label rule (each night's best peak where it beats b_k, else outlier) reached the reference's author through that
+specification, written by someone who had read virgil. So the reference checks that virgil computes what was specified from
+these constants, not the constants themselves.
+
 ## 1. `truth_chart`
 
 The chart space is `fit.space` of a public `position_leg` on nights without peaks (no search, no likelihood). Two sets of
@@ -59,11 +64,18 @@ what `jitter` or `ln_s` do where the space has no such coordinate: none of these
 ## 2. `block_variance`
 
 No fit. A stand-in fit has two modes in dimension 11 (G = 2) with strong correlations and overlapping symmetry images, and two
-"importance draws", the second with the higher weight (x*), placed off-centre. Its log target is ln q(x) + b·x, with ln q the
-reference's mixture, so that ln w = b·x exactly if virgil's "full mixture" q is the documented one: a prior share of 0.1, and the
-rest split between the modes by their Laplace evidence and equally over the 16 symmetry images, as multivariate t with 5 degrees
-of freedom. The stand-in supplies what the function reads from a fit's chart space (`d`, `dtype`, `loglike`, `logprior`); that
-interface is not documented.
+"importance draws", the second with the higher weight (x*). Its log target is ln q(x) + b·x, with ln q the reference's mixture,
+so that ln w = b·x exactly if virgil's "full mixture" q is the documented one: a prior share of 0.1, and the rest split between
+the modes by their Laplace evidence and equally over the 16 symmetry images, as multivariate t with 5 degrees of freedom. The
+target is split as in the docstring ("`ln target - ln q`"): `logprior` is the blind chart prior and `loglike` the rest, so that
+leaving either out of the target is seen. The stand-in supplies what the function reads from a fit's chart space (`d`, `dtype`,
+`loglike`, `logprior`); that interface is not documented.
+
+**x\* and the heights are chosen so that three rules for m\* disagree** (premises, asserted): x* is g (0.5 (m_0 + m_1) + 0.5 L_0 o),
+with m the mode means, L_0 the Cholesky factor of the first mode's covariance, o a fixed offset and g the fourth symmetry
+image; the Laplace heights are (-3, 0). At x* the largest responsibility is the second mode's (by 1.6 nats), the smallest
+Mahalanobis distance is the first mode's (16.8 against 21.0), and so is the largest t density with the weights left out (by
+4.3 nats). Redrawing from the wrong one of these changes the block variances by about 45%.
 
 The component m* is the one with the largest responsibility at x* (CC, "Block variance of ln w"), computed in the test with
 `scipy.stats.multivariate_t`. The redraws of one block, given the other frozen at x*, are from the conditional of that t, whose
@@ -84,7 +96,9 @@ normal approximation).
 
 **Must be rejected** (each by a test-side version with that one fault; the version without a fault passes): ν for ν + d_c
 (d_c the number of frozen coordinates); the scale factor (ν + δ)/(ν + d_c) left out; redraws from the marginal of the block; the
-two blocks swapped; w_a in the θ block; the standard deviation returned; only the component m* in ln q.
+two blocks swapped; w_a in the θ block; the standard deviation returned; only the component m* in ln q; the prior left out of
+the target; m* the component at the smallest Mahalanobis distance; m* the component of largest t density with the weights left
+out.
 
 **Not checked.** `shared` modes, which the function does not read. The variance over a σ_J coordinate (the docstring does not
 list it in θ). The number of redraws by default.
@@ -110,16 +124,37 @@ ln s within +-ln 10, jitter 0; the cell with P from 40/7 to 8 d.
 of 64 x 24 x 96 (ln P, e, mean anomaly). Guards on the reference: every inlier set carrying more than 1% of Z has
 n_effective of at least 50, and the bound on the sets left out is below 0.002. Both are recomputed for each seed.
 
-**Cases.** (a) `dataclasses.replace(fit, modes=[])`, a fit that missed every mode: `oracle_basin` 0. (b) The fit as found:
-`oracle_basin` at least 1. (c) The same nights without peaks, against the analytic ln Z = sum of b_k + ln B(6, 9) - ln B(1, 9):
-`oracle_basin` 0.
+**Cases.** The *truth* is the chart vector of the true orbit; the *wrong orbit* that of P 7.6 d, tau 1.0 d, e 0.1, i 120 deg,
+omega 200 deg, Omega 20 deg, a 8.5 mas, ln f -5; the *wrong mode* is a `Mode` at the wrong orbit with the best mode's covariance
+and a height 1 nat below it.
+
+| Case | the fit's modes | `x_true` | `oracle_basin` |
+|---|---|---|---|
+| missed mode | none | truth | 0 |
+| mode found | as found | truth | the number of found modes |
+| no peaks | none found | truth | 0 |
+| wrong mode only | the wrong mode | truth | 0 |
+| wrong truth | as found | wrong orbit | 0 |
+| found and wrong mode (one key, no ln Z) | as found, and the wrong mode | truth | the number of found modes |
+
+The docstring defines `oracle_basin` as "the number of found modes whose Newton run ends at the optimum". The search returns the
+planted orbit twice, as two symmetry images, so the number of found modes here is 2 for one basin; a premise asserts that every
+found mode is an image of the best one, under the blind group, so that the count stays right if virgil merges them. The nights
+without peaks have the analytic ln Z = sum of b_k + ln B(6, 9) - ln B(1, 9). "wrong mode only" and "wrong truth" must give the
+same ln Z as the others: a fit's own modes and the optimum are each enough. Without the fit's modes in the mixture, "wrong
+truth" has no component on the planted orbit; with `x_true` replaced by a fit mode, "wrong truth" and "wrong mode only" give
+another `oracle_basin`.
 
 **Each case, 16 keys of `n_is` = 16000 draws** (see the change below). With mean and scatter s of `oracle_log_z`:
 
 - |mean - ln Z| < 6.5 s / sqrt(16) + the reference's grid change (none in (c)). 6.5 is Student's t with 15 degrees of
   freedom at a two-sided false-alarm rate of 1e-5.
 - s < 0.1, so that noise cannot buy a pass. If it fails, `n_is` is raised, not the limit.
-- s^2 over the mean of `oracle_log_z_error`^2 within 0.1 to 5.
+- s^2 over the mean of `oracle_log_z_error`^2 within 0.1 to 5. If the reported error is right, this ratio is about chi-squared
+  with 15 degrees of freedom over 15, which lies in 0.10 to 3.49 except 1e-5 of the time. The upper side is widened to 5 because
+  the error is documented as a first-order lower bound.
+- `oracle_log_z_error` = sqrt(1/`oracle_ess` - 1/`n_is`), to 1e-9 (the documented delta-method error; the band above is too wide
+  to see an error twice too large).
 - `oracle_gap` = `oracle_log_z` - `fit.log_z` and `oracle_sd` = the two errors in quadrature, to 1e-9 (docstring).
 - 0 < `oracle_ess` <= `n_is`.
 
@@ -127,11 +162,13 @@ n_effective of at least 50, and the bound on the sets left out is below 0.002. B
 for "the prior share missing from q" had dropped the prior's term and kept the 0.9 on the modes, which is a different fault
 and one that changes nothing (+0.0001). That was an error in the test, not in virgil; every check of virgil passed. Written
 as intended it shifts ln Z by -0.105, but at 4000 draws the scatter over keys was 0.05 and the limit 0.081, too close to reject
-it at every seed. As the rule above says for noise, the draws were raised and the limit formula was not changed.
+it at every seed. The rule above raises `n_is` when s >= 0.1; here s was 0.05 and what had failed was a control, so this was a
+further choice, made after a result. The limit formula was not changed.
 
 **Must be rejected**, by a test-side estimator built from the blind mixture and integrand, which passes without a fault: the
 optimum not added (case (a)); the 16-fold split missing from q; the prior counted in q but never drawn (below); the gap
-negated. Its optimum is the mode the fit found, not one found from the truth.
+negated. Its optimum is the mode the fit found, not one found from the truth. The error, the basin and which modes enter the
+mixture are compared directly, without a test-side version.
 
 **Change after the seed sweep (changed after seeing a result: yes).** The fault "the prior share missing from q" (draws from
 the full mixture, q with the modes only) is withdrawn: **it is not reliably caught**. In the 20-offset sweep, at both commits,
@@ -146,15 +183,14 @@ while q = 0.9 q_m + 0.1 prior. Then
 
 The ratio q_m / q is at most 1/0.9, so ln of this is at most ln(1/0.9) = 0.1054, and close to it where the modes dominate the
 prior over all of the target. The weights target / q are at most target / (0.9 q_m), so they are no worse than the correct
-ones. Computed from the reference code at the default seeds (`c24a2026`; the mode is the one the fit found), before the test
-was changed:
+ones. The posterior mean of q_m / q over 256 000 draws from the correct q gives the expected offset, +0.1054.
 
-- expected offset +0.1054 (the posterior mean of q_m / q over 256 000 draws from the correct q);
-- the faulty version itself: offset +0.104, scatter over 16 keys 0.013 (0.019 predicted from its 256 000 weights);
-- the check's limit on those runs 0.022 (0.031 with the predicted scatter): the expected offset is 4.8 (3.4) times the limit.
-
-The limit is 6.5 s / 4 with s the scatter of the runs under test, so it is the faulty version's that applies. The unfaulted
-version scatters more (0.041, limit 0.067), 1.6 times smaller than the offset. Expected failure: ln Z. No limit changed.
+At the default seeds the committed control measures offset +0.117, scatter over 16 keys 0.036 and limit 0.058, so the offset is
+2.0 times the limit; the unfaulted version has scatter 0.041 and limit 0.067. Over 480 other keys (the review's run): offset
++0.1054, scatter over 16 keys 0.020, median limit 0.031, and the faulty version rejected in 30 of 30 disjoint sets of 16. The
+limit is 6.5 s / 4 with s the scatter of the runs under test, so it is the faulty version's that applies. Expected failure:
+ln Z. No limit changed. (Corrected after the review: the figures first written here, offset +0.104, scatter 0.013 and limit
+0.022, came from a trial script with another random stream, not from the committed control.)
 
 **Not checked.** A q that omits the prior's 10% while the prior is drawn (see above). A q that drops the prior's own term but
 keeps the factor 0.9 on the modes: near the modes it is the same q, and it moves ln Z by 0.0001. `oracle_laplace` (open: it
@@ -176,10 +212,34 @@ here has two peaks, the second one right, so the labels of the best mode should 
 - `mode_labels` of each mode equal the blind module's best peak where its log-likelihood exceeds b_k and -1 elsewhere, with
   the label sign that fits better; `mode_inliers` is `mode_labels` >= 0.
 - `position_leg` run again with the stored key gives the same `is_x`.
+- `mode_x`, `mode_cov`, `mode_log_target` and `mode_n_inliers` equal the fit's modes entry by entry, in the fit's order,
+  exactly (they are copies). The ln w identity above sees `mode_log_target` only through the modes' relative weights, so equal
+  heights, or all zero, pass it.
+- The planted mode's `mode_n_inliers` is 4 within 0.01: four nights sit on the orbit within 2 sigma and one is far off it.
+
+**A second, different mode.** The two modes the search returns here are images of one orbit, with equal labels and heights. So
+the fit is also saved with the wrong mode of section 3 put before them, with covariance four times the best mode's, its height 1
+nat below and an inlier count of 0. A premise asserts that its labels differ from the planted ones. Every entry, labels and
+inliers included, must be the fit's mode's, in order. The ln w identity is not asked of these arrays: the draws were not made
+from this mixture.
 
 **Must be rejected** (each by altering the saved arrays in that one way): normalized weights saved; the covariance of another
 symmetry image; labels counted from 1; inliers as labels > 0; draws and weights in different orders.
 
 **Not checked.** That the arrays alone rebuild a cell (the period limits, prior ranges, b_k, time origin and `shared` modes are
-not saved). A mode at its star-swapped image (labelled outlier on every night by the current code). `mode_log_target`, which is
-the search objective and not the log target. Whether a caller passes the fit's own key.
+not saved). A mode at its star-swapped image (labelled outlier on every night by the current code). That the fit's own
+`log_target` and `n_inliers` are right, beyond the planted count of 4: they are compared with what was saved, and
+`mode_log_target`, the search objective and not the log target, is not recomputed. Whether a caller passes the fit's own key.
+
+## Change log
+
+| commit | what changed | changed after seeing a result: yes/no/unknown | note |
+|---|---|---|---|
+| b66c5687 | sections 1 and 2, with the blind reference | no | before their tests first ran against virgil |
+| 1e8ee4c9 | sections 3 and 4 | yes | after a timing run had shown virgil's numbers (quoted above) |
+| e063a627 | `n_is` 4000 to 16000; the prior-share fault recoded | yes | after a control failed; scatter was 0.05, under the 0.1 that the noise rule names |
+| a4c83221 | prior-share control replaced by "counted in q but never drawn" | yes | after the 20-offset seed sweep |
+| this commit | section 2: target split into prior and likelihood, x* and heights moved, three new faults | yes | after an independent review planted mistakes that passed; no limit changed |
+| this commit | section 3: three new cases, the error equation, the reason for the 0.1 to 5 band | yes | same review; its runs had shown `oracle_basin` 0 and ln Z right with a wrong mode only, and 2 with a wrong mode added; "wrong truth" had not been run; no limit changed |
+| this commit | section 4: entry-by-entry comparison, a second mode, the inlier count of 4 | yes | same review; virgil's count of 4.000 had been seen |
+| this commit | the control's figures corrected; what "blind" covers | yes | same review; wording only |
