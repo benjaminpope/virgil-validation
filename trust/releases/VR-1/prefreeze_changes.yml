@@ -992,3 +992,67 @@
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): a stand-in for decrement takes the new parts argument, here and in test_an_open_bracket_is_undecided_and_listed (the same line, one row). No assertion changes."
   second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
   ledger: null
+- commit: 68b7bf6a2cf19f44c173baa50f9e1c3ca99bd2f3
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1524 +1524 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: validates_changed
+  hunk_sha256: "312e3135dc95934026dfdc1ed162fd3077cf4d39830a7add04bc66350786ff27"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the headline becomes the z_max record; kind=finding is unchanged."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1526,0 +1527 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: skip_added
+  hunk_sha256: "e7d3b66d38161393214c51507b768e8c11fef21c389712e4267f997a0c488012"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the strict xfail becomes conditional on imaging.Z_TOL being absent (v0.4.2 and the VIRGIL_REF of tests.yml)."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1529,5 +1530 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: skip_added
+  hunk_sha256: "0c811b6e7028c8031bc52bf1dbff19a28e228ab9f9be9fd627b87c824e9d35a1"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the xfail reason states the verdict now asserted."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1571,0 +1569,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  class: skip_added
+  hunk_sha256: "4d952a889befbb6be15a66bcb23ae412867800a592f1901382b1c77d71576b4c"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: add the optimum control's report and the comment on the premise."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1592,6 +1592,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  class: skip_added
+  hunk_sha256: "025488cc877c857514ccca53a80bec298cf7e23a1a3f700ba16cb9f69a57faae"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: the premise that the gradient exceeds 1e4 x the documented deadband is kept, and raises RuntimeError so that the xfail cannot absorb it; the want_grow error bound and its records give way to the verdict."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 68097a4f10422057cccf43c994144111b0f268ac
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1598,0 +1596,3 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):"
+  class: skip_added
+  hunk_sha256: "77b8e7a4d2484f6d1c0a64d9d6c97d72680f5a0e774dd37337e0d02bab5d1950"
+  reason: "Made after VR-1's first look. F31 is fixed on main for 0.4.3 (virgil#855) and stays open while the evidence is for 0.4.2: the finding test keeps its strict xfail, now on a virgil without the z certificate, and asserts the verdict instead of want_grow, with no tolerance changed. This hunk: assert converged True at the optimum and record both z_max values."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: F31
+- commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
+  file: tests/test_fetch_ci_evidence_pinned.py
+  hunk_header: "@@ -39,0 +40,3 @@ elif a[0] == \"api\":"
+  class: code_changed
+  hunk_sha256: "b97434efdfbea605865c3de3ca904cdad0c5c2a7ebca5b5443edbce5a8936c8f"
+  reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: the stub gh answers the jobs listing."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 051385a7b8488567d511c0e4e49c2016d31b17a0
+  file: tests/test_fetch_ci_evidence_pinned.py
+  hunk_header: "@@ -189,0 +193,26 @@ def test_a_short_sha_is_refused_and_a_refusal_leaves_no_stale_file(fetch):"
+  class: code_changed
+  hunk_sha256: "879bf1dd72ae8b506a03ee713f26781c2f53d9e3f8679f6b34fba84bc26424e1"
+  reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: two new tests, one for each refusal."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
