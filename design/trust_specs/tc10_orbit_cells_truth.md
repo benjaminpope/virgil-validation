@@ -148,14 +148,14 @@ same ln Z as the others: a fit's own modes and the optimum are each enough. With
 truth" has no component on the planted orbit; with `x_true` replaced by a fit mode, "wrong truth" and "wrong mode only" give
 another `oracle_basin`.
 
-**Open: "wrong truth" does not meet the scatter bound at every seed.** In the 10-offset sweep on the pin it passed at 9 offsets
+**"wrong truth" uses 64000 draws, not 16000, after a failure at one seed.** In the 10-offset sweep on the pin it passed at 9 offsets
 and failed at offset 9 (scatter 0.146 against 0.1; the ln Z comparison before it passed). There the median `oracle_ess` over the
 16 keys is 119, against 2451 at offset 10, and the Laplace ln Z of the wrong optimum (-60.45) is above that of the planted
 orbit's (-64.50 given the truth), so the mixture, weighted by Laplace evidence, probably puts few draws on the planted mode. At
-the default seeds the scatter is 0.049. The other offsets run from 0.013 to 0.088. Nothing was changed for this: the rule
-below would raise `n_is` for this case.
+the default seeds the scatter is 0.049. The other offsets run from 0.013 to 0.088. The rule
+below raises `n_is`, not the limit, so this case alone now uses 64000 draws per key; the numbers above are with 16000.
 
-**Each case, 16 keys of `n_is` = 16000 draws** (see the change below). With mean and scatter s of `oracle_log_z`:
+**Each case, 16 keys of `n_is` = 16000 draws (64000 in "wrong truth")** (see the change below). With mean and scatter s of `oracle_log_z`:
 
 - |mean - ln Z| < 6.5 s / sqrt(16) + the reference's grid change (none in (c)). 6.5 is Student's t with 15 degrees of
   freedom at a two-sided false-alarm rate of 1e-5.
@@ -254,4 +254,5 @@ not saved). A mode at its star-swapped image (labelled outlier on every night by
 | ee966bfe | section 4: entry-by-entry comparison, a second mode, the inlier count of 4 | yes | same review; virgil's count of 4.000 had been seen |
 | ee966bfe | the control's figures corrected; what "blind" covers | yes | same review; wording only |
 | 9f9dac38 | section 3: the premise "every found mode is an image of the best" replaced by counting the found modes that are | yes | after a 10-offset seed sweep: the premise failed at offsets 3, 6, 8, 9 and 10, where the data also give a distinct three-inlier mode; `oracle_basin` given that mode alone was 0; the expected count stays an exact integer |
-| this commit | section 3: records that "wrong truth" exceeds the scatter bound at seed offset 9 | yes | after the second 10-offset sweep; text only, no check or limit changed |
+| 991ce184 | section 3: records that "wrong truth" exceeds the scatter bound at seed offset 9 | yes | after the second 10-offset sweep; text only, no check or limit changed |
+| this commit | `n_is` 16000 to 64000 in "wrong truth" only | yes | after its scatter failed at seed offset 9; the rule above names this remedy; no limit changed. With it the case passes at the default seeds at both commits, and at offset 9 |

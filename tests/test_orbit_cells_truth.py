@@ -509,6 +509,7 @@ SAME_MODE = 1e-6  # in the chart: two symmetry images of one mode
 ONE_PEAK_LABELS = [0, 0, 0, -1, 0]  # one peak a night; night MOVED is an outlier
 N_DRAWS = 4000  # virgil's default importance draws
 N_ORACLE = 16000  # draws per key of the oracle check (see the spec for why not the default)
+N_ORACLE_WRONG_TRUTH = 64000  # that case puts few draws on the planted mode at some seeds (see the spec)
 N_KEYS = 16
 STUDENT = 6.5  # t, 15 degrees of freedom, two-sided false-alarm rate 1e-5
 LN_Z_TOL = 1e-9
@@ -633,7 +634,7 @@ def modes_on_the_orbit(modes):
     return sum(bool(np.abs(images - np.asarray(m.x, float)).max(axis=1).min() < SAME_MODE) for m in modes)
 
 
-def check_oracle(runs, fit, expected, grid_change, basin):
+def check_oracle(runs, fit, expected, grid_change, basin, n_is=N_ORACLE):
     """The oracle's columns over ``N_KEYS`` keys against an expected ln Z; return ``(offset, scatter)``."""
     ln_z = np.array([r["oracle_log_z"] for r in runs])
     errors = np.array([r["oracle_log_z_error"] for r in runs])
@@ -649,8 +650,8 @@ def check_oracle(runs, fit, expected, grid_change, basin):
         assert abs(r["oracle_gap"] - gap) < LN_Z_TOL, f"gap: {r['oracle_gap']}, not {gap}"
         sd = math.hypot(r["oracle_log_z_error"], fit.log_z_error)
         assert abs(r["oracle_sd"] - sd) < LN_Z_TOL, f"sd: {r['oracle_sd']}, not {sd}"
-        assert 0 < r["oracle_ess"] <= N_ORACLE, f"ess: {r['oracle_ess']}"
-        error = math.sqrt(max(1 / r["oracle_ess"] - 1 / N_ORACLE, 0.0))
+        assert 0 < r["oracle_ess"] <= n_is, f"ess: {r['oracle_ess']}"
+        error = math.sqrt(max(1 / r["oracle_ess"] - 1 / n_is, 0.0))
         assert abs(r["oracle_log_z_error"] - error) < LN_Z_TOL, f"error: {r['oracle_log_z_error']}, not {error}"
         assert r["oracle_basin"] == basin, f"basin: {r['oracle_basin']}, not {basin}"
     return offset, scatter
@@ -668,11 +669,12 @@ def test_oracle_evidence(case):
     elif modes == "wrong":
         fit = dataclasses.replace(fit, modes=[wrong_mode(fit)])
     x_true = x_of(fit, TRUTH, -2.0) if orbit == "truth" else x_of(fit, WRONG_ORBIT, WRONG_LN_F)
-    runs = [orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(100 + k), n_is=N_ORACLE) for k in range(N_KEYS)]
+    n_is = N_ORACLE_WRONG_TRUTH if case == "wrong truth" else N_ORACLE
+    runs = [orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(100 + k), n_is=n_is) for k in range(N_KEYS)]
     expected, change = (all_outlier_log_z(), 0.0) if kind == "no peaks" else quadrature()
     # the found modes count only if the fit keeps them and the oracle is started at the truth
     basin = found if modes == "as found" and orbit == "truth" else 0
-    offset, scatter = check_oracle(runs, fit, expected, change, basin)
+    offset, scatter = check_oracle(runs, fit, expected, change, basin, n_is)
     record("oracle_ln_z_offset", offset)
     record("oracle_ln_z_scatter", scatter)
 
