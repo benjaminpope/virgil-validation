@@ -278,6 +278,8 @@ def check_white(apply):
                 np.testing.assert_allclose(after[kind], error * white.get(kind, 1.0), rtol=1e-6, err_msg=kind)
             np.testing.assert_array_equal(np.asarray(out.vis), np.asarray(data.vis))
             np.testing.assert_array_equal(np.asarray(out.phi), np.asarray(data.phi))
+            for was, now in zip(data.extras, out.extras):
+                np.testing.assert_array_equal(np.asarray(now.values), np.asarray(was.values), err_msg=was.kind)
     assert seen == set(WHITE)
     vis_only = {k: v for k, v in every_observable().items() if k in ("u", "v", "wavel", "vis", "d_vis")}
     out = apply(OIData(vis_only), white_spec({"vis": 2.0, "flux": 5.0, "visphi": 7.0}))

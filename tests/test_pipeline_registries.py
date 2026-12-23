@@ -206,7 +206,7 @@ def scores(data, diam, vis_scale, phi_scale):
 def check_lobe(data, lobe):
     diam = float(np.asarray(lobe.values["diam"]))
     s_v, s_p = lobe.scales["vis_scale"], lobe.scales["phi_scale"]
-    assert s_v > 1.5 and s_p > 1.2  # the premise: fitted and quoted errors differ
+    assert 0.1 <= s_v <= 10.0 and 0.1 <= s_p <= 10.0  # the documented range of the fitted scales
     chi2, _ = scores(data, diam, 1.0, 1.0)
     fitted, m2 = scores(data, diam, s_v, s_p)
     record("rel_dchi2", abs(lobe.chi2 / chi2 - 1.0))
@@ -215,19 +215,31 @@ def check_lobe(data, lobe):
     assert lobe.chi2_fitted == pytest.approx(fitted, rel=1e-6)
     assert lobe.m2loglike == pytest.approx(m2, abs=1e-6)
     for up_v, up_p in ((1.02, 1.0), (0.98, 1.0), (1.0, 1.02), (1.0, 0.98)):
-        assert scores(data, diam, s_v * up_v, s_p * up_p)[1] > m2
+        if 0.1 <= s_v * up_v <= 10.0 and 0.1 <= s_p * up_p <= 10.0:
+            assert scores(data, diam, s_v * up_v, s_p * up_p)[1] > m2
     low, high = lobe.lobe["bounds"]
-    assert low <= diam <= high and abs(diam - TRUTH) < 0.02
+    assert low <= diam <= high
+
+
+def check_best(lobe):
+    assert lobe.scales["vis_scale"] > 1.5 and lobe.scales["phi_scale"] > 1.2  # fitted and quoted errors differ
+    assert abs(float(np.asarray(lobe.values["diam"])) - TRUTH) < 0.02
 
 
 def best_of(lobes):
     return min(lobes, key=lambda f: f.m2loglike)
 
 
+def lobes_of(lobes):
+    assert all(isinstance(f, star.LobeFit) for f in lobes)
+    return lobes
+
+
 @pytest.mark.validates(LOBE, roots=MATHS)
 def test_lobe_fit_scores_are_recomputed(star_data, lobes):
-    assert all(isinstance(f, star.LobeFit) for f in lobes)
-    check_lobe(star_data, best_of(lobes))
+    for lobe in lobes_of(lobes):
+        check_lobe(star_data, lobe)
+    check_best(best_of(lobes))
 
 
 @pytest.mark.validates(LOBE, roots=MATHS, kind="control")
@@ -262,6 +274,11 @@ def check_disk_entries(registry):
 @pytest.mark.validates(DISK_MODELS, DISK_MODEL, roots=MATHS)
 def test_disk_entries_are_as_documented():
     check_disk_entries(disk.models())
+
+
+@pytest.mark.validates(DISK_MODELS, roots=MATHS)
+def test_the_default_disk_option_is_gp(star_data, tmp_path):
+    assert DiskPipeline(star_data, output=tmp_path / "run").name == "gp"
 
 
 @pytest.mark.validates(DISK_MODELS, roots=MATHS, kind="control")
