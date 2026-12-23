@@ -112,3 +112,21 @@ every `LobeFit` it builds is recorded. For each:
 Error scales applied to the variance; a gain width read as a V² width (half the covariance amplitude); triangle and baseline
 widths exchanged; prefix match without a delimiter; `q1` and `q2` exchanged; a prior uniform in diameter; `chi2` taken at the
 fitted scales; the two disk entries exchanged.
+
+## Change after review: roots, the ring fit and the disk control
+
+A check that compares virgil only with its own documentation has nothing independent in it, so its root is
+`self-consistency`, not `mathematics` (the TC6 precedent): all the `validate_noise_spec`, `load_noise_spec` and
+`instrument_match` tests and their control; the two `apply_noise_spec` tests of what is skipped and refused; the star
+registry's entry test; and the disk registry's entry, default, check-name and exchanged-entries tests. So
+`validate_noise_spec`, `load_noise_spec` and `instrument_match` do not become verified from TC11.
+
+The disk `rings` run gains a check with an outside root, written here before the fitted values were looked at. The data are
+a thin ring of radius 4 mas, inclination 45°, major axis at PA 60°, with 0.5 of the star's flux (`crosscheck.sky`). The
+best model's one ring has: radius within 0.4 mas, flux over the star's within 0.05, inclination within 5°, PA within 5°
+(modulo 180°). These are bounds on gross faults, not on precision: virgil's Gaussian ring has a width floor that the thin
+ring does not, and the faults sought (a diameter taken for a radius, a mirrored PA, a wrong sense of inclination, a flux
+ratio inverted) are many times larger.
+
+The exchanged-entries control now exchanges `candidate` with `name`, so that it reaches the comparison of check sets and is
+required to fail there.
