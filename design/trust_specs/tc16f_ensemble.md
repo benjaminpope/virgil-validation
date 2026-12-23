@@ -103,6 +103,8 @@ the case is about them, so each case drops for one reason only.
 | D9 | `min_kept` | a `UserWarning` when fewer are kept, none otherwise |
 | D10 | `star=False`, one GP group; data with V² and absolute phases, so that no 180° ambiguity is considered; `max_shift_mas` 5: unit-sum Gaussians of sigma 1.0, 1.3, 0.8 mas on 25 pixels of 1 mas at (East, North) = (0, 0), (1, -1), (-1, 2) mas; the second has the lowest chi² and is not first in the list | all kept; `mean.brightness` and `std` (population) are those of the three Gaussians sampled at the **best** member's position (1, -1), and the `model`'s visibilities are the mean of theirs (`docs/imaging_ensemble.md` step 3: recentre each on the best member) |
 | D11 | the members of D1-D4 | `Member.chi2_red` is its `FitResult`'s `chi2/ndata`, dataset by dataset; `Member.gp` is the `GPFit` holding its result for a GP member and None for an L-curve member (both from the `Member` docstring) |
+| D12 | two datasets, chi² per point (1.0, 1.0), (0.45, 1.9), (0.85, 1.95), 100 points each, `chi2_ratio` 2 | the minima are 0.45 and 1.0, so the limits are 0.9 and 2.0: the first is `"chi2"` although its total is the best. With the best member's values, (2, 2), all three would be kept. The reading as coded: root `self-consistency` |
+| D13 | a 9 x 1 mas member and one of 24 x 0.5 mas that the running mean refuses (`mean_rtol` 0.1) | the grid is 24 x 0.5 mas, from both (`combine`'s docstring: "resample the survivors to a common grid"); `mean` is the first member's. Root `self-consistency` |
 
 Limits: rounding (1e-9 relative to the peak for images and `std`, 1e-10 for visibilities, 1e-8 relative for chi²);
 `mean.brightness` 3e-6 of the peak, because `Image.from_brightness` raises pixels below 1e-6 of the peak. D10: the
@@ -116,7 +118,7 @@ of their fluxes").
 ## Readings to check
 
 - `chi2_ratio` is "times the best's" (the page: "times the best member's"). `combine` takes each dataset's own minimum; the
-  words also allow the values of the best member. No check here tells them apart, on purpose.
+  words also allow the values of the best member. D12 pins the reading as coded.
 - "`mad_cut` robust deviations above the median total" comes after the chi² cut ("Drop ..., then those ..."), so the median
   and MAD are those of the members still in (D4).
 - "In order of χ²" is read as the total χ² per point, the one single χ² a member has (`Member.total_chi2_red`).
@@ -158,8 +160,8 @@ The reviewer's ten, which all 36 of the first cases passed:
 `Ensemble` docstring has `mean` on "the finest pixels and the largest field of the kept members". `combine` takes them from
 the members that pass the window, diverged, chi² and outlier cuts, before the running mean, so a member that the running
 mean then rejects still sets the grid. `combine`'s own docstring ("resample the survivors to a common grid") and
-`docs/imaging_ensemble.md` (step 3) describe what the code does, so this reads as an error in the `Ensemble` docstring. No
-check here asserts either reading (in D6 the fine member fails the chi² cut, where the two agree).
+`docs/imaging_ensemble.md` (step 3) describe what the code does, so this reads as an error in the `Ensemble` docstring. D13 pins
+what the code does. The strict-xfail test of the docstring and the ledger entry follow after `vr1-results`, as they change frozen files.
 
 ```python
 import jax
@@ -257,15 +259,17 @@ stand-ins replace them). `"dirty"` for mixed DISCO data.
 
 | commit | what changed | changed after seeing a result | note |
 |---|---|---|---|
-| first | the file as above | no | before any run of the tests against virgil |
+| 2e1eb2a6 | the file as above | no | before any run of the tests against virgil |
 | e25b13d3 | the headline metric of B1 is now `n_members` and that of C1 `scene_scatter`, recorded by every case | yes | the first run at c24a2026 gave 30 passed, 6 failed, each "headline ... is not a recorded metric"; no check, limit or expected value changed |
 | 7c43421e | "Found while running" and "Observed" written; the audit attributed | yes | text only |
-| after review | D4: two unequal datasets per member, three members refused by the chi² cut, and the first `trace` entry | yes | reason: review (a plain mean for the total, a median over refused members, and ordering by the first dataset all passed) |
-| after review | D6: the widest member is 9 x 1.9 mas, not 9 x 2.0, so the field is not a whole number of pixels | yes | reason: review (rounding the grid down passed) |
-| after review | D8: two cases, 0.6 and 1.5 times the dataset's own tolerance; the headline is now `max_image_error`, virgil's mean against the test's, in place of the test's own `excess_over_rtol` | yes | reason: review (a tolerance from the pooled N passed; the old headline never touched virgil) |
-| after review | D10 added, `star=False`; the reviewer's case, with absolute phases added (so the unflipped branch is the only one) and the best member moved off the centre and off the head of the list | yes | reason: review (no recentring, a model not moved, and a mean that was the best member all passed). The author's two changes to the reviewer's case were made before it ran |
-| after review | D11 added: `Member.chi2_red` and `Member.gp` | yes | reason: review (both mistakes passed) |
-| after review | B1 records `len(group.gp)`, not the expected number | yes | reason: review |
-| before the PR | A5 (unknown names, aperture) and D9 (`min_kept` warning) have the root `self-consistency`, not `mathematics` | no | they check documented behaviour, not a closed form |
-| after review | "Readings to check" added; "Not covered" rewritten, and the claim that recentring is tested in `test_042_lcurve_ensemble_radio.py` withdrawn (a mistake in it survives that file) | yes | reason: review. That the mistake survives `test_042` is the reviewer's result, not rerun by the author |
-| after review | D1 also checks every member's `chi2_red` and `gp` (D11 for L-curve members); "Planted mistakes" and "Observed" extended with the reviewer's ten | yes | reason: review; no limit changed |
+| 1f115dc7 | D4: two unequal datasets per member, three members refused by the chi² cut, and the first `trace` entry | yes | reason: review (a plain mean for the total, a median over refused members, and ordering by the first dataset all passed) |
+| 1f115dc7 | D6: the widest member is 9 x 1.9 mas, not 9 x 2.0, so the field is not a whole number of pixels | yes | reason: review (rounding the grid down passed) |
+| 1f115dc7 | D8: two cases, 0.6 and 1.5 times the dataset's own tolerance; the headline is now `max_image_error`, virgil's mean against the test's, in place of the test's own `excess_over_rtol` | yes | reason: review (a tolerance from the pooled N passed; the old headline never touched virgil) |
+| 1f115dc7 | D10 added, `star=False`; the reviewer's case, with absolute phases added (so the unflipped branch is the only one) and the best member moved off the centre and off the head of the list | yes | reason: review (no recentring, a model not moved, and a mean that was the best member all passed). The author's two changes to the reviewer's case were made before it ran |
+| 1f115dc7 | D11 added: `Member.chi2_red` and `Member.gp` | yes | reason: review (both mistakes passed) |
+| 263507c4 | B1 records `len(group.gp)`, not the expected number | yes | reason: review |
+| dc0e766b | A5 (unknown names, aperture) and D9 (`min_kept` warning) have the root `self-consistency`, not `mathematics` | no | they check documented behaviour, not a closed form |
+| 1f115dc7 | "Readings to check" added; "Not covered" rewritten, and the claim that recentring is tested in `test_042_lcurve_ensemble_radio.py` withdrawn (a mistake in it survives that file) | yes | reason: review. That the mistake survives `test_042` is the reviewer's result, not rerun by the author |
+| 263507c4 | D1 also checks every member's `chi2_red` and `gp` (D11 for L-curve members); "Planted mistakes" and "Observed" extended with the reviewer's ten | yes | reason: review; no limit changed |
+| review of PR #418 | D12 and D13 added; B1 has the root `self-consistency`; A3 records the larger of its two errors; commits filled in above | no | reason: review |
+| review of PR #418 | the expected `mean` of D1-D8 and D13 has the documented 1e-6 floor of `Image.from_brightness` applied, as in D10 | yes | D13 first gave 5.7e-6 against the limit 3e-6: about 250 empty border pixels raised to the floor change the unit sum. The limit is unchanged |

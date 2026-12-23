@@ -228,13 +228,15 @@ def test_a3_flat_is_uniform_on_the_moments_grid(observed, reference, name):
     moments, flat = starts["moments"], starts["flat"]
     alone = ve.reference_starts(data, star=star, starts=("flat",))
     assert set(alone) == {"flat"}
+    errors = []
     for image in (flat, alone["flat"]):
         b = np.asarray(image.brightness)
         assert b.shape == moments.brightness.shape and image.pixel_scale_mas == moments.pixel_scale_mas
         error = float(np.max(np.abs(b * b.size - 1.0)))
+        errors.append(error)
         assert error <= 1e-12, error
         assert float(image.flux) == pytest.approx(flux, rel=1e-3)
-    record("max_flat_err", error)
+    record("max_flat_err", max(errors))
     assert float(flat.flux) == pytest.approx(float(moments.flux), rel=1e-12)
 
 
@@ -298,7 +300,7 @@ def stand_in_grid():
     return fits, ve.EvidenceGrid({}, {}, {}, table, fits[0], True)
 
 
-@pytest.mark.validates("virgil.ensemble.gp_members", roots=ROOT, headline="n_members")
+@pytest.mark.validates("virgil.ensemble.gp_members", roots=["self-consistency"], headline="n_members")
 @pytest.mark.parametrize("window", [None, 5.0, 0.5])
 def test_b1_members_are_the_fits_within_the_window(monkeypatch, window):
     fits, made = stand_in_grid()
@@ -519,7 +521,9 @@ def check_average(ens, datasets, kept, npix=NPIX, scale=P):
     assert mean.sum() == pytest.approx(share, rel=1e-12)  # nothing fell off the common grid
     got = np.asarray(ens.mean.brightness)
     assert got.shape == (npix, npix) and ens.mean.pixel_scale_mas == pytest.approx(scale, rel=1e-12)
-    mean_error = float(np.max(np.abs(got - mean / share)) / np.max(mean / share))
+    want = np.maximum(mean, 1e-6 * mean.max())  # `Image.from_brightness`'s documented floor, then unit sum
+    want = want / want.sum()
+    mean_error = float(np.max(np.abs(got - want)) / np.max(want))
     assert mean_error <= 3e-6, mean_error
     want_std = stack.std(axis=0) / share
     std_error = float(np.max(np.abs(np.asarray(ens.std) - want_std)) / np.max(mean / share))
@@ -631,6 +635,19 @@ def test_d3_chi2_ratio_on_every_dataset(ratio):
         run_case(datasets, members, [None] * 5, chi2_ratio=ratio)
 
 
+@pytest.mark.validates("virgil.ensemble.combine", roots=["self-consistency"], headline="max_image_error")
+def test_d12_chi2_ratio_is_against_each_datasets_own_minimum():
+    """The reading as coded; the documentation also allows "the best member's values", which would keep all three."""
+    datasets = [make_dataset(1, 0.01), make_dataset(2, 0.02)]
+    nd = [100, 100]
+    members = [
+        good(0, nd, (1.0, 1.0)),  # the best total, yet over twice the first dataset's minimum
+        good(1, nd, (0.45, 1.9)),
+        good(2, nd, (0.85, 1.95)),
+    ]
+    run_case(datasets, members, ["chi2", None, None], chi2_ratio=2.0)
+
+
 @pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics", "statistics"], headline="max_image_error")
 @pytest.mark.parametrize("cut", [5.0, 3.0])
 def test_d4_outliers_in_total_chi2(cut):
@@ -666,6 +683,22 @@ def test_d6_common_grid_is_that_of_the_survivors():
     ens = ve.combine(datasets[0][0], groups, spec=ve.EnsembleSpec(**SELECT), star=True)
     assert [m.reason for m in ens.members] == [None, None, None, "chi2"]
     record("max_image_error", check_average(ens, datasets, members[:3], npix=12, scale=1.5))
+
+
+@pytest.mark.validates("virgil.ensemble.combine", roots=["self-consistency"], headline="max_image_error")
+def test_d13_a_member_refused_by_the_running_mean_still_sets_the_grid():
+    """`combine`'s docstring: "resample the survivors to a common grid", which comes before the running mean."""
+    datasets = [make_dataset(1, 0.01)]
+    corner = np.zeros((24, 24))
+    corner[0, 0] = 1.0
+    members = [
+        member(truth_image(), 0.6, (1.0,)),  # field 9 mas
+        member(corner + 1e-9, 0.6, (1.1,), scale=0.5),  # field 12 mas, finer, and nothing like the data
+    ]
+    groups = [gp_group(k, [m], m["scale"]) for k, m in enumerate(members)]
+    ens = ve.combine(datasets[0][0], groups, spec=ve.EnsembleSpec(**{**SELECT, "mean_rtol": 0.1}), star=True)
+    assert [m.reason for m in ens.members] == [None, "mean"]
+    record("max_image_error", check_average(ens, datasets, members[:1], npix=24, scale=0.5))
 
 
 def perturbed(eps):
