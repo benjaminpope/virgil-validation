@@ -1101,6 +1101,7 @@ def test_h2_at_level_2_is_judged_on_the_mem_trials(table, tmp_path):
                                                      "w_D": {"failed_solves": {}, "cells": 0, "flagged": []}})  # fmt: skip
 
 
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_a_trial_without_its_level_2_report_is_missing_from_run_2(tmp_path):
     out = Run(tmp_path)
     for kind in score.trials.TYPES:
