@@ -205,7 +205,7 @@
   links: [https://github.com/benjaminpope/virgil/pull/750, https://github.com/benjaminpope/virgil/pull/793]
 
 - id: F31
-  title: kkt_report scales LinearImage('sqrt') dark-pixel want_grow deadband by sqrt(f_peak / f_i) > 1000 contrary to its docstring, suppressing >3.8e4x negative flux gradients and certifying converged = True
+  title: kkt_report scales LinearImage('sqrt') dark-pixel want_grow deadband by sqrt(f_peak / f_i) > 1000 contrary to its docstring, suppressing >3.8e4x negative flux gradients and certifying converged = True (in 0.4.2; fixed on main for 0.4.3)
   objects: [virgil.fitting.kkt_report]
   ruling: virgil
   referee: mathematics (kkt_report docstring states LinearImage 'sqrt' uses the same want_grow rule as 'softmax' with g = dJ/dflux and mu = 0, i.e. g_i < -3 * scale * max(kkt_rel, KKT_TOL); _want_grow multiplies that threshold on 0 < f_i < 1e-6 * f_peak by sqrt(f_peak / f_i) >= 1000, so at x_i = 1e-6 * x_peak a starved companion pixel with -g_i = 1012.5 > 3.85e4 * (3 * scale * KKT_TOL) reports want_grow = 0.0 and converged = True instead of 1/64)
@@ -213,8 +213,16 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel
     - tests/test_042_scenes_starlet_kkt.py::test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband
-  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02). The sqrt(f_peak/f_i) scaling is deliberate (virgil 64465fb, an x = sqrt(f) rule); diagnostic only, and kkt_report is Provisional. virgil#793 makes the public docstring describe the x-space rule and its blind spot and adds a known issue; the separating rule moves to 0.4.3. The strict xfail stays.'
+  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02); fixed on main for 0.4.3.'
   status: open
+  links: [https://github.com/benjaminpope/virgil/pull/855]
+  note: >-
+    fixed on main for 0.4.3, in virgil ea86d541dd6b9dab5c74e54dbaaa9123b3c44e3d (the merge of virgil#855): converged now comes from the z
+    certificate, and want_grow is reported only (it still reads 0.0 here). At virgil main 45f86708a7dde0b2c5147d4f067008f2bf023e4e the finding's
+    scene gives converged = False (z_max 1.97, dead_fraction 1/64) and the fit at the optimum True (z_max 3e-7). Open while the recorded evidence
+    is for 0.4.2, which has the bug; close it in the release evidence change, when the pin moves to 0.4.3. The test is a strict xfail on a virgil
+    without the z certificate (v0.4.2 and the VIRGIL_REF of tests.yml). The kind and numbers above are the finding as made.
+    Separately, the first evidence test fails at virgil main 45f86708, which ignores kkt_report(start=) (kkt_rel_start_diff 6.7e-7 against 1e-11).
 
 - id: D5
   title: CANDID's and fouriever's closure-phase residual is the plain phase difference; virgil's is the chord 2 sin(delta/2) (independent closure phases), or sin(delta) plus a periodic penalty (correlated ones, since virgil#174)
@@ -730,7 +738,7 @@
   evidence:
     - tests/test_gains_algebra.py::test_f26_closure_offsets_scale_penalty_projects_onto_span_of_T
     - tests/test_gains_algebra.py::test_offsets_outside_the_span_of_T_do_not_enter_unscaled_and_pin_scaled
-  decision: 'Ben ruled 2026-12-02 ("Yes, defer (C)"): accepted (definitional) for 0.4.2, revisit in 0.4.3 (virgil#795 parked, #796). Reason: main''s sigma_off is the true marginal std of the raw Delta the penalty rows see, and the effect on fits is <= 2e-4 sigma. The strict xfail stays and the pin test is unchanged.'
+  decision: 'Ben ruled 2026-12-02 ("Yes, defer (C)"): accepted (definitional) for 0.4.2, revisit in 0.4.3 (virgil#795 parked, #796). Reason: main''s sigma_off is the true marginal std of the raw Delta the penalty rows see, and the effect on fits is <= 2e-4 sigma. The strict xfail stays and the pin test is unchanged. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: with closure-phase offsets and scale_penalty=True, the wrap penalty uses the full declared offset variance; the effect on fits is below 1e-3 σ for offset widths ≤ 0.1 rad. The definition of virgil main stays (Ben, 2026-12-17, closing comment on virgil#795).'
   status: open
 
 - id: P13
@@ -760,7 +768,7 @@
   evidence:
     - tests/test_042_orbit_cells_arcs_aliases.py::test_f27_outlier_log_density_rescalable_matches_bounded_scale_quadrature
     - tests/test_042_orbit_cells_arcs_aliases.py::test_outlier_prior_log_flux_box_and_laplace_outlier_density
-  decision: 'wording confirmed by Ben Pope 2026-11-16 (gate G2b); whether virgil changes is undecided (G2c).'
+  decision: 'wording confirmed by Ben Pope 2026-11-16 (gate G2b); whether virgil changes is undecided (G2c). Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: orbit_cells.outlier_log_density (provisional) can be several nats too high for a night whose fitted error scale reaches s_max (errors wrong by 10× at the default).'
   status: open
 
 - id: F28
@@ -772,6 +780,7 @@
   evidence:
     - tests/test_042_orbit_cells_arcs_aliases.py::test_f28_period_window_and_cut_match_api_docstring_without_night_length_clamp
     - tests/test_042_orbit_cells_arcs_aliases.py::test_alias_bands_partition_and_period_window_bounds
+  decision: 'Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: the period_window and period_cut docstrings omit that the shortest period is at least one night''s length; the code and the orbit-methods page are right.'
   status: open
 
 - id: F32
@@ -796,7 +805,7 @@
   kind: 'bug (a visphi block whose line window holds no channel, with a finite prior_width or nuisance modes, is listed although chi-squared rescales exactly; measured at v0.4.2 (1ef68e71) and c24a2026.)'
   evidence:
     - tests/test_unscalable_empty_block.py::test_f39_a_block_with_no_data_is_not_listed
-  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open.'
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: error_scale refuses data with an empty visphi block that has a prior_width or nuisance modes; leave that block out.'
   note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block.'
   status: open
 
@@ -808,7 +817,7 @@
   kind: 'documentation (the data parameter of virgil.epochs.epoch_positions says "gains, offsets and model-dependent covariances are refused"; data with gains and data with closure offsets are accepted. Nothing is claimed here about model-dependent covariances, which were not tested)'
   evidence: []
   pending: 'no test: the fix is to the wording, which a test of behaviour cannot follow. That such data are accepted is shown by tests/test_default_memory_budget.py::test_a_grid_does_not_depend_on_the_budget'
-  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open.'
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: the epoch_positions docstring wrongly says data with gains or closure offsets are refused.'
   note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three".'
   status: open
 
@@ -834,7 +843,7 @@
     - tests/test_042_orbit_cells_arcs_aliases.py::test_f36_position_cells_zero_scatter_jitter_is_readable
     - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_recovers_extra_astrometric_scatter
     - tests/test_042_orbit_cells_arcs_aliases.py::test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit
-  decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail.'
+  decision: 'Ben ruled 2026-12-02 (via release planning): accept for 0.4.2 with a known-issue note; orbit fix in 0.4.3 under the census rule. Pinned as a strict xfail. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: position_cells can mark every cell failed and return NaN for a circular orbit whose scatter does not exceed the quoted errors.'
   status: open
 
 - id: F37
@@ -858,6 +867,7 @@
   kind: 'missing feature (documented: read_ms needs a parallel-hand pair XX/YY or RR/LL and raises "no XX/YY or RR/LL polarization pair in CORR_TYPE (1,)" on a Stokes I MS; the M87* checks read the visibilities from per-ddid npz files instead)'
   referee: mathematics (a Stokes I correlation is already the quantity read_ms forms from the pair)
   evidence: [tests/test_m87_findings.py::test_f33_read_ms_accepts_a_stokes_i_measurement_set]
+  decision: 'Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: ComplexVisData.read_ms needs a parallel-hand pair (XX/YY or RR/LL); for a Stokes-I-only set, use ComplexVisData.from_arrays.'
   status: open
 
 - id: P15
@@ -876,7 +886,7 @@
   kind: 'missing feature (documented: log_evidence is written for OIData, visibility amplitudes or V^2 and phases, and OIData has no complex-visibility mode; ComplexVisData reaches an attribute it lacks, n_residuals, at the CI pin c2be827 and on virgil main 6f3e0d6. The DSHARP GP gate GA therefore checks the bridge''s dense Laplace evidence against log_evidence''s algorithm on virgil''s direct radio residuals, a self-consistency guard, not against log_evidence itself)'
   referee: mathematics (the Laplace evidence of a whitened Gaussian-residual model, -1/2 chi2 - L - 1/2 |z|^2 - 1/2 sum log(1 + s^2), is defined for complex visibilities as for OIData)
   evidence: [tests/test_alma_gp_fit.py::test_f34_log_evidence_takes_radio_visibilities]
-  decision: 'found while building the DSHARP GP multipole gate GA (vv#315); the coordinating session approved the substitute oracle and Ben makes the final call at merge (2026-12-02).'
+  decision: 'found while building the DSHARP GP multipole gate GA (vv#315); the coordinating session approved the substitute oracle and Ben makes the final call at merge (2026-12-02). Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: log_evidence takes OIData only; radio visibilities fail with AttributeError, and support is not planned.'
   status: open
 
 - id: F38
@@ -888,6 +898,7 @@
   evidence: []
   pending: 'no test pins this; the record is design/gp_hyper_weights_vs_nuts.yml and results/gp_hyper_weights_vs_nuts/. Needed: the evidence difference between a sub-pixel point and the NUTS median, without the Laplace approximation'
   note: 'recorded on Ben''s ruling of 2026-12-22 ("Yes, record it"); whether virgil changes is not decided'
+  decision: 'Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: evidence_weights, hyper_weights and hyper_samples are experimental: they failed a check against NUTS, so do not use them for uncertainties.'
   status: open
   links: [https://github.com/benjaminpope/virgil-validation/pull/383]
 

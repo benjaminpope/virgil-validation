@@ -135,8 +135,11 @@ def closure_null(problem, b):
 def floor_moves_j(problem, b, scale=1.0):
     """Level 1 (d): J at b + 1e-12 max b differs from J at b by more than ``FLOOR_MOVE`` max(1, |J|).
 
-    As written, for every image type, a linear one too. A J that is not a number counts.
+    False for a linear or normalized image, which have no floor: nothing is evaluated at the moved point. A J that is not a
+    number counts.
     """
+    if problem.image in ("linear", "normalized"):
+        return False
     b = np.asarray(b, float)
     here = problem.value(b, scale)
     moved = abs(problem.value(b + FLOOR * b.max(), scale) - here)

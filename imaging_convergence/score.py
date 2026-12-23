@@ -44,14 +44,21 @@ def certified(record):
     return certificate.get("certified") is True
 
 
+# every string virgil's soft-mode guard reports (0dbc62ff)
+GUARDS = ("passed", "fired", "skipped: no free pixel", "skipped: a penalty that is not convex",
+          "skipped: non-finite Hessian-vector product")  # fmt: skip
+
+
 def as_checked(raw, converged=None):
-    """A ``kkt_report`` record in the checker's terms."""
+    """A ``kkt_report`` record in the checker's terms; an unknown guard string is passed on, to be refused."""
     guard = raw.get("guard") or ""
     # a key the report lacks stays missing: the check fails it, rather than filling in a default
     keys = ("certified", "level", "path", "z_max", "decrement_lower", "decrement_upper")
     out = {key: raw[key] for key in keys if key in raw}
     if guard:
-        out |= {"guard_skipped": guard.startswith("skipped"), "non_finite": "non-finite" in guard}
+        known = guard in GUARDS
+        out |= {"guard_skipped": guard.startswith("skipped") if known else guard,
+                "non_finite": "non-finite" in guard if known else guard}  # fmt: skip
     if converged is not None:
         out["converged"] = converged
     return out

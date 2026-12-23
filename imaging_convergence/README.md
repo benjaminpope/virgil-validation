@@ -64,8 +64,9 @@ Where the file leaves a choice, the check does this.
 - `image="normalized"` (optical TSV and TV): pixels >= 0 and the penalty on b / sum(b). J does not depend on the
   total, so mu = 0, the box step keeps the total and the penalty's Hessian is taken at b / sum(b) over sum(b)^2.
   There is no reference optimum: optical cells are not convex.
-- **Pixel floor** (Level 1 (d), virgil 0dbc62ff): `floor_moves_j` compares J at b and at b + 1e-12 max b, for
-  every image type; an image where they differ by more than 1e-6 max(1, |J|) is not certified.
+- **Pixel floor** (Level 1 (d), virgil 0dbc62ff): `floor_moves_j` compares J at b and at b + 1e-12 max b for softmax and
+  sqrt images (a linear or normalized image has no floor, as in virgil); an image
+  where they differ by more than 1e-6 max(1, |J|) is not certified.
 - **`cal.flux` at a bound** (1e-4 or 100 Jy) is flagged for Ben, not failed: virgil puts no box on it there. The
   flag is a flux within 0.1% of a bound, or a step that would pass one.
 - **A prior's curvature** (`prior_terms`) is coded and tested but no run uses it: the only nuisance fitted is

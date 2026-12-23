@@ -3,7 +3,8 @@
 A report is ``{"certified", "converged", "level", "path", "z_max", "guard_skipped",
 "non_finite", "decrement_lower", "decrement_upper"}``, every key present (a bound may be None).
 Only the new ``kkt_report`` of a 0.4.2 fit has no ``converged``, and the caller says so.
-``certified`` and ``converged`` must be booleans, and a report without a ``z_max`` fails. Path 3
+``certified``, ``converged`` and the two flags must be booleans, ``path`` and ``level`` known values, a bound
+not negative, and a report without a ``z_max`` fails. Path 3
 (Hutchinson) is allowed only above 1024 coordinates and data rows; there ``z_max`` is not
 reproduced, and ``z_checked`` is False.
 """
@@ -17,6 +18,7 @@ from .reference import mem_factor, widths
 
 FIRING_RTOL = 1e-6
 EXACT_UP_TO = 1024  # paths 1 and 2: min(coordinates, data rows)
+PATHS = ("linear", "exact", "hutchinson")
 KEYS = ("certified", "level", "path", "z_max", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper")
 
 
@@ -37,6 +39,14 @@ def check_fit(problem, b, scale, report, has_converged=True):
             unsettled, feasible = str(err), err.lower
 
     path = report.get("path")
+    if "path" in report and path not in PATHS:
+        failures.append(f"path reported {path!r}")
+    for key in ("guard_skipped", "non_finite"):
+        if key in report and not isinstance(report[key], (bool, np.bool_)):
+            failures.append(f"{key} reported {report[key]!r}")
+    for key in ("decrement_lower", "decrement_upper"):
+        if report.get(key) is not None and report[key] < 0.0:  # both bound a decrease
+            failures.append(f"{key} reported negative: {report[key]!r}")
     reported_z = report.get("z_max")
     coordinates = b.size + int(problem.has_scale)
     rows = problem.response.residuals(problem.floored(b), problem.model, scale if problem.has_scale else 1.0).size
@@ -78,7 +88,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
     if upper is not None and np.isfinite(upper) and feasible is not None:
         if feasible > LEVEL2_NATS and feasible > upper * (1.0 + FIRING_RTOL):
             failures.append(f"decrement_upper {upper:.9g} is below a feasible point's {feasible:.9g}")
-    if "level" in report and level not in (1, 2):
+    if "level" in report and (isinstance(level, (bool, np.bool_)) or level not in (1, 2)):
         failures.append(f"level reported {level!r}")
     for key in ("certified", "converged"):
         if key in report and not (isinstance(report[key], (bool, np.bool_)) and bool(report[key]) == ours):

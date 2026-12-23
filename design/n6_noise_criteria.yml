@@ -1,0 +1,225 @@
+# Pre-registered criteria of the N6 check of virgil 0.4.3's noise-scale model: section 5 of the virgil design note D-N
+# (design_noise_0.4.3.local.md, 2026-12-06), copied with nothing loosened. scripts/n6_noise.py records the last commit
+# that touched this file and refuses a dirty or untracked file; changed criteria mean a rerun.
+#
+# CHANGE LOG
+# | commit | what changed | changed after seeing a result: yes/no | note |
+# |---|---|---|---|
+# | d777c30e7f60486af53bc2c974c988e128617908 (superseded, never pushed) | criteria copied from D-N section 5, with the
+#   rulings and settings below | no | no seed had been run |
+# | d9487b4f425fb9ae96c94ba20dd4515c12597fac (superseded, never pushed) | after the independent review of d777c30e (2026-12-23): smaller gains and errors with
+#   the old ones as a report-only arm; check 3 at s0 = 2 and its truth image from vv's own field code; check 5 matched
+#   seed by seed; rules for failures, verdict and pilot; seed keys [20261223, check, cell, seed]; KS two-sided, check 5's
+#   constants | no | no N6 seed or pilot seed had been run; the review's own mock calculations (no virgil) showed that
+#   the gains of d777c30e fail a correct implementation with probability 99.5% |
+# | 14596425510b718206d6f85e1c19551159a53cda (superseded, never pushed) | Ben ruled on the two items d9487b4f left open (rulings 5 and 6): no value
+#   differs from d9487b4f; ``pending_ben`` emptied, the ruling recorded | no | no N6 seed or pilot seed had been run;
+#   check 3's code was written in between, with tests on streams [9, ...] only (one virgil fit of check 3's model
+#   from its true start among them, without the N2 estimator) |
+# | this file's first pushed commit | after the re-check of 14596425 (2026-12-23): the false-failure bound limited to
+#   the 32 family tests; check 5's fit settings stated; disclosures. No value or tolerance moves | no | no N6 seed or
+#   pilot seed had been run. virgil had been run on test streams only: checks 1-2 end to end on one [9, 8, 0] draw
+#   (no failures; agreement with vv's solver 2.5e-12), check 3's model fitted from its true start, and check 5 on
+#   [9, 9, k] draws (convergence and agreement with vv). The reviewer's mock runs (keys [777, ...]) showed
+#   convergence flags, refit counts and gamma/N for checks 1-3 and check 5's agreement with vv. vv's own solver
+#   had also been run alone on [9, 8, k] draws |
+#
+# A FAILED CRITERION IS A RESULT. By construction the 32 family tests false-fail a correct implementation with
+# probability <= 5% (Holm at family-wise error 0.05). That bound does not cover failed seeds or the deterministic
+# items. Nothing is re-rolled. A failure keeps the nuisance path "experimental" in virgil's
+# 0.4.3 documentation; the check is a tag condition as "recorded", not "passed".
+#
+# RULED BY BEN, 2026-12-23 (section 5 could not be scored as written):
+#   1. The imaging loop has converged when one refit changes s by less than 0.1%, and it must do so within 10 refits.
+#   2. The imaging truth is a draw from the fit's own GP prior per seed; V^2 with gains only; s0 = 1 (s0 since replaced: ruling 6).
+#   3. The radio check tests sigma_scale(by="ddid"). The profiled model-fit estimate is NOT covered.
+#   4. The cross-validation check uses M = 200 with no materiality floor.
+# RULED BY BEN, 2026-12-23, after the independent review of d777c30e ("Yes to all", relayed by the coordinating
+# session):
+#   5. The scored checks use gains 0.005, sigma_vis 0.0025 and sigma_t3amp 0.0015. The 2% case is a report-only arm
+#      that never enters the verdict.
+#   6. Check 3 starts at s0 = 2, with the 0.1% and 10-refit rule unchanged.
+#
+# SETTLED BY THE AUTHOR (section 5 leaves them open; all fixed before any seed):
+#   * The injected noise of each kind is the same in all 3 cells and a cell's quoted error is true noise / s0. With the
+#     same quoted errors everywhere, gamma/N >= 0.05 cannot hold in every kind (t3amp 0.0105 in one cell). Each cell
+#     draws its own noise, so the 9 cell-kind tests stay independent. In units of the quoted error the three cells are
+#     one experiment: they add seeds, not new conditions.
+#   * "On 20 seeds": seeds 0-19 of every cell. Coverage pools the 3 cells.
+#   * Check 3: the first fit starts at the true latents (V^2 alone leaves a flat start on a saddle). That start is not
+#     evidence that the loop converges from a normal start. Truth image, V^2, gains and noise are all vv's own code.
+#   * Checks 4 and 5 use the same 6 baselines and 10 channels as check 1.
+#   * Check 5: the prediction is exact (the chi-squared distribution of the training fit), not only its leading
+#     G/N_train term.
+#   * No seed is skipped or replaced. What a crash or a failed fit means is in ``rules`` below.
+#
+# DISCLOSURE (independence). While locating virgil's API the author of this check printed the first ~150 lines of
+# virgil's src/virgil/_noise_scale.py (the NoiseGroups and WhiteProblem classes and the start of white_problem). The
+# file was not opened again; the reference (src/crosscheck/noise_oracle.py) is written from D-N section 1.3. The author
+# also read the independent review of virgil PR 845 (its statements on s_se and convergence), as the task asked, and
+# saw a few lines of virgil's detection.py around rescale_errors (docstring, an error message, a return statement).
+#
+# DISCLOSURE (seed streams). numpy pads a key with zeros, so default_rng(1) = [1, 0, 0]. Before this file, vv's tests
+# drew default_rng(1), (3), [4] and [5], which were seed 0 of checks 1, 3, 4 and 5 under the rule of d777c30e: vv's own
+# reference solver ran on toy matrices from (1) and (3), and vv's optical generator ran on [4] and [5]. virgil saw
+# none of them and no N6 dataset was made. The keys have since moved (``seeds``), so none is a seed of this file.
+#
+# DISCLOSURE (dry runs). Before this file, the harness of checks 4 and 5 was run through virgil on made-up inputs: toy
+# sizes and a fixed sine in place of noise, no random stream. It found one crash in vv's code.
+version: 1
+gate: N6
+
+pending_ben: []                 # run refuses while this list has entries
+
+family:
+  size: 32                      # 18 (check 1) + 8 (check 2) + 2 (check 3) + 3 (check 4) + 1 (check 5)
+  correction: holm              # step-down at FWER 0.05 (Holm 1979): smallest p against 0.05/32
+  fwer: 0.05
+  materiality_s2: 0.01          # a bias test fails only if Holm rejects AND |bias| exceeds 1% in s^2 (not check 5);
+                                # a rejected but immaterial test still counts as rejected in the step-down
+
+seeds:
+  rule: "numpy.random.default_rng([root, check, cell, seed]); checks 3-5 use cell 0"
+  root: 20261223
+  real: {first: 0, count: 200}       # check 3: count 50
+  pilot: {first: 10000, count: 20}   # not evidence
+
+generator:                      # one synthetic geometry, no named target; per seed 600 V^2, 300 closure phases, 400 T3AMP
+  stations_en_m: [[0, 0], [40, 8], [10, 62], [105, 70]]      # projected baselines 36-126 m
+  dec_deg: -30.0
+  latitude_deg: -24.6
+  hour_angles_h: [-2.0, 2.0]
+  n_frames: 10
+  wavelengths_m: [2.0e-6, 2.4e-6]
+  n_channels: 10
+  flux_ratio: 0.05
+  separation_lambda_over_b: 1.5     # 1.5 lambda_min / B_max
+  pa_deg: 30.0
+  gain_telescope: 0.005             # 1 sigma on log |V|, per (frame, telescope), achromatic
+  gain_baseline: 0.005              # per (frame, baseline)
+  offset_baseline_rad: 0.0174533    # 1 deg, per (frame, baseline), achromatic
+  offset_triangle_rad: 0.0174533    # per (frame, triangle)
+  sigma_true: {vis: 0.0025, phi_rad: 0.0174533, t3amp: 0.0015}   # the injected white noise
+
+cells:                          # s0 per kind; quoted error = sigma_true / s0
+  - {vis: 0.5, phi: 1.0, t3amp: 2.0}
+  - {vis: 1.0, phi: 2.0, t3amp: 0.5}
+  - {vis: 2.0, phi: 0.5, t3amp: 1.0}
+
+design_conditions:
+  min_gamma_over_n: 0.05        # every kind, recorded per seed
+  min_detection_sigma: 20.0     # flux ratio over its Laplace error
+  # noise-free data, vv's dense reference at the truth and s = s0, computed before any seed; the same in all 3 cells:
+  # gamma/N = 0.0614 (vis, N = 600), 0.0975 (phi, N = 300), 0.0646 (t3amp, N = 400); flux ratio / error = 216
+  # A seed that misses a condition is kept and scored; the record counts such seeds. The verdict does not change.
+
+rules:
+  failed_seed: "virgil raising, a non-finite number, s_se <= 0, or converged = False (fit or scale) in anything a
+    scored quantity uses. The seed is not replaced and its factor never counts as 1: it enters no test, it is listed,
+    and its check fails"
+  report_only: "the same events in report-only quantities are listed and fail nothing"
+  harness_error: "an exception outside the call into virgil stops the run. A fault of vv's own code, there or in the
+    call, is fixed and logged above, and every seed of the run is run again"
+  verdict: "N6 passes only if no family test fails (rejected by Holm; a bias test also beyond the materiality floor)
+    and every deterministic item holds: exact ML (check 1), at most 10 refits (check 3), the seed-by-seed agreement
+    (check 5), and no failed seed. Otherwise N6 is recorded as failed"
+  one_commit: "all five checks of the recorded run use one virgil commit, one criteria commit and one harness commit"
+  pilot: "not evidence. After it only the harness may change; a change to this file after it is a yes row above"
+
+check1_calibration:
+  scene: "fitted binary with priors = (dra, ddec, flux), REML"
+  diagnostic_outside_family: "true binary with priors=None"
+  per_cell_and_kind:            # 9 x 2 = 18 tests over 200 seeds
+    - "two-sided t-test of mean(s_hat^2 / s0^2 - 1) = 0 (bias test: materiality floor applies)"
+    - "two-sided Kolmogorov-Smirnov test of (s_hat - s0) / s_se against N(0, 1)"
+  report_only_gains_2pct:       # outside the family: what the linearization in log-gain costs at 2 % gains
+    cell: 0                     # every seed, the same key as the scored data
+    gain_telescope: 0.02        # truth and fitted widths together
+    gain_baseline: 0.02
+    sigma_true: {vis: 0.01, t3amp: 0.006}
+    report: "mean s_hat^2 / s0^2 - 1 and its standard error per kind, rescaled at the fitted binary with priors"
+  exact_ml:                     # deterministic, outside the family
+    seeds: {first: 0, count: 20}    # of every cell
+    rtol: 1.0e-6                    # virgil s_hat against crosscheck.noise_oracle.solve
+
+check2_coverage:                # same data and seeds as check 1; the 3 cells pooled
+  levels: [0.68, 0.95]
+  parameters: [flux_ratio, separation]   # estimate +- the normal quantile x Laplace error (delta method, separation)
+  arm_A: "rescale at the fitted binary with priors, refit: two-sided binomial test of the coverage"
+  arm_B: "rescale at the null (single star), refit: one-sided binomial test (coverage not below nominal)"
+  report_only:
+    quoted_errors: "no rescale"
+    gains_dropped: "gain widths removed (offsets kept), rescaled at its own fitted binary with priors"
+
+check3_imaging:                 # needs virgil N2 (imaging.error_scale with full=True)
+  seeds: {count: 50}
+  s0: 2.0                           # ruling 6
+  data: "check 1's geometry and gain widths, V^2 only (600 per seed), quoted error = sigma_true.vis / s0"
+  image:
+    shape: [16, 16]
+    pixel_scale_mas: 1.0
+    field_sigma: 1.0
+    length_mas: 2.0
+    order: 2
+    template_gaussian_fwhm_mas: 6.0
+    mean_floor: 0.001
+  truth: "vv's own field: eta = C^(1/2) xi, xi = rng([root, 3, 0, seed]).standard_normal(256), C^(1/2) the symmetric
+    square root of C = P A^(-order) P with A = L + I / length^2, L the reflecting-edge (Neumann) Laplacian of the grid
+    and P removing the mean, scaled so that trace(C) / 256 = field_sigma^2. Brightness is proportional to
+    (mu / max mu + mean_floor) exp(eta), mu the template, summing to 1; visibilities are vv's own Fourier sum over the
+    pixel centres. The same generator then draws gains and noise"
+  start: "the first fit starts at the latents of the truth: the orthonormal 2-D DCT-II of eta over the square root of
+    the diagonal of C in that basis (0 for the constant mode), in virgil's documented pixel order; each refit at the
+    previous MAP"
+  design_note: "gamma_vis / N was not computed by the author; the review's mocks give a mean of 0.064-0.067 and a lowest
+    of 0.053 at the gains above (0.053 mean, half below 0.05, at 2 % gains)"
+  loop: "s_0 from the fit at the quoted errors; refit j on errors x s_(j-1) gives s_j = s_(j-1) x r_j. Every r_j and
+    s_se is read from the groups of a report with converged = True, never from the returned factor"
+  converged_rtol: 1.0e-3            # |r_j - 1| below this
+  max_refits: 10                    # deterministic, outside the family: every seed converges with j <= 10
+  s_se: "s_(j-1) x s_se of the report of the last refit"
+  tests:
+    - "two-sided t-test of mean(s_hat_vis^2 / s0^2 - 1) = 0 (bias test: materiality floor applies)"
+    - "two-sided Kolmogorov-Smirnov test of (s_hat_vis - s0) / s_se against N(0, 1)"
+
+check4_radio:
+  estimator: 'ComplexVisData.sigma_scale(by="ddid"), then with_error_scale of its result'
+  not_covered: "the profiled model-fit estimate of the error scales (CalibrationNuisance sigmas='profile')"
+  seeds: {count: 200}
+  data:
+    signal: "point source of 1 Jy at the phase centre: constant within every pair"
+    n_ddid: 8
+    n_baseline: 6
+    n_channel: 10
+    n_scan: 30
+    samples_per_scan: [2, 2, 4, 4, 5, 5, 3, 3]   # by ddid: pairs per row 1/2, 1/2, 1/2, 1/2, 2/5, 2/5, 1/3, 1/3
+    s0: "3^(d/7) / sqrt(3) for ddid d = 0..7 (a factor of 3)"
+    quoted_sigma_jy: [0.07, 0.1, 0.14]           # cycles with the sample's index in its scan; per Re and Im
+  tests:
+    - "two-sided t-test of mean(chi2(truth)/N - 1) = 0 with the rescaled weights, N = 2 x points (bias: floor)"
+    - "two-sided Kolmogorov-Smirnov test of (s_hat_d - s0_d) / s_se_d against N(0, 1), pooled over ddids and seeds"
+    - "two-sided t-test of mean((pooled pair_weighted - sum P_d s0_d^2 / sum P_d) / target) = 0, where
+       target = sum N_d s0_d^2 / sum N_d, P_d pairs, N_d points: the pooled bias equals its prediction (bias: floor)"
+
+check5_cv:
+  seeds: {count: 200}
+  data:
+    uv: "check 1's 600 uv points (frame, baseline, channel order), in wavelengths; one ddid, one observation"
+    sources: "20 point sources of 0.5 Jy on a 5 x 4 grid, 10 mas apart, centred on the phase centre"
+    quoted_sigma_jy: 0.1
+    s0: 1.5
+  model: "System of the 20 sources at their true positions, the first with flux = 1; 19 flux ratios with
+          Uniform(0, 10) priors; CalibrationNuisance(sigmas='profile', alpha=False); G = 20 linear parameters"
+  folds: "points whose index is 0 mod 5 are held out (120), the other 480 are trained on"
+  fit: "cv_task with gtol = 1e-7, the total flux started at the mean amplitude of the tenth of the training points
+    with the shortest baselines (from the data, not the truth) and the 19 ratios at 0.7"
+  measured: "cv_task's held-out score / (2 x 120)"
+  prediction: "ln s0 + [psi((n - G)/2) + ln(2/n)] / 2 + (1 + h) n / (2 (n - G - 2)), n = 960 training data,
+               h the mean leverage of the held-out data from vv's own design matrix"
+  constants: "measured and prediction both leave out ln(quoted sigma) and ln(2 pi) / 2 of the Gaussian density"
+  by_seed:                          # deterministic, outside the family: every seed
+    what: "measured equals vv's own NumPy least-squares held-out score, and cv_task's sigma_train equals vv's own
+      maximum-likelihood s of the training data"
+    score_atol: 1.0e-6
+    sigma_rtol: 1.0e-6
+  tests: ["two-sided t-test of mean(measured - prediction) = 0; no materiality floor"]
