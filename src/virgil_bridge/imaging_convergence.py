@@ -25,6 +25,9 @@ from virgil.oidata import OIData  # noqa: E402
 BASELINE_VERSION = "0.4.2"
 # The LinearImage option that shows the regularizers the unit-sum image (virgil 0.4.3, K4)
 UNIT_SUM = {"regularize_unit_sum": True}
+# A gradient tolerance that any start meets: SciPy's L-BFGS-B tests its step limit only after a first step, so
+# ``max_steps=0`` alone moves the image.
+NO_STEP = 1e30
 
 
 def installed_commit():
@@ -158,9 +161,13 @@ in two steps unless ``one_step`` (the bare shapes).
         return self.fit(init=first.values), first
 
     def objective(self, values):
-        """J at ``values``: the loss of a fit that takes no step."""
+        """J at ``values``: the loss of a fit that takes no step, refused if it moved the image."""
         kwargs = {"certify": False} if certifies() else {}
-        return float(self.fit(init=values, max_steps=0, **kwargs).info["loss"])
+        out = self.fit(init=values, max_steps=0, gtol=NO_STEP, **kwargs)
+        for key, x in values.items():
+            if not np.allclose(np.asarray(out.values[key], float), np.asarray(x, float), rtol=1e-10, atol=1e-14):
+                raise RuntimeError(f"the zero-step fit moved {key}: its loss is not J of the image given")
+        return float(out.info["loss"])
 
     def report(self, result):
         """What ``kkt_report`` says of a result, or why it could not.

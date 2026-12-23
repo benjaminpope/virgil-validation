@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 from imaging_convergence import cases, commits, h2, run, score, starts  # noqa: E402
 from imaging_convergence.check import data as obs  # noqa: E402
 from imaging_convergence.check import certificate, decrement, morozov, simulate  # noqa: E402
+from imaging_convergence.check.penalties import Penalty  # noqa: E402
 from imaging_convergence.records import Run, read_json, write_arrays, write_json  # noqa: E402
 
 
@@ -711,3 +712,37 @@ def test_an_old_optical_softmax_image_is_read_as_the_new_fits_pixels():
     pixels = run.in_new_pixels(values, "softmax", "normalized")["pixels"]
     np.testing.assert_allclose(pixels, [[0.1, 0.2], [0.3, 0.4]])
     assert run.in_new_pixels(values, "softmax", "softmax") is values
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="consistency")
+def test_virgils_objective_of_an_image_is_the_checks_own_j_of_it_unmoved(table):
+    """H4 scores a saved image by virgil's J of that image: it must be J of the image as given, by the check's algebra."""
+    npix = 8
+    layout = simulate.mask_layout(np.array(cases.geometry(table, 0)["holes_m"]), [0.0, 25.0], 4.8e-6)
+    unit = obs.lambda_over_bmax_mas(obs.OIData(*layout[:4], None, None, None, None, *layout[4:]))
+    sky = simulate.scene([{"type": "gaussian", "flux": 1.0, "fwhm": 0.6, "east": 0.3, "north": 0.2}], unit)
+    data = simulate.simulate_oi(layout, sky, 5e-3, np.deg2rad(1.0), simulate.rng(101, 0, 2, 4, 0, npix))
+    pixel = unit / 4
+    problem = certificate.Problem(obs.Response(data, npix, pixel), Penalty("tsv", 3.0, npix, pixel, unit), "linear")
+    b = np.random.default_rng(1).gamma(1.0, size=(npix, npix))
+    b /= b.sum()
+    call = run.bridge().Call(data, pixel, "tsv", 3.0, {"beam_mas": unit}, "linear", b)
+    assert call.objective({"pixels": b}) == pytest.approx(problem.value(b.ravel()), rel=1e-8)
+
+
+@pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="consistency")
+def test_virgils_radio_objective_of_a_linear_image_is_taken_without_moving_it(table):
+    """As above on radio data, where virgil's loss may hold constants: two images' J differ as the check's do."""
+    npix = 8
+    layout = cases.layout(cases.geometry(table, 2))
+    unit = obs.lambda_over_bmax_mas(obs.RadioData(layout[0], layout[1], None, None, None))
+    sky = simulate.scene([{"type": "gaussian", "flux": 1.0, "fwhm": 0.6, "east": 0.3, "north": 0.2}], unit)
+    data = simulate.simulate_radio(layout, sky, 1.0, 0.02, simulate.rng(101, 2, 0, 4, 0, npix))
+    pixel = unit / 4
+    problem = certificate.Problem(obs.Response(data, npix, pixel), Penalty("tsv", 3.0, npix, pixel, unit), "linear")
+    images = [np.random.default_rng(seed).gamma(1.0, size=(npix, npix)) for seed in (1, 2)]
+    images = [b / b.sum() for b in images]
+    call = run.bridge().Call(data, pixel, "tsv", 3.0, {"beam_mas": unit}, "linear", images[0], 1.0)
+    theirs = [call.objective({"pixels": b}) for b in images]
+    ours = [problem.value(b.ravel()) for b in images]
+    assert theirs[0] - theirs[1] == pytest.approx(ours[0] - ours[1], rel=1e-8)
