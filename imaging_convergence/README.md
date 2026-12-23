@@ -54,8 +54,8 @@ Where the file leaves a choice, the check does this.
   the checker itself finds a closure null or a J that the pixel floor moves; there differences in `z_max`, the
   guard and the decrement bounds are listed. Where the floor moves J by more than half a nat virgil reports only
   its refusal, without numbers, which is accepted only where the checker's own floor moves J that far. No raised
-  `kkt_report` is a refusal, in any arm. A 0.4.2 fit's `converged` is not judged. The score
-  gives the number of fits excused this way in each arm and stratum, beside H1a's verdict.
+  `kkt_report` is a refusal, in any arm. A 0.4.2 fit's `converged` is not judged. The score gives the number of
+  fits excused this way in each arm and stratum, beside H1a's verdict.
 - **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
   Ben's decision.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
@@ -120,7 +120,7 @@ The time recorded is that of both; the report and `converged` are those of the s
 **Bare cells** (`[bare]` in the table): the optical ring, field disc and gapped disc without their star.
 Each must be refused and report `converged=False`. They are fitted in one call, so that no V^2 step steers them
 off the nulls they test. They are in no H3 stratum and no H4 pair. The verdict read is the fit's own `certified`
-and `converged`: a `kkt_report` that raises on the image does not fail this rule (H1a still judges it), while an
+and `converged`: a `kkt_report` that raises on the image fails H1a, not this rule, while an
 exception from the fit does.
 
 Each stage refuses a virgil whose installed commit is not the manifest's full sha, or has uncommitted
