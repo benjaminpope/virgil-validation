@@ -130,3 +130,22 @@ ratio inverted) are many times larger.
 
 The exchanged-entries control now exchanges `candidate` with `name`, so that it reaches the comparison of check sets and is
 required to fail there.
+
+## Change after the second review: faults the tests could not see
+
+Written before these additions first ran. Expected values from the same sources; no tolerance changes.
+
+- `validate_noise_spec`: the bounds `"estimate"` and null are accepted, and a record with no `provenance` is refused
+  (`docs/conventions.md` requires its `run` and `date`).
+- `load_noise_spec`: an invalid dictionary and an invalid `to_noise_spec()` object raise `ValueError`.
+- `instrument_match`: `GRAVITY` does not match `GRAVITY2`. The documentation says "delimiter-bounded prefix"; a digit is read
+  as not being a delimiter.
+- `apply_noise_spec`: gains on amplitude data (`v2_flag` false, and `VISAMP` alone). A gain g on ln|V| moves the amplitude A by
+  A g, so U has A_model in each entry of its mode, in the dense Gaussian of check 2 (1e-8).
+- `LobeFit`: a limb-darkened fit is held to the same checks as the uniform one, with the visibility from `crosscheck.limb`.
+- `disk.models`: a `gp` run to the `profile` stage, whose candidate holds a `RadialGP` profile and no `GaussianRing`
+  (`docs/pipeline.md`; root `self-consistency`: it shows which profile the entry builds, not that the fit is right).
+- The ring recovery also holds the inclination and PA that the run reports (`summary["disk"]`) within the same 5° bounds.
+
+Not covered: gains on anything but V² and amplitude; the choice among several rings; `StarModel` labels and other descriptive
+fields; `StarPipeline`'s default `model=None`; side-lobe diameters are only held inside their bounds, not shown to be minima.
