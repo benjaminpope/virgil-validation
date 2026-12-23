@@ -44,6 +44,8 @@ sd 0.25 about 1). Priors: dra Normal(3, 0.5), ddec Normal(2, 0.5), f Uniform(0.1
 Two cases of free errors: **G1** vis_scale (LogUniform(0.2, 5), at 1.2) and phi_scale (LogNormal(0, 0.5), at 0.85): F has
 2 N_V2 = 48 and 2 N_CP = 16 in ln s, and no cross term with the scene. **G2** vis_error_rel (LogUniform(1e-3, 0.3), at
 0.04) and phi_error (LogUniform(1e-3, 0.3), at 0.02 rad): the normalizer rows depend on the model, so there are cross terms.
+G2 has two datasets (the second with hour angles -2, 0.5, 2.5 h: 18 V², 6 closure phases), passed as a list; the rows are
+those of every dataset, as documented, and the one noise dict applies to both. G1 has the first dataset alone.
 
 | | What | Expected | Limit |
 |---|---|---|---|
@@ -74,14 +76,26 @@ each expected key must occur exactly once. Checked: `EFF_WAVE` and `EFF_BAND` (2
 their errors in degrees (1e-10 deg); `FLAG` equal to the flags given, and flagged values NaN (documented); `MJD` (1e-9 d);
 `STA_INDEX`, also present in `OI_ARRAY`. Closure triangle (a, b, c): (U1, V1) is baseline ab, (U2, V2) is bc.
 
+**Units and links** (the OIFITS2 standard; virgil's reader converts by a column's unit): (u, v) columns, `EFF_WAVE` and
+`EFF_BAND` are in `m`, phases and their errors in `deg`, `MJD` in `day`, `TIME` in `s`; every data table's `INSNAME` is that
+of the `OI_WAVELENGTH` table, its `ARRNAME` that of `OI_ARRAY`, and its `TARGET_ID` is in `OI_TARGET`. With widths and
+stations given there is no `BANDEST` on `OI_WAVELENGTH` and no `STAPLACE` in the primary header, and the two frames, far
+apart in time, have `TIME` 0 (all documented).
+
+**Frames at one time.** Two frames with the same `MJD`, and two 3 s apart, told apart by `frame` in the input: the file has
+two `TIME`s more than 9 s apart (documented: "about 86 s", the merge window being about 9 s), in `OI_VIS2` and `OI_T3` alike,
+the rows of each `TIME` are one input frame's, and each frame's triangles share its `TIME` with its baselines.
+
 **Overwrite.** `overwrite=False` on an existing file raises `OSError` and leaves its bytes as they were; on a new path it
 writes. **Control:** the default replaces the same file with different bytes.
 
 ## 3. `virgil.models.gp_priors`
 
-A scene with a `System` (point source, disk with a `RadialGP` profile, `Harmonics` with a `MultipoleKernel`, a
-`RadialGPFunction` spectral index), and a `Rotated` disk with a `Gap` over a `RadialGP` and a `RadialGPFunction` harmonic
-coefficient, so both kinds of wrapper and every kind of GP part occur. Bounds: sigma (0.07, 2.5), ell (0.6, 9),
+A scene with a `System` of a point source and three disks: one with a `RadialGP` profile, `Harmonics` with a
+`MultipoleKernel` and a `RadialGPFunction` spectral index; a `Rotated` one with a `Gap` over a `RadialGP` and
+`RadialGPFunction` coefficients `c` and `s`; one with `RadialGPFunction` coefficients `re` and `im`. Every latent of the
+scene is set to standard-normal draws, so that a prior centred on the model's value differs from Normal(0, 1). A bare disk
+and a bare `Rotated` disk are checked too: the docstring names "a disk, a System or a rotated source". Bounds: sigma (0.07, 2.5), ell (0.6, 9),
 ell_theta (1.7, 31), all different.
 
 | | What | Expected |
@@ -91,6 +105,7 @@ ell_theta (1.7, 31), all different.
 | P3 | each hyperparameter's support | holds those points; excludes lo / 10, lo (1 - 1e-6), hi (1 + 1e-6), 10 hi |
 | P4 | each latent prior | `shape()` is the latents' shape; log density at zero, at random values and at 30 is the sum of -x²/2 - ln(2 pi)/2 (1e-9) |
 | P5 | only sigma, only ell, only ell_theta, none | exactly the latents plus the named hyperparameters |
+| P6 | a bare disk (no prefix) and a rotated disk (`source.`) | the key lists; each resolves |
 
 numpyro's `log_prob` is not -inf outside the support unless argument validation is on, so the bounds are checked through
 `support`.
@@ -104,13 +119,15 @@ The `Evidence` passed in is made by the test (its public fields `x` and `log_w`)
 | R1 | 40 distinct points, log weights 3 N(0, 1) + 700, four of them -inf; N = 4000 draws, `n_moves=0` | every draw is one of the points; the count of point i is within 1 of N w_i, w normalized (systematic resampling); 0 for -inf | 1 + 1e-9, exact for any seed |
 | R2 | target Gaussian with mean and covariance below, passed as `theta`; 3000 points from a Gaussian of 4 times the covariance, offset by (0.8, -0.5), log weights ln target - ln proposal; N = 2000, `n_moves=5` | draws have the target's mean and covariance; almost no duplicates; `n_moves` 5, acceptance in (0.5, 1], not stuck | 5 sd of N independent draws: mean 5 sqrt(S_ii / N); covariance 5 sqrt((S_ij² + S_ii S_jj) / N); distinct rows >= 0.99 N |
 | R3 | points (k, 0) and a target that is 0 where x_1 == 0 and -inf elsewhere, so that every HMC proposal is rejected; `n_moves=5` | acceptance 0, `stuck` True, draws still the resampled points (count within 1) | exact |
-| M1 | `Move(..., acceptance, ..., n_moves)` | stuck is True for (0.19, 5), (0.09, 5), (0.0, 5), (0.5, 1), (NaN, 5), (NaN, 0); False for (0.2, 5), (0.21, 5), (1.0, 1), (0.9, 5) | exact |
+| R4 | 2000 distinct standard-normal points with equal weights (so each is resampled once), standard-normal target, 2000 draws, `n_moves=1` | a draw has left the source points if its one proposal was accepted, with probability that proposal's acceptance p_i; `acceptance` is the mean p_i ("the mean HMC acceptance over the moves"), so the fraction moved equals it; more than half move | 5 sqrt(a (1 - a) / 2000), a the returned acceptance: an upper bound on the sd, since mean p (1 - p) <= a (1 - a) |
+| M1 | `Move(..., acceptance, ..., n_moves)` | stuck is True for (0.19, 5), (0.09, 5), (0.0, 5), (0.5, 1), (NaN, 0); False for (0.2, 5), (0.21, 5), (1.0, 1), (0.9, 5) | exact |
 
 Target: mean (1.5, -0.7), covariance [[1.0, 0.6], [0.6, 0.8]]. **Controls:** in R2 the source points' covariance, and their
 resampled set with `n_moves=0`, fail the covariance limit and the duplicates limit respectively.
 
-For NaN acceptance the expected `stuck` is a reading of "fewer than one move per particle is accepted on average": with no
-acceptance measured, nothing shows that one was accepted.
+For NaN acceptance the docstring is not of one mind. Its formula, `acceptance * n_moves < 1`, is *False* for NaN; its prose
+("the draws are then the resampled weighted draws") says True when `n_moves` is 0, where no move is accepted and the draws
+are the resampled ones. (NaN, 0) is checked on the prose. (NaN, 5) is not checked.
 
 R2's limit is that of N independent draws, which needs the moves to forget most of the starting set. They do not forget all
 of it (see "Observed"): a remaining correlation rho with the start, itself an importance sample of effective size ESS, adds
@@ -123,7 +140,8 @@ about rho² N / ESS to the variance of a mean, about 0.1 for rho = 0.25 and N / 
 - V²: Gaussian, -r²/2 - ln s - ln(2 pi)/2, r = (model - data) / s;
 - closure phase: von Mises, -2 sin²(D/2) / s² - ln(2 pi i0e(1 / s²)) (`conventions.md`, exact normalizer);
 - s = hypot(vis_scale sigma, vis_error_rel V²_model) and hypot(phi_scale sigma, phi_error), for the terms present;
-- each regularizer: -`value(model)`; each plain likelihood callable: -r²/2 (`common_arguments.md`);
+- each regularizer: -`value(model)`; each plain likelihood callable: -sum(r²)/2 (`common_arguments.md`);
+- a term with its own `loglike(values)`: that value instead (`api/likelihood_terms.md`);
 - a tied noise term's `log_prior(values)`, once.
 
 No constant is dropped, so the values are compared absolutely: 1e-8 nats (rounding on values of order 100). Two datasets
@@ -132,10 +150,11 @@ documented requirement; a `Centroid` needs an image, which a point-source binary
 
 | | Case |
 |---|---|
-| N1 | one noise dict (vis_scale, phi_error) for both datasets, fixed option `vis_error_rel=0.02`, two regularizers, one likelihood callable |
+| N1 | one noise dict (vis_scale, phi_error) for both datasets, fixed option `vis_error_rel=0.02`, two regularizers, three likelihood terms: a callable with two residuals of opposite sign, a callable with one, and a term with its own `loglike` |
 | N2 | N1 with `flat_coordinates=True`: the same density at the same values (documented) |
+| N6 | the unconstrained coordinates (`numpyro.infer.util.unconstrain_fn`) of N1 and N2, to 1e-9: Normal z = x; Uniform and, in N1, LogUniform z = logit of (x - a) / (b - a); in N2 a LogUniform, parameter or error term, z = logit of ln(x / a) / ln(b / a) (documented); the model's `flat_coordinates` attribute |
 | N3 | a noise list: vis_scale on the first dataset, phi_scale on the second |
-| N4 | phi_error tied to the flux, with a `log_prior`, the same object for both datasets |
+| N4 | phi_error tied to the flux, with a `log_prior`, the same object for both datasets; `noise[0].phi_error` and `noise[1].phi_error` are deterministic sites with the term's value (documented) |
 | N5 | a regularizer with `probabilistic = False` is refused with `ValueError` (documented) |
 
 The sample sites of each model are also asserted by name. **Control:** the expected value with any one of the data term, a
@@ -163,12 +182,15 @@ Each alone in a private copy of virgil; each must fail the named check.
 ## Not covered
 
 `gauss_newton_mass`: the diagonal mass above 4096 coordinates and its warning, `SingularCurvature`, angle-vector priors,
-likelihood terms, gains and closure offsets, `flat_coordinates=True` (tested elsewhere for LogUniform), four or more
-telescopes, the clip of a negative prior curvature. `write_oifits`: the refusals (gains, projected data, extras, station
-limit), data without times or stations, placeholder stations, repeated baselines, `BANDEST`, reading the file back with
-virgil. `gp_priors`: bad bounds, a scene with no GP part, `RadialSum` and `VonMises` parts. `resample_move`: the mass matrix
-and step-size adaptation (they change efficiency, not the target), a multimodal target. `numpyro_model`: angle vectors,
-`reject_unphysical`, correlated closure phases, gains, models that return one scene per dataset.
+likelihood terms, gains and closure offsets, a noise list (one dict per dataset), `flat_coordinates=True` (tested elsewhere
+for LogUniform), four or more telescopes, the clip of a negative prior curvature. `write_oifits`: the refusals (gains,
+projected data, extras, station limit), data without times or stations, placeholder stations, repeated baselines, the
+`BANDEST` estimate, reading the file back with virgil. `gp_priors`: bad bounds, a scene with no GP part, `RadialSum` and
+`VonMises` parts, blurred and attached sources. `resample_move`: the mass matrix and step-size adaptation (they change
+efficiency, not the target), so a caller's `cov` that is ignored passes, and `Move.step` is never checked; the random offset
+of systematic resampling (without it each count is still within 1, a bias of under one draw); `n_moves` other than 0, 1
+and 5 (and 5 against 4 is not told apart); a multimodal target. `numpyro_model`: angle vectors, `reject_unphysical`,
+correlated closure phases, gains, models that return one scene per dataset.
 
 ## Change log
 
@@ -178,6 +200,12 @@ and step-size adaptation (they change efficiency, not the target), a multimodal 
 | second | the tests added; all passed on their first run at c24a2026 | - | |
 | second | N1's plain likelihood callable pulls f to 0.25, not 0.21 | yes: after the first run, not prompted by it | at 0.21 the control "leaving this term out moves the value by more than 1e-3" could fail for about one seed in twenty |
 | second | R2: the reason for the limit rewritten; the limit unchanged | yes | the first text claimed that one accepted move leaves at most 0.31 of the start; the probe below shows that the trajectory is not that short |
+| review | G2 takes two datasets | no (reason: review) | using only the first dataset passed |
+| review | units, table links, `BANDEST`, `STAPLACE`, `TIME` 0; frames at one `MJD` | no (reason: review) | wrong units, unmatched `INSNAME` and merged frames passed |
+| review | scene latents nonzero; `s`, `re`, `im` coefficients; bare and rotated bare disk | no (reason: review) | `Normal(obj.z, 1)`, cosine coefficients only and a wrong bare-disk path passed |
+| review | R4, one move | no (reason: review) | one HMC transition too few passed |
+| review | (NaN, 5) dropped from M1; the two readings stated | yes (reason: review) | the docstring's formula and prose disagree |
+| review | three likelihood terms, one with two residuals and one with `loglike`; N6; tied sites | no (reason: review) | the square of a sum, one callable only, `flat_coordinates` ignored, own `loglike` ignored and no tied site passed |
 
 ## Observed (c24a2026)
 
