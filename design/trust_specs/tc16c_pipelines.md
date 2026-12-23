@@ -37,16 +37,35 @@ draws phase noise per baseline, `sigma_CP / sqrt(3)`, so the closure phases of o
 Each noisy fit must pass all of:
 
 1. **Values:** every parameter within `4 p` of the truth.
-2. **Errors:** virgil's Laplace sigma `s` satisfies `1/1.2 <= s/p <= 1.2` for every parameter.
+2. **Errors:** virgil's Laplace sigma `s` satisfies `1/L <= s/p <= L` for every parameter, with `L = 1.1` for
+   synthetic-vlti-fit and `L = 1.2` for dlux-masking-fit and pmoired-identical-fits.
 3. **Chi-squared:** the sum of squares of `virgil.likelihood.whitened_residuals` at the fit is within `4 sqrt(2 nu)` of
    `nu = n_V2 + rank(T) x n_snapshot x n_channel - n_parameter`.
 
-**Why a factor 1.2.** virgil's `s` comes from the observed Hessian at the optimum, `p` from its expectation at the truth.
-They differ by (a) the residual term, `-sum (C^-1 r) d2mu`, which has zero mean and whose rms relative to `F`, computed from
-the independent model, is at most 0.05 in these scenes (so about 3 % in `s`); and (b) the Jacobian being taken at the optimum,
-about `p` from the truth, while the model varies on scales of lambda / (2 pi B), here at least 50 p. So `|s/p - 1|` should be
-a few per cent. 1.2 is several times that, is the 20 % margin VR-1 already uses for the pull sd, and excludes a factor 2 and the
-ratios (0.50 to 0.70) that V² errors believed half their size would give.
+**Why these factors.** virgil's `s` comes from the observed Hessian at the optimum, `p` from its expectation at the
+truth. Two things separate them: (a) the residual term, `-sum (C^-1 r) d2mu`, and (b) the Jacobian being taken at the
+optimum, about `p` from the truth. The smallest scale on which the model varies, lambda_min / (2 pi B_max), is in units of
+`p` of the offsets at least 48 (VLTI), 22 (PMOIRED) and 15 (dLux). The size of `s/p - 1` expected from (a) and (b)
+together was computed from the `crosscheck` closed forms alone, without virgil: 1000 noise draws per scene, each fitted
+by Gauss-Newton from the truth, with the Hessian taken by finite differences at its optimum. Largest `|s/p - 1|` over the
+parameters:
+
+| scene | rms per parameter, at most | 99 % of draws below | 99.9 % below | lowest s/p seen |
+|---|---|---|---|---|
+| synthetic-vlti-fit | 1.3 % | 3.2 % | 4.4 % | 0.956 |
+| pmoired-identical-fits | 0.8 % | 2.2 % | 2.5 % | 0.975 |
+| dlux-masking-fit | 3.5 % | 9.1 % | 12.6 % | 0.901 |
+
+- **VLTI, 1.1:** more than twice the 99.9 % point; none of the 1000 draws is outside it.
+- **dLux, 1.2:** kept. A correct pipeline reaches `s/p = 0.90` here, and 1.8 % of the draws fall outside 1.09. A limit
+  near 1.09 would therefore fail correct fits, and **this dLux check does not catch an error fault that moves `s/p` by
+  less than about 17 %** (an example: one closure-phase leg with the wrong sign in virgil's noise correlation, which a
+  reviewer reports gives 0.917 at worst here).
+- **PMOIRED, 1.2:** kept; the comparison with PMOIRED's own errors (4 %) is the tighter test.
+
+All three factors exclude a factor 2 and the ratios (0.50 to 0.70) that V² errors believed half their size would give.
+
+**What the chi-squared window can reject.** For dLux (nu = 32) it is 32 +- 64: it rejects only values above 64.
 
 **Noise size.** The noise is small enough that `4 p` is a small physical amount (tables below), and large enough that
 optimiser termination and the dLux field edge (below 0.1 p) do not decide the result.
@@ -92,7 +111,8 @@ as on the scaled data (rtol 1e-8). The same scene without noise must be recovere
 
 Uniform disk (60 mas) and a point companion 150 mas West and 95 mas North, flux ratio 0.08. The images are dLux's, through
 `crosscheck.nrm` (7 holes, 4.8 um, 30 mas pixels), calibrated by a dLux point source; one snapshot.
-`sigma_V2 = 0.02`, `sigma_CP = 1 deg`, seed 20261225. nu = 32. lambda / B_max is about 190 mas.
+`sigma_V2 = 0.02`, `sigma_CP = 1 deg`, seed 20261225. nu = 32 (chi-squared window: only values above 64 are
+rejected). lambda / B_max is about 190 mas.
 
 | Parameter | truth | start offset | p | 4p |
 |---|---|---|---|---|
@@ -108,18 +128,19 @@ The same scene without noise must have `|bias| < 0.1 s`, the existing criterion 
 
 Point primary and point companion 5.0 mas West and 3.5 mas North, flux ratio 0.12 (`virgil.models.BinaryModelCartesian`).
 Three UTs (one closure phase per snapshot, where the two packages' definitions agree), 5 hour angles from -3 to 3 h,
-declination -50 deg, 6 channels from 1.5 to 2.4 um (30 samples per baseline). `sigma_V2 = 0.01`, `sigma_CP = 3 deg`,
-seed 20261226. nu = 117. V² carries most of the information.
+declination -50 deg, 6 channels from 1.5 to 2.4 um (30 samples per baseline). `sigma_V2 = 0.01`, `sigma_CP = 1 deg`
+(the noise of `tests/test_pmoired_fits.py`), seed 20261226. nu = 117.
 
 | Parameter | truth | start offset | p | 4p |
 |---|---|---|---|---|
-| dra (mas) | -5.0 | +0.3 | 0.023 | 0.094 |
-| ddec (mas) | 3.5 | -0.25 | 0.0145 | 0.058 |
-| flux | 0.12 | -0.04 | 0.00086 | 0.0034 |
+| dra (mas) | -5.0 | +0.3 | 0.022 | 0.088 |
+| ddec (mas) | 3.5 | -0.25 | 0.0135 | 0.054 |
+| flux | 0.12 | -0.04 | 0.00082 | 0.0033 |
 
 Options: file errors divided by 2, restored with `with_error_scale(2)`; `fit(init=...)`. PMOIRED
 (`external_bridge.pmoired_models.fit`) reads the file as written and starts from the same values, so its sigmas are
-multiplied by 2. In addition to 1-3:
+multiplied by 2. A missing PMOIRED fails the test (no skip); the `external` marker selects where it runs. In
+addition to 1-3:
 
 - `|virgil - PMOIRED| < 0.25 s` for every parameter;
 - `|s / (2 s_PMOIRED) - 1| < 0.04`, and the correlation matrices agree to 0.05;
@@ -134,3 +155,7 @@ The mirrored and exchanged virgil fits must also fail the 0.25 s agreement with 
 | first | the file as above | no | before any run of the tests against virgil |
 | second | control "errors times 2": rejected by errors only, no longer also by chi-squared | yes | The first run (virgil 1ef68e71) showed the dLux control's chi-squared, 10.3, inside 32 +- 32. An arithmetic mistake in the first version: that window cannot exclude chi-squared / 4. virgil met its limits; no limit on virgil's fit changed. |
 | third | each test asserts the criteria before recording its metrics | yes | Seen with a planted fit that returns its start: a NaN covariance made record() raise before the dLux criterion was asserted. No limit or scene changed. |
+| fourth | PMOIRED scene: `sigma_CP` 3 deg to 1 deg; all limits for it unchanged | yes | From an independent review of dcbbbdba (reported by the reviewer): at 3 deg the closure phases hardly constrain the fit, and virgil reading `T3PHIERR` without the degree-to-radian factor passed. |
+| fourth | error factor for synthetic-vlti-fit 1.2 to 1.1; dLux kept at 1.2, with what it misses written down | yes | Same review: a sign flipped in `_closure._incidence` passed with ratios 0.865 to 0.951 (VLTI) and 0.917 (dLux). The factors now follow from the expected departures computed above, which were computed after the results were seen. |
+| fourth | model-variation scale corrected from "at least 50 p" to 15, 22 and 48 p; the dLux chi-squared window's reach stated | yes | The first figure was wrong (reviewer's arithmetic, recomputed here). It was one of the reasons given for the factor 1.2. |
+| fourth | `pytest.importorskip("pmoired")` to be removed from the test | yes | It counted as an added skip. |
