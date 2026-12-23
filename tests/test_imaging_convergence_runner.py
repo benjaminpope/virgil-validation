@@ -737,6 +737,7 @@ def test_bare_cells_are_one_call_and_the_binary_has_no_point(table, tmp_path):
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="guard")
 def test_an_optical_cell_whose_weight_solve_fails_takes_the_stand_ins(table, monkeypatch):
+    monkeypatch.setitem(table["morozov"], "start_widths_units", [1.5])  # the stand-in is convex; three starts cost CI minutes
     spec = cases.DataSpec(0, 1, 4, 0, 32)  # the ring; 16 pixels would not hold it
     data, pixel_mas, unit = cases.make_dataset(table, spec, 101)
     solve = morozov.morozov_weight
@@ -789,6 +790,7 @@ def test_the_lowest_chi2_of_non_negative_pixels_is_the_minimum_a_descent_finds()
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["mathematics"], kind="check")
 def test_a_stand_in_that_cannot_reach_one_takes_the_weight_at_c0_plus_a_half(table, monkeypatch):
+    monkeypatch.setitem(table["morozov"], "start_widths_units", [1.5])  # the stand-in is convex; three starts cost CI minutes
     spec = cases.DataSpec(0, 1, 4, 0, 32)
     data, pixel_mas, unit = cases.make_dataset(table, spec, 101)
     solve, proxy = morozov.morozov_weight, cases.stand_in

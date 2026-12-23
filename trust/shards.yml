@@ -100,6 +100,9 @@ files:
   tests/test_grids_limits.py: 26.7
   tests/test_harmonics_recursions.py: 53.1
   tests/test_helpers.py: 7.7
+  # estimated from PR run 51374866460 (not a release run): unlisted, these two filled the last shard past its hour
+  tests/test_imaging_convergence_check.py: 150.0
+  tests/test_imaging_convergence_runner.py: 450.0
   tests/test_imaging_regularisers.py: 35.7
   tests/test_independence.py: 1.6
   tests/test_inference_joint.py: 10.2
