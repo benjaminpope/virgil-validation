@@ -991,6 +991,7 @@ def polish_case(table, tmp_path):
     info = {"converged": False, "certificate": {"certified": False}}
     second = first | {"level": 2, "decrement_upper": exact.upper}
     record = {"status": "ok", "info": info, "chi2_red_raw": 1.0, "report": first, "report_level2": second}
+    record["before"] = {"method": "lbfgsb"}
     write_json(out.record_path(fit.name), record)
     return out, fit, record
 
@@ -1013,6 +1014,9 @@ def test_h1a_checks_both_reports_of_a_polished_fit(table, tmp_path):
     assert "the Level 2 report says level 1" in judge(report_level2=first)[1]
     assert "certified reported True" in judge(report_level2=second | {"certified": True})[1]
     assert "converged reported True" in judge(report=first | {"converged": True})[1]
+    for before in ({"method": "lbfgs"}, {}):  # virgil's default for a MaxEntropy, or none saved
+        with pytest.raises(ValueError, match="not 'lbfgsb'"):
+            judge(before=before)
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")

@@ -146,7 +146,7 @@ def one(args):
         write_arrays(run.root / folder / f"{key}.npz", **result.values)
         if polish:  # H1c reads the image before the polish
             record["report_level2"] = second
-            record["before"] = {k: before.info.get(k) for k in ("steps", "stop", "converged", "loss")}
+            record["before"] = {k: before.info.get(k) for k in ("method", "steps", "stop", "converged", "loss")}
             write_arrays(run.root / folder / f"{key}.before.npz", **before.values)
     record["peak_rss_gb"] = peak_rss_gb()
     write_json(run.record_path(key, folder), record)

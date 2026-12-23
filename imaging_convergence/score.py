@@ -51,6 +51,9 @@ def certified(record):
     return certificate.get("certified") is True
 
 
+# the method of the polish arm's first fit, as the criteria and the case table name it
+POLISH_METHOD = "lbfgsb"
+
 # the guard of a Level 2 report whose point virgil refuses without numbers
 REFUSED = "skipped: the point is refused"
 
@@ -120,6 +123,9 @@ def run_values(values, image, has_scale):
 def check_polished(run, table, fit, record):
     """H1a on a polished image: the Level 2 report against the fit's own verdict, and the Level 1 report."""
     values, info = run.values(fit.name), record["info"]
+    method = (record.get("before") or {}).get("method")
+    if method != POLISH_METHOD:  # a fault of the runner's, not a failing of virgil's: refused, not scored
+        raise ValueError(f"{fit.name}: the fit before newton_polish used method {method!r}, not {POLISH_METHOD!r}")
     second, first = record.get("report_level2"), record.get("report")
     out, _, _ = check_one(run, table, fit, values, second, info.get("converged"), info)
     said = (first or {}).get("converged")

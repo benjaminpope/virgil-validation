@@ -138,7 +138,7 @@ but SIGTERM (out of memory, a compiler abort, a segmentation fault); the score l
 cluster stopping its task, and the fit is run again.
 
 The polish arm (run 2) needs a virgil with `newton_polish` and `kkt_report(level=2)`, and refuses to run
-without it. Each fit is the square-root MEM fit by L-BFGS-B, then `newton_polish` with the case table's
+without it. Each fit is the square-root MEM fit by L-BFGS-B (`method="lbfgsb"`; a record of any other is refused), then `newton_polish` with the case table's
 `max_steps` on the same terms. The record holds the polished point's `info`, its Level 1 `report` and its
 `report_level2`, the steps of the fit before it (`before`), and its pixels in `fits/<name>.before.npz` (H1c).
 Run it with `prepare`, `fit --arms polish`, `h2` (which also reports Level 2 on the MEM trials) and
