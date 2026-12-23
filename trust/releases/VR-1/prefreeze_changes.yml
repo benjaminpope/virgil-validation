@@ -960,3 +960,35 @@
   reason: "F39 and F40 ledger entries: a new module pinning F39 as a strict xfail finding (raises=AssertionError, premises raising RuntimeError), with a passing check beside it. No existing test changes."
   second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted the module and both entries"
   ledger: F39
+- commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -26 +26 @@ from imaging_convergence.check import morozov, reference, report, simulate, tria"
+  class: function_removed
+  hunk_sha256: "0f46567b1675988e29bef4bc6ff7ac8fce4c3b9039bcce808c8251fc02882520"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the import from decrement also brings in Unconverged, which the rewritten and new tests use. Nothing is removed."
+  second_reader: null
+  ledger: null
+- commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -524 +524 @@ def test_flux_off_the_face_of_the_optimum_is_never_at_zero_distance():"
+  class: function_removed
+  hunk_sha256: "457ea2ae2c58554f8072eb02f3337e8c73ab189d65988ad40f152f9f5b92f1da"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the semidefinite-model test is renamed test_a_numerically_singular_model_has_no_decrement because the behaviour changed on purpose: decrement now raises where H is numerically singular (check_fit records it and judges the rest). On this 2 by 2 H the old bound was correct (the largest decrease is 1.5): refusing is deliberate caution, because on the pilot's certified TSV image the same route offered 2.7e8 nats on a J of 1594."
+  second_reader: null
+  ledger: null
+- commit: 6fecce3b60d69324d482f45584350ec9e508d911
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -527,2 +527,44 @@ def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():"
+  class: validates_changed
+  hunk_sha256: "a4997c8b04532d8de80304cd0f7abed6ae12ef2049165aa33b04f2d641798329"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the renamed test's two assertions on a returned bound are replaced by assertions that it raises, with no bound without the parts of H and a bound in (0.5, 1.5] with them (the true largest decrease is 1.5) at a feasible step (b + y >= 0, as the old test required of its step); two new tests with their validates markers, and the helper null_image, follow."
+  second_reader: null
+  ledger: null
+- commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -693 +735 @@ def test_a_decrement_bracket_that_straddles_the_target_is_an_error(monkeypatch):"
+  class: function_removed
+  hunk_sha256: "b42abe5c1c7e247caa830a067656daa85176d95fd2b0d958fc8dd433d0c878ca"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): a stand-in for decrement takes the new parts argument, here and in test_an_open_bracket_is_undecided_and_listed (the same line, one row). No assertion changes."
+  second_reader: null
+  ledger: null
