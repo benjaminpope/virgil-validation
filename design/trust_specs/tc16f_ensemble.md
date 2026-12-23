@@ -137,6 +137,21 @@ Each alone in a private copy of virgil; each must fail the named check.
 | 6 | `run_group` adds no `Centroid` with `star=False` | R2 |
 | 7 | TV used where the draw asks for TSV | R1 |
 
+The reviewer's ten, which all 36 of the first cases passed:
+
+| | Mistake | Check |
+|---|---|---|
+| r01 | `Member.chi2_red` not divided by N | D11 |
+| r02 | total chi² is the plain mean over datasets, not pooled | D4 |
+| r03 | members ordered by the first dataset's chi² | D4 |
+| r04 | default tolerance `sqrt(2/N)` from the pooled N | D8 |
+| r05 | `Member.gp` never set | D11 |
+| r06 | `star=False`: the `model`'s images are not moved | D10 |
+| r07 | `star=False`: unflipped members are not recentred | D10 |
+| r08 | the outlier median and MAD include members the chi² cut refused | D4 |
+| r14 | the common grid rounds pixels down, cropping the largest field | D6 |
+| r17 | `star=False`: `mean` is the best member, not the mean | D10 |
+
 ## Found while running
 
 **`Ensemble.mean` says the common grid comes from the kept members; it comes from the survivors of the selection cuts.** The
@@ -194,10 +209,11 @@ mean grid: (40, 40) 0.5 mas; kept members' grid: (9, 9) 1.0 mas
 
 ## Observed
 
-36 cases pass at c24a2026 (15.9 s) and at 1ef68e71 (14.4 s); `virgil/ensemble.py` is the same file at both. With noise
-seeds 1, 2 and 3 in place of the file's, all 36 pass at each commit.
+38 cases pass at c24a2026 (9.2 s) and at 1ef68e71 (8.5 s); `virgil/ensemble.py` is the same file at both. With noise seeds
+1, 2 and 3 in place of the file's, all 38 pass at each commit. (The 36 cases before the review did too.)
 
-Each planted mistake, alone, gave the same result at both commits:
+The seven mistakes of the brief and the reviewer's ten, each alone, gave the same result at both commits, all on
+assertions:
 
 | | Cases failing | First assertion |
 |---|---|---|
@@ -205,17 +221,28 @@ Each planted mistake, alone, gave the same result at both commits:
 | 2 | A3, 2 | a pixel differs from 1/n² by 9.9 times 1/n² (limit 1e-12) |
 | 3 | B1, 3 | the offered length scales are `[1.0]`, not `[1.0, 2.0, 3.0, 4.0, 5.0]` |
 | 4 | B1, 3 | they are `[1.0, 2.0]` |
-| 5 | D1-D4 and D6-D8, 12 | `mean.brightness` is 0.34 of the peak from the kept members' (limit 3e-6) |
+| 5 | D1-D4, D6-D8 and D10, 13 | `mean.brightness` is 0.34 of the peak from the kept members' (limit 3e-6) |
 | 6 | C1 (`star=False`), 4 | `others` is empty |
 | 7 | C1 (TSV), 2 | the regularizer's class is `TV` |
+| r01 | D1-D4, 8 | a member's chi² per point is 6400, not 64 |
+| r02 | D4, 2 | the reasons differ |
+| r03 | D4, 2 | the first `trace` entry is not the lowest-total member's chi² |
+| r04 | D8 (0.6), 1 | the reasons are `[None, "mean"]`, not `[None, None]` |
+| r05 | D1-D4, 8 | a GP member's `gp` is not its `GPFit` |
+| r06 | D10, 1 | the `model`'s visibilities are 0.74 from the expected (limit 1e-10) |
+| r07 | D10, 1 | `mean.brightness` is 0.70 of the peak off (limit 1e-9) |
+| r08 | D4, 2 | the reasons differ |
+| r14 | D6, 1 | the grid is (11, 11), not (12, 12) |
+| r17 | D10, 1 | `mean.brightness` is 0.44 of the peak off (limit 1e-9) |
 
-Twenty-four further mistakes, written after the checks and planted at c24a2026, each failed at least one case on an
-assertion: rejected members in the mean; flux 1 for `"flat"`; `"dirty"` without the aperture; a strict GP window; GP fits
-worst first; the chi² ratio on the total; MAD without 1.4826; a two-sided outlier cut; a tolerance against the running mean;
-stopping at the first refusal; judging the first dataset only; members not in order of chi²; the L-curve window taken as a
-factor, or absent; the coarsest pixels; the star's flux dropped; std with `ddof=1`; `<=` for `min_kept`; a wider `Centroid`;
-no flux prior; the wrong start; a beam of two pixels; `run_group` making its own start with `star=True` always, or without
-the aperture. No check was changed for them.
+Twenty-four further mistakes of the author's, written after the first checks, and one more for D10 (recentring on the last
+member instead of the best) each failed at least one of the 38 cases on an assertion, at c24a2026: rejected members in the
+mean; flux 1 for `"flat"`; `"dirty"` without the aperture; a strict GP window; GP fits worst first; the chi² ratio on the
+total; MAD without 1.4826; a two-sided outlier cut; a tolerance against the running mean; stopping at the first refusal;
+judging the first dataset only; members not in order of chi²; the L-curve window taken as a factor, or absent; the coarsest
+pixels; the star's flux dropped; std with `ddof=1`; `<=` for `min_kept`; a wider `Centroid`; no flux prior; the wrong start;
+a beam of two pixels; `run_group` making its own start with `star=True` always, or without the aperture. No check was
+changed for them.
 
 ## Not covered
 
@@ -233,10 +260,11 @@ stand-ins replace them). `"dirty"` for mixed DISCO data.
 | first | the file as above | no | before any run of the tests against virgil |
 | e25b13d3 | the headline metric of B1 is now `n_members` and that of C1 `scene_scatter`, recorded by every case | yes | the first run at c24a2026 gave 30 passed, 6 failed, each "headline ... is not a recorded metric"; no check, limit or expected value changed |
 | 7c43421e | "Found while running" and "Observed" written; the audit attributed | yes | text only |
-| next | D4: two unequal datasets per member, three members refused by the chi² cut, and the first `trace` entry | yes | reason: review (a plain mean for the total, a median over refused members, and ordering by the first dataset all passed) |
-| next | D6: the widest member is 9 x 1.9 mas, not 9 x 2.0, so the field is not a whole number of pixels | yes | reason: review (rounding the grid down passed) |
-| next | D8: two cases, 0.6 and 1.5 times the dataset's own tolerance; the headline is now `max_image_error`, virgil's mean against the test's, in place of the test's own `excess_over_rtol` | yes | reason: review (a tolerance from the pooled N passed; the old headline never touched virgil) |
-| next | D10 added, `star=False`; the reviewer's case, with absolute phases added (so the unflipped branch is the only one) and the best member moved off the centre and off the head of the list | yes | reason: review (no recentring, a model not moved, and a mean that was the best member all passed). The author's two changes to the reviewer's case were made before it ran |
-| next | D11 added: `Member.chi2_red` and `Member.gp` | yes | reason: review (both mistakes passed) |
-| next | B1 records `len(group.gp)`, not the expected number | yes | reason: review |
-| next | "Readings to check" added; "Not covered" rewritten, and the claim that recentring is tested in `test_042_lcurve_ensemble_radio.py` withdrawn (a mistake in it survives that file) | yes | reason: review. That the mistake survives `test_042` is the reviewer's result, not rerun by the author |
+| after review | D4: two unequal datasets per member, three members refused by the chi² cut, and the first `trace` entry | yes | reason: review (a plain mean for the total, a median over refused members, and ordering by the first dataset all passed) |
+| after review | D6: the widest member is 9 x 1.9 mas, not 9 x 2.0, so the field is not a whole number of pixels | yes | reason: review (rounding the grid down passed) |
+| after review | D8: two cases, 0.6 and 1.5 times the dataset's own tolerance; the headline is now `max_image_error`, virgil's mean against the test's, in place of the test's own `excess_over_rtol` | yes | reason: review (a tolerance from the pooled N passed; the old headline never touched virgil) |
+| after review | D10 added, `star=False`; the reviewer's case, with absolute phases added (so the unflipped branch is the only one) and the best member moved off the centre and off the head of the list | yes | reason: review (no recentring, a model not moved, and a mean that was the best member all passed). The author's two changes to the reviewer's case were made before it ran |
+| after review | D11 added: `Member.chi2_red` and `Member.gp` | yes | reason: review (both mistakes passed) |
+| after review | B1 records `len(group.gp)`, not the expected number | yes | reason: review |
+| after review | "Readings to check" added; "Not covered" rewritten, and the claim that recentring is tested in `test_042_lcurve_ensemble_radio.py` withdrawn (a mistake in it survives that file) | yes | reason: review. That the mistake survives `test_042` is the reviewer's result, not rerun by the author |
+| after review | D1 also checks every member's `chi2_red` and `gp` (D11 for L-curve members); "Planted mistakes" and "Observed" extended with the reviewer's ten | yes | reason: review; no limit changed |

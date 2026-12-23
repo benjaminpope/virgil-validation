@@ -325,7 +325,7 @@ def test_b1_members_are_the_fits_within_the_window(monkeypatch, window):
         assert options["star"] is star and options["starts"] is starts and options["max_steps"] == 3
         assert options.get("spec") is spec or (spec is None and options["spec"].gp_window_nats == 2.0)
     assert len(calls) == 2
-    record("n_members", len(want))
+    record("n_members", len(group.gp))
 
 
 # --------------------------------------------------------------------------- C. run_group
@@ -535,6 +535,16 @@ def check_average(ens, datasets, kept, npix=NPIX, scale=P):
     return max(mean_error, std_error)
 
 
+def check_members(got, members):
+    """Each ``Member``'s chi² per point is its fit's, dataset by dataset; a GP member carries its ``GPFit``."""
+    assert len(got) == len(members)
+    for one, made in zip(got, members):
+        info = made["result"].info
+        want = [c / n for c, n in zip(info["chi2"], info["ndata"])]
+        assert one.result is made["result"]
+        assert one.chi2_red == pytest.approx(want, rel=1e-12, nan_ok=True)
+
+
 def run_case(datasets, members, reasons, **settings):
     """One GP group of ``members``; ``reasons[k]`` is why member k is dropped, or None."""
     ens = ve.combine(
@@ -542,6 +552,8 @@ def run_case(datasets, members, reasons, **settings):
     )
     assert [m.reason for m in ens.members] == reasons
     assert [m.kept for m in ens.members] == [r is None for r in reasons]
+    check_members(ens.members, members)
+    assert all(m.gp is not None and m.gp.result is m.result for m in ens.members)
     record("max_image_error", check_average(ens, datasets, [m for m, r in zip(members, reasons) if r is None]))
     return ens
 
@@ -581,6 +593,9 @@ def test_d1_l_curve_window(window_dex):
     reasons += [None, None]
     ens = ve.combine(datasets[0][0], groups, spec=ve.EnsembleSpec(window_dex=window_dex, **SELECT), star=True)
     assert [m.reason for m in ens.members] == reasons
+    check_members(ens.members, members)
+    assert all(m.gp is None for m in ens.members[:-2])
+    assert all(m.gp is not None and m.gp.result is m.result for m in ens.members[-2:])
     assert [m.weight for m in ens.members[:-2]] == weights and all(math.isnan(m.weight) for m in ens.members[-2:])
     record("max_image_error", check_average(ens, datasets, [m for m, r in zip(members, reasons) if r is None]))
 
@@ -622,19 +637,27 @@ def test_d4_outliers_in_total_chi2(cut):
     # median 1.03, median absolute deviation 0.02: the limits are 1.03 + cut * 1.4826 * 0.02
     totals = [1.02, 1.19, 0.75, 1.04, 1.17, 1.01, 1.03]
     limit = 1.03 + cut * 1.4826 * 0.02
-    members = [good(k % 4, chi2_red=(t,)) for k, t in enumerate(totals)]
-    reasons = ["outlier" if t > limit else None for t in totals]
+    # 100 and 50 points: (t - d/2, t + d) pools to t, while the plain mean and the first entry order otherwise
+    tilt = [0.0, -0.7, 0.0, 0.0, 0.0, 0.7, 0.0]
+    nd = [100, 50]
+    members = [good(k % 4, nd, (t - d / 2, t + d)) for k, (t, d) in enumerate(zip(totals, tilt))]
+    members += [bad((30.0, 30.0), nd)] * 3  # refused by the chi² cut, so not in the median
+    reasons = ["outlier" if t > limit else None for t in totals] + ["chi2"] * 3
     assert reasons.count("outlier") == (1 if cut == 5.0 else 2)
     settings = {"mad_cut": cut} if cut != 5.0 else {"mad_cut": ve.EnsembleSpec().mad_cut}
     assert ve.EnsembleSpec().mad_cut == 5.0
-    run_case([make_dataset(1, 0.01)], members, reasons, **settings)
+    datasets = [make_dataset(1, 0.01), make_dataset(2, 0.02)]
+    ens = run_case(datasets, members, reasons, chi2_ratio=4.0, **settings)
+    best = members[2]  # the lowest total starts the mean
+    want = chi2_ref(datasets, lambda i: star_vis(best["image"], P, best["flux"], i))
+    assert ens.trace[0] == pytest.approx(want, rel=1e-8)
 
 
 @pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
 def test_d6_common_grid_is_that_of_the_survivors():
     datasets = [make_dataset(1, 0.01)]
     members = [
-        member(blob(9, 2.0, 2.0, -2.0, 2.2), 0.3, (1.0,), scale=2.0),  # field 18 mas
+        member(blob(9, 1.9, 1.9, -1.9, 2.2), 0.3, (1.0,), scale=1.9),  # field 17.1 mas: 11.4 pixels of 1.5
         member(blob(8, 1.5, -1.0, 1.0, 1.2), 0.8, (1.1,), scale=1.5),  # field 12 mas
         member(blob(6, 1.5, 0.5, 0.5, 1.0), 0.5, (1.2,), scale=1.5),  # field 9 mas
         member(blob(40, 0.5, 0.0, 0.0, 1.0), 2.0, (5.0,), scale=0.5),  # finer and wider, but rejected
@@ -721,13 +744,14 @@ def test_d7_running_mean_against_the_best(factor):
     record("max_image_error", check_average(ens, datasets, kept))
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="excess_over_rtol")
-def test_d8_every_dataset_is_judged():
+@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.parametrize("excess", [0.6, 1.5])
+def test_d8_every_dataset_is_judged(excess):
     baseline = np.hypot(QE, QN)
     long = np.sort(np.argsort(baseline)[-18:])
     datasets = [make_dataset(4, 1.0, copies=10), make_dataset(5, 0.01, long)]
     rtols = [math.sqrt(2.0 / d[3].size) for d in datasets]
-    eps = 2 * eps_for(datasets, 1, 1.5 * rtols[1])
+    eps = 2 * eps_for(datasets, 1, excess * rtols[1])
     assert 0 < eps <= 1
     ndata = [d[3].size for d in datasets]
     members = [member(truth_image(), 0.6, (1.0, 1.0), ndata), member(perturbed(eps), 0.6, (1.01, 1.01), ndata)]
@@ -740,11 +764,12 @@ def test_d8_every_dataset_is_judged():
     pooled = [sum(c * n for c, n in zip(x, ndata)) / sum(ndata) for x in (best, both)]
     assert both[0] <= best[0] * (1 + rtols[0])
     assert pooled[1] <= pooled[0] * (1 + math.sqrt(2.0 / sum(ndata))), "the total alone would pass it"
-    record("excess_over_rtol", (both[1] / best[1] - 1) / rtols[1])
+    assert both[1] > best[1] * (1 + max(rtols[0], math.sqrt(2.0 / sum(ndata)))), "a tolerance from another N would refuse it"
     spec = ve.EnsembleSpec(min_kept=1)
     ens = ve.combine([d[0] for d in datasets], [gp_group(0, members)], spec=spec, star=True)
-    assert [m.reason for m in ens.members] == [None, "mean"]
-    check_average(ens, datasets, members[:1])
+    kept = members if excess < 1 else members[:1]
+    assert [m.reason for m in ens.members] == [None, None if excess < 1 else "mean"]
+    record("max_image_error", check_average(ens, datasets, kept))
 
 
 @pytest.mark.validates("virgil.ensemble.combine", roots=ROOT)
@@ -758,3 +783,44 @@ def test_d9_min_kept_warns():
         ens = ve.combine(datasets[0][0], [gp_group(0, members)], spec=ve.EnsembleSpec(min_kept=3, mad_cut=1e9))
     assert len(ens.kept) == 3
     assert not [w for w in caught if "min_kept" in str(w.message)]
+
+
+def lone(image, chi2_red):
+    """A member without a star."""
+    model = Image.from_brightness(image, P, floor=1e-30)
+    return FitResult(model=model, values={}, info={"chi2": [chi2_red * U.size], "ndata": [U.size]})
+
+
+@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+def test_d10_without_a_star_members_are_recentred_on_the_best():
+    n = 25
+    sigmas = (1.0, 1.3, 0.8)
+    places = ((0.0, 0.0), (1.0, -1.0), (-1.0, 2.0))  # East, North: whole pixels, so shifting smooths nothing
+    images = [blob(n, P, east, north, s) for (east, north), s in zip(places, sigmas)]
+    totals = (1.02, 1.00, 1.01)  # the second is the best, at (1, -1)
+    centred = [blob(n, P, *places[1], s) for s in sigmas]
+    rng = np.random.default_rng([SEED, 6])
+    vis = pixel_vis(images[1], P)
+    v2 = np.abs(vis) ** 2 + 0.01 * rng.standard_normal(vis.size)
+    phase = np.angle(vis) + 0.01 * rng.standard_normal(vis.size)  # phases: no 180° ambiguity to consider
+    data = OIData(
+        {"u": U, "v": V, "wavel": WAVEL, "vis": v2, "d_vis": np.full(U.size, 0.01), "vis_mode": "v2",
+         "phi": phase, "d_phi": np.full(U.size, 0.01)}
+    )
+    fits = tuple(ve.GPFit("iso", 1.0 + k, 1.0, 0.0, lone(b, t)) for k, (b, t) in enumerate(zip(images, totals)))
+    group = ve.Group(ve.Draw(0, "gp", n, P, "flat", ()), None, fits)
+    ens = ve.combine(data, [group], spec=ve.EnsembleSpec(max_shift_mas=5.0, **SELECT), star=False)
+    assert [m.reason for m in ens.members] == [None, None, None]
+    stack = np.stack(centred)
+    mean = stack.mean(axis=0)
+    floored = np.maximum(mean, 1e-6 * mean.max())  # ``Image.from_brightness``'s default floor
+    got = np.asarray(ens.mean.brightness)
+    assert got.shape == mean.shape
+    mean_error = float(np.max(np.abs(got - floored / floored.sum())) / mean.max())
+    assert mean_error <= 1e-9, mean_error
+    std_error = float(np.max(np.abs(np.asarray(ens.std) - stack.std(axis=0))) / mean.max())
+    assert std_error <= 1e-9, std_error
+    record("max_image_error", max(mean_error, std_error))
+    want = np.mean([pixel_vis(b, P) for b in centred], axis=0)
+    vis_error = float(np.max(np.abs(np.asarray(ens.model.model(U, V, WAVEL)) - want)))
+    assert vis_error <= 1e-10, vis_error
