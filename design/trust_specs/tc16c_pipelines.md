@@ -122,7 +122,8 @@ rejected). lambda / B_max is about 190 mas.
 | comp.flux | 0.08 | -0.03 | 0.0025 | 0.0099 |
 
 Options: file errors divided by 3, restored with `with_error_scale(3)`; `fit(method="lbfgs", init=...)`.
-The same scene without noise must have `|bias| < 0.1 s`, the existing criterion at the same noise and data volume.
+The same scene without noise must have `|bias| < 0.05 p`: the limit is the pipeline's claim in `trust/graph.yml` ("biases of at most
+0.05 sigma"), and p, the Fisher error, does not depend on virgil.
 
 ### pmoired-identical-fits
 
@@ -146,7 +147,8 @@ addition to 1-3:
 - `|s / (2 s_PMOIRED) - 1| < 0.04`, and the correlation matrices agree to 0.05;
 - PMOIRED's own values are within `4 p` of the truth.
 
-The mirrored and exchanged virgil fits must also fail the 0.25 s agreement with PMOIRED's fit of the true data.
+Controls of the comparison itself, each small enough to pass the checks above: virgil's values moved by 0.5 s must fail the 0.25 s
+agreement; its errors multiplied by 1.1 must fail the 4 % agreement.
 
 ## Change log
 
@@ -159,3 +161,4 @@ The mirrored and exchanged virgil fits must also fail the 0.25 s agreement with 
 | fourth | error factor for synthetic-vlti-fit 1.2 to 1.1; dLux kept at 1.2, with what it misses written down | yes | Same review: a sign flipped in `_closure._incidence` passed with ratios 0.865 to 0.951 (VLTI) and 0.917 (dLux). The factors now follow from the expected departures computed above, which were computed after the results were seen. |
 | fourth | model-variation scale corrected from "at least 50 p" to 15, 22 and 48 p; the dLux chi-squared window's reach stated | yes | The first figure was wrong (reviewer's arithmetic, recomputed here). It was one of the reasons given for the factor 1.2. |
 | fourth | `pytest.importorskip("pmoired")` to be removed from the test | yes | It counted as an added skip. |
+| PR review | dLux noise-free bias: limit 0.1 s to 0.05 p (tighter, the graph's claim); PMOIRED comparison: two controls that the earlier checks already implied replaced by a 0.5 s shift and a 10 % error | yes | The bias was known to be 0.016 s when the limit was tightened. The new controls follow from the limits, not from a result. |

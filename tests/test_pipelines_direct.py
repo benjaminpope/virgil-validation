@@ -217,8 +217,8 @@ def test_dlux_masking_fit(tmp_path):
     check_pipeline(run, truth, "disk", predict, factor=1.2)
 
     got = fit_and_errors(template, priors, read(truth, None), paths, truth + offset, method="lbfgs")
-    bias = record("noise_free_max_abs_bias_sigma", np.max(np.abs(got["values"] - truth) / got["sigma"]))
-    assert bias < 0.1, got["values"]
+    bias = record("noise_free_max_abs_bias_sigma", np.max(np.abs(got["values"] - truth) / predict(truth)[0]))
+    assert bias < 0.05, got["values"]
 
 
 @pytest.mark.external
@@ -253,7 +253,7 @@ def test_pmoired_identical_fits(tmp_path):
         data = OIData(str(path)).with_error_scale(2.0).with_error_scale(extra)
         return {**fit_and_errors(template, priors, data, paths, t + offset), "path": path}
 
-    main, p, controls = check_pipeline(run, truth, "binary", predict, factor=1.2)
+    main, p, _ = check_pipeline(run, truth, "binary", predict, factor=1.2)
 
     start = {"A,ud": 0.0, "A,f": 1.0, "B,ud": 0.0, **dict(zip(free, truth + offset))}
     pm = pmoired_fit(main["path"], start, free)
@@ -277,5 +277,6 @@ def test_pmoired_identical_fits(tmp_path):
     assert agrees_values(main), (main["values"], best)
     assert agrees_errors(main), main["sigma"] / sigma
     assert dcorr < 0.05, dcorr
-    assert not agrees_values(controls["mirrored East"]) and not agrees_values(controls["exchanged"])
-    assert not agrees_errors(controls[2.0]) and not agrees_errors(controls[0.5])
+    # small enough to pass every check above, so only the comparison with PMOIRED can reject them
+    assert not agrees_values({**main, "values": main["values"] + 0.5 * main["sigma"]})
+    assert not agrees_errors({**main, "sigma": 1.1 * main["sigma"]})
