@@ -25,6 +25,8 @@
 .vt-badge { display: inline-block; font-size: .7rem; padding: .05rem .5rem; border-radius: 1rem; background: var(--md-code-bg-color); }
 .vt-p-validated .vt-badge, .vt-p-passes .vt-badge { background: rgba(var(--vt-ok), .25); }
 .vt-p-failing .vt-badge { background: rgba(var(--vt-fail), .3); }
+.vt-p-relies .vt-badge { background: rgba(var(--vt-relies), .28); }
+.vt-card-why { margin-top: .25rem; overflow-wrap: anywhere; }
 .vt-chains { display: flex; flex-direction: column; gap: .35rem; font-size: .8rem; }
 .vt-chain { display: grid; grid-template-columns: 14rem 1fr 14rem; align-items: center; gap: .3rem .8rem; padding: .3rem 0; border-bottom: 1px solid var(--md-default-fg-color--lightest); }
 .vt-chain-r { font-size: .75rem; }
