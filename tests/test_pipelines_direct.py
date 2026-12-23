@@ -92,20 +92,20 @@ def fit_and_errors(template, priors, data, paths, start, **options):
     return {"values": values, "cov": cov, "sigma": np.sqrt(np.diag(cov)), "chi2": chi2, "model": result.model}
 
 
-def rejections(got, truth, p, nu):
-    """Which of the spec's three criteria this fit fails."""
+def rejections(got, truth, p, nu, factor):
+    """Which of the spec's three criteria this fit fails; ``factor`` is the pipeline's limit on s / p."""
     failed = set()
     if not np.all(np.abs(got["values"] - truth) <= 4 * p):
         failed.add("values")
     ratio = got["sigma"] / p
-    if not np.all((ratio >= 1 / 1.2) & (ratio <= 1.2)):
+    if not np.all((ratio >= 1 / factor) & (ratio <= factor)):
         failed.add("errors")
     if not abs(got["chi2"] - nu) <= 4 * np.sqrt(2 * nu):
         failed.add("chi2")
     return failed
 
 
-def check_pipeline(run, truth, kind, predict):
+def check_pipeline(run, truth, kind, predict, factor):
     """The noisy fit of the truth must pass; mirrored East, exchanged objects and errors scaled by 2 must not.
     ``run(data_truth, extra_error_scale)`` simulates, reads and fits. Returns the main fit, p and the controls."""
     truth = np.asarray(truth, float)
@@ -113,7 +113,7 @@ def check_pipeline(run, truth, kind, predict):
     main = run(truth, 1.0)
     pulls = np.abs(main["values"] - truth) / p
     # assert before recording: record() refuses a NaN, which would hide the criterion that failed
-    assert not rejections(main, truth, p, nu), (main["values"], truth, pulls, main["sigma"] / p, main["chi2"], nu)
+    assert not rejections(main, truth, p, nu, factor), (main["values"], truth, pulls, main["sigma"] / p, main["chi2"], nu)
     record("max_abs_pull", pulls.max())
     record("max_abs_sigma_ratio_minus_1", np.max(np.abs(main["sigma"] / p - 1)))
     record("chi2_over_nu", main["chi2"] / nu)
@@ -122,13 +122,13 @@ def check_pipeline(run, truth, kind, predict):
     for name, sign in (("mirrored East", MIRRORED_EAST[kind]), ("exchanged", EXCHANGED[kind])):
         wrong = sign * truth
         got = controls[name] = run(wrong, 1.0)
-        assert "values" in rejections(got, truth, p, nu), (name, got["values"])
+        assert "values" in rejections(got, truth, p, nu, factor), (name, got["values"])
         p_wrong, _ = predict(wrong)
-        assert "values" not in rejections(got, wrong, p_wrong, nu), (name, got["values"], wrong)
+        assert "values" not in rejections(got, wrong, p_wrong, nu, factor), (name, got["values"], wrong)
     # chi-squared cannot reject errors twice too large when nu is small: its 4-sigma window then reaches down to zero
-    for factor, criteria in ((2.0, {"errors"}), (0.5, {"errors", "chi2"})):
-        got = controls[factor] = run(truth, factor)
-        assert criteria <= rejections(got, truth, p, nu), (factor, got["sigma"] / p, got["chi2"], nu)
+    for scale, criteria in ((2.0, {"errors"}), (0.5, {"errors", "chi2"})):
+        got = controls[scale] = run(truth, scale)
+        assert criteria <= rejections(got, truth, p, nu, factor), (scale, got["sigma"] / p, got["chi2"], nu)
     return main, p, controls
 
 
@@ -170,7 +170,7 @@ def test_synthetic_vlti_fit(tmp_path):
             np.testing.assert_allclose(np.sum(np.asarray(r) ** 2), got["chi2"], rtol=1e-8)
         return got
 
-    check_pipeline(run, truth, "disk", predict)
+    check_pipeline(run, truth, "disk", predict, factor=1.1)
 
     _, clean = read(truth, None)
     got = fit_and_errors(template, priors, clean, paths, truth + offset)
@@ -214,7 +214,7 @@ def test_dlux_masking_fit(tmp_path):
         data = read(t, 20261225).with_error_scale(extra)
         return fit_and_errors(template, priors, data, paths, t + offset, method="lbfgs")
 
-    check_pipeline(run, truth, "disk", predict)
+    check_pipeline(run, truth, "disk", predict, factor=1.2)
 
     got = fit_and_errors(template, priors, read(truth, None), paths, truth + offset, method="lbfgs")
     bias = record("noise_free_max_abs_bias_sigma", np.max(np.abs(got["values"] - truth) / got["sigma"]))
@@ -228,7 +228,6 @@ def test_dlux_masking_fit(tmp_path):
     roots=["pmoired", "statistics"],
 )
 def test_pmoired_identical_fits(tmp_path):
-    pytest.importorskip("pmoired")
     from external_bridge.pmoired_models import fit as pmoired_fit
 
     truth = np.array([-5.0, 3.5, 0.12])
@@ -237,7 +236,7 @@ def test_pmoired_identical_fits(tmp_path):
     free = ["B,x", "B,y", "B,f"]
     stations = UTS[:3]
     hours, wl, dec = np.linspace(-3, 3, 5), np.linspace(1.5e-6, 2.4e-6, 6), -50.0
-    sigma_v2, sigma_cp = 0.01, 3.0
+    sigma_v2, sigma_cp = 0.01, 1.0
     template = vm.BinaryModelCartesian(-1.0, 1.0, 0.3)
     priors = {"dra": dist.Uniform(-20, 20), "ddec": dist.Uniform(-20, 20), "flux": dist.Uniform(0, 1)}
     uvs = [array.snapshot_uv(stations, h, dec, LATITUDE) for h in hours]
@@ -254,7 +253,7 @@ def test_pmoired_identical_fits(tmp_path):
         data = OIData(str(path)).with_error_scale(2.0).with_error_scale(extra)
         return {**fit_and_errors(template, priors, data, paths, t + offset), "path": path}
 
-    main, p, controls = check_pipeline(run, truth, "binary", predict)
+    main, p, controls = check_pipeline(run, truth, "binary", predict, factor=1.2)
 
     start = {"A,ud": 0.0, "A,f": 1.0, "B,ud": 0.0, **dict(zip(free, truth + offset))}
     pm = pmoired_fit(main["path"], start, free)
