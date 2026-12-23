@@ -112,8 +112,9 @@ resampled set with `n_moves=0`, fail the covariance limit and the duplicates lim
 For NaN acceptance the expected `stuck` is a reading of "fewer than one move per particle is accepted on average": with no
 acceptance measured, nothing shows that one was accepted.
 
-R2's limit assumes the moves forget the starting set. They do if each draw accepts a few moves: a trajectory of a quarter
-period, jittered by 20 %, leaves at most 0.31 of the start after one accepted move.
+R2's limit is that of N independent draws, which needs the moves to forget most of the starting set. They do not forget all
+of it (see "Observed"): a remaining correlation rho with the start, itself an importance sample of effective size ESS, adds
+about rho² N / ESS to the variance of a mean, about 0.1 for rho = 0.25 and N / ESS = 2, so the 5 sd limit stands.
 
 ## 5. `virgil.likelihood.numpyro_model`
 
@@ -173,4 +174,31 @@ and step-size adaptation (they change efficiency, not the target), a multimodal 
 
 | commit | what changed | changed after seeing a result | note |
 |---|---|---|---|
-| first | the file as above | no | before any run of the tests against virgil |
+| 23cd594f | the file as above | no | before any run of the tests against virgil |
+| second | the tests added; all passed on their first run at c24a2026 | - | |
+| second | N1's plain likelihood callable pulls f to 0.25, not 0.21 | yes: after the first run, not prompted by it | at 0.21 the control "leaving this term out moves the value by more than 1e-3" could fail for about one seed in twenty |
+| second | R2: the reason for the limit rewritten; the limit unchanged | yes | the first text claimed that one accepted move leaves at most 0.31 of the start; the probe below shows that the trajectory is not that short |
+
+## Observed (c24a2026)
+
+15 passed in 8 s; 45 passed with every random seed moved by 1000, 2000 and 3000.
+
+| Quantity | Value |
+|---|---|
+| largest normalized entry error of the mass matrix | 1.7e-9 (G1), 3.3e-9 (G2) |
+| control: differentiating through the scale | 0.20 in the (ln s_V, ln s_V) entry |
+| control: the Jacobian term left out | 0.071 (the term is 0.14 of the precision of f) |
+| largest log-density error: `gp_priors`, `numpyro_model` | 4e-16, 1e-13 nats |
+| largest count error, systematic resampling | 0.97 (limit 1) |
+| largest moment error after the moves | 1.0 sd (limit 5) |
+| correlation of the moved draws with their starting points, four seeds (a separate probe; step 1.25, acceptance 0.91-0.92) | -0.24 to -0.02 |
+
+The same 15 pass at 1ef68e71.
+
+**Planted mistakes** (each alone in a private copy of c24a2026, the edit confirmed by diff; every failure is an assertion
+about the result): all twelve fail through the check named above. Also planted and caught: `noise_prior` of a tied term left
+out (N4), and multinomial in place of systematic resampling (R1, R3).
+
+## Found while running
+
+Nothing: virgil agreed with its documentation in every check.
