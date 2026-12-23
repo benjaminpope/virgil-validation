@@ -431,6 +431,7 @@
   reason: "Same bound: subprocess.TimeoutExpired is re-raised as RuntimeError naming the worker, task and timeout ('timed out after N s and was killed'), so the test errors with a clear message, never a skip (rule N10). Covered by tests/test_worker_timeout.py (new file)."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/_newton_cg_guard.py
   hunk_header: "(file added)"
