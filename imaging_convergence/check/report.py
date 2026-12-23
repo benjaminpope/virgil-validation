@@ -68,6 +68,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
         level=level,
         non_finite=bool(report.get("non_finite")),
         closure_null=cert["closure_null"],
+        floor_moves_J=cert["floor_moves_J"],
     )
     # a Level 2 bound that certifies, beaten by a feasible point of the checker's
     if upper is not None and np.isfinite(upper) and exact is not None:
@@ -85,6 +86,8 @@ def check_fit(problem, b, scale, report, has_converged=True):
         "verdict_from_report": bool(ours),
         "no_free_pixel": cert["no_free_pixel"],
         "closure_null": cert["closure_null"],
+        "floor_moves_J": cert["floor_moves_J"],
+        "flux_at_bound": cert["flux_at_bound"],
         "decrement_lower": None if exact is None else exact.lower,
         "decrement_upper": None if exact is None else exact.upper,
         # by the upper bound: a fit is listed unless the decrement is shown to be below

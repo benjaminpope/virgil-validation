@@ -24,7 +24,9 @@ LEVEL2_NATS = 0.005
 Z_AGREE = 1e-6
 NULL_V = 1e-3  # Level 1 (c): the smallest |V| a closure phase may sit on, of the dataset's largest
 FLOOR = 1e-12
+FLOOR_MOVE = 1e-6  # Level 1 (d): the most the pixel floor may move J, of max(1, |J|)
 FLUX_BOX = (1e-4, 1e2)  # the default LogUniform prior of cal.flux, Jy
+EDGE = 1e-3  # a cal.flux this close to a bound of its prior, in ln F, is flagged
 
 
 @dataclass
@@ -122,6 +124,25 @@ def closure_null(problem, b):
     return not bool(np.all(used >= NULL_V * amplitude.max()))
 
 
+def floor_moves_j(problem, b, scale=1.0):
+    """Level 1 (d): J at b + 1e-12 max b differs from J at b by more than ``FLOOR_MOVE`` max(1, |J|).
+
+    As written, for every image type, a linear one too. A J that is not a number counts.
+    """
+    b = np.asarray(b, float)
+    here = problem.value(b, scale)
+    moved = abs(problem.value(b + FLOOR * b.max(), scale) - here)
+    return not bool(moved <= FLOOR_MOVE * max(1.0, abs(here)))
+
+
+def flux_at_bound(scale, d, h):
+    """cal.flux at a bound of its prior, or stepping past one, where virgil's z (no box) can differ. A flag only."""
+    v, (lo, hi) = np.log(scale), np.log(FLUX_BOX)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        to = v - np.float64(d) / h
+    return bool(min(v - lo, hi - v) <= EDGE or not lo <= to <= hi)
+
+
 def certificate(problem, b, scale=1.0):
     """``z`` of every free coordinate at ``b``, and ``z_max`` (NaN if anything is not finite)."""
     b = np.asarray(b, float)
@@ -133,18 +154,20 @@ def certificate(problem, b, scale=1.0):
         step = b - np.clip(b - d / H, 0.0, np.inf)
         z = step * np.sqrt(H)
     worst = [np.max(np.abs(z))]
-    z_scale = None
+    z_scale, at_bound = None, False
     if problem.has_scale:
         # cal.flux in the criteria's coordinate, ln F, where LogUniform is flat, with the prior's box. virgil's
         # lm, lbfgs and adam fit logit(u), u the CDF position in ln F, with no box. Neither has a prior term and
         # d / sqrt(H) does not depend on the coordinate, so the two z differ only where d / H passes an edge.
         z_scale = nuisance_z(np.log(scale), gu, float(ju @ ju), np.log(FLUX_BOX))
         worst.append(abs(z_scale))
+        at_bound = flux_at_bound(scale, gu, float(ju @ ju))
     if not (np.all(np.isfinite(r)) and np.all(np.isfinite(d))):
         worst.append(np.nan)
     z_max = float(np.max(worst))
     no_free = problem.image == "linear" and bool(np.all((b == 0.0) & (d > 0.0)))
-    return {"z_max": z_max, "z": z, "z_scale": z_scale, "d": d, "H_data": H, "no_free_pixel": no_free, "closure_null": closure_null(problem, b)}
+    return {"z_max": z_max, "z": z, "z_scale": z_scale, "d": d, "H_data": H, "no_free_pixel": no_free, "closure_null": closure_null(problem, b),
+            "floor_moves_J": floor_moves_j(problem, b, scale), "flux_at_bound": at_bound}  # fmt: skip
 
 
 def agrees(checker, reported, rtol=Z_AGREE):
@@ -155,11 +178,12 @@ def agrees(checker, reported, rtol=Z_AGREE):
     return abs(checker - reported) <= rtol * max(1.0, abs(checker))
 
 
-def verdict(z_max, decrement_lower, *, no_free_pixel=False, decrement_upper=None, level=1, non_finite=False, closure_null=False):
+def verdict(z_max, decrement_lower, *, no_free_pixel=False, decrement_upper=None, level=1, non_finite=False, closure_null=False,
+            floor_moves_J=False):
     """The criteria's H1a verdict from a report's own numbers. ``decrement_lower=None``: the guard was skipped."""
     bounds = [x for x in (decrement_lower, decrement_upper) if x is not None]
     ok = not non_finite and all(np.isfinite(x) for x in bounds)
-    ok &= bool(np.isfinite(z_max) and z_max <= Z_TOL) and not closure_null
+    ok &= bool(np.isfinite(z_max) and z_max <= Z_TOL) and not closure_null and not floor_moves_J
     ok &= no_free_pixel if decrement_lower is None else bool(decrement_lower <= GUARD_NATS)
     if level == 2:
         ok &= decrement_upper is not None and bool(decrement_upper <= LEVEL2_NATS)

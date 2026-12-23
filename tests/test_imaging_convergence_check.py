@@ -805,3 +805,43 @@ def test_a_fit_certified_on_a_closure_phase_null_fails_h1a():
     assert "certified reported True, the numbers give False" in out["failures"]
     refused = report.check_fit(prob, b, 1.0, said | {"certified": False, "converged": False})
     assert not any(f.startswith(("certified", "converged")) for f in refused["failures"])
+
+
+def moved_by_the_floor(limits):
+    """A radio fit that is exact, so J = 0, with errors set so that the pixel floor moves J by ``limits`` x 1e-6."""
+    data = radio_data()
+    prob = problem(data, "tsv", 0.0, "linear")
+    b = random_image()
+    data.vis = prob.response.A @ b
+    data.weight = np.ones_like(data.weight)
+    data.weight *= limits * cert.FLOOR_MOVE / prob.value(b + cert.FLOOR * b.max())
+    return prob, b
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_the_pixel_floor_may_move_j_by_its_limit_and_no_more():
+    for limits, moves in ((0.5, False), (2.0, True)):
+        prob, b = moved_by_the_floor(limits)
+        assert prob.value(b) == 0.0
+        assert prob.value(b + cert.FLOOR * b.max()) == pytest.approx(limits * 1e-6, rel=1e-2)
+        assert cert.floor_moves_j(prob, b) is moves
+        assert cert.certificate(prob, b)["floor_moves_J"] is moves
+    assert cert.verdict(0.01, 1e-5) and not cert.verdict(0.01, 1e-5, floor_moves_J=True)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_fit_certified_where_the_pixel_floor_moves_j_fails_h1a():
+    prob, b = moved_by_the_floor(2.0)
+    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.01}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": 1e-5, "decrement_upper": None}
+    out = report.check_fit(prob, b, 1.0, said)
+    assert out["floor_moves_J"] and not out["verdict_from_report"]
+    assert "certified reported True, the numbers give False" in out["failures"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_total_flux_at_a_bound_of_its_prior_is_flagged():
+    low, high = cert.FLUX_BOX
+    assert not cert.flux_at_bound(1.0, 0.0, 1.0) and not cert.flux_at_bound(1.0, 2.0, 1.0)
+    assert cert.flux_at_bound(low, 0.0, 1.0) and cert.flux_at_bound(high * (1.0 - 1e-4), 0.0, 1.0)
+    assert cert.flux_at_bound(1.0, -10.0, 1.0)  # the step would pass 100 Jy

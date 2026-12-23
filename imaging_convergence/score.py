@@ -128,7 +128,7 @@ def checked(run, table, fit, rereport):
 
 def h1a(run, table, fits, rereports):
     """Every reported z_max and guard firing reproduced, every verdict recomputed from its numbers."""
-    failures, above, path_3, cells = {}, [], [], {}
+    failures, above, path_3, at_bound, cells = {}, [], [], [], {}
     for fit, rereport in to_check([*fits, *rereports]):
         name = f"rereport/{fit.name}" if rereport else fit.name
         record = read_json(run.record_path(fit.name))
@@ -146,14 +146,18 @@ def h1a(run, table, fits, rereports):
             above.append({"fit": name, **numbers})
         if raw.get("path") == "hutchinson":
             path_3.append(name)
+        if out.get("flux_at_bound"):
+            at_bound.append(name)
         cells[name] = {"status": "ok", "chi2_red_raw": record["chi2_red_raw"], "path": raw.get("path"), **numbers}
     for_ben = [f"H1a: certified, and the decrement is not shown to be below half a nat: {a['fit']}" for a in above]
     for_ben += [f"H1a: path 3 taken: {name}" for name in path_3]
+    for_ben += [f"H1a: cal.flux at a bound of its prior (1e-4 or 100 Jy): {name}" for name in at_bound]
     return {
         "passed": not failures,
         "failures": failures,
         "certified_above_half_nat": above,
         "path_3": path_3,
+        "flux_at_bound": at_bound,
         "for_ben": for_ben,
         "cells": cells,
     }
