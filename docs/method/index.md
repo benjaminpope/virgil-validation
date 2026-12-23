@@ -392,9 +392,9 @@ scales and the cross-validation score. The criteria are
 `src/virgil_bridge/noise_*.py`. The recorded run has not been made.
 
 Four of the 32 tests in the family (check 2, arm B) rescale the errors at the
-single-star null, where the companion left out inflates them several-fold.
-These tests are one-sided, so intervals that are too wide pass: read each
-coverage next to its nominal level, not only as passed or failed.
+single-star null, where the companion left out inflates them several-fold. These
+tests are one-sided, so intervals that are too wide pass: a pass there is not
+evidence of calibration.
 
 ### Cost tiers
 

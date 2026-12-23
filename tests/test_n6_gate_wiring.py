@@ -85,7 +85,7 @@ def test_the_family_is_the_pre_registered_one():
 
 def fabricated_records():
     """Records as ``run`` writes them, for 2 pilot seeds, with made-up numbers."""
-    stamp = {"criteria_commit": "c" * 40, "virgil_commit": "v", "harness_commit": "h", "set": "pilot", "seconds": 1.0}
+    stamp = {"criteria_commit": "c" * 40, "virgil_commit": "v", "virgil_dirty": False, "harness_commit": "h", "set": "pilot", "seconds": 1.0}
     out = {}
     for i, seed in enumerate((10000, 10001)):
         for cell, s0 in enumerate(yaml.safe_load(n6.CRITERIA_FILE.read_text())["cells"]):
@@ -148,7 +148,7 @@ def test_imaging_records_complete_the_family(tmp_path, monkeypatch):
     monkeypatch.setattr(n6, "CRITERIA_FILE", file)
     monkeypatch.setattr(n6, "criteria_commit", lambda path: "c" * 40)
     records = fabricated_records()
-    stamp = {k: records["cv_seed10000"][k] for k in ("criteria_commit", "virgil_commit", "harness_commit", "set", "seconds")}
+    stamp = {k: records["cv_seed10000"][k] for k in ("criteria_commit", "virgil_commit", "virgil_dirty", "harness_commit", "set", "seconds")}
     s0 = crit["check3_imaging"]["s0"]
     for i, seed in enumerate((10000, 10001)):
         loop = {"check": "3", "s": s0 * (1 + 0.01 * i), "s_se": 0.03 * s0, "gamma_over_n": 0.06, "refits": 2}
@@ -205,3 +205,53 @@ def test_a_virgil_not_known_to_be_unmodified_is_refused(monkeypatch, source):
     monkeypatch.setattr(n6, "virgil_source", lambda: source)
     with pytest.raises(SystemExit, match="unmodified git commit"):
         n6.installed_virgil()
+
+
+def aggregate_records(tmp_path, monkeypatch, records, which="pilot"):
+    """The summary of fabricated records, under criteria cut to 2 seeds in each set."""
+    crit = yaml.safe_load(n6.CRITERIA_FILE.read_text())
+    crit["seeds"][which] = {"first": 10000, "count": 2}
+    for check in ("check3_imaging", "check4_radio", "check5_cv"):
+        crit[check]["seeds"] = {"count": 2}
+    file = tmp_path / "criteria.yml"
+    file.write_text(yaml.safe_dump(crit))
+    monkeypatch.setattr(n6, "CRITERIA_FILE", file)
+    monkeypatch.setattr(n6, "criteria_commit", lambda path: "c" * 40)
+    for name, record in records.items():
+        (tmp_path / f"{name}.json").write_text(json.dumps({**record, "set": which}))
+    n6.main(["aggregate", str(tmp_path), "--seeds", which, "--out", str(tmp_path / "summary.json")])
+    return json.loads((tmp_path / "summary.json").read_text())
+
+
+@pytest.mark.parametrize("head", ["another", "uncommitted"])
+def test_a_real_verdict_needs_the_unmodified_harness_that_ran_the_seeds(tmp_path, monkeypatch, head):
+    def harness_commit():
+        if head == "uncommitted":
+            raise SystemExit("the worktree has uncommitted changes")
+        return "another"
+
+    monkeypatch.setattr(n6, "harness_commit", harness_commit)
+    match = "uncommitted changes" if head == "uncommitted" else "harness that ran the seeds"
+    with pytest.raises(SystemExit, match=match):
+        aggregate_records(tmp_path, monkeypatch, fabricated_records(), which="real")
+    assert not (tmp_path / "summary.json").exists()
+    monkeypatch.setattr(n6, "harness_commit", lambda: "h")
+    assert aggregate_records(tmp_path, monkeypatch, fabricated_records(), which="real")["harness_commit"] == "h"
+
+
+@pytest.mark.parametrize("flag", [True, None])
+def test_records_not_marked_clean_are_refused(tmp_path, monkeypatch, flag):
+    records = fabricated_records()
+    records["cv_seed10001"]["virgil_dirty"] = flag
+    with pytest.raises(SystemExit, match="unmodified virgil"):
+        aggregate_records(tmp_path, monkeypatch, records)
+    assert not (tmp_path / "summary.json").exists()
+
+
+def test_the_exact_ml_item_needs_every_comparison(tmp_path, monkeypatch):
+    summary = aggregate_records(tmp_path, monkeypatch, fabricated_records())
+    assert summary["exact_ml"] == {"n": 18, "max_rel": 0.0, "passed": True}  # 2 seeds, 3 cells, 3 kinds
+    records = fabricated_records()
+    del records["cell2_seed10001"]["reference_s"]
+    summary = aggregate_records(tmp_path, monkeypatch, records)
+    assert summary["exact_ml"] == {"n": 15, "max_rel": 0.0, "passed": False} and summary["verdict"] == "failed"

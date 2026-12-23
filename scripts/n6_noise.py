@@ -314,7 +314,7 @@ def refit_item(crit, imaging):
     }
 
 
-def deterministic_items(crit, records, cv):
+def deterministic_items(crit, records, cv, n_seeds):
     """The exact-ML agreement of check 1 and the seed-by-seed agreement of check 5."""
     exact = [
         abs(r["scales"]["groups"][k]["s"] / r["reference_s"][k] - 1.0)
@@ -326,11 +326,13 @@ def deterministic_items(crit, records, cv):
     score = [abs(r["measured"] - r["reference_score"]) for r in cv]
     sigma = [abs(float(np.ravel(r["sigma_train"])[0]) / r["reference_s"] - 1.0) for r in cv]
     worst = lambda values: float(max(values, default=np.inf))  # noqa: E731  (no usable seed: not passed)
+    wanted = min(crit["check1_calibration"]["exact_ml"]["seeds"]["count"], n_seeds)  # of every cell and kind
+    wanted *= len(crit["cells"]) * len(noise_oracle.KINDS)
     return {
         "exact_ml": {
             "n": len(exact),
             "max_rel": worst(exact),
-            "passed": worst(exact) <= crit["check1_calibration"]["exact_ml"]["rtol"],
+            "passed": len(exact) == wanted and worst(exact) <= crit["check1_calibration"]["exact_ml"]["rtol"],
         },
         "cv_by_seed": {
             "n": len(cv),
@@ -364,6 +366,10 @@ def aggregate(args):
         raise SystemExit("the runs used other criteria than the file now holds")
     if len({(r["virgil_commit"], r["harness_commit"]) for r in records}) != 1:
         raise SystemExit("the runs come from different virgil or harness commits")
+    if any(r.get("virgil_dirty") is not False for r in records):
+        raise SystemExit("some runs do not record an unmodified virgil")
+    if args.seeds == "real" and harness_commit() != records[0]["harness_commit"]:  # harness_commit() refuses edits
+        raise SystemExit("a real verdict needs the harness that ran the seeds: check out its commit")
     by_check = {check: [r for r in records if r["check"] == check] for check in ("1-2", "3", "4", "5")}
     wanted = {
         "1-2": {(c, s) for c in range(len(crit["cells"])) for s in seed_range(crit, args.seeds, "1")},
@@ -385,7 +391,7 @@ def aggregate(args):
     spec = crit["family"]
     rejected = noise_family.holm(family, spec["size"], spec["fwer"])
     failed = [n for n in rejected if n not in floor_bias or abs(floor_bias[n]) > spec["materiality_s2"]]
-    items = deterministic_items(crit, detection_runs, cv)
+    items = deterministic_items(crit, detection_runs, cv, len(seed_range(crit, args.seeds, "1")))
     if "3" in by_check:
         items["refits"] = refit_item(crit, imaging)
 
@@ -401,9 +407,9 @@ def aggregate(args):
         "verdict": verdict,
         "criteria_commit": criteria,
         "virgil_commit": records[0]["virgil_commit"],
-        "virgil_dirty": any(r.get("virgil_dirty") is not False for r in records),
-        "notes": ["check 2 arm B rescales at the single-star null, which inflates the errors several-fold. Its tests are "
-                  "one-sided, so intervals that are too wide pass: read each coverage, not only passed or failed"],
+        "virgil_dirty": False,  # refused above otherwise
+        "notes": ["check 2 arm B (errors rescaled at the single-star null) is one-sided, so intervals that are too wide "
+                  "pass: a pass there is not evidence of calibration"],
         "harness_commit": records[0]["harness_commit"],
         "set": args.seeds,
         "tests_present": len(family),
