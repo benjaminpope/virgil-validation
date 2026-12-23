@@ -130,14 +130,37 @@ as intended it shifts ln Z by -0.105, but at 4000 draws the scatter over keys wa
 it at every seed. As the rule above says for noise, the draws were raised and the limit formula was not changed.
 
 **Must be rejected**, by a test-side estimator built from the blind mixture and integrand, which passes without a fault: the
-optimum not added (case (a)); the 16-fold split missing from q; the prior share missing from q (q is the modes' mixture alone,
-with no 0.1 of the prior, which shifts ln Z by ln 0.9 = -0.105); the gap negated. Its optimum
-is the mode the fit found, not one found from the truth.
+optimum not added (case (a)); the 16-fold split missing from q; the prior counted in q but never drawn (below); the gap
+negated. Its optimum is the mode the fit found, not one found from the truth.
 
-**Not checked.** `oracle_laplace` (open: it is not a Laplace ln Z of the cell; it lies about 1.2 nats below ln Z here). The
-radius within which a mode counts towards `oracle_basin`. Modes in `shared`, which the function drops. Errors below about
-0.06 nats. A q that drops the prior's own term but keeps the factor 0.9 on the modes: near the modes it is the same q, and
-it moves ln Z by 0.0001.
+**Change after the seed sweep (changed after seeing a result: yes).** The fault "the prior share missing from q" (draws from
+the full mixture, q with the modes only) is withdrawn: **it is not reliably caught**. In the 20-offset sweep, at both commits,
+every check of virgil passed at all 20 offsets, but this control was rejected by ln Z at 4, by the scatter limit at 14, and
+**accepted at 2 (offsets 6 and 18)**. The draws from the prior have unbounded weights target / q_modes, so rare draws set the
+size of the fault and no fixed limit rejects it at every seed.
+
+It is replaced by the reverse mismatch, **the prior counted in q but never drawn**: every draw from the modes alone, q_m,
+while q = 0.9 q_m + 0.1 prior. Then
+
+    E[Z-hat] / Z = integral of q_m target / (Z q) = integral of (target / Z) q_m / (0.9 q_m + 0.1 prior).
+
+The ratio q_m / q is at most 1/0.9, so ln of this is at most ln(1/0.9) = 0.1054, and close to it where the modes dominate the
+prior over all of the target. The weights target / q are at most target / (0.9 q_m), so they are no worse than the correct
+ones. Computed from the reference code at the default seeds (`c24a2026`; the mode is the one the fit found), before the test
+was changed:
+
+- expected offset +0.1054 (the posterior mean of q_m / q over 256 000 draws from the correct q);
+- the faulty version itself: offset +0.104, scatter over 16 keys 0.013 (0.019 predicted from its 256 000 weights);
+- the check's limit on those runs 0.022 (0.031 with the predicted scatter): the expected offset is 4.8 (3.4) times the limit.
+
+The limit is 6.5 s / 4 with s the scatter of the runs under test, so it is the faulty version's that applies. The unfaulted
+version scatters more (0.041, limit 0.067), 1.6 times smaller than the offset. Expected failure: ln Z. No limit changed.
+
+**Not checked.** A q that omits the prior's 10% while the prior is drawn (see above). A q that drops the prior's own term but
+keeps the factor 0.9 on the modes: near the modes it is the same q, and it moves ln Z by 0.0001. `oracle_laplace` (open: it
+is not a Laplace ln Z of the cell; seen here -58.7 against ln Z -57.3, and on the nights without peaks -60.4 against -107.6;
+not asserted). The radius within which a mode counts towards `oracle_basin`. Modes in `shared`, which the function drops.
+Errors below about 0.06 nats.
 
 ## 4. `persist_arrays`
 
