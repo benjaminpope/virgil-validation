@@ -18,6 +18,7 @@ import pytest
 from scipy import optimize
 
 from crosscheck import simulate, starlet_kkt_ref as ref
+from evidence.meta import virgil_source
 from evidence.plugin import record
 
 vc = pytest.importorskip("virgil.coverage")
@@ -1512,25 +1513,19 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     assert float(rep_zero["images"]["env"]["want_grow"]) == 0.0
     assert want_zero_sq["want_grow"] == 0.0
     assert rep_zero["converged"] is True
-    # Pin virgil 0.4.2's sqrt(f_peak / f_i) scaling at 1e-6*x_peak (F31 strict xfail below tests documented reach=1)
+    # Pin virgil 0.4.2's sqrt(f_peak / f_i) scaling at 1e-6*x_peak (F31, below, checks the verdict)
     assert float(rep_dark_lo["images"]["env"]["want_grow"]) == want_lo_sq["want_grow"] == 0.0
     assert abs(want_lo_flux["want_grow"] - 1.0 / (n * n)) < 1e-15
+
+
+# virgil v0.4.2 and the pin of tests.yml, both before virgil#855
+F31_UNFIXED = ("1ef68e715b90675cc8018523470a8a81d8d89115", "c24a2026f599aca860de0c486256e3bf1a4774f7")
 
 
 @pytest.mark.validates(
     "virgil.fitting.kkt_report",
     roots=["mathematics"],
-    kind="finding",
-    headline="sqrt_dark_want_grow_err",
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "F31: kkt_report docstring states LinearImage('sqrt') uses the same want_grow rule as "
-        "'softmax' (reach = 1), whereas _want_grow multiplies the dark-pixel deadband by "
-        "sqrt(f_peak / f_i) > 1000, suppressing >3e4x negative flux gradients to want_grow == 0.0"
-    ),
+    headline="sqrt_dark_z_max",
 )
 def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
     n, scale, flux = 8, 1.0, 0.30
@@ -1569,33 +1564,14 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
         data_pk,
         reg_pk,
     )
-    f_lo = x_lo**2
-    gd_lo = np.asarray(
-        jax.grad(
-            lambda fa: -vl.model_loglike(
-                vm.System(star=vm.PointSource(), env=vm.LinearImage(fa, scale, parametrization="linear", reference_flux=flux)),
-                data_pk,
-            )
-        )(jnp.asarray(f_lo))
-    )
-    gp_lo = np.asarray(
-        jax.grad(
-            lambda fa: reg_pk[0].value(
-                vm.System(star=vm.PointSource(), env=vm.LinearImage(fa, scale, parametrization="linear", reference_flux=flux))
-            )
-        )(jnp.asarray(f_lo))
-    )
-    want_doc = ref.kkt_sqrt_metrics_ref(
-        x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="flux"
-    )
-    doc_deadband = 3.0 * want_doc["scale"] * max(want_doc["kkt_rel"], float(vfit.KKT_TOL))
-    assert -(gd_lo + gp_lo)[peak_rc] > 1e4 * doc_deadband
-    err = abs(float(rep_lo["images"]["env"]["want_grow"]) - want_doc["want_grow"])
-    record("sqrt_dark_want_grow_err", err)
-    record("virgil_want_grow", float(rep_lo["images"]["env"]["want_grow"]))
-    record("doc_want_grow", want_doc["want_grow"])
-    assert err < 1e-12
+    rep_opt = vfit.kkt_report(done_pk, vi.image_priors(m_masked), data_pk, reg_pk)
+    # virgil#855 (the z certificate) is in neither v0.4.2 nor the VIRGIL_REF of tests.yml; drop this when the pin passes it
+    if virgil_source().get("commit") in F31_UNFIXED:
+        pytest.xfail("F31: this virgil predates virgil#855 and reports the starved dark pixel converged")
+    record("sqrt_dark_z_max", float(rep_lo["images"]["env"]["z_max"]))
+    record("optimum_z_max", float(rep_opt["images"]["env"]["z_max"]))
     assert rep_lo["converged"] is False
+    assert rep_opt["converged"] is True
 
 
 @pytest.mark.validates(
