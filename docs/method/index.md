@@ -382,6 +382,21 @@ reason, and a rerun at the release commit replaces it.
 `tests/test_gate_criteria.py` checks that each gate script is wired this way, has
 no override flag, and that every criteria file is tracked and has its change log.
 
+### Noise-scale check (N6)
+
+virgil 0.4.3's noise-scale model is checked on synthetic data against a dense
+restricted-maximum-likelihood reference written here: the calibration and
+coverage of the fitted scales, the imaging refit loop, the radio per-`ddid`
+scales and the cross-validation score. The criteria are
+`design/n6_noise_criteria.yml`, run by `scripts/n6_noise.py`. The references are
+`src/crosscheck/noise_*.py`, and virgil's side, through its public API, is in
+`src/virgil_bridge/noise_*.py`. The recorded run has not been made.
+
+Four of the 32 tests in the family (check 2, arm B) rescale the errors at the
+single-star null, where the companion left out inflates them several-fold. These
+tests are one-sided, so intervals that are too wide pass: a pass there is not
+evidence of calibration.
+
 ### Cost tiers
 
 | Tier | Runs | Budget | Contents |
