@@ -15,3 +15,5 @@ Entries after the first measured run only: date, what changed, why (never becaus
   (commit 0aaffe09), because the paper's binary row is to compare posterior sampling. Its sampler settings, effective-sample-size
   estimator, time definitions and agreement criterion are in `cases.yml` and were committed before any measured T4
   run. A pilot on a loaded laptop (not published, other settings) had been run before this entry.
+- 2026-12-23: T4, before any measured run: fouriever's corner plot is replaced by a no-op as well as its chain plot (at
+  the pinned commit `mcmc` draws both), so that neither is timed.

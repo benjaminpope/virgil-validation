@@ -1,6 +1,6 @@
-"""Pieces shared by ``run_virgil.py`` and ``run_pmoired.py`` (and ``compare.py``).
+"""Pieces shared by ``run_virgil.py``, ``run_pmoired.py`` and ``run_fouriever.py`` (and ``compare.py``).
 
-Imports neither virgil nor PMOIRED: NumPy, PyYAML, astropy (to read OIFITS for the neutral scorer), ``common`` and
+Imports neither virgil, PMOIRED nor fouriever: NumPy, PyYAML, astropy (to read OIFITS for the neutral scorer), ``common`` and
 ``neutral`` of the harness, and ``make_data``.
 """
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -24,7 +25,7 @@ CASES = yaml.safe_load((HERE / "cases.yml").read_text())
 SIM_CASES = ["B-sim-6", "B-sim-60", "B-sim-600", "B-sim-ud"]
 ALL_CASES = [*SIM_CASES, "B-real-pionier"]
 PULL_CASES = {"B-pulls-tri": ("triangle", "tri"), "B-pulls-base": ("baseline", "base")}
-TASKS = ("gate", "T1", "T2", "T3", "pulls", "import")
+TASKS = ("gate", "T1", "T2", "T3", "T4", "pulls", "import")
 CONFIGS = ("matched", "tight", "native", "matched-coarse")
 T3_GRID = {"matched": 40, "matched-coarse": 20}
 T3_NATIVE = {"virgil_flux": 30}   # log-flux points of virgil's cube; the dra/ddec steps come from the resolution (native_grids)
@@ -36,6 +37,13 @@ BOX = 20.0
 FLUX_START_GRID = 0.05
 SIZE = {"tiny": {"warm": 2, "t1_calls": 20, "pulls": md.N_PULLS_TINY, "grid": 8},
         "full": {"warm": 5, "t1_calls": 100, "pulls": md.N_PULLS, "grid": None}}
+T4_CASES = ("B-sim-6", "B-sim-60", "B-sim-600", "B-real-pionier")
+T4_NAMES = ("dra", "ddec", "flux")
+# cases.yml tasks.T4: chain lengths (tiny: smoke tests only, never a measurement)
+T4_VIRGIL = {"full": {"num_warmup": 250, "num_samples": 1000, "num_chains": 4},
+             "tiny": {"num_warmup": 50, "num_samples": 100, "num_chains": 4}}
+T4_FOURIEVER = {"full": {"nburn": 250, "nstep": 5000}, "tiny": {"nburn": 20, "nstep": 100}}
+T4_ESS_MIN_WANTED = 400           # reported when a run falls below it; never a reason to change a setting
 
 
 def grid_points(config, size):
@@ -218,6 +226,61 @@ def pull_summary(best_list, sigma_list, truth, names):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# T4: MCMC, the same summaries for both codes' chains
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def posterior_summary(chains):
+    """``chains``: {name: array (chain, draw)}. Mean, sd, arviz bulk and mean ESS and rank-normalised R-hat per
+    parameter: the one estimator used for both codes (cases.yml, tasks.T4.ess)."""
+    from arviz_stats.base import array_stats
+
+    out = {}
+    for name, x in chains.items():
+        x = np.asarray(x, float)
+        kw = {"chain_axis": 0, "draw_axis": 1}
+        out[name] = {"mean": float(x.mean()), "sd": float(x.std(ddof=1)),
+                     "ess_bulk": float(array_stats.ess(x, method="bulk", **kw)),
+                     "ess_mean": float(array_stats.ess(x, method="mean", **kw)),
+                     "rhat": float(array_stats.rhat(x, method="rank", **kw))}
+    return out
+
+
+def mcmc_repeats(sw, run, size):
+    """The cold run then the warm ones of T4. ``run(k)`` does the whole procedure for repeat ``k`` and returns
+    ``(chains, extra)``; wall (``sw``) and CPU time are taken around it, the chain summaries outside it."""
+    runs = []
+
+    def one(k, name, repeat):
+        c0 = time.process_time()
+        with sw(name, repeat=repeat):
+            chains, extra = run(k)
+        cpu = time.process_time() - c0
+        wall = sw.lists[name][-1] if repeat else sw.times[name]
+        post = posterior_summary(chains)
+        ess = min(p["ess_bulk"] for p in post.values())
+        runs.append({"wall_s": wall, "cpu_s": cpu, "ess_min": ess,
+                     "ess_min_mean_method": min(p["ess_mean"] for p in post.values()),
+                     "wall_s_per_ess": wall / ess, "cpu_s_per_ess": cpu / ess,
+                     "rhat_max": max(p["rhat"] for p in post.values()), "posterior": post, **extra})
+
+    one(0, "t_cold", False)
+    for k in range(warm_n(size, sw.times["t_cold"])):
+        one(k + 1, "t_warm", True)
+    return runs
+
+
+def mcmc_payload(case, files, runs):
+    """``iterations`` and ``accuracy`` of a T4 row from ``mcmc_repeats``; best and sigma are the cold run's posterior
+    mean and sd."""
+    post = runs[0]["posterior"]
+    acc, ndat = accuracy_block(case, files, {k: post[k]["mean"] for k in T4_NAMES}, {k: post[k]["sd"] for k in T4_NAMES})
+    acc["posterior"] = post
+    its = {"runs": runs, "ess_min_below_wanted": bool(min(r["ess_min"] for r in runs) < T4_ESS_MIN_WANTED)}
+    return its, acc, ndat
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # command line, outer process, worker prologue
 # ---------------------------------------------------------------------------------------------------------------
 
@@ -240,6 +303,8 @@ def parser(code):
 def task_case_ok(task, case):
     if task in ("T1", "T2"):
         return case in ALL_CASES
+    if task == "T4":
+        return case in T4_CASES
     if task == "T3":
         return case in ("B-sim-6", "B-sim-60", "B-real-pionier")
     if task == "pulls":
@@ -275,7 +340,7 @@ def warm_n(size, t_cold):
 
 
 def plan_flags(sw, task):
-    return common.repeat_plan(sw.times["t_cold"])["flags"] if task in ("T2", "T3") and "t_cold" in sw.times else []
+    return common.repeat_plan(sw.times["t_cold"])["flags"] if task in ("T2", "T3", "T4") and "t_cold" in sw.times else []
 
 
 def calib(sw):

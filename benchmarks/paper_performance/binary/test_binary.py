@@ -1,9 +1,11 @@
 """Tests of the binary benchmark scaffolding (run from benchmarks/paper_performance: ``pytest tests binary``).
 
-No test imports virgil or PMOIRED in this process; the smoke tests launch the runners, which spawn their own workers.
+No test imports virgil, PMOIRED or fouriever in this process; the smoke tests launch the runners, which spawn their own
+workers. The fouriever smoke test runs only where ``env/setup_fouriever.sh`` has been run.
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +16,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import _shared as sh  # noqa: E402
+import compare  # noqa: E402
 
 common, md = sh.common, sh.md
 
@@ -23,7 +26,7 @@ def test_cases_yml_covers_the_plan():
     assert c["comparison"] == "binary"
     for case in ("B-sim-6", "B-sim-60", "B-sim-600", "B-sim-ud", "B-pulls-tri", "B-pulls-base", "B-real-pionier"):
         assert case in c["data"]
-    assert set(c["tasks"]) == {"T1", "T2", "T3", "pulls"}
+    assert set(c["tasks"]) == {"T1", "T2", "T3", "T4", "pulls"}
     assert c["tasks"]["T2"]["configs"]["tight"]["pmoired"]["ftol"] == 1e-10
     assert c["tasks"]["T2"]["configs"]["tight"]["virgil"]["gtol"] == 1e-8
     assert sh.T2_TOL["tight"] == {"gtol": 1e-8, "ftol": 1e-10}
@@ -145,3 +148,71 @@ def test_smoke_t2_row_is_valid(tmp_path, code):
     assert len(rows) == 1 and rows[0]["status"] == "ok" and common.validate_row(rows[0]) == []
     best = rows[0]["accuracy"]["best"]
     assert abs(best["dra"] - 6.0) < 0.3 and abs(best["flux"] - 0.1) < 0.02
+
+
+def test_t4_settings_match_cases_yml():
+    t4 = sh.CASES["tasks"]["T4"]
+    assert t4["cases"] == list(sh.T4_CASES)
+    v = sh.T4_VIRGIL["full"]
+    assert f"num_warmup={v['num_warmup']}, num_samples={v['num_samples']}, num_chains={v['num_chains']}" in t4["virgil"]
+    f = sh.T4_FOURIEVER["full"]
+    assert f"nburn = {f['nburn']}, nstep = {f['nstep']}" in t4["fouriever"]
+    assert f"<= {compare.T4_MEAN_MAX}" in t4["agreement"]
+    assert f"[{compare.T4_SD_RATIO[0]}, {compare.T4_SD_RATIO[1]}]" in t4["agreement"]
+    assert "0aaffe09252be95a7664fae8feb9e87650ae5711" in t4["other_code"]
+    fetch = (HERE.parent / "env" / "fetch_fouriever.sh").read_text()
+    assert "COMMIT=0aaffe09252be95a7664fae8feb9e87650ae5711\n" in fetch
+
+
+def test_fouriever_runner_never_imports_virgil():
+    text = (HERE / "run_fouriever.py").read_text()
+    assert not any(line.strip().startswith(("import virgil", "from virgil")) for line in text.splitlines())
+
+
+def test_agreement_criterion():
+    a = {k: {"mean": 1.0, "sd": 0.1} for k in sh.T4_NAMES}
+    assert all(x["agrees"] for x in compare.agreement(a, a).values())
+    shifted = {**a, "dra": {"mean": 1.06, "sd": 0.1}}
+    wide = {**a, "flux": {"mean": 1.0, "sd": 0.14}}
+    assert [k for k, x in compare.agreement(a, shifted).items() if not x["agrees"]] == ["dra"]
+    assert [k for k, x in compare.agreement(a, wide).items() if not x["agrees"]] == ["flux"]
+
+
+def _mcmc_row(code, device, per_ess, mean):
+    run = {"cpu_s_per_ess": per_ess, "wall_s_per_ess": per_ess, "ess_min": 1000.0}
+    return {"case": "B-sim-6-T4", "threads": 1, "code": code, "status": "ok", "settings": {"device": device},
+            "iterations": {"runs": [{**run, "cpu_s_per_ess": 2 * per_ess}, run, run]},
+            "accuracy": {"posterior": {k: {"mean": mean, "sd": 0.1} for k in sh.T4_NAMES}}}
+
+
+def test_mcmc_summary_pairs_each_virgil_device_with_fouriever():
+    rows = [_mcmc_row("virgil", "cpu", 1e-3, 1.0), _mcmc_row("virgil", "gpu", 2e-3, 1.0),
+            _mcmc_row("fouriever", "cpu", 1e-2, 1.0)]
+    out = compare.summarise_mcmc(rows)
+    assert [r["virgil_device"] for r in out] == ["cpu", "gpu"]
+    assert out[0]["ratio_cpu_warm"] == pytest.approx(10.0) and out[1]["ratio_cpu_warm"] == pytest.approx(5.0)
+    assert out[0]["ratio_cpu_cold"] == pytest.approx(10.0) and out[0]["posteriors_agree"]
+    assert "B-sim-6-T4" in compare.mcmc_table(out)
+
+
+FOURIEVER_PYTHON = os.environ.get("FOURIEVER_PYTHON") or str(
+    Path(os.environ.get("VIRGIL_BENCH_HOME") or Path.home() / ".cache" / "virgil-bench") / "venv-fouriever/bin/python")
+
+
+@pytest.mark.skipif(not md.DATA.exists() or md.verify({"sim6.fits"}), reason="run make_data.py first")
+@pytest.mark.parametrize("code", ["virgil", "fouriever"])
+def test_smoke_t4_row_is_valid(tmp_path, code):
+    python = sys.executable if code == "virgil" else FOURIEVER_PYTHON
+    if not Path(python).exists():
+        pytest.skip("run env/setup_fouriever.sh first")
+    out = subprocess.run(
+        [python, str(HERE / f"run_{code}.py"), "--task", "T4", "--case", "B-sim-6", "--config", "native", "--size",
+         "tiny", "--out", str(tmp_path)], capture_output=True, text=True, timeout=110)
+    assert out.returncode == 0, out.stderr[-1500:]
+    rows = common.read_rows(tmp_path)
+    assert len(rows) == 1 and rows[0]["status"] == "ok", rows[0]["settings"].get("reason")
+    assert common.validate_row(rows[0]) == []
+    runs = rows[0]["iterations"]["runs"]
+    assert len(runs) == 3 and all(r["ess_min"] > 0 and r["cpu_s"] > 0 for r in runs)
+    post = rows[0]["accuracy"]["posterior"]
+    assert abs(post["dra"]["mean"] - 6.0) < 0.3 and abs(post["flux"]["mean"] - 0.1) < 0.02
