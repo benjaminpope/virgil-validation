@@ -23,7 +23,7 @@ from crosscheck import sky  # noqa: E402
 from imaging_convergence.check import certificate as cert  # noqa: E402
 from imaging_convergence.check import data as D  # noqa: E402
 from imaging_convergence.check import morozov, reference, report, simulate, trials  # noqa: E402
-from imaging_convergence.check.decrement import Solution, decrement  # noqa: E402
+from imaging_convergence.check.decrement import Solution, Unconverged, decrement  # noqa: E402
 from imaging_convergence.check.penalties import Penalty  # noqa: E402
 
 
@@ -521,11 +521,54 @@ def test_flux_off_the_face_of_the_optimum_is_never_at_zero_distance():
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
-def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():
+def test_a_numerically_singular_model_has_no_decrement():
     H = np.array([[1.0, 1.0], [1.0, 1.0]])
     b, g = np.array([0.5, 0.5]), np.array([1.0, -1.0])
-    out = decrement(H, g, b, False)
-    assert 0.0 <= out.lower <= out.upper and np.all(b + out.y >= 0.0)
+    with pytest.raises(Unconverged, match="singular") as err:
+        decrement(H, g, b, False)
+    assert err.value.lower is None
+    # from the parts, a feasible point's decrease is still exact: at most the true largest, 1.5
+    with pytest.raises(Unconverged) as err:
+        decrement(H, g, b, False, (np.array([[1.0, 1.0]]), np.zeros((2, 2))))
+    assert 0.5 < err.value.lower <= 1.5 + 1e-9
+    assert np.all(b + err.value.y >= 0.0)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_the_decrement_scores_its_point_from_the_parts_of_H():
+    rng = np.random.default_rng(9)
+    J, P = rng.normal(size=(3, 6)), 0.1 * np.eye(6)
+    g, b = rng.normal(size=6), rng.gamma(1.0, size=6)
+    inaccurate = J.T @ J + P - 0.01 * np.eye(6)  # an assembled matrix that has lost accuracy
+    out = decrement(inaccurate, g, b, False, (J, P))
+    exact = -(g @ out.y + 0.5 * (np.sum((J @ out.y) ** 2) + out.y @ P @ out.y))
+    assert out.lower == pytest.approx(exact, rel=1e-12) and np.all(b + out.y >= 0.0)
+
+
+def null_image():
+    """The imaging pilot's certified TSV fit of point_disc (virgil 45f86708, seed 101), and its problem."""
+    with np.load(ROOT / "tests" / "data" / "imaging_convergence_h1a.npz") as f:
+        d = dict(f)
+    names = ("u", "v", "wavel", "frame", "vis2", "d_vis2", "cp", "d_cp", "i1", "i2", "i3")
+    pixel = float(d["pixel_mas"])
+    penalty = Penalty("tsv", float(d["w"]), 64, pixel, beam_mas=float(d["setting_beam_mas"]))
+    observed = D.OIData(*(d[k] for k in names))
+    return cert.Problem(D.Response(observed, 64, pixel), penalty, "softmax"), d["b"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_fit_on_a_visibility_null_gets_no_decrement():
+    # scored from the assembled H, this image was offered a "decrease" of 2.7e8 nats on a J of 1594
+    prob, b = null_image()
+    assert np.abs(prob.response.visibility(b, "unit")).min() < 1e-11
+    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.0024282751196912948}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_upper": None}
+    said |= {"decrement_lower": 1.2092619655248166e-05}
+    out = report.check_fit(prob, b, 1.0, said)
+    assert out["decrement_lower"] is None and out["above_half_nat"] and "singular" in out["decrement_unsettled"]
+    # scored from the parts, the feasible decrease of this nonnegative model cannot exceed J
+    assert 0.0 <= out["decrement_feasible"] <= prob.value(prob.floored(b))
+    assert not any(f.startswith(("guard", "certified", "converged")) for f in out["failures"])
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
@@ -690,7 +733,7 @@ def test_an_unconverged_optimum_is_an_error():
 def test_a_decrement_bracket_that_straddles_the_target_is_an_error(monkeypatch):
     prob = problem(radio_data(), "tsv", 1e-4, "linear")
 
-    def wide(H, g, b, fixed_flux):
+    def wide(H, g, b, fixed_flux, parts):
         return Solution(np.zeros_like(b), 1.0, 4.0)
 
     monkeypatch.setattr(trials, "decrement", wide)
@@ -717,7 +760,7 @@ def test_an_open_bracket_is_undecided_and_listed(optimum, monkeypatch):
     prob, ref = optimum
     claimed = honest(prob, ref.b, decrement_lower=0.6, certified=False, converged=False)
 
-    def wide(H, g, b, fixed_flux):
+    def wide(H, g, b, fixed_flux, parts):
         return Solution(np.zeros_like(b), 0.4, 1.0)
 
     monkeypatch.setattr(report, "decrement", wide)
@@ -845,3 +888,66 @@ def test_a_total_flux_at_a_bound_of_its_prior_is_flagged():
     assert not cert.flux_at_bound(1.0, 0.0, 1.0) and not cert.flux_at_bound(1.0, 2.0, 1.0)
     assert cert.flux_at_bound(low, 0.0, 1.0) and cert.flux_at_bound(high * (1.0 - 1e-4), 0.0, 1.0)
     assert cert.flux_at_bound(1.0, -10.0, 1.0)  # the step would pass 100 Jy
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_level_2_bound_is_checked_where_the_model_is_singular(optimum, monkeypatch):
+    prob, ref = optimum
+    said = honest(prob, ref.b, level=2, decrement_upper=0.001)
+
+    def singular(H, g, b, fixed_flux, parts):
+        raise Unconverged("singular", 5.0, np.zeros_like(b))
+
+    monkeypatch.setattr(report, "decrement", singular)
+    out = report.check_fit(prob, ref.b, 1.0, said)
+    assert out["decrement_feasible"] == 5.0 and out["decrement_lower"] is None
+    assert any("decrement_upper" in f for f in out["failures"])
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_feasible_point_past_the_target_settles_a_crossing_of_a_singular_model(monkeypatch):
+    prob = problem(radio_data(), "tsv", 1e-4, "linear")
+    ref = reference.reference_optimum(prob)
+    v = trials.ln_b_mode(prob, ref.b)
+    plain = trials.along_mode(prob, ref.b, v, nats=0.01)
+
+    def singular_above(nats):
+        def offered(H, g, b, fixed_flux, parts):
+            out = decrement(H, g, b, fixed_flux, parts)
+            if out.lower >= nats:
+                raise Unconverged("singular", out.lower, out.y)
+            return out
+
+        return offered
+
+    monkeypatch.setattr(trials, "decrement", singular_above(0.01))
+    np.testing.assert_allclose(trials.along_mode(prob, ref.b, v, nats=0.01), plain)
+    monkeypatch.setattr(trials, "decrement", singular_above(0.0))  # singular short of the target too
+    with pytest.raises(Unconverged):
+        trials.along_mode(prob, ref.b, v, nats=0.01)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_the_box_quadratic_takes_its_face_from_a_singular_models_best_step(monkeypatch):
+    H, g, b = np.diag([1.0, 4.0]), np.array([-1.0, 4.0]), np.array([0.5, 0.5])
+    pivot, calls = reference._pivot, []
+
+    def stuck_once(*args):
+        calls.append(args)
+        return None if len(calls) == 1 else pivot(*args)
+
+    def singular(H, g, b, fixed_flux, parts=None):
+        raise Unconverged("singular", None, np.array([1.0, -0.5]))
+
+    monkeypatch.setattr(reference, "_pivot", stuck_once)
+    monkeypatch.setattr(reference, "decrement", singular)
+    np.testing.assert_allclose(reference._box_quadratic(H, g, b), [1.5, 0.0])
+    assert list(calls[1][2]) == [True, False]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_ordinary_optima_sit_far_from_the_singularity_threshold(optimum):
+    prob, ref = optimum
+    H = prob.model_system(ref.b)[0]
+    s = np.sqrt(np.diag(H))
+    assert 1.0 / np.linalg.cond(H / np.outer(s, s)) > 1e4 * len(H) * np.finfo(float).eps

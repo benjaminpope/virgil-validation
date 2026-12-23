@@ -23,6 +23,7 @@ import sys
 
 import yaml
 
+import trust_pipeline_words
 import trust_roots_table
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -90,6 +91,12 @@ def _pipeline_card(p, nodes):
     badge = {"validated": "agrees", "passes": "agrees (some steps not yet verified)", "failing": "disagrees",
              "planned": "planned", "running": "running",
              "not run": f'not run (all {len(p["checks"])} check{"s" if len(p["checks"]) != 1 else ""} skipped)'}.get(p["status"], p["status"])
+    state, blamed = p["status"].replace(" ", "-"), ""
+    why = trust_pipeline_words.blame(p, nodes)
+    if why:  # not a disagreement: say what holds it back, in the colour of the "relies" verdicts
+        badge, state = why[0], "relies"
+        if why[1]:
+            blamed = f'<div class="vt-muted vt-card-why">{e(", ".join(why[1]))}</div>'
     ref = e(p["reference"]) if p["reference"] else ""
     if p.get("url") and ref:
         ref = f'<a href="{e(p["url"])}">{ref}</a>'
@@ -103,9 +110,9 @@ def _pipeline_card(p, nodes):
     elif p.get("headline"):
         head = e(p["headline"])
     return (
-        f'<div class="vt-card vt-p-{e(p["status"].replace(" ", "-"))}"><div class="vt-card-t">{title}</div>'
+        f'<div class="vt-card vt-p-{e(state)}"><div class="vt-card-t">{title}</div>'
         f'<div class="vt-muted">{e(p["dataset"] or "")}{" · " + ref if ref else ""}</div>'
-        f'<div class="vt-card-h">{head}</div><span class="vt-badge">{e(badge)}</span>{_fails_badge(p)}</div>'
+        f'<div class="vt-card-h">{head}</div><span class="vt-badge">{e(badge)}</span>{_fails_badge(p)}{blamed}</div>'
     )
 
 
@@ -117,7 +124,8 @@ def _chain(p, nodes):
         steps.append(f'<button type="button" class="vt-step vt-{v}" data-node="{e(s)}" title="{e(s)}: {e(VERDICTS[v][0])}">'
                      f'<span aria-hidden="true">{ICON[v]}</span> {e(n["label"] if n else s)}</button>')
     good = [c for c in p["checks"] if c["outcome"] in GOOD and c["value"] is not None]
-    result = e(p.get("headline") or p["status"])
+    why = trust_pipeline_words.blame(p, nodes)
+    result = e(p.get("headline") or (why[0] if why else p["status"]))
     if good:
         result += f'<br><span class="vt-muted">{e(good[0]["headline"])} = {_value(good[0]["value"])}</span>'
     return (
@@ -602,7 +610,7 @@ def render(model, base=""):
         "</div>",
         f'<script type="application/json" id="vt-data">{data}</script>\n',
         "## All parts\n",
-        "<details><summary>Table of every part, its verdict and evidence</summary>\n",
+        '<details markdown="1"><summary>Table of every part, its verdict and evidence</summary>\n',
         _tables(model) + "\n",
         "</details>\n",
         "Evidence: " + "; ".join(f'{e(r.get("runner"))} on {e(r.get("date"))}, virgil `{e((r.get("virgil") or "unknown")[:10])}`'

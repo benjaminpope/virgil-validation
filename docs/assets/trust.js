@@ -129,7 +129,7 @@
     function buildPanel() {
       if (!cone) return;
       var opts = Object.keys(C.pipelines).map(function (k) {
-        return '<option value="' + esc(k) + '">' + esc(C.pipelines[k].title) + " (" + esc(C.pipelines[k].status) + ")</option>";
+        return '<option value="' + esc(k) + '">' + esc(C.pipelines[k].title) + " (" + esc(C.pipelines[k].said) + ")</option>";
       }).join("");
       cone.innerHTML = '<h3 id="vt-cone-h">What a part rests on</h3>' +
         '<div class="vt-cone-bar"><label>Pipeline <select class="vt-cone-pick"><option value="">Choose a pipeline…</option>' + opts + "</select></label>" +
@@ -162,7 +162,7 @@
       var pipe = !nodes[id], L = C.lens[id];
       var n = pipe ? null : nodes[id], p = pipe ? C.pipelines[id] : null;
       var head = pipe
-        ? "<h4>" + esc(p.title) + ' <span class="vt-badge">pipeline · ' + esc(p.status) + "</span></h4>"
+        ? "<h4>" + esc(p.title) + ' <span class="vt-badge">pipeline · ' + esc(p.said) + "</span></h4>"
         : "<h4><code>" + esc(n.id) + '</code> <span class="vt-badge">' + icon(n.verdict) + " " + esc(verdicts[n.verdict][0]) + "</span></h4>";
       var link_ = pipe ? p.page : n.doc;
       var left = head + "<p>" + esc(C.sentences[id]) + "</p>" +
