@@ -12,7 +12,7 @@ import numpy as np
 from scipy.linalg import cho_factor, cho_solve, eigvalsh
 
 from .certificate import GUARD_NATS, LEVEL2_NATS, agrees, certificate, verdict
-from .decrement import decrement
+from .decrement import Unconverged, decrement
 from .reference import mem_factor, widths
 
 FIRING_RTOL = 1e-6
@@ -27,10 +27,14 @@ def check_fit(problem, b, scale, report, has_converged=True):
     keys = KEYS + (("converged",) if has_converged else ())
     lacking = [k for k in keys if k not in report]
     failures = [f"the report lacks {', '.join(lacking)}"] if lacking else []
-    exact = None
+    exact, unsettled, feasible = None, None, None
     if np.isfinite(cert["z_max"]):
-        H, g = problem.model_system(b, scale)
-        exact = decrement(H, g, b, problem.fixed_flux)
+        H, g, parts = problem.model_parts(b, scale)
+        try:
+            exact = decrement(H, g, b, problem.fixed_flux, parts)
+            feasible = exact.lower
+        except Unconverged as err:
+            unsettled, feasible = str(err), err.lower
 
     path = report.get("path")
     reported_z = report.get("z_max")
@@ -51,11 +55,11 @@ def check_fit(problem, b, scale, report, has_converged=True):
         low = None
     if low is not None and np.isfinite(low) and low > GUARD_NATS:
         # correct only if the checker has a feasible point at least as good (the dual bound does not count)
-        if exact is None or not exact.lower >= low * (1.0 - FIRING_RTOL):
-            found = None if exact is None else exact.lower
+        if feasible is None or not feasible >= low * (1.0 - FIRING_RTOL):
             open_ = exact is not None and exact.upper >= low * (1.0 - FIRING_RTOL)
             what = "guard undecided, re-solve" if open_ else "guard"
-            failures.append(f"{what}: reported lower bound {low:.9g}, checker's best feasible point gives {found}")
+            what = f"guard undecided ({unsettled})" if unsettled else what
+            failures.append(f"{what}: reported lower bound {low:.9g}, checker's best feasible point gives {feasible}")
 
     level = report.get("level")
     upper = report.get("decrement_upper")
@@ -86,7 +90,8 @@ def check_fit(problem, b, scale, report, has_converged=True):
         "decrement_lower": None if exact is None else exact.lower,
         "decrement_upper": None if exact is None else exact.upper,
         # by the upper bound: a fit is listed unless the decrement is shown to be below
-        "above_half_nat": bool(exact is not None and exact.upper > GUARD_NATS),
+        "above_half_nat": bool(unsettled is not None or (exact is not None and exact.upper > GUARD_NATS)),
+        "decrement_unsettled": unsettled,
         # not a rule of the criteria: a lower bound above the dual bound, at any size
         "lower_bound_overstated": bool(
             exact is not None and low is not None and low > exact.upper * (1.0 + FIRING_RTOL) + 1e-9

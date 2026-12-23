@@ -1,7 +1,11 @@
 """The exact decrement: the largest decrease of the quadratic model inside the pixel box.
 
 ``max -(g.y + y.H.y / 2)`` over ``b + y >= 0``, with ``sum(y) = 0`` where the flux is fixed
-(every box of the plan is ``[0, inf)``). ``H`` is positive definite for the three penalties.
+(every box of the plan is ``[0, inf)``). ``H`` is positive definite for the three penalties, but not
+always in double precision: where it is numerically singular there is no decrement (``Unconverged``),
+only the decrease at the best feasible point found.
+Given ``H``'s parts, ``H = J^T J + P``, ``y.H.y`` is taken as ``|J y|^2 + y.P.y``, which cannot lose its
+sign to cancellation in the assembled matrix.
 A dense primal-dual interior-point solve (Mehrotra 1992), Jacobi scaled, then an active-set
 solve on the face it found. The answer comes with a bracket: the value at a feasible point,
 and the dual bound ``r.H^-1.r / 2 + z.b``.
@@ -11,10 +15,15 @@ from typing import NamedTuple
 
 import numpy as np
 from scipy.linalg import LinAlgError, cho_factor, cho_solve
+from scipy.linalg.lapack import dpocon
 
 
 class Unconverged(RuntimeError):
-    """A number the check would need is not settled."""
+    """A number the check would need is not settled; ``lower`` is a feasible point's decrease, where known."""
+
+    def __init__(self, message, lower=None):
+        super().__init__(message)
+        self.lower = lower
 
 
 class Solution(NamedTuple):
@@ -23,8 +32,23 @@ class Solution(NamedTuple):
     upper: float  # no feasible point decreases the model by more
 
 
-def _value(H, g, y):
-    return float(-(g @ y + 0.5 * y @ (H @ y)))
+def _value(H, g, y, parts=None):
+    if parts is None:
+        return float(-(g @ y + 0.5 * y @ (H @ y)))
+    J, P = parts
+    Jy = J @ y
+    return float(-(g @ y + 0.5 * (Jy @ Jy + y @ (P @ y))))
+
+
+def _factor(Hs):
+    """The Cholesky factor of the Jacobi-scaled ``H``, and None where ``H`` is numerically singular."""
+    try:
+        factor = cho_factor(Hs, check_finite=False)
+    except LinAlgError:
+        return None
+    # LAPACK's estimate of the reciprocal condition number, from the triangle cho_factor filled
+    rcond, _ = dpocon(factor[0], np.linalg.norm(Hs, 1), uplo="L" if factor[1] else "U")
+    return factor if rcond > len(Hs) * np.finfo(float).eps else None
 
 
 def _equality_solve(factor, rhs, a):
@@ -79,29 +103,31 @@ def _interior_point(H, q, a, total, x, max_iter=200):
     return x, z, nu
 
 
-def decrement(H, g, b, fixed_flux):
-    """The box-constrained quadratic model's largest decrease from ``b``."""
+def decrement(H, g, b, fixed_flux, parts=None):
+    """The box-constrained quadratic model's largest decrease from ``b``; ``parts`` is ``(J, P)``."""
     b, g = np.asarray(b, float), np.asarray(g, float)
     scale = np.sqrt(np.diag(H))
     Hs = H / np.outer(scale, scale)
     gs = g / scale
     a = 1.0 / scale if fixed_flux else None
-    try:
-        factor_H = cho_factor(Hs, check_finite=False)
-    except LinAlgError:  # numerically semidefinite: a feasible bound, and no dual one
-        factor_H = None
-
+    factor_H = _factor(Hs)
     if factor_H is not None:
         y, _ = _equality_solve(factor_H, -gs, a)
         y = y / scale
         if np.all(b + y >= 0.0):
-            value = _value(H, g, y)
+            value = _value(H, g, y, parts)
             return Solution(y, value, value)
 
     total = float(b.sum())
     kappa = max(1e-3, float(np.sqrt(np.mean(gs**2))))
     start = np.maximum(scale * b, kappa)
-    xs, zs, nu = _interior_point(Hs, gs - Hs @ (scale * b), a, total, start)
+    singular = "H is numerically singular: no decrement of it can be trusted"
+    try:
+        xs, zs, nu = _interior_point(Hs, gs - Hs @ (scale * b), a, total, start)
+    except LinAlgError:
+        if factor_H is None:
+            raise Unconverged(singular) from None
+        raise
 
     def feasible(x):
         x = np.maximum(x, 0.0)
@@ -113,8 +139,9 @@ def decrement(H, g, b, fixed_flux):
 
     best, lower = np.zeros_like(b), 0.0  # staying put is feasible
     candidate = feasible(xs / scale)
-    if _value(H, g, candidate) > lower:
-        best, lower = candidate, _value(H, g, candidate)
+    value = _value(H, g, candidate, parts)
+    if value > lower:
+        best, lower = candidate, value
 
     # the face the interior point found, solved exactly
     free = xs > zs
@@ -131,15 +158,16 @@ def decrement(H, g, b, fixed_flux):
             y_face[free] = move / scale[free]
             if np.min(b + y_face) >= -1e-12 * max(total, 1e-30):
                 y_face = feasible(b + y_face)
-                value = _value(H, g, y_face)
+                value = _value(H, g, y_face, parts)
                 if value >= lower:
                     best, lower = y_face, value
         except LinAlgError:
             pass
 
+    if factor_H is None:  # without the parts, the value is only as good as H
+        raise Unconverged(singular, lower if parts is not None else None)
+
     # dual bound: H y = -(g - z + nu 1), in scaled variables
-    if factor_H is None:
-        return Solution(best, lower, np.inf)
     r = gs - zs + (0.0 if a is None else nu * a)
     upper = float(0.5 * r @ cho_solve(factor_H, r, check_finite=False) + zs @ (scale * b))
     return Solution(best, lower, max(upper, lower))

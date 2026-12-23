@@ -23,7 +23,7 @@ from crosscheck import sky  # noqa: E402
 from imaging_convergence.check import certificate as cert  # noqa: E402
 from imaging_convergence.check import data as D  # noqa: E402
 from imaging_convergence.check import morozov, reference, report, simulate, trials  # noqa: E402
-from imaging_convergence.check.decrement import Solution, decrement  # noqa: E402
+from imaging_convergence.check.decrement import Solution, Unconverged, decrement  # noqa: E402
 from imaging_convergence.check.penalties import Penalty  # noqa: E402
 
 
@@ -521,11 +521,51 @@ def test_flux_off_the_face_of_the_optimum_is_never_at_zero_distance():
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
-def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():
+def test_a_numerically_singular_model_has_no_decrement():
     H = np.array([[1.0, 1.0], [1.0, 1.0]])
     b, g = np.array([0.5, 0.5]), np.array([1.0, -1.0])
-    out = decrement(H, g, b, False)
-    assert 0.0 <= out.lower <= out.upper and np.all(b + out.y >= 0.0)
+    with pytest.raises(Unconverged, match="singular") as err:
+        decrement(H, g, b, False)
+    assert err.value.lower is None
+    # from the parts, a feasible point's decrease is still exact: at most the true largest, 1.5
+    with pytest.raises(Unconverged) as err:
+        decrement(H, g, b, False, (np.array([[1.0, 1.0]]), np.zeros((2, 2))))
+    assert 0.5 < err.value.lower <= 1.5 + 1e-9
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_the_decrement_scores_its_point_from_the_parts_of_H():
+    rng = np.random.default_rng(9)
+    J, P = rng.normal(size=(3, 6)), 0.1 * np.eye(6)
+    g, b = rng.normal(size=6), rng.gamma(1.0, size=6)
+    inaccurate = J.T @ J + P - 0.01 * np.eye(6)  # an assembled matrix that has lost accuracy
+    out = decrement(inaccurate, g, b, False, (J, P))
+    exact = -(g @ out.y + 0.5 * (np.sum((J @ out.y) ** 2) + out.y @ P @ out.y))
+    assert out.lower == pytest.approx(exact, rel=1e-12) and np.all(b + out.y >= 0.0)
+
+
+def null_image():
+    """The imaging pilot's certified TSV fit of point_disc (virgil 45f86708, seed 101), and its problem."""
+    with np.load(ROOT / "tests" / "data" / "imaging_convergence_h1a.npz") as f:
+        d = dict(f)
+    names = ("u", "v", "wavel", "frame", "vis2", "d_vis2", "cp", "d_cp", "i1", "i2", "i3")
+    pixel = float(d["pixel_mas"])
+    penalty = Penalty("tsv", float(d["w"]), 64, pixel, beam_mas=float(d["setting_beam_mas"]))
+    observed = D.OIData(*(d[k] for k in names))
+    return cert.Problem(D.Response(observed, 64, pixel), penalty, "softmax"), d["b"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_fit_on_a_visibility_null_gets_no_decrement():
+    # scored from the assembled H, this image was offered a "decrease" of 2.7e8 nats on a J of 1594
+    prob, b = null_image()
+    assert np.abs(prob.response.visibility(b, "unit")).min() < 1e-11
+    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.0024282751196912948}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_upper": None}
+    said |= {"decrement_lower": 1.2092619655248166e-05}
+    out = report.check_fit(prob, b, 1.0, said)
+    assert out["decrement_lower"] is None and out["above_half_nat"] and "singular" in out["decrement_unsettled"]
+    assert not any(f.startswith(("guard", "certified", "converged")) for f in out["failures"])
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
@@ -690,7 +730,7 @@ def test_an_unconverged_optimum_is_an_error():
 def test_a_decrement_bracket_that_straddles_the_target_is_an_error(monkeypatch):
     prob = problem(radio_data(), "tsv", 1e-4, "linear")
 
-    def wide(H, g, b, fixed_flux):
+    def wide(H, g, b, fixed_flux, parts):
         return Solution(np.zeros_like(b), 1.0, 4.0)
 
     monkeypatch.setattr(trials, "decrement", wide)
@@ -717,7 +757,7 @@ def test_an_open_bracket_is_undecided_and_listed(optimum, monkeypatch):
     prob, ref = optimum
     claimed = honest(prob, ref.b, decrement_lower=0.6, certified=False, converged=False)
 
-    def wide(H, g, b, fixed_flux):
+    def wide(H, g, b, fixed_flux, parts):
         return Solution(np.zeros_like(b), 0.4, 1.0)
 
     monkeypatch.setattr(report, "decrement", wide)

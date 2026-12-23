@@ -77,12 +77,17 @@ class Problem:
         unit = bf.sum() if self.image == "softmax" else self.reference_flux
         return self.penalty.hessian(self._beta(bf)) / unit**2
 
-    def model_system(self, b, scale=1.0):
-        """``(H, g)`` of the pixel block: data Gauss-Newton plus the penalty's Hessian, nuisances fixed."""
+    def model_parts(self, b, scale=1.0):
+        """``(H, g, (J, P))`` of the pixel block, ``H = J^T J + P``: the data's Gauss-Newton and the penalty."""
         _, J, _, g, _ = self.linearize(b, scale)
+        P = self.penalty_hessian(b)
         H = J.T @ J
-        H += self.penalty_hessian(b)
-        return H, g
+        H += P
+        return H, g, (J, P)
+
+    def model_system(self, b, scale=1.0):
+        """``(H, g)`` of the pixel block, nuisances fixed."""
+        return self.model_parts(b, scale)[:2]
 
     def chi2_red(self, b, scale=1.0):
         return self.response.chi2(b, self.model, scale if self.has_scale else 1.0) / self.response.data.n_independent
