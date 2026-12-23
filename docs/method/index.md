@@ -391,11 +391,10 @@ scales and the cross-validation score. The criteria are
 `src/crosscheck/noise_*.py`, and virgil's side, through its public API, is in
 `src/virgil_bridge/noise_*.py`. The recorded run has not been made.
 
-Four of the 32 tests in the family (check 2, arm B: the coverage of the errors
-rescaled at the single-star null) pass by construction and are not evidence that
-the scale is right. The companion that the null leaves out inflates the errors
-several-fold, so the coverage is high however the scale is estimated. A count of
-tests passed therefore holds at most 28 that could have failed.
+Four of the 32 tests in the family (check 2, arm B) rescale the errors at the
+single-star null, where the companion left out inflates them several-fold.
+These tests are one-sided, so intervals that are too wide pass: read each
+coverage next to its nominal level, not only as passed or failed.
 
 ### Cost tiers
 

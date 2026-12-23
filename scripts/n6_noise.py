@@ -402,10 +402,8 @@ def aggregate(args):
         "criteria_commit": criteria,
         "virgil_commit": records[0]["virgil_commit"],
         "virgil_dirty": any(r.get("virgil_dirty") is not False for r in records),
-        "pass_by_construction": sorted(k for k in family if k.startswith("coverage/B/")),
-        "notes": ["the tests in pass_by_construction (check 2, arm B) are not evidence that the scale is right: the "
-                  "errors rescaled at the single-star null are inflated several-fold by the companion, so their "
-                  "one-sided coverage tests pass by construction"],
+        "notes": ["check 2 arm B rescales at the single-star null, which inflates the errors several-fold. Its tests are "
+                  "one-sided, so intervals that are too wide pass: read each coverage, not only passed or failed"],
         "harness_commit": records[0]["harness_commit"],
         "set": args.seeds,
         "tests_present": len(family),
