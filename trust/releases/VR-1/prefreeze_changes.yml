@@ -960,3 +960,203 @@
   reason: "F39 and F40 ledger entries: a new module pinning F39 as a strict xfail finding (raises=AssertionError, premises raising RuntimeError), with a passing check beside it. No existing test changes."
   second_reader: "Gemini 4 Carbon (High), headless read-only agy run, 2026-12-22; did not write the change; accepted the module and both entries"
   ledger: F39
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: src/crosscheck/starlet_kkt_ref.py
+  hunk_header: "@@ -1345,0 +1346,47 @@ def radio_sigma_scale_group_ref("
+  class: code_changed
+  hunk_sha256: "2418784b03e595b846769f153310001c0a08cae1e21feb6d904503e08f3e5c41"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: add kkt_flux_z_ref, a numpy-only DFT Gauss-Newton z in absolute flux."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -7,0 +8 @@ from __future__ import annotations"
+  class: code_changed
+  hunk_sha256: "9ddb6b7d8339bd66dd8e91d9acaa165347dbf8ba9c441caaff2a347c008975fb"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: import contextlib."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1254,0 +1256,48 @@ def _three_ut_oidata(path, scene, seed: int = 1):"
+  class: code_changed
+  hunk_sha256: "1e5b143d2dd51023bc340009030c98e43eb620b317fd0faa6abdba54cf6fc4dd"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: add Z_CERT, the start= warning context and the two helpers that call kkt_flux_z_ref."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1325 +1374,2 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: code_changed
+  hunk_sha256: "35eb14cc43ce352b453f2e4221ba434672bf6383eaf68442fab8fb754a67cf33"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: sqrt image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1363,3 +1413 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: code_changed
+  hunk_sha256: "55f53710117d017fa5b54e464c2ef33d16ea1dc8c59a1e2971784328a9b06e4b"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: sqrt image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1514 +1562,10 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path"
+  class: code_changed
+  hunk_sha256: "926270bb6c4ac378b0c6c89d97bc6620c12c67ddb9efc318525b06b0e9a8ec92"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: sqrt image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1674 +1731,2 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: code_changed
+  hunk_sha256: "ff2926e9a0c799b008aa9b292d5a26499221b88aa594c436e368708e8ba6502c"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1705 +1763 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: code_changed
+  hunk_sha256: "9549f6774aaaaf2b43e18f6ea664eff2df8330b3e75c08e9483f930549780e4c"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1711,7 +1769,8 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: code_changed
+  hunk_sha256: "d87be6a1768ff5cf931cbc7ceb526c7c46ee9b66e70da14bf8ba81614c08a125"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1725 +1784 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: code_changed
+  hunk_sha256: "9549f6774aaaaf2b43e18f6ea664eff2df8330b3e75c08e9483f930549780e4c"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1735,0 +1795,6 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: code_changed
+  hunk_sha256: "2e1f6d632d3c8263dcd583235b1deb3ac1ca262dd7f23cec225ccea61be4202b"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: bounded linear image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1846 +1911,2 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: code_changed
+  hunk_sha256: "2070350e9f6c8f716a73384e62dad5d58a91bc0d80c2d7941f9d22ded08b5013"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: softmax image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1892,3 +1958 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: code_changed
+  hunk_sha256: "c3f65c32c2b0b03a2711b4704277b3d45b2f8eae0769871943f75ab3cd3e91f9"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: softmax image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1901 +1965,8 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):"
+  class: code_changed
+  hunk_sha256: "de8e98c5b87e2c37e74aef3fbd7f421ea3e6f04dbd1e699e27dd211f2ceed36b"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: softmax image test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1948,2 +2019,4 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: code_changed
+  hunk_sha256: "7e9ade5edbf4f55535611d51e7d3037e356d8f2f402a16c165e8119b3ba19ae4"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: Uniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1953,2 +2026,9 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: code_changed
+  hunk_sha256: "6121d3ec78829610e28b7593fcf34f7e5f34fabe81ab55bd0ee5253488834533"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: Uniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1998 +2078,2 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: code_changed
+  hunk_sha256: "0ccc16fb18f33c8de07f132ad2dd814e00ac813d8c0c361fce74247fbb059f4a"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: Uniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2003,0 +2085 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: code_changed
+  hunk_sha256: "e4f8720434d3d09c5e6ff1dbb9fa9ceb6232c048edc2a12c7038c262dda06bd4"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: Uniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2007 +2089 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: code_changed
+  hunk_sha256: "70535771439ef4d02cd5671cf8d883af502913bbb476a201a1c2640a3e396abb"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: Uniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2012 +2094,7 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):"
+  class: code_changed
+  hunk_sha256: "648f5d6a0b32221dc82c155bddf3e6b59d21c08e4a752a06cd792d5a5aac3999"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: Uniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2083 +2171,2 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: code_changed
+  hunk_sha256: "bbe08bbe45cd7c3a4f6672efe8a105a1d54e4c4875284055b1b7ed97afc6d6ea"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: LogUniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2090 +2179,7 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: code_changed
+  hunk_sha256: "f542c9056701e1ddb107fd79082938af18310a430d6bc6fad306a392782e4b72"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: LogUniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2122 +2217,2 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: code_changed
+  hunk_sha256: "3905fee46f229ed79c0d378f11bb701a728f96331992d5878b85e9420826d2f7"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: LogUniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2125 +2221,2 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: code_changed
+  hunk_sha256: "1a82e7631f8a183c6a083e78be4cf2e3a9f50b3dbddb4afcabd94f3cf644f0e2"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: LogUniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
+- commit: 1c780a8800924edfa294412a30b13f5292e0951a
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -2129 +2226,7 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat"
+  class: code_changed
+  hunk_sha256: "34811b0ccdaae3c2b85578397302fb4723e6fa6d37687b27332e699ec334c014"
+  reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions are kept where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2), and newer virgil is compared with references computed independently of it. No existing tolerance changed. This hunk: LogUniform nuisance test: no start-scaled references, the start= warning is expected, and z and verdict are asserted on new virgil; the previous assertions stay on the older branch."
+  second_reader: null
+  ledger: null
