@@ -1,9 +1,9 @@
 """Four functions of ``virgil.orbit_cells`` against a blind reference (design/trust_specs/tc10_orbit_cells_truth.md).
 
 The functions are ``truth_chart``, ``block_variance``, ``oracle_evidence`` and ``persist_arrays``. The expected values come from
-``_orbit_chart_reference.py``, written from a mathematical specification alone. Each node has one
-check, which is given the function under test or what it returned, so that the controls can give it a version with one fault and
-require the same check to fail.
+``_orbit_chart_reference.py``, written from a mathematical specification alone. Each node's
+checks are given the function under test or what it returned, so that a control can give the same check a version with one
+fault and require it to fail.
 """
 
 import dataclasses
@@ -302,7 +302,7 @@ MEANS = np.array(
 COVS = np.array(
     [covariance([1, -1, 1, 1, -1, 1, -1, 1, 1, -1, 1], 0.5), covariance([1, 1, -1, 1, 1, -1, 1, 1, -1, 1, -1], 0.65)]
 )
-HEIGHTS = np.array([0.0, -1.0])
+HEIGHTS = np.array([-3.0, 0.0])
 CONSTANTS = reference.mixture_constants(MEANS, COVS, HEIGHTS)
 
 
@@ -320,12 +320,19 @@ def responsibilities(x):
 
 
 def draw_points():
-    """Two "importance draws": a decoy, and x*, off-centre in the second mode's fourth image."""
+    """Two "importance draws": a decoy, and x*, between the two modes in their fourth image."""
     g = reference.symmetry_group(DIM)[3]
     offset = np.array([1.9, -1.4, 1.1, 1.6, -0.9, 1.3, -1.7, 1.2, 0.8, -1.5, 1.0])
-    x_star = g @ (MEANS[1] + np.linalg.cholesky(COVS[1]) @ offset)
+    x_star = g @ (0.5 * (MEANS[0] + MEANS[1]) + 0.5 * np.linalg.cholesky(COVS[0]) @ offset)
     decoy = MEANS[0] + 0.1
     return decoy, x_star
+
+
+def wrong_choices(x_star):
+    """Indices into ``components()`` of the m* of two wrong rules: the nearest, and the largest density without the weights."""
+    distance = [float((x_star - m) @ np.linalg.solve(c, x_star - m)) for _, m, c in components()]
+    density = [stats.multivariate_t(loc=m, shape=c, df=NU).logpdf(x_star) for _, m, c in components()]
+    return {"nearest": int(np.argmin(distance)), "no weights": int(np.argmax(density))}
 
 
 def dominant(x_star):
@@ -333,6 +340,9 @@ def dominant(x_star):
     order = np.argsort(lr)
     # premise: x* belongs clearly to one component, so that m* is not a matter of rounding
     assert lr[order[-1]] - lr[order[-2]] > 0.1
+    # premise: neither wrong rule picks the mode of m* (``components()`` lists 16 images per mode)
+    for rule, index in wrong_choices(x_star).items():
+        assert index // 16 != order[-1] // 16, f"{rule} picks the same mode as the responsibility"
     return components()[order[-1]]
 
 
@@ -361,13 +371,16 @@ def block_cases():
 
 
 def stand_in(b):
-    """A fit whose log target is ``ln q + b.x``, so that ``ln w = b.x``."""
+    """A fit whose log target, ``loglike + logprior``, is ``ln q + b.x``, so that ``ln w = b.x``."""
     slope = jnp.asarray(b)
-    space = types.SimpleNamespace(
-        d=DIM, dtype=np.dtype("float64"),
-        loglike=lambda v: reference.log_mixture(v, CONSTANTS, xp=jnp) + jnp.dot(slope, v),
-        logprior=lambda v: 0.0,
-    )  # fmt: skip
+
+    def logprior(v):
+        return reference.log_prior_x(v, jnp)
+
+    def loglike(v):
+        return reference.log_mixture(v, CONSTANTS, xp=jnp) + jnp.dot(slope, v) - logprior(v)
+
+    space = types.SimpleNamespace(d=DIM, dtype=np.dtype("float64"), loglike=loglike, logprior=logprior)
     decoy, x_star = draw_points()
     modes = [Mode(mean, float(h), cov, 3.0) for mean, cov, h in zip(MEANS, COVS, HEIGHTS)]
     evidence = types.SimpleNamespace(x=np.stack([decoy, x_star]), log_w=np.array([-1.0, 3.0]))
@@ -413,6 +426,9 @@ def own_block_variance(fit, key, n, fault=None):
     rng = np.random.default_rng(int(jax.random.randint(key, (), 0, 2**31 - 1)))
     x_star = fit.evidence.x[int(np.argmax(fit.evidence.log_w))]
     ln_w, mean, scale = dominant(x_star)
+    if fault in ("m* the nearest", "m* without the weights"):
+        rule = "nearest" if fault == "m* the nearest" else "no weights"
+        ln_w, mean, scale = components()[wrong_choices(x_star)[rule]]
     z_block = Z_BLOCK[:-1] if fault == "w_a in the theta block" else Z_BLOCK
     blocks = {"var_lnw_z": z_block, "var_lnw_theta": np.setdiff1d(np.arange(DIM), z_block)}
     if fault == "blocks swapped":
@@ -434,7 +450,9 @@ def own_block_variance(fit, key, n, fault=None):
         noise = rng.standard_normal((n, len(free))) @ np.linalg.cholesky(cov).T
         x[:, free] = mu + noise / np.sqrt(rng.chisquare(dof, n) / dof)[:, None]
         target = np.asarray(jax.vmap(fit.space.loglike)(jnp.asarray(x)))
-        if fault == "only the nearest component":
+        if fault != "prior left out of the target":
+            target = target + np.asarray(jax.vmap(fit.space.logprior)(jnp.asarray(x)))
+        if fault == "only m* in ln q":
             ln_q = math.log(0.9) + ln_w + component.logpdf(x)
         else:
             ln_q = reference.log_mixture(x, CONSTANTS)
@@ -452,11 +470,14 @@ BLOCK_FAULTS = {
     "blocks swapped": "value",
     "w_a in the theta block": "value",
     "standard deviation": "value",
-    "only the nearest component": "not zero",
+    "only m* in ln q": "not zero",
+    "prior left out of the target": "not zero",
+    "m* the nearest": "value",
+    "m* without the weights": "value",
 }
 
 
-@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=ROOT, kind="reference")
 def test_block_variance_check_passes_the_version_without_a_fault():
     failures, _ = check_block_variance(own_block_variance)
     assert not failures, "; ".join(failures)
@@ -481,6 +502,10 @@ LIMITS = dict(P_lo=40 / 7, P_hi=8.0, a_lo=4.0, a_hi=9.0, e_max=0.6, f_min=1e-3, 
 COARSE = dict(n_P=64, n_e=24, n_M=96)  # the quadrature's grid change is measured against this
 MOVED, DOUBLE = 3, 2  # the night moved off the orbit, and the night given a second peak
 WRONG_PEAK = np.array([3.0, -3.0, 1.0, 1.0, 0.0])
+WRONG_ORBIT = KeplerOrbit(7.6, 1.0, 0.1, 120.0, 200.0, 20.0, 8.5)  # in the cell, far from the truth
+WRONG_LN_F = -5.0
+N_INLIERS_TOL = 0.01  # of the planted mode's four inliers: an integer count
+SAME_MODE = 1e-6  # in the chart: two symmetry images of one mode
 N_DRAWS = 4000  # virgil's default importance draws
 N_ORACLE = 16000  # draws per key of the oracle check (see the spec for why not the default)
 N_KEYS = 16
@@ -576,11 +601,37 @@ def all_outlier_log_z():
     return k * B_K + betaln(1 + k, 9) - betaln(1, 9)
 
 
-# case: (the nights, whether the fit is left without modes)
-ORACLE_CASES = {"missed mode": ("one peak", True), "mode found": ("one peak", False), "no peaks": ("no peaks", False)}
+# case: (the nights, the modes the fit is left with, the orbit given to the oracle)
+ORACLE_CASES = {
+    "missed mode": ("one peak", "none", "truth"),
+    "mode found": ("one peak", "as found", "truth"),
+    "no peaks": ("no peaks", "as found", "truth"),
+    "wrong mode only": ("one peak", "wrong", "truth"),
+    "wrong truth": ("one peak", "as found", "wrong orbit"),
+}
 
 
-def check_oracle(runs, fit, expected, grid_change, found_none):
+def x_of(fit, orbit, ln_f):
+    return np.asarray(orbit_cells.truth_chart(fit.space, orbit, 0.0, ln_f), float)
+
+
+def wrong_mode(fit, cov_scale=1.0):
+    """A mode at the wrong orbit, 1 nat below the fit's best and with ``cov_scale`` times its covariance."""
+    best = max(fit.modes, key=lambda m: m.log_target)
+    cov = cov_scale * np.asarray(best.cov, float)
+    return Mode(x_of(fit, WRONG_ORBIT, WRONG_LN_F), best.log_target - 1.0, cov, 0.0)
+
+
+def assert_one_orbit(modes):
+    """Premise: every found mode is an image of the best one, so each of them ends at the same optimum."""
+    best = max(modes, key=lambda m: m.log_target)
+    for mode in modes:
+        images = reference.symmetry_group(10) @ np.asarray(best.x, float)
+        distance = float(np.abs(images - np.asarray(mode.x, float)).max(axis=1).min())
+        assert distance < SAME_MODE, f"premise: a found mode is {distance:.3g} from every image of the best"
+
+
+def check_oracle(runs, fit, expected, grid_change, basin):
     """The oracle's columns over ``N_KEYS`` keys against an expected ln Z; return ``(offset, scatter)``."""
     ln_z = np.array([r["oracle_log_z"] for r in runs])
     errors = np.array([r["oracle_log_z_error"] for r in runs])
@@ -597,26 +648,44 @@ def check_oracle(runs, fit, expected, grid_change, found_none):
         sd = math.hypot(r["oracle_log_z_error"], fit.log_z_error)
         assert abs(r["oracle_sd"] - sd) < LN_Z_TOL, f"sd: {r['oracle_sd']}, not {sd}"
         assert 0 < r["oracle_ess"] <= N_ORACLE, f"ess: {r['oracle_ess']}"
-        basin = r["oracle_basin"]
-        assert basin == 0 if found_none else basin >= 1, f"basin: {basin}"
+        error = math.sqrt(max(1 / r["oracle_ess"] - 1 / N_ORACLE, 0.0))
+        assert abs(r["oracle_log_z_error"] - error) < LN_Z_TOL, f"error: {r['oracle_log_z_error']}, not {error}"
+        assert r["oracle_basin"] == basin, f"basin: {r['oracle_basin']}, not {basin}"
     return offset, scatter
 
 
 @pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT)
 @pytest.mark.parametrize("case", ORACLE_CASES)
 def test_oracle_evidence(case):
-    kind, strip = ORACLE_CASES[case]
+    kind, modes, orbit = ORACLE_CASES[case]
     fit = live_fit(kind)[1]
-    if strip:
+    assert bool(fit.modes) == (kind != "no peaks"), ("premise: the search finds a mode where there are peaks", fit.modes)
+    found = len(fit.modes)
+    if found:
+        assert_one_orbit(fit.modes)
+    if modes == "none":
         fit = dataclasses.replace(fit, modes=[])
-    else:
-        assert bool(fit.modes) == (kind != "no peaks"), ("premise: the search finds a mode where there are peaks", fit.modes)
-    x_true = orbit_cells.truth_chart(fit.space, TRUTH, 0.0, -2.0)
+    elif modes == "wrong":
+        fit = dataclasses.replace(fit, modes=[wrong_mode(fit)])
+    x_true = x_of(fit, TRUTH, -2.0) if orbit == "truth" else x_of(fit, WRONG_ORBIT, WRONG_LN_F)
     runs = [orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(100 + k), n_is=N_ORACLE) for k in range(N_KEYS)]
     expected, change = (all_outlier_log_z(), 0.0) if kind == "no peaks" else quadrature()
-    offset, scatter = check_oracle(runs, fit, expected, change, strip or kind == "no peaks")
+    # the found modes count only if the fit keeps them and the oracle is started at the truth
+    basin = found if modes == "as found" and orbit == "truth" else 0
+    offset, scatter = check_oracle(runs, fit, expected, change, basin)
     record("oracle_ln_z_offset", offset)
     record("oracle_ln_z_scatter", scatter)
+
+
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT)
+def test_oracle_evidence_basin_leaves_out_a_wrong_mode():
+    fit = live_fit("one peak")[1]
+    assert fit.modes, "premise: the search finds a mode"
+    assert_one_orbit(fit.modes)
+    other = dataclasses.replace(fit, modes=[wrong_mode(fit), *fit.modes])
+    # the basin does not depend on the key, and ln Z with a wrong mode is checked above
+    out = orbit_cells.oracle_evidence(other, x_of(fit, TRUTH, -2.0), jax.random.PRNGKey(100), n_is=N_ORACLE)
+    assert out["oracle_basin"] == len(fit.modes), f"basin: {out['oracle_basin']}, not {len(fit.modes)}"
 
 
 def draw_prior(rng, n):
@@ -678,10 +747,10 @@ def own_oracle(fault=None):
     return runs, dataclasses.replace(fit, modes=[])
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="reference")
 def test_oracle_evidence_check_passes_the_version_without_a_fault():
     runs, fit = own_oracle()
-    check_oracle(runs, fit, *quadrature(), True)
+    check_oracle(runs, fit, *quadrature(), 0)
 
 
 @pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="control")
@@ -690,7 +759,7 @@ def test_oracle_evidence_check_rejects_a_faulty_oracle(fault):
     runs, fit = own_oracle(fault)
     expected = quadrature()
     with pytest.raises(AssertionError, match=f"^{ORACLE_FAULTS[fault]}: "):
-        check_oracle(runs, fit, *expected, True)
+        check_oracle(runs, fit, *expected, 0)
 
 
 # ------------------------------------------------------------------ persist_arrays
@@ -721,6 +790,23 @@ def blind_labels(x, nights):
     return np.where(above, index, -1)
 
 
+def check_entries(arrays, fit):
+    """Each saved mode against the fit's mode in the same place: the arrays are copies, so exactly."""
+    for name, attribute in (
+        ("mode_x", "x"), ("mode_cov", "cov"), ("mode_log_target", "log_target"), ("mode_n_inliers", "n_inliers")
+    ):  # fmt: skip
+        want = np.array([np.asarray(getattr(m, attribute), float) for m in fit.modes])
+        assert np.array_equal(arrays[name], want), f"{name}: differs from the fit's modes"
+
+
+def check_labels(arrays, nights):
+    """The saved labels and inlier set of each saved mode against the blind best peak."""
+    for x, labels, inliers in zip(arrays["mode_x"], arrays["mode_labels"], arrays["mode_inliers"]):
+        want = blind_labels(x, nights)
+        assert np.array_equal(labels, want), f"labels: {labels}, not {want}"
+        assert np.array_equal(inliers, want >= 0), f"inliers: {inliers}, not {want >= 0}"
+
+
 def check_persist(arrays, fit):
     """The loaded arrays against the fit they came from and the blind integrand; return the largest ln w difference."""
     n_modes = len(fit.modes)
@@ -739,12 +825,13 @@ def check_persist(arrays, fit):
     ours = blind_log_target(arrays["is_x"], nights) - reference.log_mixture(arrays["is_x"], constants)
     largest = float(np.max(np.abs(ours - ln_w)))
     assert largest <= LN_W_TOL, f"ln w: differs by {largest:.3g}"
-    for x, labels, inliers in zip(arrays["mode_x"], arrays["mode_labels"], arrays["mode_inliers"]):
-        want = blind_labels(x, nights)
-        assert np.array_equal(labels, want), f"labels: {labels}, not {want}"
-        assert np.array_equal(inliers, want >= 0), f"inliers: {inliers}, not {want >= 0}"
-    best = arrays["mode_labels"][np.argmax(arrays["mode_log_target"])]
-    assert best.tolist() == PLANTED, f"labels: the best mode has {best}, planted {PLANTED}"
+    check_labels(arrays, nights)
+    best = np.argmax(arrays["mode_log_target"])
+    labels, count = arrays["mode_labels"][best], arrays["mode_n_inliers"][best]
+    assert labels.tolist() == PLANTED, f"labels: the best mode has {labels}, planted {PLANTED}"
+    planted = sum(label >= 0 for label in PLANTED)
+    assert abs(count - planted) < N_INLIERS_TOL, f"n_inliers: the best mode has {count}, planted {planted}"
+    check_entries(arrays, fit)
     return largest
 
 
@@ -756,6 +843,21 @@ def test_persist_arrays(tmp_path):
     record("persist_ln_w_difference", check_persist(arrays, fit))
     again = position_fit("two peaks", jnp.asarray(arrays["key"]))
     assert np.array_equal(np.asarray(again.evidence.x, float), arrays["is_x"]), "the stored key does not reproduce the draws"
+
+
+@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=ROOT)
+def test_persist_arrays_saves_each_mode_in_order(tmp_path):
+    key, fit = live_fit("two peaks")
+    assert fit.modes, "premise: the search finds a mode"
+    nights = blind_nights("two peaks")
+    other = wrong_mode(fit, cov_scale=4.0)
+    assert blind_labels(other.x, nights).tolist() != PLANTED, "premise: the second mode has other labels"
+    two = dataclasses.replace(fit, modes=[other, *fit.modes])
+    arrays = saved(orbit_cells.persist_arrays(two, key), tmp_path / "cell.npz")
+    assert {k: v.shape for k, v in arrays.items()} == shapes(len(two.modes))
+    # not the ln w identity: the draws were not made from a mixture with this mode
+    check_entries(arrays, two)
+    check_labels(arrays, nights)
 
 
 @pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=ROOT)
