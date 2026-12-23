@@ -153,5 +153,6 @@ fields; `StarPipeline`'s default `model=None`; side-lobe diameters are only held
 After the first run of these additions: the premise that the best lobe's diameter is within 0.02 mas of 1 mas holds for the
 uniform fit only. Below the first null limb darkening is degenerate with the diameter (`docs/pipeline.md`, the `resolution`
 check), so the limb-darkened fit puts it elsewhere (1.066 mas at `1ef68e71`) while passing every other check on a
-`LobeFit`. An omission in the spec, not a fault in virgil; no tolerance changes. `VISAMP`-alone data are written with an
-empty `vis`.
+`LobeFit`. An omission in the spec, not a fault in virgil; no tolerance changes. `VISAMP`-alone data are written with every
+`vis` sample flagged, the documented way to drop them (`docs/conventions.md`, Flags) and what the OIFITS reader does: an
+empty `vis` array is accepted by `OIData` but the likelihood then fails on a shape mismatch, with or without a noise spec.
