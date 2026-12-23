@@ -124,7 +124,12 @@ def along_mode(problem, b, v, nats=DECREMENT_NATS, rtol=1e-6):
     def offered(s):
         trial = b + s * v
         H, g, parts = problem.model_parts(trial)
-        out = decrement(H, g, trial, False, parts)
+        try:
+            out = decrement(H, g, trial, False, parts)
+        except Unconverged as err:
+            if err.lower is not None and err.lower >= nats:  # a feasible point is already there
+                return err.lower
+            raise
         if out.lower < nats <= out.upper and out.upper - out.lower > rtol * nats:
             raise Unconverged(f"the decrement is only known to lie in [{out.lower:.6g}, {out.upper:.6g}] nats")
         return out.lower

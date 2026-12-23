@@ -19,11 +19,14 @@ from scipy.linalg.lapack import dpocon
 
 
 class Unconverged(RuntimeError):
-    """A number the check would need is not settled; ``lower`` is a feasible point's decrease, where known."""
+    """A number the check would need is not settled.
 
-    def __init__(self, message, lower=None):
+    ``lower`` is a feasible point's decrease, where known, and ``y`` that point's step.
+    """
+
+    def __init__(self, message, lower=None, y=None):
         super().__init__(message)
-        self.lower = lower
+        self.lower, self.y = lower, y
 
 
 class Solution(NamedTuple):
@@ -41,7 +44,11 @@ def _value(H, g, y, parts=None):
 
 
 def _factor(Hs):
-    """The Cholesky factor of the Jacobi-scaled ``H``, and None where ``H`` is numerically singular."""
+    """The Cholesky factor of the Jacobi-scaled ``H``, and None where ``H`` is numerically singular.
+
+    Singular: no factor, or LAPACK's estimate of 1/cond not above n * eps, the relative size of the
+    round-off in the eigenvalues of an n x n matrix (the default rank cut of ``numpy.linalg.matrix_rank``).
+    """
     try:
         factor = cho_factor(Hs, check_finite=False)
     except LinAlgError:
@@ -126,7 +133,7 @@ def decrement(H, g, b, fixed_flux, parts=None):
         xs, zs, nu = _interior_point(Hs, gs - Hs @ (scale * b), a, total, start)
     except LinAlgError:
         if factor_H is None:
-            raise Unconverged(singular) from None
+            raise Unconverged(singular, y=np.zeros_like(b)) from None
         raise
 
     def feasible(x):
@@ -165,7 +172,7 @@ def decrement(H, g, b, fixed_flux, parts=None):
             pass
 
     if factor_H is None:  # without the parts, the value is only as good as H
-        raise Unconverged(singular, lower if parts is not None else None)
+        raise Unconverged(singular, lower if parts is not None else None, best)
 
     # dual bound: H y = -(g - z + nu 1), in scaled variables
     r = gs - zs + (0.0 if a is None else nu * a)

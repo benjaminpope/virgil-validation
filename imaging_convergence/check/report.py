@@ -73,9 +73,9 @@ def check_fit(problem, b, scale, report, has_converged=True):
         non_finite=bool(report.get("non_finite")),
     )
     # a Level 2 bound that certifies, beaten by a feasible point of the checker's
-    if upper is not None and np.isfinite(upper) and exact is not None:
-        if exact.lower > LEVEL2_NATS and exact.lower > upper * (1.0 + FIRING_RTOL):
-            failures.append(f"decrement_upper {upper:.9g} is below a feasible point's {exact.lower:.9g}")
+    if upper is not None and np.isfinite(upper) and feasible is not None:
+        if feasible > LEVEL2_NATS and feasible > upper * (1.0 + FIRING_RTOL):
+            failures.append(f"decrement_upper {upper:.9g} is below a feasible point's {feasible:.9g}")
     if "level" in report and level not in (1, 2):
         failures.append(f"level reported {level!r}")
     for key in ("certified", "converged"):
@@ -89,6 +89,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
         "no_free_pixel": cert["no_free_pixel"],
         "decrement_lower": None if exact is None else exact.lower,
         "decrement_upper": None if exact is None else exact.upper,
+        "decrement_feasible": feasible,  # a feasible point's decrease, settled or not
         # by the upper bound: a fit is listed unless the decrement is shown to be below
         "above_half_nat": bool(unsettled is not None or (exact is not None and exact.upper > GUARD_NATS)),
         "decrement_unsettled": unsettled,
