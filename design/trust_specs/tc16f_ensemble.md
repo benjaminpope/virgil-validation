@@ -1,7 +1,7 @@
 # TC16f: the rules of `virgil.ensemble`
 
-The existing tests of `reference_starts`, `gp_members`, `run_group` and `combine` would pass several plausible mistakes: they
-check types, sizes and that something is kept, mostly through fits. The new tests (`tests/test_ensemble_rules.py`) check
+An audit found that the existing tests of `reference_starts`, `gp_members`, `run_group` and `combine` would pass several
+plausible mistakes: they check types, sizes and that something is kept, mostly through fits. The new tests (`tests/test_ensemble_rules.py`) check
 the documented rules one at a time, mostly on hand-built groups.
 
 This file is committed before the new tests first run against virgil.
@@ -125,7 +125,83 @@ Each alone in a private copy of virgil; each must fail the named check.
 
 ## Found while running
 
-(nothing yet)
+**`Ensemble.mean` says the common grid comes from the kept members; it comes from the survivors of the selection cuts.** The
+`Ensemble` docstring has `mean` on "the finest pixels and the largest field of the kept members". `combine` takes them from
+the members that pass the window, diverged, chi² and outlier cuts, before the running mean, so a member that the running
+mean then rejects still sets the grid. `combine`'s own docstring ("resample the survivors to a common grid") and
+`docs/imaging_ensemble.md` (step 3) describe what the code does, so this reads as an error in the `Ensemble` docstring. No
+check here asserts either reading (in D6 the fine member fails the chi² cut, where the two agree).
+
+```python
+import jax
+import numpy as np
+
+jax.config.update("jax_enable_x64", True)
+
+from virgil import ensemble as ve
+from virgil.fitting import FitResult
+from virgil.models import Image, PointSource, System
+from virgil.oidata import OIData
+
+
+def scene(pixels, scale):
+    env = Image.from_brightness(pixels, scale, flux=0.6)
+    return System(star=PointSource(), env=env)
+
+
+def group(index, pixels, scale, chi2):
+    result = FitResult(model=scene(pixels, scale), values={}, info={"chi2": [chi2], "ndata": [6]})
+    fit = ve.GPFit("iso", 1.0, 1.0, 0.0, result)
+    return ve.Group(ve.Draw(index, "gp", pixels.shape[0], scale, "flat", ()), None, (fit,))
+
+
+x = 4.0 - np.arange(9)
+good = np.exp(-0.5 * (x[None, :] ** 2 + x[:, None] ** 2) / 1.5**2)
+wrong = np.zeros((40, 40))
+wrong[0, 0] = 1.0
+
+u = np.array([20.0, 60.0, -40.0, 100.0, 10.0, -90.0])
+v = np.array([50.0, -30.0, 70.0, 20.0, -110.0, -60.0])
+wavel = np.full(6, 2.2e-6)
+v2 = np.abs(np.asarray(scene(good, 1.0).model(u, v, wavel))) ** 2
+data = OIData({"u": u, "v": v, "wavel": wavel, "vis": v2, "d_vis": np.full(6, 0.01), "vis_mode": "v2"})
+
+ens = ve.combine(data, [group(0, good, 1.0, 6.0), group(1, wrong, 0.5, 6.6)], spec=ve.EnsembleSpec(min_kept=1))
+print([(m.draw.npix, m.draw.pixel_scale_mas, m.kept, m.reason) for m in ens.members])
+print("mean grid:", ens.mean.brightness.shape, ens.mean.pixel_scale_mas, "mas; kept members' grid: (9, 9) 1.0 mas")
+```
+
+Output, identical at c24a2026 and 1ef68e71:
+
+```
+[(9, 1.0, True, None), (40, 0.5, False, 'mean')]
+mean grid: (40, 40) 0.5 mas; kept members' grid: (9, 9) 1.0 mas
+```
+
+## Observed
+
+36 cases pass at c24a2026 (15.9 s) and at 1ef68e71 (14.4 s); `virgil/ensemble.py` is the same file at both. With noise
+seeds 1, 2 and 3 in place of the file's, all 36 pass at each commit.
+
+Each planted mistake, alone, gave the same result at both commits:
+
+| | Cases failing | First assertion |
+|---|---|---|
+| 1 | A4, 2 | the start's std/mean is 0, not above 0.3 |
+| 2 | A3, 2 | a pixel differs from 1/n² by 9.9 times 1/n² (limit 1e-12) |
+| 3 | B1, 3 | the offered length scales are `[1.0]`, not `[1.0, 2.0, 3.0, 4.0, 5.0]` |
+| 4 | B1, 3 | they are `[1.0, 2.0]` |
+| 5 | D1-D4 and D6-D8, 12 | `mean.brightness` is 0.34 of the peak from the kept members' (limit 3e-6) |
+| 6 | C1 (`star=False`), 4 | `others` is empty |
+| 7 | C1 (TSV), 2 | the regularizer's class is `TV` |
+
+Twenty-four further mistakes, written after the checks and planted at c24a2026, each failed at least one case on an
+assertion: rejected members in the mean; flux 1 for `"flat"`; `"dirty"` without the aperture; a strict GP window; GP fits
+worst first; the chi² ratio on the total; MAD without 1.4826; a two-sided outlier cut; a tolerance against the running mean;
+stopping at the first refusal; judging the first dataset only; members not in order of chi²; the L-curve window taken as a
+factor, or absent; the coarsest pixels; the star's flux dropped; std with `ddof=1`; `<=` for `min_kept`; a wider `Centroid`;
+no flux prior; the wrong start; a beam of two pixels; `run_group` making its own start with `star=True` always, or without
+the aperture. No check was changed for them.
 
 ## Not covered
 
@@ -139,3 +215,5 @@ for mixed DISCO data. `combine` when an L-curve has no corner.
 | commit | what changed | changed after seeing a result | note |
 |---|---|---|---|
 | first | the file as above | no | before any run of the tests against virgil |
+| e25b13d3 | the headline metric of B1 is now `n_members` and that of C1 `scene_scatter`, recorded by every case | yes | the first run at c24a2026 gave 30 passed, 6 failed, each "headline ... is not a recorded metric"; no check, limit or expected value changed |
+| next | "Found while running" and "Observed" written; the audit attributed | yes | text only |
