@@ -266,7 +266,7 @@ def find_w_d(table, data, spec, pixel_mas, unit, reg, entropy):
         # flagged, above 1 and at the bracket's low end: no weight brings the stand-in down to chi^2/N = 1
         if out.flagged and out.chi2_red > 1.0 and out.weight <= settings["bracket"][0] * (1.0 + 1e-6):
             c0 = morozov.lowest_chi2_red(proxy)
-            out = solve(proxy, c0 + 1.0)
+            out = solve(proxy, c0 + settings["stand_in_excess"])
     return {"w_D": out.weight, "chi2_red": out.chi2_red, "flagged": out.flagged or reason is not None,
             "fallback": reason, "c0": c0, "evaluations": out.evaluations, "failures": out.failures}  # fmt: skip
 
