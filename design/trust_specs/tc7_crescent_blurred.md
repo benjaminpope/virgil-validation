@@ -82,6 +82,49 @@ unit-flux circular Gaussian of the stated FWHM, from the reference.
 the Gaussian centred on the source's offset, which adds the phase of that offset a second time. The first two must also be
 rejected by the `render` comparison.
 
+## Changes after the first run: an independent review
+
+The first version passed at both virgil commits, with a largest `render` error of 3.0e-4 of the peak. An Opus 5.6 review of it
+then named wrong versions that would still pass: the taper missing from `model_on_grid`; a wrapper that reports unit weight
+inside a `System`; a `render` shifted by a pixel or 3 % too wide; a `render` without zero padding; a `Crescent` image with a hole
+2 % too large. The text below was committed after that review and before the new checks first ran. The tolerance of the `render`
+comparison is tightened; no other tolerance, expected value or input above changes.
+
+### `Blurred`
+
+- **`model_on_grid`** (`OIData` calls it for data on a uv lattice). `Blurred(s, w).model_on_grid(u, v, λ, None)` passes the same
+  check as `model`, for every source above, whose own `model_on_grid` is its `model`. Wrong version: the taper left out.
+- **Weight inside a `System`.** `System(star=PointSource(), d=Blurred(UniformDisk(flux=0.5, ...), w))` against
+  (1 + 0.5 D G)/1.5, with D = 2J₁(x)/x · exp(−2πiq·d), x = πθ|q|, and G the Gaussian's transform, all worked out in the test.
+  Tolerance 1e-8. Wrong version: the disk weighted by 1.
+- **Bandwidth smearing** (`smeared_model`). A blurred offset point source in a `System`: the blur multiplies the point's smeared
+  phasor, G · exp(−2πiq·d) · sinc(π Δλ (u·d)/λ²), with the boxcar envelope of virgil's `smeared_model` docstring and Δλ = 0.3 µm.
+  Tolerance 1e-10. Wrong version: the taper left out. virgil's documentation lists the models that smearing supports and does not
+  name `Blurred`; the expected value is that of the convolution.
+- **`is_physical`** is false for `fwhm` < 0 put in with `.set`, and for a blurred source that is itself unphysical.
+- **`render`, tolerance.** It replaces h/σ. A disk drawn on pixel centres differs from the true disk only in the cells its edge
+  crosses, by (indicator at the centre − covered fraction), taken as uniform on [−1/2, 1/2] (variance 1/12). An arc R dθ crosses
+  (|cos θ| + |sin θ|) R dθ / h cells. After the blur and the unit-sum normalization, with g the Gaussian's density, B the
+  expected brightness and A = πR², the standard deviation of the error at p is
+
+      s(p) = (h^{3/2}/A) · √[ (R/12) ∮ (|cos θ| + |sin θ|) (g(p − R e_θ) − B(p))² dθ ].
+
+  Both disks are centred on a pixel corner, where the lattice's eight symmetries repeat each boundary cell's error up to eight
+  times, so s is multiplied by √8. The tolerance is 3√8 max s(p), as a fraction of the peak, plus h²/(12σ²) for the midpoint
+  rule on the cells inside: 3.2e-3 here. It is a three-standard-deviation estimate, not a rigorous bound (that is
+  4h/(πR) = 2e-2, with every cell wrong the same way).
+  Added wrong versions: the image shifted East, and North, by one pixel; the FWHM 3 % too large.
+- **No wrap-around.** A disk of 6 mas diameter at (17, 17) mas, blurred by 4 mas, in the 40 mas field: the strips x < −14 and
+  y < −14 mas, at least 16σ from the disk, hold less than 1e-10 of the peak pixel (FFT round-off is about 1e-16). Wrong version:
+  the unblurred image convolved circularly by the test, with no zero padding.
+
+### `Crescent`
+
+- **The image, pixel by pixel.** `render` against `reference.brightness` at the pixel centres, both at unit sum, for every case
+  above: 512² pixels over 48 mas. Tolerance 1e-12 of the peak (float64 roundoff; no pixel centre is within 1e-9 mas of an edge,
+  which the test asserts). Wrong version: the inner radius 2 % too large, at the four quadrant cases.
+
 ## Not covered
 
-`Blurred.model_on_grid`; gradients; time-dependent sources; the accuracy of `Crescent` at z beyond 25.
+`Blurred.model_on_grid` with a lattice (`Image` sources); smearing through `OIData`; gradients; time-dependent sources; the
+accuracy of `Crescent` at z beyond 25.
