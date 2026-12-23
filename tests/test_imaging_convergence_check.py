@@ -564,7 +564,7 @@ def test_the_decrement_scores_its_point_from_the_parts_of_H():
 
 
 def null_image():
-    """The imaging pilot's certified TSV fit of point_disc (virgil 45f86708, seed 101), and its problem."""
+    """The imaging pilot's TSV fit of point_disc that virgil 45f86708 certified (seed 101), and its problem."""
     with np.load(ROOT / "tests" / "data" / "imaging_convergence_h1a.npz") as f:
         d = dict(f)
     names = ("u", "v", "wavel", "frame", "vis2", "d_vis2", "cp", "d_cp", "i1", "i2", "i3")
@@ -587,6 +587,9 @@ def test_a_fit_on_a_visibility_null_gets_no_decrement():
     # scored from the parts, the feasible decrease of this nonnegative model cannot exceed J
     assert 0.0 <= out["decrement_feasible"] <= prob.value(prob.floored(b))
     assert not any(f.startswith(("guard", "certified", "converged")) for f in out["failures"])
+    # the visibility null is in a triangle, so rule (c) refuses the certificate that virgil 45f86708 claimed
+    claimed = report.check_fit(prob, b, 1.0, said | {"certified": True, "converged": True})
+    assert claimed["closure_null"] and "certified reported True, the numbers give False" in claimed["failures"]
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
