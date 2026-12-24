@@ -958,3 +958,14 @@
   evidence: [tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil]
   decision: "stays red by the V01 worker's choice, for V10 to resolve; Ben may rule otherwise"
   status: open
+
+- id: F41
+  title: 'virgil''s L-BFGS keeps a curvature pair with y.s <= 0, so a fit with a concave first step can stall and stop at a prior bound: 3 of 200 cross-validation fits of the N6 check did'
+  objects: [virgil.fitting.fit, virgil.crossval.cv_task]
+  ruling: virgil
+  kind: 'bug (virgil''s fitter, not vv''s harness. Diagnosed 2026-12-24 at virgil fdcee744: with sigmas=''profile'' and a total flux started ten times low, the loss is concave along the first step; the pair with negative y.s is kept, the fit crawls and jumps, and stops at a bound although the optimum is well inside the bounds. fit of v0.4.2 gives identical failures, so it is not a regression; the profiled-sigma route through cv_task is new in 0.4.3. The fit reports converged = False, but crossval.aggregate, and so cross_validate, average its score in without a warning)'
+  referee: 'mathematics (with 20 linear flux ratios, the maximum-likelihood fit of the training data is the NumPy least-squares solution of crosscheck.noise_oracle''s design matrix)'
+  evidence: []
+  pending: 'no test pins this; the record is trust/campaigns/n6_noise.json, verdict failed (virgil fdcee744abafb766e49dc5ed57d83938808d3dc0, harness d370c7fca05a1349575cfb3fb686623584c197ae, criteria 3ea65eb1997b3ede5d51e2357d0eb8eec49e7161). Needed: a test of the fit with a poor flux start, with the solver fix'
+  note: 'N6 is recorded as failed, not passed. Checks 1-4 hold and all 32 family tests pass Holm. Check 5 fails on its rule for failed seeds (seeds 5, 164 and 175; the scores differ from least squares by up to 1.29, limit 1e-6). cv_by_seed reads passed in the summary because aggregate leaves failed seeds out of it (n = 197). No re-run, no re-roll, and no threshold or criterion changed. Under the criteria the nuisance path stays experimental in virgil''s 0.4.3 documentation. The coordinating session''s plan: a small virgil PR adds a warning in 0.4.3, and the solver fix is for 0.4.4. Ben has not ruled on it.'
+  status: open
