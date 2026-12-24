@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Smoke test: virgil's ``BinaryPipeline`` at its defaults on the imaging contests' four test binaries (plan 3, P4).
 
-    e2e_contest_binaries.py --out DIR [--data ~/data/imaging_contests]
+    e2e_contest_binaries.py --out DIR [--data ~/data/imaging_contests] [--year 2004 ...]
 
 Each file is fitted in its own process, which is given the data file and an output folder and nothing else: no
 template, no setting, no starting point. ``tests/test_contest_binaries.py`` starts its fit at the published answer;
@@ -74,6 +74,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", default="~/data/imaging_contests")
     parser.add_argument("--out", required=True, help="a new folder for the run folders and e2e_contest_binaries.json")
+    parser.add_argument("--year", nargs="+", help="only these contests (default: all four), for separate jobs")
     parser.add_argument("--fit", nargs=2, metavar=("PATH", "OUTPUT"), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.fit:
@@ -82,7 +83,7 @@ def main(argv=None):
     from evidence.meta import own_commit
 
     data, out = pathlib.Path(args.data).expanduser(), pathlib.Path(args.out)
-    binaries = published()
+    binaries = {year: row for year, row in published().items() if not args.year or year in args.year}
     missing = [name for name, *_ in binaries.values() if not (data / name).is_file()]
     if missing:
         raise SystemExit(f"missing under {data}: {missing}; run scripts/fetch_contests.py")
