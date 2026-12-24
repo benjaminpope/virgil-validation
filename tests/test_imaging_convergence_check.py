@@ -763,10 +763,39 @@ def test_a_solve_at_the_iteration_limit_may_bracket_the_root(monkeypatch):
     ids=["starts disagree", "one within the tolerance", "not stopped by the limit alone"],
 )
 def test_a_bracketing_weight_is_refused(monkeypatch, converged_at_10, other_at_10, limited):
-    starts = two_starts(monkeypatch, lambda w, _: lower(other_at_10, limited) if w < 20 else None,
-                        lambda w: converged_at_10 if w < 20 else np.sqrt(w / 30.0))  # fmt: skip
-    with pytest.raises(morozov.SolveFailed, match="w = 10: .*failed solve"):
+    """Refused at every weight below the first, so the halvings run out at 1/16 of a decade below it."""
+    starts = two_starts(monkeypatch, lambda w, _: lower(other_at_10, limited) if w < 99 else None,
+                        lambda w: converged_at_10 if w < 99 else np.sqrt(w / 30.0))  # fmt: skip
+    with pytest.raises(morozov.SolveFailed, match=r"w = 86\.5964: .*failed solve"):
         morozov.morozov_weight(rising_response(), "mem", starts)
+
+
+def tried_below(monkeypatch, fails_below):
+    """Two starts whose solve fails below ``fails_below``, and the ``log10 w`` they are asked for, in order."""
+    tried = []
+
+    def second(w, chi2):
+        tried.append(float(np.log10(w)))
+        return lower(chi2, limited=False) if w < fails_below else None
+
+    return two_starts(monkeypatch, second), tried
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_failed_bracketing_step_is_halved(monkeypatch):
+    """From w = 100 the decade step to w = 10 fails; the root, w = 30, is above the lowest weight that solves."""
+    starts, tried = tried_below(monkeypatch, 20.0)
+    out = morozov.morozov_weight(rising_response(), "mem", starts)
+    assert not out.flagged and out.weight == pytest.approx(30.0, rel=0.03) and out.failures == 0
+    assert tried[:6] == pytest.approx([2.0, 1.0, 1.5, 1.0, 1.25, 1.375])  # the step stays halved
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_weight_is_refused_when_the_halvings_run_out(monkeypatch):
+    starts, tried = tried_below(monkeypatch, 99.0)
+    with pytest.raises(morozov.SolveFailed, match="failed solve"):
+        morozov.morozov_weight(rising_response(), "mem", starts)
+    assert tried == pytest.approx([2.0, 1.0, 1.5, 1.75, 1.875, 1.9375])
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")

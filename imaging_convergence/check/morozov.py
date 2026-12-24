@@ -1,8 +1,8 @@
 """Morozov's weight: the ``w`` at which the MAP image has raw chi^2 / N = 1.
 
 The image is a unit-flux image (with a free total flux in radio data), solved here with
-SciPy's L-BFGS-B in ``sqrt(p)`` from the fixed ``moments`` starts of the case table. The root of ``ln(chi^2 / N)`` in ``log10 w`` is bracketed by steps of one decade and
-closed with Brent's method; without a root in the bracket the end nearest the target is returned, flagged,
+SciPy's L-BFGS-B in ``sqrt(p)`` from the fixed ``moments`` starts of the case table. The root of ``ln(chi^2 / N)`` in ``log10 w`` is bracketed by steps of one decade (shorter
+past a weight that fails, of which nothing is read) and closed with Brent's method; without a root in the bracket the end nearest the target is returned, flagged,
 as is any weight whose chi^2 / N misses the tolerance. A solve has converged only if SciPy says so and its
 gradient is small; otherwise it is restarted, and one that stays failed is never read as the answer's chi^2.
 To bracket the root, a solve whose every restart stopped at the iteration limit, its gradient still small, may
@@ -21,6 +21,7 @@ MIN_START_VISIBILITY = 1e-10  # below this a closure phase is round-off
 RESTARTS = 5  # a fresh L-BFGS memory often gets a failed line search going again
 MAX_GRADIENT = 1.0  # in x, p = x^2 / n: minima are reached to ~1e-3, stalled solves stop above ~1e2
 FAILED_SLACK = 0.01  # nats by which a failed solve may undercut the best converged one
+MIN_STEP = 1 / 16  # decades: the shortest bracketing step tried toward a weight that fails
 ANCHOR_WIDTH = 0.1  # holds the total of an image that V^2 and closure phases cannot see
 
 
@@ -176,13 +177,18 @@ def morozov_weight(
     lo, hi = np.log10(bracket[0]), np.log10(bracket[1])
     a = float(np.clip(np.log10(N), lo, hi))
     fa = excess(a)
-    b, fb = a, fa
+    b, fb, step = a, fa, 1.0
     while fb != 0.0 and np.sign(fb) == np.sign(fa):
         a, fa = b, fb
-        b = float(np.clip(b - np.sign(fb), lo, hi))  # chi^2 rises with the weight
+        b = float(np.clip(b - step * np.sign(fb), lo, hi))  # chi^2 rises with the weight
         if b == a:
             break
-        fb = excess(b)
+        try:
+            fb = excess(b)
+        except SolveFailed:  # nothing is read from it: a shorter step from the last solved weight
+            if step <= MIN_STEP:
+                raise
+            b, step = a, step / 2
     if fb == 0.0:
         root = b
     elif np.sign(fb) != np.sign(fa):
