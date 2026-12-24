@@ -74,6 +74,7 @@ files:
   tests/test_dsharp.py: 3.1
   tests/test_dsharp_fit.py: 432.6
   tests/test_dsharp_gp.py: 106.5
+  tests/test_e2e_simulate.py: 30.0
   tests/test_ehtim_imaging.py: 22.7
   tests/test_ehtim_reconstruction.py: 210.2
   tests/test_ensemble_draws.py: 5.5
