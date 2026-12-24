@@ -407,6 +407,22 @@ single-star null, where the companion left out inflates them several-fold. These
 tests are one-sided, so intervals that are too wide pass: a pass there is not
 evidence of calibration.
 
+### Sealed end-to-end tests
+
+Some of virgil's features are new, so no outside code or paper can check them. For these we make data with known
+answers, let virgil fit the files, and score the answers in a separate step. **No node of the trust graph has any
+credit from this yet:** the criteria, `design/e2e/*.yml`, are unsigned drafts, and no scored run has been made.
+
+- **Simulators** (`src/crosscheck/e2e_simulate.py`): binaries, stars and images drawn from a Gaussian field. A
+  *matched* arm draws truths and noise as the fit assumes, so that correct error bars pass a rank test. A *realistic*
+  arm adds calibration gains or limb darkening that the fit is not told about, and is scored on how often it is wrong.
+- **Harness** (`src/crosscheck/sealed.py`, run by `scripts/e2e_sealed.py`): a scored run needs signed, committed
+  criteria, an unmodified harness, and an entry in the ledger of scored runs that is already on a remote branch. It is
+  made once per seed. Failed fits stay in the count, and every planted fault must be caught. The rank tests are those
+  of `scripts/sbc_numpyro.py`, which reads `design/sbc_addendum.yml` when it is loaded.
+- **Limits.** This guards against honest mistakes, not against cheating: the truths lie on disk beside the run, and
+  whoever reads the criteria can regenerate them from the seed. Trial runs use another random stream and earn nothing.
+
 ### Cost tiers
 
 | Tier | Runs | Budget | Contents |

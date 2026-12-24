@@ -88,7 +88,7 @@ flag_warnings: [detection, grid_edge, start_at_bound, rival_peak]    # their war
 required_checks: [chi2, detection, grid_edge, start_at_bound, r_hat, ess, divergences]    # in diagnostics.checks; a result without one is a failed fit
 how_the_fit_script_fills_them: >-
   Names as in the pipeline's summary (source read at fdcee744). The pipeline writes start_at_bound only when it warns, so the script
-  writes "pass" when it is absent, and only then. For any other absent check the script writes nothing. rival_peak is the script's own check,
+  fills it when it is absent, and only then: "pass" if the summary's fit.at_bound, the list it warns from, is empty, else "warn". For any other absent check the script writes nothing. rival_peak is the script's own check,
   in the matched arm only: "warn" if the run's search map delta_chi2 (grids.h5, group "search") has a second local maximum more than
   1.2 mas from the best and within 12 of it, else "pass".
 

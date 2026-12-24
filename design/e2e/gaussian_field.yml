@@ -85,6 +85,7 @@ simulator:
 
 fit:                       # the same for every case; the fit sees the data file only
   steps: "fit from the template (latent = 0), then NUTS from the MAP with gauss_newton_mass, the recipe of docs/imaging_sampling.md:80-86"
+  template_note: "the script passes the template as it is; virgil divides by its maximum and adds the 0.001 floor. Checked: the image at latent = 0 equals the simulator's to 1e-15 (v0.4.2 and fdcee744)"
   held: {sigma: 1.0, length_mas: 2.0, order: 2, env_flux: 0.5}
   nuts: {warmup: 500, samples: 500, chains: 4, seed: "one per case, from the case id the harness passes to the fit", note: "all pooled draws are returned"}
 fit_timeout_s: 224        # 4 x 56 s: the longest of two trial cases per arm, 2 threads on Sirius, virgil 1b5e90d2 (timed by the coordinator)

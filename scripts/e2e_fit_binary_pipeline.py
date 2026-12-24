@@ -44,8 +44,8 @@ def main():
     result = BinaryPipeline(OIData(args.data), output="run", **args.settings).run()
     samples = {name: np.ravel(value) for name, value in result.samples().items()}
     checks = {check.name: check.status for check in result.checks}
-    # virgil writes the start_at_bound check only when it warns, so read the list it warns from
-    checks["start_at_bound"] = "warn" if result.summary["fit"]["at_bound"] else "pass"
+    if "start_at_bound" not in checks:  # written only when it warns: then the list it warns from must be empty
+        checks["start_at_bound"] = "warn" if result.summary["fit"]["at_bound"] else "pass"
     if args.rival_peak:
         checks["rival_peak"] = rival_peak(result.grid())
     print(json.dumps({"draws": {"dra": samples["dra"].tolist(), "ddec": samples["ddec"].tolist(),
