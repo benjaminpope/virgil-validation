@@ -95,6 +95,10 @@ Where the file leaves a choice, the check does this.
   side of the target if every start agrees and misses by more than the tolerance, and every unconverged one stopped
   only because each of its restarts reached `max_iter`, with its gradient below `MAX_GRADIENT`. The weight
   returned always has a converged solve. Only weights that raised before are read this way.
+- **Failed bracketing steps** (`morozov.morozov_weight`). Where the weight a bracketing step reaches still raises,
+  nothing is read from it: the step from the last solved weight is halved, and stays halved, down to 1/16 of a
+  decade, where a failure raises. The first weight and a weight Brent's method tries have no shorter step. A search
+  in which no step fails tries the same weights as before.
 - **Stand-in target** (`cases.stand_in_target`). The stand-in is solved for chi^2/N = `max(1, c0 + 0.5)`; `c0`,
   the lowest non-negative pixels of unit sum reach, is solved exactly (`morozov.lowest_chi2_red`).
 - **Weak cells** (`cases.weak_cell`). Those whose stand-in target is above 1, or whose weight otherwise sits at
