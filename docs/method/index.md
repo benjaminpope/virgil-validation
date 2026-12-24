@@ -390,7 +390,17 @@ coverage of the fitted scales, the imaging refit loop, the radio per-`ddid`
 scales and the cross-validation score. The criteria are
 `design/n6_noise_criteria.yml`, run by `scripts/n6_noise.py`. The references are
 `src/crosscheck/noise_*.py`, and virgil's side, through its public API, is in
-`src/virgil_bridge/noise_*.py`. The recorded run has not been made.
+`src/virgil_bridge/noise_*.py`.
+
+**The recorded run FAILED** (2026-12-24, virgil `fdcee744`, run once;
+summary in `trust/campaigns/n6_noise.json`, ledger
+[F41](findings.md#F41)). Checks 1 to 4 hold and all 32 family tests pass.
+Check 5 fails because 3 of its 200 fits (seeds 5, 164 and 175) did not
+converge. The summary's `cv_by_seed: passed` leaves those three out: it
+covers the other 197 only. Nothing was re-run or re-rolled, and no threshold
+or criterion was changed. The cause is in virgil's fitter: its L-BFGS keeps a
+curvature pair with negative curvature after a concave first step, and the fit
+stops at a prior bound, reporting `converged: False`.
 
 Four of the 32 tests in the family (check 2, arm B) rescale the errors at the
 single-star null, where the companion left out inflates them several-fold. These

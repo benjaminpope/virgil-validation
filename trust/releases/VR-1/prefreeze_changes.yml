@@ -431,6 +431,14 @@
   reason: "Same bound: subprocess.TimeoutExpired is re-raised as RuntimeError naming the worker, task and timeout ('timed out after N s and was killed'), so the test errors with a clear message, never a skip (rule N10). Covered by tests/test_worker_timeout.py (new file)."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 234d70ef87731a33d3827a3431a1a298979310bc
+  file: tests/test_n6_campaign.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "c0d0a4db7a95b039d865b15264f847b1cb4fdef8e7ca14daadcf14c6b98a1875"
+  reason: "Made after VR-1's first look. The test of the recorded N6 run, which FAILED: a guard pins the summary's failed verdict and its three failed seeds, and a strict expected failure (ledger F41) says the campaign passed, so the failure shows as a known finding. No existing test, tolerance or criterion changed."
+  second_reader: "Claude Opus 5.6, independent read 2026-12-24"
+  ledger: F41
 
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/_newton_cg_guard.py
@@ -1071,6 +1079,38 @@
   hunk_sha256: "879bf1dd72ae8b506a03ee713f26781c2f53d9e3f8679f6b34fba84bc26424e1"
   reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: two new tests, one for each refusal."
   second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -5,0 +6,2 @@ The data and the chi-squared are those of ``test_unscalable_nuisances``. No rand"
+  class: skip_added
+  hunk_sha256: "b802045896ed0faec8be30a31bf3cec771caaa32fa3476229797e1f0802e39b1"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: import inspect."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
+  ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -10 +12 @@ from evidence.plugin import record"
+  class: skip_added
+  hunk_sha256: "7bafe2ad1ca27c555474b8c41290150dd7f02923b515924dc461e5f85ea49dd3"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: also import error_scale, to tell whether virgil has 896."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
+  ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -16,0 +19,2 @@ ROOTS = [\"mathematics\"]"
+  class: skip_added
+  hunk_sha256: "b3a5c7c30a548e2ecfec05832be5c6b84365f0dd443d47414d14bf383108f14c"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: BEFORE_896: error_scale has its full argument only with 896."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
+  ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -41 +45,2 @@ def measured(paths, lines, nuisance):"
+  class: skip_added
+  hunk_sha256: "f399963b1ec81d2bd32d3f63d709ebbf2d9bcaa7d64911d09e649fdf604fb649"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: the strict expected failure applies only when BEFORE_896."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
   ledger: null
 - commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
   file: src/crosscheck/starlet_kkt_ref.py
