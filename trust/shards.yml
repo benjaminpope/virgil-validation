@@ -12,6 +12,7 @@ files:
   tests/test_042_orbit_cells_arcs_aliases.py: 1480.1
   tests/test_042_pipelines.py: 614.5
   tests/test_042_scenes_starlet_kkt.py: 48.4
+  tests/test_audit_gaps.py: 45.0
   tests/test_042_smc_modes_tempering.py: 334.6
   tests/test_042_spiral_and_smearing.py: 65.3
   tests/test_042_svi_cv_likelihood.py: 108.0
