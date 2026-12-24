@@ -14,7 +14,7 @@ from evidence.plugin import record
 from external_bridge.pmoired_models import model_minus_data
 
 SEED = 11  # a trial seed
-FAMILIES = ("binary", "star", "gaussian_field")
+FAMILIES = ("binary_pipeline", "star_pipeline", "gaussian_field")
 MAS = np.pi / 180.0 / 3600.0e3
 
 mathematics = pytest.mark.validates("crosscheck.e2e_simulate", roots=["mathematics"], kind="reference")
@@ -47,7 +47,7 @@ def _grid_sum(u, v, wavel, image, east, north):
 def test_geometry_gives_the_criteria_numbers():
     """u, v against ``crosscheck.array`` (written separately), and the figures the criteria quote: finest fringe
     2.40 mas, coarsest 22.3 mas, first null 2.93 mas, 108 V2 and 72 closure phases (216 and 144 for the images)."""
-    for family, n_v2, n_cp in (("binary", 108, 72), ("star", 108, 72), ("gaussian_field", 216, 144)):
+    for family, n_v2, n_cp in (("binary_pipeline", 108, 72), ("star_pipeline", 108, 72), ("gaussian_field", 216, 144)):
         u, v, wavel = e2e.geometry(family)
         for k, ha in enumerate(e2e.HOUR_ANGLES_H[family]):
             other = array.snapshot_uv(e2e.STATIONS_ENU, ha, e2e.DEC_DEG, e2e.LATITUDE_DEG)
@@ -55,7 +55,7 @@ def test_geometry_gives_the_criteria_numbers():
             np.testing.assert_allclose(u[k], other[0], atol=1e-9)
             np.testing.assert_allclose(v[k], other[1], atol=1e-9)
         assert u.size * wavel.size == n_v2 and len(u) * len(e2e.TRIANGLES) * wavel.size == n_cp
-    u, v, wavel = e2e.geometry("binary")
+    u, v, wavel = e2e.geometry("binary_pipeline")
     finest = wavel.min() / np.hypot(u, v).max() / MAS
     # the criteria quote three figures: half a unit of the last
     assert abs(finest - 2.40) < 0.005
@@ -65,7 +65,7 @@ def test_geometry_gives_the_criteria_numbers():
 
 @mathematics
 def test_binary_against_a_pixel_grid():
-    u, v, wavel = e2e.geometry("binary")
+    u, v, wavel = e2e.geometry("binary_pipeline")
     step = 0.05
     east = north = step * np.arange(-200, 201)
     image = np.zeros((401, 401))
@@ -80,7 +80,7 @@ def test_binary_against_a_pixel_grid():
 def test_disks_against_a_pixel_grid(law):
     """Uniform and quadratic limb-darkened disks against a direct sum on 2000 pixels across the diameter."""
     diam, n = 2.5, 2000
-    u, v, wavel = e2e.geometry("star")
+    u, v, wavel = e2e.geometry("star_pipeline")
     x = (np.arange(n) - (n - 1) / 2) * diam / n
     r2 = (x[None, :] ** 2 + x[:, None] ** 2) / (diam / 2) ** 2
     mu = np.sqrt(np.clip(1.0 - r2, 0.0, None))
@@ -131,18 +131,18 @@ def test_truths_follow_the_criteria():
     """2000 truths per arm: inside the stated ranges, and with the stated prior widths where the criteria give one."""
     rng = np.random.default_rng([SEED, 2])
     scene = {name: [e2e.SCENES[family](arm, rng)[0] for _ in range(2000)] for name, family, arm in (
-        ("binary", "binary", "matched"), ("companion", "binary", "realistic"),
-        ("star", "star", "matched_uniform"), ("darkened", "star", "realistic"))}
+        ("binary_pipeline", "binary_pipeline", "matched"), ("companion", "binary_pipeline", "realistic"),
+        ("star_pipeline", "star_pipeline", "matched_uniform"), ("darkened", "star_pipeline", "realistic"))}
     get = {name: {key: np.array([t[key] for t in truths]) for key in truths[0]} for name, truths in scene.items()}
     # 2000 draws of a uniform variable: the standard deviation is good to 1 % (1 sigma), so 4 %
-    for name, key, prior_std in (("binary", "dra", 12.9), ("binary", "ddec", 12.9), ("binary", "ln_flux", 3.32),
-                                 ("star", "ln_diam_uniform", 0.449)):
+    for name, key, prior_std in (("binary_pipeline", "dra", 12.9), ("binary_pipeline", "ddec", 12.9), ("binary_pipeline", "ln_flux", 3.32),
+                                 ("star_pipeline", "ln_diam_uniform", 0.449)):
         assert abs(get[name][key].std() / prior_std - 1.0) < 0.04, (name, key)
     half = e2e.box_half_width_mas()
-    assert np.abs([get["binary"]["dra"], get["binary"]["ddec"]]).max() <= half
+    assert np.abs([get["binary_pipeline"]["dra"], get["binary_pipeline"]["ddec"]]).max() <= half
     for name, key, low, high in (
-            ("binary", "flux", 1e-5, 1.0), ("companion", "sep_mas", 2.4, 17.8), ("companion", "flux", 0.02, 0.5),
-            ("star", "diam_mas", 0.59, 2.78), ("darkened", "diam_mas", 1.17, 2.78), ("darkened", "q1", 0.03, 0.25),
+            ("binary_pipeline", "flux", 1e-5, 1.0), ("companion", "sep_mas", 2.4, 17.8), ("companion", "flux", 0.02, 0.5),
+            ("star_pipeline", "diam_mas", 0.59, 2.78), ("darkened", "diam_mas", 1.17, 2.78), ("darkened", "q1", 0.03, 0.25),
             ("darkened", "q2", 0.2, 0.5)):
         values = get[name][key]
         assert low <= values.min() and values.max() <= high, (name, key)
@@ -230,18 +230,18 @@ def test_registered_seeds_are_refused(monkeypatch):
             with pytest.raises(ValueError, match="registered"):
                 e2e.simulate(family, e2e.ARMS[family][0], 0, seed)
     with pytest.raises(ValueError, match="registered seed"):
-        e2e.simulate("binary", "matched", 0, SEED, scored=True)
+        e2e.simulate("binary_pipeline", "matched", 0, SEED, scored=True)
         # nor through draw: a bare generator, or the scored stream
         for key in (seed, [seed, 1, 0, 0]):
             with pytest.raises(ValueError, match="registered"):
-                e2e.draw("binary", "matched", np.random.default_rng(key))
+                e2e.draw("binary_pipeline", "matched", np.random.default_rng(key))
     # the flag's path, on a stand-in for the registered seed: stream 1, not the trial stream
-    monkeypatch.setitem(e2e.REGISTERED_SEEDS, "binary", SEED)
+    monkeypatch.setitem(e2e.REGISTERED_SEEDS, "binary_pipeline", SEED)
     with pytest.raises(ValueError, match="registered"):
-        e2e.draw("binary", "matched", np.random.default_rng([SEED, 1, 0, 0]))
-    truth, _ = e2e.simulate("binary", "matched", 0, SEED, scored=True)
-    assert truth == e2e.draw("binary", "matched", np.random.default_rng([SEED, 1, 0, 0]), scored=True)[0]
-    assert truth != e2e.draw("binary", "matched", np.random.default_rng([SEED, 2, 0, 0]))[0]
+        e2e.draw("binary_pipeline", "matched", np.random.default_rng([SEED, 1, 0, 0]))
+    truth, _ = e2e.simulate("binary_pipeline", "matched", 0, SEED, scored=True)
+    assert truth == e2e.draw("binary_pipeline", "matched", np.random.default_rng([SEED, 1, 0, 0]), scored=True)[0]
+    assert truth != e2e.draw("binary_pipeline", "matched", np.random.default_rng([SEED, 2, 0, 0]))[0]
 
 
 # ----------------------------------------------------------------------------------------------------- the noise
@@ -252,8 +252,8 @@ def test_noise_has_the_stated_size():
     """V2 noise against 0.02, closure noise against the closed form ``sigma^2 T T^T / 3``."""
     d_v2, d_cp = [], []
     for case in range(300):
-        _, noisy = e2e.draw("binary", "matched", np.random.default_rng([SEED, 2, 0, case]))
-        _, clean = _clean("binary", "matched", case)
+        _, noisy = e2e.draw("binary_pipeline", "matched", np.random.default_rng([SEED, 2, 0, case]))
+        _, clean = _clean("binary_pipeline", "matched", case)
         d_v2.append(noisy["v2"] - clean["v2"])
         d_cp.append((noisy["cp"] - clean["cp"] + 180.0) % 360.0 - 180.0)
     d_v2 = np.concatenate(d_v2, axis=0)  # (frame, baseline, channel)
@@ -272,7 +272,7 @@ def test_noise_has_the_stated_size():
     assert np.abs(v2_cp).max() < 0.06  # independent: 1 / sqrt(5400) = 0.014 (1 sigma), 4 sigma
 
 
-@pytest.mark.parametrize("family", ("binary", "star", "gaussian_field"))
+@pytest.mark.parametrize("family", ("binary_pipeline", "star_pipeline", "gaussian_field"))
 @statistics
 def test_gains(family):
     """Realistic arms: one gain of 1 % on |V| per telescope and frame, the same in every channel, none in closure
@@ -313,7 +313,7 @@ def _data(family, vis_fn):
 @pmoired
 def test_pmoired_binary(tmp_path):
     """East of North, companion-to-primary flux and the closure sign; mirrored East must fail."""
-    path = _write(tmp_path, _data("binary", lambda u, v, w: e2e.vis_binary(u, v, w, 3.0, 1.2, 0.2)))
+    path = _write(tmp_path, _data("binary_pipeline", lambda u, v, w: e2e.vis_binary(u, v, w, 3.0, 1.2, 0.2)))
     params = {"A,ud": 0.0, "A,f": 1.0, "B,ud": 0.0, "B,f": 0.2, "B,x": 3.0, "B,y": 1.2}
     dv2, dcp, cp_max = model_minus_data(path, params)
     record("max_dV2", dv2), record("max_dcp_deg", dcp)
@@ -326,7 +326,7 @@ def test_pmoired_binary(tmp_path):
 @pmoired
 def test_pmoired_disks(tmp_path):
     diam, q1, q2 = 2.6, 0.22, 0.45
-    path = _write(tmp_path, _data("star", lambda u, v, w: e2e.vis_uniform_disk(u, v, w, diam)))
+    path = _write(tmp_path, _data("star_pipeline", lambda u, v, w: e2e.vis_uniform_disk(u, v, w, diam)))
     dv2, dcp, _ = model_minus_data(path, {"ud": diam})
     assert dv2 < 1e-10 and dcp < 1e-8  # both analytic
 
@@ -335,7 +335,7 @@ def test_pmoired_disks(tmp_path):
         return {"diam": diam, "profile": f"1 - ({u1})*(1-$MU) - ({u2})*(1-$MU)**2"}
 
     u1, u2 = e2e.quadratic_from_kipping(q1, q2)
-    path = _write(tmp_path, _data("star", lambda u, v, w: e2e.vis_limb_darkened(u, v, w, diam, u1, u2)))
+    path = _write(tmp_path, _data("star_pipeline", lambda u, v, w: e2e.vis_limb_darkened(u, v, w, diam, u1, u2)))
     dv2, _, _ = model_minus_data(path, darkened(q1, q2), {"Nr": 3000})
     record("max_dV2", dv2)
     # PMOIRED integrates a sampled radial profile (error ~ Nr^-2 at the limb, where the law has a square-root edge)
@@ -414,4 +414,4 @@ def test_planted_faults(family):
             for k in new:  # 500 draws: the width is good to a few per cent
                 assert abs(np.std(new[k]) / prior[k].std() - 1.0) < 0.15
     with pytest.raises(ValueError):
-        e2e.plant("diameter_off" if family != "star" else "east_flipped", before, family=family)
+        e2e.plant("diameter_off" if family != "star_pipeline" else "east_flipped", before, family=family)

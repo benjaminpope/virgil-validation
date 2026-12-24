@@ -40,17 +40,17 @@ from . import noise_imaging
 
 MAS = np.pi / 180.0 / 3600.0e3  # radians per milliarcsecond
 
-REGISTERED_SEEDS = {"binary": 2026122501, "star": 2026122504, "gaussian_field": 2026122502}
+REGISTERED_SEEDS = {"binary_pipeline": 2026122501, "star_pipeline": 2026122504, "gaussian_field": 2026122502}
 STREAMS = {"scored": 1, "trial": 2}
 # In the order of the criteria's ``arms``.
-ARMS = {"binary": ("matched", "realistic"), "star": ("matched_uniform", "realistic"),
+ARMS = {"binary_pipeline": ("matched", "realistic"), "star_pipeline": ("matched_uniform", "realistic"),
         "gaussian_field": ("matched", "realistic")}
 
 # The four VLT Unit Telescopes: (East, North, Up) in metres (VLTI station table); Paranal.
 STATIONS_ENU = np.array([[-9.925, -20.335, 0.0], [14.887, 30.502, 0.0], [44.915, 66.183, 0.0], [103.306, 43.999, 0.0]])
 LATITUDE_DEG, LONGITUDE_DEG, HEIGHT_M = -24.6276, -70.4045, 2635.0
 DEC_DEG = -50.0
-HOUR_ANGLES_H = {"binary": (-3.0, 3.0, 5.0), "star": (-3.0, 3.0, 5.0),
+HOUR_ANGLES_H = {"binary_pipeline": (-3.0, 3.0, 5.0), "star_pipeline": (-3.0, 3.0, 5.0),
                  "gaussian_field": (-4.0, -2.5, -1.0, 1.0, 2.5, 4.0)}
 # OIFITS stores EFF_WAVE in single precision: simulate at the stored values.
 WAVELENGTHS_M = np.linspace(1.5e-6, 2.4e-6, 6).astype(np.float32).astype(float)
@@ -96,7 +96,7 @@ def geometry(family):
     return u, v, WAVELENGTHS_M.copy()
 
 
-def box_half_width_mas(family="binary"):
+def box_half_width_mas(family="binary_pipeline"):
     """The coarsest fringe spacing of the data, lambda_max / B_min (22.3 mas in the binary criteria)."""
     u, v, wavel = geometry(family)
     return float(wavel.max() / np.hypot(u, v).min() / MAS)
@@ -195,7 +195,7 @@ def _log_uniform(rng, bounds, size=None):
 
 def _binary_scene(arm, rng):
     if arm == "matched":
-        half = box_half_width_mas("binary")
+        half = box_half_width_mas("binary_pipeline")
         dra, ddec = rng.uniform(-half, half, 2)
         flux = _log_uniform(rng, FLUX_PRIOR)
         sep, pa = np.hypot(dra, ddec), np.rad2deg(np.arctan2(dra, ddec)) % 360.0
@@ -228,7 +228,7 @@ def _field_scene(arm, rng):
     return truth, functools.partial(vis_star_image, image=image)
 
 
-SCENES = {"binary": _binary_scene, "star": _star_scene, "gaussian_field": _field_scene}
+SCENES = {"binary_pipeline": _binary_scene, "star_pipeline": _star_scene, "gaussian_field": _field_scene}
 
 
 # ----------------------------------------------------------------------------------------------- noise and files
@@ -374,10 +374,10 @@ def simulate(family, arm, case, trial_seed, *, scored=False):
 
 # ------------------------------------------------------------------------------------------------- planted faults
 
-FAULTS = {"binary": ("small_bars", "east_flipped", "shuffled", "always_flagged", "prior_only"),
-          "star": ("small_bars", "diameter_off", "shuffled", "always_flagged", "prior_only"),
+FAULTS = {"binary_pipeline": ("small_bars", "east_flipped", "shuffled", "always_flagged", "prior_only"),
+          "star_pipeline": ("small_bars", "diameter_off", "shuffled", "always_flagged", "prior_only"),
           "gaussian_field": ("small_bars", "east_flipped", "shuffled", "prior_only")}
-EAST_PARAMETER = {"binary": "dra", "gaussian_field": "east_minus_west"}
+EAST_PARAMETER = {"binary_pipeline": "dra", "gaussian_field": "east_minus_west"}
 SHRINK = 1.5
 DIAMETER_FACTOR = 1.2
 PLANTED_FLAG = "detection"  # one of the flags that count in binary_pipeline
@@ -385,11 +385,11 @@ PLANTED_FLAG = "detection"  # one of the flags that count in binary_pipeline
 
 def prior_draws(family, n, rng):
     """``n`` draws of the scored parameters from their prior (for the star, the matched arm's)."""
-    if family == "binary":
-        half = box_half_width_mas("binary")
+    if family == "binary_pipeline":
+        half = box_half_width_mas("binary_pipeline")
         return {"dra": rng.uniform(-half, half, n), "ddec": rng.uniform(-half, half, n),
                 "ln_flux": rng.uniform(*np.log(FLUX_PRIOR), n)}
-    if family == "star":
+    if family == "star_pipeline":
         return {"ln_diam_uniform": rng.uniform(*np.log(MATCHED_DIAM_MAS), n)}
     return image_parameters(images_from_latents(rng.standard_normal((n, int(np.prod(IMAGE["shape"]))))))
 

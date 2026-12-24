@@ -1,0 +1,180 @@
+# DRAFT for Ben to sign. Family gaussian_field: images with GaussianField, uncertainty given held hyperparameters.
+# Binding rules: design/trust_plan_v3_2026-12.md sections 3 to 7. Harness: src/crosscheck/sealed.py (held branch).
+# A failed criterion is a result. Nothing is rerun to get a pass.
+#
+# CHANGE LOG
+# | commit | what changed | changed after seeing a result: yes/no | note |
+# |---|---|---|---|
+# | not committed | first draft, 2026-12-25 | no | no virgil fit run by the author, no result of this test seen |
+# | not committed | second draft, 2026-12-25, after an independent review of the draft | no | draws picked at random, a NUTS seed per case; 1 % gains; new bands with a basis, for the two differences only; failed fits; timeout; what a wrong field sigma does |
+# | not committed | third draft, 2026-12-25, after questions from the author of the simulator | no | simulator spelled out (point pixels, image formula, hour angles, gains, file, signs); checks as carried out; stronger field and ring with a knot deleted |
+# | not committed | fourth draft, 2026-12-25, after one trial binary was timed (its time only was read) and a review of the harness | no | limit on the share of wide posteriors; required_diagnostics |
+#
+# DISCLOSURE. The author of this file read virgil's documentation and the source of fields.py and imaging.py (laplace_samples),
+# so must not write the simulator. The power figures come from the author's own numpy models (no virgil):
+# toy_gp.py (Laplace), toy_gp_hmc.py (a full sampler), bands_img.py, bands2.py and power_rev.py, in the drafting scratch folder;
+# commit them beside the script of this family.
+# NOT READY TO SIGN: no trial has run or been timed, and fit_timeout_s is empty.
+
+family: gaussian_field
+signed_by: null
+seed: 2026122502          # registered; the harness keys every case [seed, stream, arm, case], trials on their own stream
+virgil_read: fdcee744abafb766e49dc5ed57d83938808d3dc0
+
+promise:
+  - {text: "With a standard-normal prior on ``latent`` ... it is a Gaussian process of standard deviation ``sigma`` and correlation length ``length_mas``",
+     source: "src/virgil/fields.py:156-158"}
+  - {text: "NUTS on a Gaussian-field image samples the field's standard-normal latents with numpyro_model, starting at the MAP from fit",
+     source: "docs/imaging_sampling.md:167"}
+  - {text: "If the uncertainties are honest, it [the z-score map] should look like noise of order one with no structure",
+     source: "docs/imaging_sampling.md:121"}
+  - {text: "Take pixel uncertainties from NUTS", source: "docs/imaging_sampling.md:158"}
+not_promised: >-
+    laplace_samples is documented as "Exact only for a linear model, assumes correct error bars ... conditional on the
+    hyperparameters held" (src/virgil/imaging.py:3118-3125) and as "rough" (docs/imaging_sampling.md:158). A rank test of it
+    would test a promise virgil does not make, so it is reported, not scored.
+
+nodes:
+  credited:                # each with its call path; root statistics only
+    virgil.fields.GaussianField: "System(star=PointSource, env=Image(GaussianField)) -> fit -> numpyro_model"
+    virgil.imaging.image_priors: "image_priors(model) -> priors of fit and numpyro_model (class D: it adds nothing if D nodes are not counted)"
+  called_only: [virgil.fitting.fit, virgil.fitting.gauss_newton_mass, virgil.likelihood.numpyro_model, virgil.models.Image,
+                virgil.models.PointSource, virgil.models.System, virgil.oidata.OIData]
+  class_note: >-
+    p5_maps.tsv proposes class B for GaussianField because its covariance has a closed form. Read against the source: right for
+    the covariance, which tests/test_cone_field.py already checks. The calibration of an image made with it is class C evidence.
+
+already_scored_elsewhere:  # cited and left out
+  - "field covariance against our own dense matrix: tests/test_cone_field.py"
+  - "error scale of an image fit: design/n6_noise_criteria.yml check 3"
+  - "evidence and weights of sigma and length: gp_hyper_weights_vs_nuts (failed 6 of 6); log_evidence has its own owner"
+  - "mean and covariance of laplace_samples' latents: tests/test_042_lcurve_ensemble_radio.py"
+  - "numpyro_model on parametric scenes: design/sbc_v2.yml"
+
+simulator:
+  scene: "unresolved star of flux 1 at the origin + image of flux 0.5; the flux is known to the fit"
+  why_a_star: "without it V is near 0 on the long baselines, closure phases with a fixed quoted error are then meaningless, and my toy fit breaks down"
+  image: {shape: [16, 16], pixel_scale_mas: 1.0, template_gaussian_fwhm_mas: 6.0, mean_floor: 0.001,
+          field_sigma: 1.0, length_mas: 2.0, order: 2}
+  pixels: >-
+    points at the pixel centres, no pixel response: "visibilities are the exact Fourier transform of the pixels, each a point at its
+    centre" (src/virgil/models.py:2364-2365). Finite pixels would differ from the fit's model on long baselines.
+    Row 0 is North, column 0 is East, the image centre is index (n-1)/2 (docs/conventions.md:42-48).
+  image_formula: >-
+    flux fractions b = (mu / max mu + 0.001) exp(eta), divided by their sum; mu a centred Gaussian of FWHM 6 mas, eta a draw with the covariance
+    below. This is the documented form (src/virgil/fields.py:153 and, for the sum, models.py:2361-2362). It comes from the documentation, so an
+    error shared by page and code would not show. tests/test_cone_field.py compares virgil's field with another matrix built from the same definition.
+  covariance: "crosscheck.noise_imaging.covariance (imported, not edited): built from the documented Laplacian form, trace(C)/npix = sigma^2"
+  data: {array: 4 UTs, dec_deg: -50, hour_angles_h: [-4, -2.5, -1, 1, 2.5, 4], wavelengths_um: [1.5, 2.4], channels: 6,
+         frames: "six hour angles in hours, one frame each",
+         observables: "6 baselines x 6 channels x 6 frames = 216 V2, 144 closure phases (108 independent)", sigma_v2: 0.02, sigma_cp_deg: 1.0,
+         closure_noise: "drawn per baseline, as crosscheck.simulate does (docs/conventions.md:112-118)"}
+  gains: >-
+    realistic arm only. g_i drawn from N(0, 0.01^2), one per telescope i and frame, the same in every channel. |V_ij| is multiplied by
+    exp(g_i + g_j), so V2 by exp(2 (g_i + g_j)); closure phases do not change. Noise of 0.02 is added to V2 afterwards. Widths on ln|V|
+    are also virgil's own convention for gains (docs/conventions.md:331).
+  file: >-
+    OIFITS 2 with OI_VIS2 and OI_T3. T3AMP and T3AMPERR are NaN and nothing is FLAGged. That is allowed: virgil reads T3AMP only when asked with
+    extras="t3amp", and none are read by default (docs/oifits_files.md:26-31); its reader flags a closure phase on T3PHI and
+    T3PHIERR alone (read in the source of oifits.py). The fit must not ask for extras.
+  signs: "u East, v North, V = sum of w exp(-2 pi i (u x + v y)), x East, y North (docs/conventions.md:60)"
+  checked_by: >-
+    noise-free V2 and closure phases of one asymmetric scene, entered in PMOIRED (external_bridge.pmoired_models) as 257 points, with
+    controls that flip East and North and must fail. Noise covariance against its closed form. The template and the three
+    parameters are written a second time in the simulator and agree with prior_std below to 3 %.
+
+fit:                       # the same for every case; the fit sees the data file only
+  steps: "fit from the template (latent = 0), then NUTS from the MAP with gauss_newton_mass, the recipe of docs/imaging_sampling.md:80-86"
+  held: {sigma: 1.0, length_mas: 2.0, order: 2, env_flux: 0.5}
+  nuts: {warmup: 500, samples: 500, chains: 4, seed: "one per case, from the case id the harness passes to the fit", note: "all pooled draws are returned"}
+fit_timeout_s: null       # 4 x the longest trial case, filled in before signing and passed explicitly; the harness refuses an empty one
+
+draws: 99                               # picked by the scorer at random without replacement, rng [seed, 3, arm, case]
+rank_bins: 20
+rank_tests: [mean_rank, coverage_68]    # definitions of scripts/sbc_numpyro.rank_pvalues; adding chi2_bins gained no power in my simulation
+family_alpha: 0.01                      # Holm over 3 parameters x 2 tests = 6
+rate_alpha: 0.05                        # one-sided exact upper bound
+max_wide_rate: 0.05        # in every arm. Wide: in any scored parameter, the draws' spread over prior_std is above max_width_ratio. Counted among
+                           # unflagged cases, 95 % upper bound. The median width alone passes a fit that ignores the data in 40 % of cases
+
+parameters:                # flux fractions of the image; declared before any run. prior_std: from 20000 prior draws (my own code; prior_std.py)
+  east_minus_west:   {prior_std: 0.259, max_width_ratio: 0.5}
+  north_minus_south: {prior_std: 0.260, max_width_ratio: 0.5}
+  central_2p6_mas:   {prior_std: 0.105, max_width_ratio: 0.5}   # flux within 2.6 mas of the centre
+
+arms:
+  matched:
+    truths: "image drawn from the fit's own Gaussian process; noise exactly as quoted"
+    scored: 200
+    trial: 8
+  realistic:
+    truths: "as matched, plus a calibration gain per telescope and frame of 1 % on |V|, which the fit does not know about"
+    scored: 200
+    trial: 8
+    parameters: [east_minus_west, north_minus_south]
+    bands: {pull_spread: [0.75, 1.40], pull_mean: 0.30, coverage_68: [0.52, 0.80], max_outlier_rate: 0.05}
+  basis_of_bands: >-
+    My numpy sampler on 300 cases with 1 % gains: 65 and 69 % of truths inside the 68 % interval for the two differences, pull spread
+    1.10 and 0.91, no outliers. Correct code fails these bands in 1.5 % of campaigns.
+  why_not_the_central_flux: >-
+    With 1 % gains a correct sampler has 55 % inside (+-3 %) and a spread of 1.30 for the central flux, so these bands would fail
+    correct code in roughly 30 % of campaigns. It is scored in the matched arm and only reported here.
+
+max_failure_rate: 0.05     # at most 4 of 200 cases
+max_flag_rate: 1.0         # the image route raises no flags of its own; warnings are listed
+convergence: {max_r_hat: 1.05, min_ess: 100}     # in each of the 3 parameters
+required_checks: []        # this route has no checks
+required_diagnostics: [r_hat, ess]     # diagnostics.r_hat and diagnostics.ess, for each parameter; a result without them is a failed fit
+failed_fit: "a crash, a timeout, a non-finite draw, missing diagnostics, or not converged as above. Counts in the failure rate and nowhere else. ESS below 400 is counted and reported"
+
+reported_only:
+  - "the central flux in the realistic arm: pull spread, mean, coverage"
+  - "laplace_samples on the same 400 fits: the same three quantities. A correct Laplace approximation is expected to FAIL here for the central flux"
+  - "fraction of pixels brighter than 5 % of the template peak whose truth is inside the pixel's 68 % interval"
+
+power:                     # simulated
+  chance_of_failing_correct_code: {rank_family: 0.010, realistic_bands: 0.015,
+                                   wide_posteriors: "none of 445 cases of my sampler: the widest is 0.23 of the prior. If 1 % were wide: 0.05",
+                                   failure_rate_if_1_percent_of_fits_fail: "0.05 per arm"}
+  found_9_times_in_10: {one_error_bar_too_small_by: 1.39, one_error_bar_too_large_by: 1.35, one_bias_in_error_bars: 0.33,
+                        all_error_bars_too_small_by: 1.27, realistic_error_bars_too_small_by: "1.45 if both, 1.7 if one", true_failure_rate: 0.04,
+                        true_share_of_wide_posteriors: 0.04}
+  error_bars_small_by: {"1.20": 0.28, "1.33": 0.77, "1.50": 0.98}     # chance that the matched arm fails
+  a_wrong_field_sigma_is_barely_scored: >-
+    100 cases each in my sampler, fit sigma 1. Truth drawn with 0.67: 67, 78 and 80 % inside, so this campaign usually passes. Truth
+    drawn with 1.5: 52 to 60 % inside, so it often fails. Only a factor 2 (43 to 45 % inside) is caught for sure. A pass therefore says little
+    about whether GaussianField's sigma means what the documentation says: tests/test_cone_field.py checks that.
+  sharpness: "Laplace widths were 0.10 to 0.16 of the prior's, so the limit 0.5 rejects an image that ignores the data, not a slightly wide one"
+  laplace_toy: >-
+    400 cases per setting, all converged at sigma 1. Differences: 64 to 71 % inside 68 %. Central flux: mean rank 0.73 where 0.50
+    is right, 52 to 56 % inside. Already 0.64 at sigma 0.5. So Laplace draws put too little flux at the centre, by construction and
+    not by a bug: the reason they are not scored. A full sampler on the same scenes: mean rank 0.54 (145 cases, +-0.02), 66 % inside.
+  wording_of_a_pass: "error bars of image fluxes are right to within about 40 %, given the right sigma, length and template"
+
+faults:                    # planted in the outputs, so they cost no extra fits; each must fail
+  small_bars: "draws pulled in to 1/1.5 of their distance from their mean"
+  east_flipped: "east_minus_west draws change sign"
+  shuffled: "truths assigned to the wrong cases"
+  prior_only: "draws replaced by draws from the prior (the empty answer: passes the ranks, must fail sharpness)"
+
+real_data_anchor: >-
+  Reported: chi-squared per independent datum and excess kurtosis of the whitened residuals, for the 200 realistic cases and for
+  one post-AGB disc epoch (IRAS 08544-4431, PIONIER, ~/code/nuHor/data/ep1) fitted the same way. The hyperparameters there are
+  not known, so it says whether our noise looks like real noise, no more.
+
+cost:
+  estimate: "unknown until trials are timed: 400 scored fits and 16 trials on one Pro slot (10 GB, 2 threads), in blocks of at most 1 h that resume"
+  first_step: "time one case, then set fit_timeout_s = 4 x that time. If a case takes over 4 min, drop the realistic arm to 100 cases before signing, not after"
+
+not_covered:
+  - "sigma, length, order, template or flux unknown or wrong: the usual case in real imaging"
+  - "scenes that are not draws from the prior, stronger fields (sigma 3, length 4 mas)"
+  - "fields larger than 16 x 16, V2-only data, mosaics, PolarDisk and MultipoleField"
+  - "single pixels (reported only), evidences, laplace_samples"
+
+open_for_ben:
+  - "NUTS scored and Laplace only reported, as drafted? The plan had named laplace_samples"
+
+harness_needs:
+  - "all pooled draws returned by the fit, 99 picked by the scorer; the case id used as the NUTS seed"
+  - "required_diagnostics, max_wide_rate"

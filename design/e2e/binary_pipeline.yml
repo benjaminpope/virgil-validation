@@ -1,0 +1,170 @@
+# DRAFT for Ben to sign. Family binary_pipeline: BinaryPipeline, defaults except the number of simulated searches and the threshold.
+# Binding rules: design/trust_plan_v3_2026-12.md sections 3 to 7. Harness: src/crosscheck/sealed.py (held branch).
+# A failed criterion is a result. Nothing is rerun to get a pass.
+#
+# CHANGE LOG
+# | commit | what changed | changed after seeing a result: yes/no | note |
+# |---|---|---|---|
+# | not committed | first draft, 2026-12-25 | no | no virgil fit run by the author, no result of this test seen. A smoke test on four contest binaries exists (scripts/e2e_contest_binaries.py, held branch); the author did not look at its results |
+# | not committed | second draft, 2026-12-25, after an independent review of the draft | no | ranks only where no rival peak exists; false detection defined; 1 % gains; draws picked at random; failed fits; cost and a smaller design; one citation dropped, one node added |
+# | not committed | third draft, 2026-12-25, after questions from the author of the simulator | no | simulator spelled out (hour angles, gains, file, signs, truths, fault keys); checks as carried out; equal stars deleted |
+# | not committed | fourth draft, 2026-12-25, after one trial binary was timed (its time only was read) and a review of the harness | no | the smaller design is now the only one; failure limit of the realistic arm 0.05 to 0.08, because 150 cases at 0.05 would fail correct code 19 % of the time if 1 % of fits crash; limit on the share of wide posteriors; machine-readable rules; required_checks |
+#
+# DISCLOSURE. The author read virgil's documentation and the source of pipeline/binary.py and _checks_binary.py, so must not
+# write the simulator. Power figures: the author's own numpy models (toy_binary.py, power_rev.py, wide.py; no virgil).
+# NOT READY TO SIGN: one trial case has been timed, but no trial has been scored.
+
+family: binary_pipeline
+signed_by: null
+seed: 2026122501
+virgil_read: fdcee744abafb766e49dc5ed57d83938808d3dc0
+
+promise:
+  - {text: "Search for a companion, set contrast limits, fit and sample a binary.", source: "src/virgil/pipeline/binary.py:150"}
+  - {text: "uniform in position (dra and ddec on a box of half-width max_sep_mas) and log-uniform in flux ... The fit is on the quoted errors",
+     source: "docs/pipeline.md:51"}
+  - {text: "global significance ... one-sided Gaussian sigma of the false-alarm probability; 3 sigma is 1.35e-3", source: "docs/pipeline.md:62"}
+  - {text: "each with a status of pass, warn or fail", source: "docs/pipeline.md:294"}
+
+nodes:
+  credited:                # root statistics only
+    virgil.pipeline.BinaryPipeline: "BinaryPipeline(OIData(file), output=dir).run() -> samples() and summary checks"
+  called_only: [virgil.fitting.fit, virgil.likelihood.numpyro_model, virgil.grid_fit.optimized_grid,
+                virgil.grid_fit.laplace_flux_uncertainty_grid, virgil.detection.detection_statistics, virgil.detection.gaussian_null,
+                virgil.detection.local_nsigma, virgil.limits.ruffio_upperlimit,
+                virgil.models.BinaryModelAngular, virgil.models.BinaryModelCartesian, virgil.oidata.OIData]
+  class_note: "p2_classes and p5_maps give class C. Agreed, from the source."
+
+already_scored_elsewhere:  # cited and left out
+  - "one recovery and one control with reduced settings: tests/test_042_pipelines.py"
+  - "grid search and fit from a blind start, failure rates: design/coldstart_pull.yml"
+  - "detection statistics, simulated nulls, completeness: design/detection_v3.yml (registered, not run)"
+  - "numpyro_model ranks: design/sbc_v2.yml. Laplace pulls: design/pull_campaign.yml"
+
+simulator:
+  scene: "two unresolved stars, the pipeline's default template"
+  data: {array: 4 UTs, dec_deg: -50, hour_angles_h: [-3, 3, 5], wavelengths_um: [1.5, 2.4], channels: 6,
+         frames: "three hour angles, -3 h, 3 h and 5 h, one frame each (not start, stop, count)",
+         observables: "6 baselines x 6 channels x 3 frames = 108 V2, 72 closure phases (54 independent)", sigma_v2: 0.02, sigma_cp_deg: 1.0,
+         closure_noise: "drawn per baseline, as crosscheck.simulate does (docs/conventions.md:112-118)"}
+  gains: >-
+    realistic arm only. g_i drawn from N(0, 0.01^2), one per telescope i and frame, the same in every channel. |V_ij| is multiplied by
+    exp(g_i + g_j), so V2 by exp(2 (g_i + g_j)); closure phases do not change. Noise of 0.02 is added to V2 afterwards. Widths on ln|V|
+    are also virgil's own convention for gains (docs/conventions.md:331).
+  file: >-
+    OIFITS 2 with OI_VIS2 and OI_T3. T3AMP and T3AMPERR are NaN and nothing is FLAGged. That is allowed: virgil reads T3AMP only when asked with
+    extras="t3amp", and none are read by default (docs/oifits_files.md:26-31); its reader flags a closure phase on T3PHI and
+    T3PHIERR alone (read in the source of oifits.py), and the pipelines ask for no extras.
+  signs: "u East, v North, V = sum of w exp(-2 pi i (u x + v y)), x East, y North (docs/conventions.md:60)"
+  flux: "companion over primary; the primary is at the origin with flux 1 (docs/conventions.md:136)"
+  scales_mas: {finest_fringe: 2.40, default_box_half_width: 22.31}
+  box: >-
+    a square, |dra| and |ddec| below 22.31 mas: the pipeline's default, the coarsest wavelength over baseline of any sample
+    (docs/pipeline.md:53 and 64). Every baseline has every channel, so here that equals lambda_max / B_min. Trials check it: summary
+    search.max_sep_mas is 22.31 and search.alias_cap_mas is null.
+  checked_by: >-
+    noise-free V2 and closure phases of a binary against PMOIRED (external_bridge.pmoired_models), with controls that flip East and
+    North and must fail; the visibility against a direct pixel sum. Noise covariance against its closed form.
+
+fit: "every setting at its default except the two below (the sampler seed too: 0 for every case). The fit returns all pooled draws"
+fit_setting: {n_null: 43, detection_sigma: 2.0}     # 43 simulated searches is the smallest number the pipeline accepts at 2 sigma
+why_not_the_defaults: "1000 searches and 3 sigma take about 1.8 h per case, which 450 cases cannot afford. Extrapolated from 6.5 s per search; not run to the end"
+fit_timeout_s: 1450       # 4 x 362 s: one trial binary, 2 threads on Sirius, virgil 1b5e90d2 (timed by the coordinator)
+
+draws: 99                 # picked by the scorer at random without replacement, rng [seed, 3, arm, case]. Even thinning with one sampler seed failed correct code in 17 % of campaigns (0.5 % with random picks; n = 190)
+rank_bins: 20
+rank_tests: [mean_rank, coverage_68]
+family_alpha: 0.01         # Holm over 3 parameters x 2 tests = 6
+rate_alpha: 0.05
+max_wide_rate: 0.05        # in every arm. Wide: in any scored parameter, the draws' spread over prior_std is above max_width_ratio. Counted among
+                           # unflagged cases, 95 % upper bound. The median width alone passes a fit that ignores the data in 40 % of cases
+
+parameters:                # dra and ddec in mas, flux as its natural logarithm
+  dra:     {prior_std: 12.9, max_width_ratio: 0.10}
+  ddec:    {prior_std: 12.9, max_width_ratio: 0.10}
+  ln_flux: {prior_std: 3.32, max_width_ratio: 0.20}
+
+flag_warnings: [detection, grid_edge, start_at_bound, rival_peak]    # their warning is a flag; so is any check with status fail
+required_checks: [chi2, detection, grid_edge, start_at_bound, r_hat, ess, divergences]    # in diagnostics.checks; a result without one is a failed fit
+how_the_fit_script_fills_them: >-
+  Names as in the pipeline's summary (source read at fdcee744). The pipeline writes start_at_bound only when it warns, so the script
+  writes "pass" when it is absent, and only then. For any other absent check the script writes nothing. rival_peak is the script's own check,
+  in the matched arm only: "warn" if the run's search map delta_chi2 (grids.h5, group "search") has a second local maximum more than
+  1.2 mas from the best and within 12 of it, else "pass".
+
+arms:
+  matched:
+    truths: "drawn from the pipeline's own default priors: position uniform in the box, flux log-uniform from 1e-5 to 1"
+    scored: 300
+    trial: 6
+    required_checks: [rival_peak]        # besides those above
+    ranks_on: unflagged
+    # The rival-peak rule and the pipeline's search checks depend on the data alone, not on the truth or the draws, so ranks stay uniform for
+    # correct code. The sampler's own checks do depend on the draws: a small, accepted caveat.
+    min_unflagged: 100     # fewer is a failure of the arm. My model expects about 129 (43 %, 150 of 350)
+    false_detection: {parameter: ln_flux, below: -9.2103, check: detection, status: pass, reported_only: true}
+    # below -9.2103 is a flux ratio under 1e-4, far under what these data can show: about 60 cases. Reported, never scored: at 2 sigma
+    # correct code claims 1 in 44, about 1.4 of them, and all cases share the same 43 simulated searches. design/detection_v3.yml scores this.
+  realistic:
+    truths: "separation uniform on 2.4 to 17.8 mas, position angle uniform on 0 to 360 degrees, flux ratio log-uniform 0.02 to 0.5, gains of 1 % on |V| per telescope and frame that the pipeline is not told about"
+    scored: 150
+    trial: 6
+    wrong_if:              # on the median of the draws; any one of these is wrong
+      - {parameters: [dra, ddec], beyond: 1.2}       # mas, distance on the sky: half the finest fringe spacing
+      - {parameters: [ln_flux], beyond: 0.405}       # a factor 1.5 in flux ratio
+    max_wrong_unflagged_rate: 0.08       # at most 6 of 150
+    max_flag_rate: 0.25                  # at most 28 of 150: a pipeline that always warns must fail
+    max_failure_rate: 0.08               # at most 6 of 150
+    no_pull_bands: >-
+      On purpose. The pipeline fits on the quoted errors, as documented, so extra noise it is not told about makes its error bars
+      too small. In my model of a correct fit: about 1.25 times (position) and 2.3 times (flux). The spread of the pulls is reported.
+
+max_failure_rate: 0.05     # matched arm: at most 8 of 300
+failed_fit: "a crash, a timeout, non-finite or missing samples, a required check that is absent. Counts in the failure rate and nowhere else. R-hat and ESS are the pipeline's own checks: they count as flags"
+
+reported_only:
+  - "false detections, by the rule false_detection of the matched arm"
+  - "whether the pipeline's chi2 check warns under 1 % gains"
+  - "cases left out of the ranks because of a rival peak: how many, and how often the truth sits in the rival"
+  - "contrast limits: fraction of truths in the matched arm that lie above the pipeline's limit at their position. No pass mark"
+  - "how often each check warns on the 150 ordinary binaries"
+
+power:                     # simulated
+  kept_cases: "of 163 detected cases in my model, 4 (2.5 %) had the truth in another peak, all with a rival within 12. Of the 150 kept, none"
+  why_2_sigma_does_not_change_the_ranks: "in my model all 150 kept cases have delta chi2 above 25, so the lower threshold keeps the same cases"
+  chance_of_failing_correct_code: {rank_family: 0.009, too_few_kept_cases: 0.0003, wrong_answers: "0.001 at a true rate of 1 %",
+                                   failure_rate_if_1_percent_of_fits_fail: "0.004 matched, 0.001 realistic",
+                                   wide_posteriors: "0 of 150 kept cases are wide: the widest is 0.02 of the prior in position, 0.04 in ln flux. If 1 % were wide: 0.14"}
+  found_9_times_in_10: {one_error_bar_too_small_by: 1.51, one_error_bar_too_large_by: 1.48, one_bias_in_error_bars: 0.42,
+                        all_error_bars_too_small_by: 1.35, true_rate_of_wrong_and_unflagged: 0.07, true_failure_rate: "0.043 matched, 0.07 realistic",
+                        true_share_of_wide_posteriors: 0.041}     # for 129 kept cases
+  wording_of_a_pass: "with 43 simulated searches and a 2 sigma threshold, on noise that is as quoted, the binary pipeline's error bars are right to within about 50 % when it raises no flag and when no rival peak exists, and on ordinary binaries it is wrong without a flag less than 8 % of the time"
+
+faults:                    # planted in the outputs, no extra fits; each must fail
+  small_bars: "draws pulled in to 1/1.5 of their distance from their mean"
+  east_flipped: "dra draws change sign"
+  shuffled: "truths assigned to the wrong cases"
+  always_flagged: "every case returned with a flag"
+  prior_only: "draws replaced by draws from the prior, no flag: must fail sharpness"
+fault_keys: >-
+  always_flagged must write diagnostics.checks.detection = "fail" in every result. The harness reads "flags" only when a
+  result has no diagnostics.checks, so adding to "flags" alone plants nothing. prior_only must set every entry of diagnostics.checks to "pass".
+
+real_data_anchor: >-
+  Reported: chi-squared per independent datum and excess kurtosis of the whitened residuals, for the realistic arm and for the
+  four contest binaries (2004, 2006, 2008, 2010; other people's simulators) already run by scripts/e2e_contest_binaries.py. We
+  hold no set of real binaries with independent positions that is large enough for a rate.
+
+cost:
+  estimate: "450 scored and 12 trial cases x 362 s = 46 h of 2-thread slots, about 23 h with two at once. From one timed case"
+
+not_covered:
+  - "the pipeline's default 3 sigma threshold and its 1000 simulated searches"
+  - "stars of nearly equal flux, where the two can be exchanged (the realistic arm stops at 0.5)"
+  - "resolved stars, other templates, error_scale='fit', aperture masks, three telescopes, the 'limits' stage (reported only)"
+  - "error bars when noise is larger than quoted"
+  - "OrbitPipeline, DiskPipeline, ImagingPipeline: too slow for 200 cases"
+
+harness_needs:
+  - "all pooled draws returned by the fit, 99 picked by the scorer"
+  - "required_checks (criteria and arm), max_wide_rate, false_detection with status and reported_only"
