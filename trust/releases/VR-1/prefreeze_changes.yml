@@ -1328,3 +1328,19 @@
   reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: perturbed z and verdicts; record the z error."
   second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: null
+- commit: ed21c3ff055a13dffac699293ae3d4f2d2d6fa1d
+  file: tests/test_gate_criteria.py
+  hunk_header: "@@ -36,0 +37 @@ GATES = {"
+  class: parametrize_changed
+  hunk_sha256: "344392554956d1100bc8e968ecee9c051356a1745dc01e406852c7a8ef21e2ce"
+  reason: "Adds the new gate spectrum_laplace_vs_nuts to GATES, which gives test_every_gate_script_records_the_criteria_commit_and_has_no_override_flag one more case. No existing case or assertion changes. The second reader did not write the change, but did write the brief of the session that did."
+  second_reader: "Claude Opus 5.6, the coordinating session, 2026-12-24, did not write the change (it wrote the author's brief)"
+  ledger: null
+- commit: ed21c3ff055a13dffac699293ae3d4f2d2d6fa1d
+  file: tests/test_gate_criteria.py
+  hunk_header: "@@ -69 +70 @@ def test_every_gate_script_records_the_criteria_commit_and_has_no_override_flag("
+  class: parametrize_changed
+  hunk_sha256: "f4df636065b8335c95e7861df25f13fc9c1344e4ce529873752a638e9a0904ec"
+  reason: "Adds spectrum_laplace_vs_nuts to the parametrize list of test_every_aggregate_refuses_mixed_commits (the hunk header names the function above it). No existing case or assertion changes. The second reader did not write the change, but did write the brief of the session that did."
+  second_reader: "Claude Opus 5.6, the coordinating session, 2026-12-24, did not write the change (it wrote the author's brief)"
+  ledger: null
