@@ -43,13 +43,16 @@ WL = np.linspace(1.5e-6, 2.4e-6, 6)
 DIAM, DRA, DDEC, FLUX = 0.8, 6.0, -4.0, 0.03
 # every position of this grid; (6, -4) is the companion and (-6, 4) its mirror image
 AXIS_DRA = np.array([6.0, 2.0, -6.0])
-AXIS_DDEC = np.array([-4.0, 4.0, 1.0])
+AXIS_DDEC = np.array([-4.0, 4.0, 1.0, -1.0])  # unequal lengths: a transpose cannot pass
 GRID = {"comp.dra": AXIS_DRA, "comp.ddec": AXIS_DDEC, "comp.flux": np.array([0.005, 0.02, 0.04])}
 D_MAX = 0.18  # rad, see above
 
 
-def scene_vis(u, v, w):
-    return (sky.vis_uniform_disk(u, v, w, DIAM) + FLUX * sky.vis_point(u, v, w, DRA, DDEC)) / (1 + FLUX)
+SHAPE = (3, 4)
+
+
+def scene_vis(u, v, w, flux=FLUX):
+    return (sky.vis_uniform_disk(u, v, w, DIAM) + flux * sky.vis_point(u, v, w, DRA, DDEC)) / (1 + flux)
 
 
 def template():
@@ -132,7 +135,8 @@ MODES = [pytest.param(False, id="v2"), pytest.param(True, id="v2+cp")]
 @pytest.mark.validates("virgil.grid_fit.optimized_flux_grid", roots=["candid"], headline="max_dflux_over_sigma")
 def test_best_flux_is_candids_minimum(cases, cps):
     c = cases[cps]
-    got = as_grid(optimized_flux_grid(template(), c["data"], GRID))
+    got = np.asarray(optimized_flux_grid(template(), c["data"], GRID))
+    assert got.shape == SHAPE
     want, sigma = as_grid(c["best"]) / 100, as_grid(c["sigma"]) / 100
     tol = D_MAX**2 / 6 * np.sqrt(as_grid(c["chi2"])) if cps else np.full(got.shape, 1e-3)
     off = np.abs(got - want) / sigma
@@ -140,23 +144,16 @@ def test_best_flux_is_candids_minimum(cases, cps):
     record("max_over_tolerance", np.max(off / tol))
     assert np.all(off < tol)
     assert np.max(want) > 0.02  # the companion is among the positions
-    # wrong mappings, each far outside the tolerance: CANDID's percent read as a ratio, and x North
-    percent = np.max(np.abs(got - as_grid(c["best"])) / sigma / tol)
+    # wrong mapping, far outside the tolerance: CANDID's x read as North
     swapped = candid_profile(c["path"], c["observables"], [(y, x) for x, y in c["positions"]])[0] / 100
     north = np.max(np.abs(got - as_grid(swapped)) / sigma / tol)
-    record("control_percent_over_tolerance", percent)
     record("control_xy_swapped_over_tolerance", north)
-    assert percent > 10 and north > 10
+    assert north > 10
 
 
-@pytest.mark.parametrize("cps", MODES)
-@pytest.mark.validates("virgil.grid_fit.optimized_likelihood_grid", roots=["candid", "mathematics"],
-                       headline="max_dlnl_over_tolerance")
-def test_profile_likelihood_is_candids(cases, cps):
-    """V^2 alone: the Gaussian log likelihood itself. With closure phases, whose normalisation is
-    not the Gaussian's, its differences between positions."""
-    c = cases[cps]
-    got = as_grid(optimized_likelihood_grid(template(), c["data"], GRID))
+def check_profile_likelihood(c, cps):
+    got = np.asarray(optimized_likelihood_grid(template(), c["data"], GRID))
+    assert got.shape == SHAPE
     chi2 = as_grid(c["chi2"])
     want = -0.5 * chi2
     if cps:
@@ -177,21 +174,98 @@ def test_profile_likelihood_is_candids(cases, cps):
     assert control > 10
 
 
+@pytest.mark.validates("virgil.grid_fit.optimized_likelihood_grid", roots=["candid", "mathematics"],
+                       headline="max_dlnl_over_tolerance")
+def test_profile_likelihood_is_candids_v2(cases):
+    """V^2 alone: the Gaussian log likelihood itself, its normalisation written here."""
+    check_profile_likelihood(cases[False], False)
+
+
+@pytest.mark.validates("virgil.grid_fit.optimized_likelihood_grid", roots=["candid"],
+                       headline="max_dlnl_over_tolerance")
+def test_profile_likelihood_differences_are_candids_with_closure(cases):
+    """With closure phases, whose normalisation is not the Gaussian's: differences between positions."""
+    check_profile_likelihood(cases[True], True)
+
+
+def candid_sigma_at(c, flux_percent):
+    """sqrt(2 / chi2'') in percent at the given flux of each position, from CANDID's chi-squared."""
+    h = 0.02
+    chi2 = candid_chi2(c["path"], c["observables"],
+                       [(x, y, f) for (x, y), f0 in zip(c["positions"], flux_percent) for f in (f0 - h, f0, f0 + h)])
+    lo, mid, hi = chi2.reshape(len(c["positions"]), 3).T
+    curv = (lo - 2 * mid + hi) / h**2
+    assert np.all(curv > 0)
+    return np.sqrt(2 / curv)
+
+
 @pytest.mark.parametrize("cps", MODES)
 @pytest.mark.validates("virgil.grid_fit.laplace_flux_uncertainty_grid", roots=["candid"],
                        headline="max_rel_sigma_difference")
 def test_flux_uncertainty_is_candids_curvature(cases, cps):
-    """At CANDID's best flux (handed to virgil), and at virgil's own default."""
+    """At virgil's default flux, at CANDID's best flux handed to virgil, and off the optimum, where
+    virgil's full second derivative along the flux (autodiff, not Gauss-Newton) is CANDID's second
+    difference at that flux. With closure phases only half the best flux: there model and data
+    still differ by less than D_max, so the bound above holds."""
     c = cases[cps]
-    best, want = as_grid(c["best"]) / 100, as_grid(c["sigma"]) / 100
     tol = D_MAX**2 / 4 if cps else 1e-5
-    worst = 0.0
-    for flux in (best, None):
+    at_best = as_grid(c["sigma"]) / 100
+    calls = [(None, at_best), (as_grid(c["best"]) / 100, at_best)]
+    for factor in (0.5,) if cps else (0.5, 2.0):
+        flux = factor * c["best"]
+        calls.append((as_grid(flux) / 100, as_grid(candid_sigma_at(c, flux)) / 100))
+    worst, controls = [], []
+    for flux, want in calls:
         got = np.asarray(laplace_flux_uncertainty_grid(template(), c["data"], GRID, flux))
-        worst = max(worst, np.max(np.abs(got / want - 1)))
-    record("max_rel_sigma_difference", worst)
-    assert worst < tol
-    # wrong mapping: CANDID's chi-squared curvature taken as that of -ln L (a factor sqrt 2)
-    control = np.max(np.abs(np.asarray(got) / (want / np.sqrt(2)) - 1))
-    record("control_factor_two", control)
-    assert control > 10 * tol
+        assert got.shape == SHAPE
+        off = np.abs(got / want - 1)
+        worst.append(np.max(off))
+        assert np.all(off < tol)
+        # wrong mapping: CANDID's chi-squared curvature taken as that of -ln L (a factor sqrt 2)
+        controls.append(np.max(np.abs(got / (want / np.sqrt(2)) - 1)))
+        assert controls[-1] > 10 * tol
+    record("max_rel_sigma_difference", np.max(worst))
+    record("control_factor_sqrt2", np.min(controls))
+    if not cps:  # wrong mapping: the flux argument ignored, the best-fit error returned instead
+        ignored = np.array([np.max(np.abs(at_best / want - 1)) for _, want in calls[2:]])
+        record("control_flux_ignored", np.min(ignored))
+        assert np.all(ignored > 10 * tol)
+
+
+@pytest.mark.validates("virgil.grid_fit.optimized_flux_grid", roots=["mathematics"],
+                       headline="max_dflux_over_sigma")
+def test_negative_best_flux_is_the_minimum_of_chi2(tmp_path):
+    """A companion of negative flux in the data (V^2 alone). CANDID takes |f|, so the chi-squared
+    is written here from the closed forms of ``crosscheck.sky``; same tolerance as above."""
+    path = tmp_path / "negative.fits"
+    simulate.observe(path, lambda u, v, w: scene_vis(u, v, w, -FLUX), UTS3, hour_angles_h=HA, wavelengths=WL,
+                     dec_deg=-50.0, sigma_v2=0.01, sigma_cp_deg=0.0, rng=np.random.default_rng(8),
+                     closure_phases=False)
+    d = ours.load(path)
+    u, v, wl = d["u"], d["v"], d["wl"]
+
+    def chi2(flux, x, y):
+        vis = (sky.vis_uniform_disk(u, v, wl, DIAM) + flux * sky.vis_point(u, v, wl, x, y)) / (1 + flux)
+        return np.sum(((d["v2"] - np.abs(vis) ** 2) / d["dv2"]) ** 2)
+
+    def profile(x, y):
+        coarse = np.linspace(-0.08, 0.08, 321)
+        best = coarse[np.argmin([chi2(f, x, y) for f in coarse])]
+        assert coarse[0] < best < coarse[-1]
+        for h in (1e-3, 2e-4, 2e-4):
+            lo, mid, hi = (chi2(f, x, y) for f in (best - h, best, best + h))
+            curv = (lo - 2 * mid + hi) / h**2
+            assert curv > 0
+            best -= (hi - lo) / (2 * h) / curv
+        return best, np.sqrt(2 / curv)
+
+    want, sigma = np.array([[profile(x, y) for y in AXIS_DDEC] for x in AXIS_DRA]).transpose(2, 0, 1)
+    got = np.asarray(optimized_flux_grid(template(), oidata_from_arrays(d), GRID))
+    assert got.shape == SHAPE
+    off = np.abs(got - want) / sigma
+    record("max_dflux_over_sigma", np.max(off))
+    record("companion_flux", got[0, 0])
+    assert np.all(off < 1e-3)
+    assert got[0, 0] < -0.02  # at the companion's position, clearly negative
+    # wrong mapping: the flux clipped at zero
+    assert np.max(np.abs(np.maximum(got, 0.0) - want) / sigma) > 10

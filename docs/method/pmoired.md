@@ -160,5 +160,6 @@ Jacobian of that mapping.
 `tests/test_coverage_orbit_external.py` compares `virgil.coverage.vlti_oidata`
 with `pmoired.oifake.projBaseline`, giving virgil PMOIRED's station positions
 and latitude. virgil's pair (i, j) is PMOIRED's `projBaseline(T_j, T_i)`. The
-default station tables are not compared: virgil's UT3 (44.915, 66.183) m and
-PMOIRED's (44.9044, 66.2087) m differ by 11 mm East and 26 mm North.
+default station positions differ (virgil's UT3 is at (44.915, 66.183) m,
+PMOIRED's at (44.9044, 66.2087) m: 11 mm East and 26 mm North) and are not
+compared here; neither has been checked against an ESO document.

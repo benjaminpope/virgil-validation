@@ -20,12 +20,14 @@
 Tolerances, set before comparing:
 
 * PMOIRED and virgil both project in double precision: 1e-9 m on baselines of order 100 m.
-* dLux: a splodge centre of an N-hole mask has |transfer| = 1/N. The finite detector (256 pixels of
-  30 mas) loses about 6 % of the light of a 0.8 m hole at 4.8 um (2 lambda / (pi^2 d r), r = 3.8"),
-  so N |transfer| within 0.15 of 1, and less than 0.9 of the peak 0.2 m away (the overlap of two
-  0.8 m discs falls by about a third there). Calibrated by a point source, dLux's visibilities are
-  good to 1e-3 (the figure ``test_nrm_calibrated.py`` holds them to): V^2 to 2e-3, closure phase to
-  3e-3 rad.
+* dLux: a splodge centre of an N-hole mask has |transfer| = 1/N of the total. dLux's visibilities,
+  calibrated by a point source, are good to 1e-3 of the total (the figure
+  ``test_nrm_calibrated.py`` holds them to), so with 7 holes N |transfer| is good to 7e-3: within
+  0.01 of 1. It is less than 0.9 of the peak 0.2 m away (the overlap of two 0.8 m discs falls by
+  about a third there). V^2 to 2e-3. Closure phase: an error of 1e-3 on each complex visibility
+  gives up to 1e-3 times the sum of 1/|V| over the triangle, so the derived bound is up to about
+  1.2e-2 rad; 3e-3 rad is kept as a stricter limit, met with margin with a detector of 384 pixels
+  (at 256 the error, which falls as the detector grows, was close to it).
 * orbitize!: Kepler's equation solved to 1e-14 rad; an MJD is held to 1e-11 d. On orbits of at
   most 100 mas and periods over 20 d, 1e-7 mas is far above both. Visibilities of those positions:
   1e-9.
@@ -35,7 +37,6 @@ from itertools import combinations
 
 import numpy as np
 import pytest
-from pmoired import oifake
 
 from crosscheck import array, nrm, sky
 from evidence.plugin import record
@@ -59,6 +60,8 @@ WAVES = np.array([3.0e-6, 3.4e-6, 4.1e-6])
 def pmoired_uv(stations, dec, first_minus_second=False):
     """(snapshot, baseline) u, v in metres for the pairs i < j of ``stations``, as station j minus
     station i (or, for the wrong mapping, i minus j)."""
+    from pmoired import oifake  # here, so that the other tests collect without PMOIRED
+
     u, v = [], []
     for i, j in combinations(range(len(stations)), 2):
         t1, t2 = (stations[i], stations[j]) if first_minus_second else (stations[j], stations[i])
@@ -72,21 +75,27 @@ def pmoired_uv(stations, dec, first_minus_second=False):
 @pytest.mark.parametrize("dec", [-70.0, -24.0, 15.0])
 @pytest.mark.parametrize("name", ARRAYS)
 def test_vlti_uv_tracks_are_pmoireds(name, dec):
+    from pmoired import oifake
+
     stations = ARRAYS[name]
     ground = np.array([oifake.layout[s][2:4] for s in stations])  # (East, North) m
     data = coverage.vlti_oidata(
         stations=ground, declination_deg=dec, hour_angles_h=HA, wavelengths_m=WAVES,
-        latitude_deg=oifake.vlti_latitude,
+        latitude_deg=oifake.vlti_latitude, sigma_v2=0.02, sigma_cp_deg=0.7,
     )
+    # the errors held by the data: V^2 as given, closure phases in radians (0.7 deg, typed by hand)
+    assert data.d_vis.shape == (len(HA) * 6 * len(WAVES),) and data.d_phi.shape == (len(HA) * 4 * len(WAVES),)
+    assert np.all(np.abs(np.asarray(data.d_vis) - 0.02) < 1e-15)
+    assert np.all(np.abs(np.asarray(data.d_phi) - 0.012217304763960306) < 1e-15)
     pairs = [(i + 1, j + 1) for i, j in combinations(range(4), 2)]
     shape = (len(HA), len(pairs), len(WAVES))
     u, v, wl = (np.asarray(a).reshape(shape) for a in (data.u, data.v, data.wavel))
     np.testing.assert_array_equal(np.asarray(data.stations).reshape(*shape, 2)[0, :, 0], pairs)
     np.testing.assert_array_equal(wl, np.broadcast_to(WAVES, shape))
     want_u, want_v = pmoired_uv(stations, dec)
-    err = max(np.max(np.abs(u - want_u[:, :, None])), np.max(np.abs(v - want_v[:, :, None])))
-    record("max_duv_m", err)
-    assert err < 1e-9
+    err = np.abs(np.stack([u - want_u[:, :, None], v - want_v[:, :, None]]))
+    record("max_duv_m", np.max(err))
+    assert np.all(err < 1e-9)
     # wrong mappings: the other order of the pair, and the snapshots in reverse order
     other_u, other_v = pmoired_uv(stations, dec, first_minus_second=True)
     assert np.max(np.hypot(u[:, :, 0] - other_u, v[:, :, 0] - other_v)) > 10.0
@@ -120,7 +129,7 @@ def turned(holes, rotation_deg):
 def masked(request):
     rotation = request.param
     holes = turned(HOLES, rotation)
-    optics = nrm.dlux_optics(npix=256, pixel_mas=PIX, holes=holes)
+    optics = nrm.dlux_optics(npix=384, pixel_mas=PIX, holes=holes)
     point = nrm.image_dlux(sky.point(), WL, optics)
     dra, ddec, flux = BINARY
     science = nrm.image_dlux(sky.mix([sky.point(), sky.point(dra, ddec)], [1.0, flux]), WL, optics)
@@ -129,7 +138,11 @@ def masked(request):
 
 @pytest.mark.validates("virgil.coverage.nrm_oidata", roots=["dlux"], headline="max_abs_peak_minus_1")
 def test_nrm_baselines_sit_on_the_splodges_of_dlux(masked):
-    data = coverage.nrm_oidata(wavelength_m=WL, rotation_deg=masked["rotation"])
+    data = coverage.nrm_oidata(wavelength_m=WL, rotation_deg=masked["rotation"], sigma_v2=0.004, sigma_cp_deg=0.3)
+    # the errors held by the data: closure phases in radians (0.3 deg, typed by hand)
+    assert data.d_vis.shape == (len(PAIRS),) and data.d_phi.shape == (len(TRIPLES),)
+    assert np.all(np.abs(np.asarray(data.d_vis) - 0.004) < 1e-15)
+    assert np.all(np.abs(np.asarray(data.d_phi) - 0.005235987755982988) < 1e-15)
     u, v = np.asarray(data.u), np.asarray(data.v)
     assert u.size == len(PAIRS)
 
@@ -139,12 +152,13 @@ def test_nrm_baselines_sit_on_the_splodges_of_dlux(masked):
 
     peak = transfer()
     record("max_abs_peak_minus_1", np.max(np.abs(peak - 1)))
-    assert np.max(np.abs(peak - 1)) < 0.15
+    assert np.all(np.abs(peak - 1) < 0.01)
     for du, dv in ((0.2, 0.0), (-0.2, 0.0), (0.0, 0.2), (0.0, -0.2)):
         assert np.max(transfer(du, dv) / peak) < 0.9
     # every splodge once: the 21 points are distinct, either sign
     b = np.stack([u, v], axis=1)
-    assert min(min(np.hypot(*(p - q)), np.hypot(*(p + q))) for p, q in combinations(b, 2)) > 0.8
+    apart = np.array([[np.hypot(*(p - q)), np.hypot(*(p + q))] for p, q in combinations(b, 2)])
+    assert np.all(apart > 0.8)
     # wrong mappings: the mask mirrored East-West, and turned the other way
     mirrored = transfer(mirror=-1.0)
     record("control_mirrored_min_peak", np.min(mirrored))
@@ -181,6 +195,7 @@ def test_nrm_observables_of_a_binary_are_dluxs(masked):
     dcp = np.max(np.abs(np.angle(np.exp(1j * (np.asarray(data.phi) - want_cp)))))
     record("max_dv2", dv2)
     record("max_dcp_rad", dcp)
+    record(f"max_dcp_rad_rotation_{masked['rotation']:.0f}", dcp)
     assert dv2 < 2e-3 and dcp < 3e-3
     # wrong mapping: the closure phases with the other sign (the baselines reversed)
     control = np.max(np.abs(np.angle(np.exp(1j * (np.asarray(data.phi) + want_cp)))))
@@ -216,20 +231,20 @@ def moving(el, period):
 
 @pytest.mark.validates("virgil.models.OrbitalBinary", roots=["orbitize"], headline="max_dposition_mas")
 def test_snapshots_of_the_binary_are_at_orbitizes_positions(orbits):
-    worst, control = 0.0, np.inf
+    off, control = [], []
     for el, period, ra, dec in orbits:
         at = [moving(el, period).at(float(t)) for t in EPOCHS]
         dra = np.array([float(np.asarray(s.dra)) for s in at])
         ddec = np.array([float(np.asarray(s.ddec)) for s in at])
         np.testing.assert_allclose([float(np.asarray(s.flux)) for s in at], FLUX, rtol=1e-15)
-        worst = max(worst, np.max(np.abs(dra - ra)), np.max(np.abs(ddec - dec)))
-        assert np.isfinite(worst)
+        off.append(np.abs(np.stack([dra - ra, ddec - dec])))
         # wrong mapping: aop read as the primary's argument of periastron (the point reflection)
-        control = min(control, np.max(np.hypot(dra + ra, ddec + dec)))
-    record("max_dposition_mas", worst)
-    record("control_primary_omega_mas", control)
-    assert worst < 1e-7
-    assert control > 1.0
+        control.append(np.max(np.hypot(dra + ra, ddec + dec)))
+    off, control = np.array(off), np.array(control)
+    record("max_dposition_mas", np.max(off))
+    record("control_primary_omega_mas", np.min(control))
+    assert np.all(off < 1e-7)
+    assert np.all(control > 1.0)
 
 
 @pytest.mark.validates("virgil.models.OrbitalBinary", roots=["orbitize", "mathematics"], headline="max_dcp_rad")
@@ -246,22 +261,25 @@ def test_data_see_the_binary_at_each_samples_own_time(orbits):
         "phi": np.zeros(len(EPOCHS)), "d_phi": np.full(len(EPOCHS), 0.01), "phi_unit": "rad",
         "i_cps1": start, "i_cps2": start + 2, "i_cps3": start + 1, "mjd": np.repeat(EPOCHS, 3),
     })
-    el, period, ra, dec = orbits[1]
-    got = data.with_model(moving(el, period))
+    worst_v2, worst_cp = [], []
+    for el, period, ra, dec in orbits:
+        got = data.with_model(moving(el, period))
 
-    def closed(x, y):
-        vis = (1 + FLUX * sky.vis_point(u, v, wl, np.repeat(x, 3), np.repeat(y, 3))) / (1 + FLUX)
-        return np.abs(vis) ** 2, np.angle(vis[start] * vis[start + 2] * np.conj(vis[start + 1]))
+        def closed(x, y):
+            vis = (1 + FLUX * sky.vis_point(u, v, wl, np.repeat(x, 3), np.repeat(y, 3))) / (1 + FLUX)
+            return np.abs(vis) ** 2, np.angle(vis[start] * vis[start + 2] * np.conj(vis[start + 1]))
 
-    def misses(x, y):
-        v2, cp = closed(x, y)
-        return (np.max(np.abs(np.asarray(got.vis) - v2)),
-                np.max(np.abs(np.angle(np.exp(1j * (np.asarray(got.phi) - cp))))))
+        def misses(x, y):
+            v2, cp = closed(x, y)
+            return (np.abs(np.asarray(got.vis) - v2),
+                    np.abs(np.angle(np.exp(1j * (np.asarray(got.phi) - cp)))))
 
-    dv2, dcp = misses(ra, dec)
-    record("max_dv2", dv2)
-    record("max_dcp_rad", dcp)
-    assert dv2 < 1e-9 and dcp < 1e-9
-    # wrong mappings: every snapshot at the first epoch's position, and East-West mirrored
-    assert misses(np.full_like(ra, ra[0]), np.full_like(dec, dec[0]))[1] > 0.05
-    assert misses(-ra, dec)[1] > 0.05
+        dv2, dcp = misses(ra, dec)
+        worst_v2.append(np.max(dv2))
+        worst_cp.append(np.max(dcp))
+        assert np.all(dv2 < 1e-9) and np.all(dcp < 1e-9)
+        # wrong mappings: every snapshot at the first epoch's position, and East-West mirrored
+        assert np.max(misses(np.full_like(ra, ra[0]), np.full_like(dec, dec[0]))[1]) > 0.05
+        assert np.max(misses(-ra, dec)[1]) > 0.05
+    record("max_dv2", np.max(worst_v2))
+    record("max_dcp_rad", np.max(worst_cp))
