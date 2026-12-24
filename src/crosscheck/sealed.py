@@ -181,7 +181,7 @@ def _rate(count, n, limit, alpha):
 @functools.lru_cache
 def _rank_test():
     """The repository's rank-uniformity test, ``rank_pvalues`` of scripts/sbc_numpyro.py."""
-    path = preregistration.ROOT / "scripts" / "sbc_numpyro.py"
+    path = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "sbc_numpyro.py"
     spec = importlib.util.spec_from_file_location("sbc_numpyro_ranks", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
