@@ -14,7 +14,7 @@
 # so must not write the simulator. The power figures come from the author's own numpy models (no virgil):
 # toy_gp.py (Laplace), toy_gp_hmc.py (a full sampler), bands_img.py, bands2.py and power_rev.py, in the drafting scratch folder;
 # commit them beside the script of this family.
-# NOT READY TO SIGN: no trial has run or been timed, and fit_timeout_s is empty.
+# NOT READY TO SIGN: timed, but no trial has been scored.
 
 family: gaussian_field
 signed_by: null
@@ -87,7 +87,7 @@ fit:                       # the same for every case; the fit sees the data file
   steps: "fit from the template (latent = 0), then NUTS from the MAP with gauss_newton_mass, the recipe of docs/imaging_sampling.md:80-86"
   held: {sigma: 1.0, length_mas: 2.0, order: 2, env_flux: 0.5}
   nuts: {warmup: 500, samples: 500, chains: 4, seed: "one per case, from the case id the harness passes to the fit", note: "all pooled draws are returned"}
-fit_timeout_s: null       # 4 x the longest trial case, filled in before signing and passed explicitly; the harness refuses an empty one
+fit_timeout_s: 224        # 4 x 56 s: the longest of two trial cases per arm, 2 threads on Sirius, virgil 1b5e90d2 (timed by the coordinator)
 
 draws: 99                               # picked by the scorer at random without replacement, rng [seed, 3, arm, case]
 rank_bins: 20
@@ -162,8 +162,8 @@ real_data_anchor: >-
   not known, so it says whether our noise looks like real noise, no more.
 
 cost:
-  estimate: "unknown until trials are timed: 400 scored fits and 16 trials on one Pro slot (10 GB, 2 threads), in blocks of at most 1 h that resume"
-  first_step: "time one case, then set fit_timeout_s = 4 x that time. If a case takes over 4 min, drop the realistic arm to 100 cases before signing, not after"
+  estimate: "about 55 s per case on 2 threads: 6 h of 2-thread slots for 400 scored fits. 16 trials"
+  first_step: "done: two cases per arm timed on Sirius, 48 to 56 s, so both arms keep their size"
 
 not_covered:
   - "sigma, length, order, template or flux unknown or wrong: the usual case in real imaging"

@@ -12,7 +12,7 @@
 #
 # DISCLOSURE. The author read virgil's documentation and the source of pipeline/star.py and _checks_star.py, so must not write
 # the simulator. Power figures: the author's own numpy models (toy_star.py, toy_star_ld.py, toy_star_ud.py, power_rev.py; no virgil).
-# NOT READY TO SIGN: no trial has run or been timed, and fit_timeout_s is empty.
+# NOT READY TO SIGN: timed, but no trial has been scored.
 
 family: star_pipeline
 signed_by: null
@@ -62,7 +62,7 @@ simulator:
     control that swaps q1 and q2 and must fail; both disks against a direct pixel sum. Noise covariance against its closed form.
 
 fit: "every setting at its default (the sampler seed too: 0 for every case), except diam_range_mas in the matched arm. The fit returns all pooled draws"
-fit_timeout_s: null       # 4 x the longest trial case, filled in before signing and passed explicitly; the harness refuses an empty one
+fit_timeout_s: 400        # 4 x 100 s: the longest of two trial cases per arm, 2 threads on Sirius, virgil 1b5e90d2 (timed by the coordinator)
 
 draws: 99                 # picked by the scorer at random without replacement, rng [seed, 3, arm, case]
 rank_bins: 20
@@ -141,8 +141,8 @@ real_data_anchor: >-
   gravity_viscal_check/reduced on the Pro. No diameter is compared: their catalogue diameters are not independent enough to score.
 
 cost:
-  estimate: "unknown until trials are timed. 400 scored runs and 12 trials. This pipeline has no simulated searches, so the binary pipeline's cost warning does not apply"
-  first_step: "time one case per arm on the Pro, then set fit_timeout_s = 4 x the longer"
+  estimate: "about 100 s per case on 2 threads: 11 h of 2-thread slots for 400 scored runs. 12 trials. This pipeline has no simulated searches, so the binary pipeline's cost warning does not apply"
+  first_step: "done: two cases per arm timed on Sirius, 92 to 100 s"
 
 not_covered:
   - "stars beyond the first null, unresolved stars, spots, companions"
