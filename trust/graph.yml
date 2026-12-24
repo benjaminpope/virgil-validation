@@ -1314,7 +1314,7 @@ nodes:
   crosscheck.noise_oracle: {layer: references, doc: method/index.md#noise-scale-check-n6}  # N6: dense restricted maximum likelihood for the noise scales
   crosscheck.noise_sim: {layer: references, depends: [crosscheck.array, crosscheck.oifits_writer, crosscheck.sky], doc: method/index.md#noise-scale-check-n6}  # N6: synthetic draws
   crosscheck.noise_radio: {layer: references, depends: [crosscheck.noise_sim, crosscheck.sky], doc: method/index.md#noise-scale-check-n6}  # N6: per-ddid scales and the CV score
-  crosscheck.e2e_simulate: {layer: references, depends: [crosscheck.noise_imaging]}  # end-to-end data simulators: binary, star, Gaussian field
+  crosscheck.e2e_simulate: {layer: references, depends: [crosscheck.noise_imaging], doc: method/index.md}  # end-to-end data simulators: binary, star, Gaussian field
   crosscheck.noise_imaging: {layer: references, depends: [crosscheck.noise_sim, crosscheck.oifits_writer, crosscheck.sky], doc: method/index.md#noise-scale-check-n6}  # N6: imaging truth and data
   virgil_bridge.noise_scale: {layer: references, depends: [virgil.detection.rescale_errors, virgil.fitting.fit, virgil.inference.laplace_cov, virgil.models.BinaryModelCartesian, virgil.models.PointSource, virgil.oidata.OIData], doc: method/index.md#noise-scale-check-n6}  # N6: virgil's scales and intervals, public API
   virgil_bridge.noise_radio: {layer: references, depends: [virgil.crossval.cv_task, virgil.models.PointSource, virgil.models.System, virgil.radio.CalibrationNuisance, virgil.radio.ComplexVisData], doc: method/index.md#noise-scale-check-n6}  # N6: virgil's per-ddid scales and CV fit
