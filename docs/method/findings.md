@@ -43,7 +43,7 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="F33">F33</span> | `radio.ComplexVisData.read_ms` | ComplexVisData.read_ms refuses a Stokes-I-only measurement set (the EHT UVFITS after importuvfits) | open |
 | <span id="F34">F34</span> | `imaging.log_evidence` | imaging.log_evidence takes only OIData; on ComplexVisData it crashes (AttributeError n_residuals) instead of refusing | open |
 | <span id="F38">F38</span> | `imaging.log_evidence` | Weights built on imaging.log_evidence disagree with joint NUTS on one simulated AMI scene: 0.59 of their mass is at the shortest correlation length of the box (16.4 mas, below the 20.9 mas pixel), where NUTS has almost none; which is right there is not established | open [virgil-validation#383](https://github.com/benjaminpope/virgil-validation/pull/383) |
-| <span id="F41">F41</span> | `fitting.fit`, `crossval.cv_task` | virgil's L-BFGS keeps a curvature pair with y.s <= 0, so a fit with a concave first step can stall and stop at a prior bound: 3 of 200 cross-validation fits of the N6 check did | open |
+| <span id="F41">F41</span> | `fitting.fit`, `crossval.cv_task`, `crossval.aggregate` | virgil's L-BFGS keeps a curvature pair with y.s <= 0, so a fit with a concave first step can stall and stop at a prior bound: 3 of 200 cross-validation fits of the N6 check did | open [virgil#902](https://github.com/benjaminpope/virgil/pull/902) |
 
 ## Where codes define things differently
 
