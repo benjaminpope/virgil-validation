@@ -728,12 +728,15 @@ def rising_response():
     return SimpleNamespace(data=data, npix=NPIX, pixel_mas=1.0, chi2=lambda image, *_: 100.0 * image[0])
 
 
-def two_starts(monkeypatch, second):
-    """Two starts, chi^2 / N = sqrt(w / 30): the first converges; ``second(w, chi2)`` may replace the other's solve."""
+def two_starts(monkeypatch, second, first_at=lambda w: np.sqrt(w / 30.0)):
+    """Two starts, chi^2 / N = sqrt(w / 30): the first converges; ``second(w, chi2)`` may replace the other's solve.
+
+    ``first_at(w)`` is the converged start's chi^2 / N.
+    """
 
     def solve(response, penalty, start, max_iter):
         chi2 = np.sqrt(penalty.weight / 30.0)
-        first = morozov.Solve(np.array([chi2]), 1.0, True, "")
+        first = morozov.Solve(np.array([first_at(penalty.weight)]), 1.0, True, "")
         return first if start[0] == 1.0 else (second(penalty.weight, chi2) or first)
 
     monkeypatch.setattr(morozov, "solve", solve)
@@ -755,12 +758,13 @@ def test_a_solve_at_the_iteration_limit_may_bracket_the_root(monkeypatch):
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 @pytest.mark.parametrize(
-    "chi2_at_10, limited",
-    [(1.5, True), (0.995, True), (0.5, False)],
-    ids=["starts disagree", "within the tolerance", "not stopped by the limit alone"],
+    "converged_at_10, other_at_10, limited",
+    [(0.58, 1.5, True), (0.995, 0.5, True), (0.58, 0.5, False)],
+    ids=["starts disagree", "one within the tolerance", "not stopped by the limit alone"],
 )
-def test_a_bracketing_weight_is_refused(monkeypatch, chi2_at_10, limited):
-    starts = two_starts(monkeypatch, lambda w, _: lower(chi2_at_10, limited) if w < 20 else None)
+def test_a_bracketing_weight_is_refused(monkeypatch, converged_at_10, other_at_10, limited):
+    starts = two_starts(monkeypatch, lambda w, _: lower(other_at_10, limited) if w < 20 else None,
+                        lambda w: converged_at_10 if w < 20 else np.sqrt(w / 30.0))  # fmt: skip
     with pytest.raises(morozov.SolveFailed, match="w = 10: .*failed solve"):
         morozov.morozov_weight(rising_response(), "mem", starts)
 
