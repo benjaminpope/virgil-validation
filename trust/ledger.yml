@@ -806,8 +806,9 @@
   evidence:
     - tests/test_unscalable_empty_block.py::test_f39_a_block_with_no_data_is_not_listed
   decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: error_scale refuses data with an empty visphi block that has a prior_width or nuisance modes; leave that block out.'
-  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block.'
+  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block. virgil#896: unscalable_nuisances skips a block with no data. The evidence test passes at virgil 34bc5de3 (which contains 896); it is a strict expected failure only on a virgil without it, such as VIRGIL_REF of tests.yml. When VIRGIL_REF contains 896, remove the expected-failure marker (and BEFORE_896) and close this entry, together.'
   status: open
+  links: [https://github.com/benjaminpope/virgil/pull/896]
 
 - id: F40
   title: 'The epoch_positions docstring says data with gains or closure offsets are refused; they are accepted'
@@ -957,3 +958,15 @@
   evidence: [tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil]
   decision: "stays red by the V01 worker's choice, for V10 to resolve; Ben may rule otherwise"
   status: open
+
+- id: F41
+  title: 'virgil''s L-BFGS keeps a curvature pair with y.s <= 0, so a fit with a concave first step can stall and stop at a prior bound: 3 of 200 cross-validation fits of the N6 check did'
+  objects: [virgil.fitting.fit, virgil.crossval.cv_task, virgil.crossval.aggregate]
+  ruling: virgil
+  kind: 'bug (virgil''s fitter, not vv''s harness. Diagnosed 2026-12-24 at virgil fdcee744: with sigmas=''profile'' and a total flux started ten times low, the loss is concave along the first step; the pair with negative y.s is kept, the fit crawls and jumps, and stops at a bound although the optimum is well inside the bounds. fit of v0.4.2 gives identical failures, so it is not a regression; the profiled-sigma route through cv_task is new in 0.4.3. The fit reports converged = False, but crossval.aggregate, and so cross_validate, average its score in without a warning)'
+  referee: 'mathematics (with 20 linear flux ratios, the maximum-likelihood fit of the training data is the NumPy least-squares solution, crosscheck.noise_radio.linear_reference)'
+  evidence:
+    - tests/test_n6_campaign.py::test_n6_campaign_passed
+  note: 'N6 is recorded as failed, not passed. Checks 1-4 hold and all 32 family tests pass Holm. Check 5 fails on its rule for failed seeds (seeds 5, 164 and 175; the scores differ from least squares by up to 1.29 and sigma_train by up to 2.49 relative, limits 1e-6, from the run''s per-seed records, not committed). cv_by_seed reads passed in the summary because aggregate leaves failed seeds out of it (n = 197). No re-run, no re-roll, and no threshold or criterion changed. Under the criteria the nuisance path stays experimental in virgil''s 0.4.3 documentation. The coordinating session''s plan: virgil#902 (open, not merged) adds the warning in 0.4.3, and the solver fix is for 0.4.4. Ben has not ruled on it. The cited test reads the recorded summary; no test yet pins the solver fault itself, which comes with the 0.4.4 fix.'
+  status: open
+  links: [https://github.com/benjaminpope/virgil/pull/902]

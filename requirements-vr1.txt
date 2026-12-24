@@ -3,6 +3,8 @@
 # Install with `--no-deps` (the file is the whole closure); `virgil-astro`, `virgil-vlti` and virgil-validation itself are
 # installed separately, at the commits PLAN.md section 1 names. Its sha256 is recorded by `scripts/vr1_lock.sh`
 # (the release workflow and virgil-vr1.def both call it). Regenerate only as a deliberate PR.
+# `coverage` became a base dependency after that run; its version is the one the unlocked jobs of the VR-1 rehearsal
+# 51230082238 installed.
 abcdlux==0.0.2
 absl-py==2.5.1
 annotated-types==0.8.0
@@ -28,6 +30,7 @@ cmdstanpy==1.3.2
 comm==0.2.3
 contourpy==1.4.0
 corner==2.3.0
+coverage==7.18.0
 cryptography==51.0.1
 cycler==0.12.1
 debugpy==1.8.22
