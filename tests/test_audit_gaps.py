@@ -174,7 +174,8 @@ def test_a_common_mode_is_flagged_when_no_block_has_enough_chains():
     assert rho[2] - rho[1] ** 2 > max(0.15, 3 / np.sqrt(12 * 58))  # the documented threshold
     assert got.rho["pooled"] == pytest.approx(rho[1], rel=1e-12)
     assert got.rho2["pooled"] == pytest.approx(rho[2], rel=1e-12)
-    assert set(got.fallback) == {"vis", "phi"} and len(got.flat) > 0
+    assert set(got.fallback) == {"vis", "phi"}
+    assert tuple(got.flat) == ("pooled",)  # no block has enough chains of its own, so all are judged together
     white = tempering.estimate_factors(
         [{"vis": rng.normal(size=360), "phi": rng.normal(size=360)}],
         [{"vis": _chain_index(6, 60), "phi": _chain_index(6, 60)}])
@@ -230,8 +231,8 @@ def test_max_entropy_residuals_square_to_the_entropy(case):
     reg = imaging.MaxEntropy(WEIGHT, prior=prior)
     want = WEIGHT * special.kl_div(b, q)
     r = np.asarray(reg.residuals(model))
-    # 1e-9 of the total: the series used near b = q stops after t^3, an error of t^4/15 < 3e-10
-    # for |t| < 0.008; elsewhere rounding (value's cancellation near b = q is 1e-10 at worst)
+    # 1e-9 of the total: near b = q the residuals use the series of phi = kl_div / (q t^2), whose first
+    # dropped term is t^4/30, a relative error t^4/15 < 3e-10 for |t| < 0.008; elsewhere only rounding
     tol = 1e-9 * want.sum()
     pixel = np.abs(0.5 * r**2 - want.ravel()).max()
     record("max_rel_pixel_error", pixel / want.sum())
