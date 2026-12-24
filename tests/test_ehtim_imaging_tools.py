@@ -186,11 +186,11 @@ def test_beam_against_fit_beam():
     width, angle, mirrored, counted = 0.0, 0.0, np.inf, np.inf
     for (u, v, w), f, (major, minor, theta), (major_all, minor_all, _) in zip(COVERAGES, flags, theirs, theirs[2:]):
         b = imaging.beam(oidata(u, v, w, np.ones(u.shape, complex), f))
-        width = max(width, abs(b.major_mas / (major / MAS) - 1.0), abs(b.minor_mas / (minor / MAS) - 1.0))
-        angle = max(angle, angle_diff(b.pa_deg, np.rad2deg(theta)))
-        mirrored = min(mirrored, angle_diff(b.pa_deg, -np.rad2deg(theta)))
-        counted = min(counted, max(abs(b.major_mas / (major_all / MAS) - 1.0),
-                                   abs(b.minor_mas / (minor_all / MAS) - 1.0)))
+        width = np.max([width, abs(b.major_mas / (major / MAS) - 1.0), abs(b.minor_mas / (minor / MAS) - 1.0)])
+        angle = np.maximum(angle, angle_diff(b.pa_deg, np.rad2deg(theta)))
+        mirrored = np.minimum(mirrored, angle_diff(b.pa_deg, -np.rad2deg(theta)))
+        counted = np.minimum(counted, np.maximum(abs(b.major_mas / (major_all / MAS) - 1.0),
+                                                 abs(b.minor_mas / (minor_all / MAS) - 1.0)))
         assert b.major_mas > 1.1 * b.minor_mas  # elongated, or the angle tests nothing
     record("max_rel_dfwhm", width)
     record("max_abs_dpa_deg", angle)
@@ -216,8 +216,8 @@ def test_convolve_beam_against_blur_gauss():
         theirs = np.array(ehtim({"task": "blur", "image": padded.tolist(), "pixel": pixel, "beams": beams + wrong}))
         theirs = theirs[:, : shape[0], : shape[1]]
         ours = [np.asarray(imaging.convolve_beam(image, pixel, imaging.Beam(*b))) for b in beams]
-        worst = [max(np.max(np.abs(a - t)) / np.max(t) for a, t in zip(ours, theirs[i : i + 3])) for i in (0, 3, 6)]
-        diff, control = max(diff, worst[0]), min(control, worst[1], worst[2])
+        worst = [np.max([np.max(np.abs(a - t)) / np.max(t) for a, t in zip(ours, theirs[i : i + 3])]) for i in (0, 3, 6)]
+        diff, control = np.max([diff, worst[0]]), np.min([control, worst[1], worst[2]])
     record("max_rel_to_peak", diff)
     record("control_min_rel", control)
     assert diff < 1e-10, diff
@@ -243,7 +243,7 @@ def test_dirty_image_against_dirtyimage():
     theirs = np.array(ehtim({"task": "dirty", "npix": npix, "pixel": pixel, "cases": cases + wrong}))
 
     def worst(them):
-        return max(np.max(np.abs(a - t)) / np.max(np.abs(t)) for a, t in zip(ours, them))
+        return np.max([np.max(np.abs(a - t)) / np.max(np.abs(t)) for a, t in zip(ours, them)])
 
     diff = record("max_rel_to_peak", worst(theirs[:2]))
     control = record("control_unconjugated_rel", worst(theirs[2:]))
@@ -276,9 +276,9 @@ def test_centroid_against_image_centroid():
     for (pixels, turn), right, wrong in zip(cases[:2], theirs[:2], theirs[2:]):
         model = vm.LinearImage(pixels / pixels.sum(), pixel, dra=offset[0], ddec=offset[1], rotation_deg=turn)
         ours = np.asarray(prior.centroid(model))
-        diff = max(diff, np.max(np.abs(ours - right)))
-        value = max(value, abs(float(prior.value(model)) / (0.5 * np.sum((right / sigma) ** 2)) - 1.0))
-        control = min(control, np.max(np.abs(ours - wrong)))
+        diff = np.maximum(diff, np.max(np.abs(ours - right)))
+        value = np.maximum(value, abs(float(prior.value(model)) / (0.5 * np.sum((right / sigma) ** 2)) - 1.0))
+        control = np.minimum(control, np.max(np.abs(ours - wrong)))
     record("max_abs_dcentroid_mas", diff)
     record("rel_dvalue", value)
     record("control_abs_dcentroid_mas", control)
@@ -350,8 +350,8 @@ def test_linear_image_visibilities_against_ehtim_transform():
 
     right = with_star(turned(square * mask, 90.0))
     system, system_root = in_system(square, "linear"), in_system(np.sqrt(square), "sqrt")
-    diff = record("max_abs_dvis", max(np.max(np.abs(a - b)) for a, b in (
-        (linear, direct), (root, direct), (system, right), (system_root, right))))
+    diff = record("max_abs_dvis", np.max([np.max(np.abs(a - b)) for a, b in (
+        (linear, direct), (root, direct), (system, right), (system_root, right))]))
     controls = {
         "control_mirrored_dvis": np.max(np.abs(linear - mirrored)),
         "control_sqrt_as_flux_dvis": np.max(np.abs(lone(np.sqrt(image), "linear") - direct)),
@@ -359,6 +359,6 @@ def test_linear_image_visibilities_against_ehtim_transform():
         "control_no_support_dvis": np.max(np.abs(system - with_star(turned(square, 90.0)))),
         "control_turned_other_way_dvis": np.max(np.abs(system - with_star(turned(square * mask, -90.0)))),
     }
-    control = min(record(name, value) for name, value in controls.items())
+    control = np.min([record(name, value) for name, value in controls.items()])
     assert diff < 1e-10, diff
     assert control > 1e-2

@@ -343,12 +343,12 @@ def file_against_pmoired(path, t):
         for r, key, n in rows(t, table):
             for theirs, given in fields:
                 a, b = np.asarray(data[table][key][theirs][n], float), np.asarray(t[table][given][r], float)
-                read = max(read, np.max(np.abs(a - b)))
+                read = np.maximum(read, np.max(np.abs(a - b)))  # np.maximum keeps a NaN; max() drops it
                 if theirs in MODELLED[table]:
                     d = np.asarray(model[table][key][theirs][n], float) - b
                     if theirs == "T3PHI":
                         d = np.deg2rad((d + 180.0) % 360.0 - 180.0)
-                    predicted = max(predicted, np.max(np.abs(d)))
+                    predicted = np.maximum(predicted, np.max(np.abs(d)))
     np.testing.assert_allclose(data["WL"], WL * 1e6, rtol=1e-7)
     np.testing.assert_allclose(data["dWL"], t["OI_WAVELENGTH"]["EFF_BAND"] * 1e6, rtol=1e-7)
     return float(read), float(predicted)
@@ -469,8 +469,8 @@ def test_rendered_image_has_pmoireds_visibilities(tmp_path):
     diff, unit, control = 0.0, 0.0, np.inf
     for npix in (128, 127):
         image = np.asarray(scene.render(npix, fov))
-        unit = max(unit, abs(image.sum() - 1.0))
-        diff = max(diff, miss(image))
+        unit = np.maximum(unit, abs(image.sum() - 1.0))
+        diff = np.maximum(diff, miss(image))
         control = min(control, miss(image[:, ::-1]), miss(image[::-1, :]),
                       miss(np.roll(image, -1, axis=1)), miss(np.roll(image, 1, axis=0)))
     record("max_abs_dvis", diff)
