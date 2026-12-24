@@ -1424,3 +1424,11 @@
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_runner.py (virgil-validation#409, run 2): test_bare_cells_are_one_call_and_the_binary_has_no_point also asserts that the polish arm's first fit gets method lbfgsb. Added lines only."
   second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
   ledger: null
+- commit: 743a5896557379725b375304afe2ff0821d4a239
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -639,0 +706,116 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):"
+  class: parametrize_changed
+  hunk_sha256: "c60437dd2d44038d4ef8341ede48b5ffbaab506289673ea0ad92eba5a8407a30"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): new tests of morozov_weight and morozov.solve for a weight search that reads a solve stopped by its iteration limit on the side of the target it shows. All lines are added; no existing test, assertion or tolerance changes. Prompted by failed pilot weight solves (seeds 101-103); no held-out seed computed and no certification of a weak cell seen."
+  second_reader: "Claude Sonnet subagent, 2026-12-24, did not write the change; read both commits, ran the mutations and accepted the row"
+  ledger: null

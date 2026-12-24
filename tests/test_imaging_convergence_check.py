@@ -722,6 +722,103 @@ def test_a_failed_solve_may_undercut_a_converged_one_by_a_hundredth_of_a_nat(mon
             morozov.morozov_weight(prob.response, "mem", starts)
 
 
+def rising_response():
+    """A radio response whose chi^2 / N is the image's first value: the solves below put it there."""
+    data = SimpleNamespace(kind="radio", n_independent=100)
+    return SimpleNamespace(data=data, npix=NPIX, pixel_mas=1.0, chi2=lambda image, *_: 100.0 * image[0])
+
+
+def two_starts(monkeypatch, second, first_at=lambda w: np.sqrt(w / 30.0)):
+    """Two starts, chi^2 / N = sqrt(w / 30): the first converges; ``second(w, chi2)`` may replace the other's solve.
+
+    ``first_at(w)`` is the converged start's chi^2 / N.
+    """
+
+    def solve(response, penalty, start, max_iter):
+        chi2 = np.sqrt(penalty.weight / 30.0)
+        first = morozov.Solve(np.array([first_at(penalty.weight)]), 1.0, True, "")
+        return first if start[0] == 1.0 else (second(penalty.weight, chi2) or first)
+
+    monkeypatch.setattr(morozov, "solve", solve)
+    return np.stack([np.ones(NPIX * NPIX), np.zeros(NPIX * NPIX)])
+
+
+def lower(chi2, limited=True):
+    """An unconverged solve whose objective undercuts the converged one by 1 nat."""
+    return morozov.Solve(np.array([chi2]), 0.0, False, "ITERATIONS REACHED LIMIT", limited)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_solve_at_the_iteration_limit_may_bracket_the_root(monkeypatch):
+    """At w = 10 the lowest objective is a limit-stopped solve, below the target as the other start is."""
+    starts = two_starts(monkeypatch, lambda w, chi2: lower(0.9 * chi2) if w < 20 else None)
+    out = morozov.morozov_weight(rising_response(), "mem", starts)
+    assert not out.flagged and out.weight == pytest.approx(30.0, rel=0.03) and out.failures == 1
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize(
+    "converged_at_10, other_at_10, limited",
+    [(0.58, 1.5, True), (0.995, 0.5, True), (0.58, 0.5, False)],
+    ids=["starts disagree", "one within the tolerance", "not stopped by the limit alone"],
+)
+def test_a_bracketing_weight_is_refused(monkeypatch, converged_at_10, other_at_10, limited):
+    starts = two_starts(monkeypatch, lambda w, _: lower(other_at_10, limited) if w < 20 else None,
+                        lambda w: converged_at_10 if w < 20 else np.sqrt(w / 30.0))  # fmt: skip
+    with pytest.raises(morozov.SolveFailed, match="w = 10: .*failed solve"):
+        morozov.morozov_weight(rising_response(), "mem", starts)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_the_returned_weight_needs_a_converged_solve(monkeypatch):
+    """No root above w = 50, so the walk ends there, on a limit-stopped solve that shows its side."""
+    starts = two_starts(monkeypatch, lambda w, chi2: lower(chi2) if w < 60 else None)
+    with pytest.raises(morozov.SolveFailed, match="w = 50: .*failed solve"):
+        morozov.morozov_weight(rising_response(), "mem", starts, bracket=(50.0, 1e10))
+
+
+LIMIT = (1, "limit", False)  # status, message, success: what minimize reports
+STALL = (2, "ABNORMAL", False)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize(
+    "ends, steps, flat_gradient, limited",
+    [
+        ([LIMIT] * 5, 7, True, True),
+        ([LIMIT] * 5, 7, False, False),
+        ([LIMIT] * 5, 6, True, False),
+        ([STALL] * 5, 7, True, False),
+        ([STALL] + [LIMIT] * 4, 7, True, False),
+    ],
+    ids=["limit every time", "gradient above the ceiling", "evaluation limit", "stalled", "stalled once"],
+)
+def test_only_the_iteration_limit_with_a_small_gradient_is_limited(monkeypatch, ends, steps, flat_gradient, limited):
+    left = iter(ends)
+
+    def stop(fun, x, **_):
+        status, message, success = next(left)
+        return SimpleNamespace(x=x, success=success, status=status, nit=steps, message=message)
+
+    class Zero:
+        """A penalty that costs nothing, so the gradient is the data's alone."""
+
+        n = 4
+
+        def value(self, b):
+            return 0.0
+
+        def gradient(self, b):
+            return np.zeros(4)
+
+    slope = 0.0 if flat_gradient else 1e3
+    data = SimpleNamespace(kind="radio")
+    response = SimpleNamespace(data=data, gradient=lambda p, *_: (np.zeros(1), slope * np.arange(4.0), None))
+    monkeypatch.setattr(morozov, "minimize", stop)
+    out = morozov.solve(response, Zero(), np.full(4, 0.25), max_iter=7)
+    assert not out.converged and out.limited is limited
+
+
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_the_weight_comes_from_a_minimum_not_a_stalled_restart(monkeypatch):
     """A 4-telescope track, point and disc, 32x32, from a start of half a beam: L-BFGS-B stalls there."""

@@ -91,6 +91,10 @@ Where the file leaves a choice, the check does this.
   `V` the true visibility, spawn key with a 1 after the dataset's). A bare shape shares its starred twin's key and
   noise draw, but is saved under its own name. The record keeps why; the score lists the cell and every fit that
   uses it.
+- **Bracketing past the iteration limit** (`morozov.morozov_weight`). A weight that would raise still shows its
+  side of the target if every start agrees and misses by more than the tolerance, and every unconverged one stopped
+  only because each of its restarts reached `max_iter`, with its gradient below `MAX_GRADIENT`. The weight
+  returned always has a converged solve. Only weights that raised before are read this way.
 - **Stand-in target** (`cases.stand_in_target`). The stand-in is solved for chi^2/N = `max(1, c0 + 0.5)`; `c0`,
   the lowest non-negative pixels of unit sum reach, is solved exactly (`morozov.lowest_chi2_red`).
 - **Weak cells** (`cases.weak_cell`). Those whose stand-in target is above 1, or whose weight otherwise sits at
