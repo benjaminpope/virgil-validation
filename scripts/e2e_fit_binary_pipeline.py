@@ -20,11 +20,14 @@ RIVAL_SEPARATION_MAS, RIVAL_DELTA_CHI2 = 1.2, 12.0  # design/e2e/binary_pipeline
 
 
 def rival_peak(grid):
-    """``"warn"`` if the search map has a second local maximum more than 1.2 mas from the best and within 12 of it."""
+    """``"warn"`` if the search map has a second local maximum more than 1.2 mas from the best and within 12 of it,
+    or is not finite everywhere: a hole could hide one."""
     dra, ddec = np.asarray(grid["axes"]["dra"]), np.asarray(grid["axes"]["ddec"])
-    chi2 = np.nan_to_num(np.asarray(grid["delta_chi2"], float))  # delta chi2 of the companion over the single star
+    chi2 = np.asarray(grid["delta_chi2"], float)  # delta chi2 of the companion over the single star
     if chi2.shape != (dra.size, ddec.size):
         raise ValueError(f"delta_chi2 has shape {chi2.shape}, not (dra, ddec) = ({dra.size}, {ddec.size})")
+    if not np.all(np.isfinite(chi2)):
+        return "warn"
     i, j = np.unravel_index(chi2.argmax(), chi2.shape)
     peak = (chi2 == maximum_filter(chi2, size=3, mode="nearest")) & (chi2 > 0)  # a plateau at zero is no peak
     far = np.hypot(dra[:, None] - dra[i], ddec[None, :] - ddec[j]) > RIVAL_SEPARATION_MAS
@@ -41,8 +44,8 @@ def main():
     result = BinaryPipeline(OIData(args.data), output="run", **args.settings).run()
     samples = {name: np.ravel(value) for name, value in result.samples().items()}
     checks = {check.name: check.status for check in result.checks}
-    # virgil writes start_at_bound only when it warns: its absence is a pass, for this check only
-    checks.setdefault("start_at_bound", "pass")
+    # virgil writes the start_at_bound check only when it warns, so read the list it warns from
+    checks["start_at_bound"] = "warn" if result.summary["fit"]["at_bound"] else "pass"
     if args.rival_peak:
         checks["rival_peak"] = rival_peak(result.grid())
     print(json.dumps({"draws": {"dra": samples["dra"].tolist(), "ddec": samples["ddec"].tolist(),

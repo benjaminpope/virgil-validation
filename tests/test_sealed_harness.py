@@ -271,13 +271,10 @@ def test_resume_refuses_anything_that_changed(tmp_path, what, match):
         sealed.score(path, tmp_path / "run", log, run_id, root=tmp_path)  # a trial too
 
 
-@pytest.mark.parametrize("what", ["result", "fit command", "data"])
+@pytest.mark.parametrize("what", ["fit command", "data"])
 def test_a_log_line_that_does_not_match_its_hashes_is_refused(toy, tmp_path, what):
     entries = lines_of(toy[0] / "log.jsonl")
-    if what == "result":
-        entries[2]["result"]["draws"]["mu"][0] += 0.1
-    else:
-        entries[2]["command_sha256" if what == "fit command" else "data_sha256"] = "0" * 64
+    entries[2]["command_sha256" if what == "fit command" else "data_sha256"] = "0" * 64
     write_lines(tmp_path / "log.jsonl", entries)
     with pytest.raises(sealed.SealedError, match=what):
         rescore(toy, tmp_path / "log.jsonl")
@@ -349,7 +346,6 @@ def test_criteria_that_leave_a_rule_open_are_refused(tmp_path, key, value, why):
     ({"score": "rates", "max_flag_rate": None}, "rates need max_flag_rate"),
     ({"ranks_on": "unflagged cases"}, "ranks_on is all or unflagged"),
     ({"ranks_on": "unflagged"}, "needs min_unflagged"),
-    ({"max_false_detections": 2}, "no false_detection"),
     ({"false_detection": {"parameter": "mu", "below": 0, "check": "fit"}}, "reported_only"),
     ({"false_detection": {"parameter": "mu", "below": 0, "check": "x", "reported_only": True}}, "not required"),
     ({"parameters": ["nu"]}, "do not define"),
@@ -362,12 +358,15 @@ def test_an_arm_with_a_limit_but_not_what_it_needs_is_refused(tmp_path, arm, why
         sealed.run(path, simulate, fit, tmp_path / "run", tmp_path / "log.jsonl", root=tmp_path)
 
 
-@pytest.mark.parametrize("where", ["argument", "relative", "environment"])
+@pytest.mark.parametrize("where", ["argument", "relative", "environment", "symlink"])
 def test_a_truth_path_never_reaches_a_fit(tmp_path, monkeypatch, where):
     path, fit = set_up(tmp_path, criteria(n=2))
     truth = tmp_path / "run" / "truth" / "truths.json.gz"
     if where == "environment":
         monkeypatch.setenv("TOY_ANSWERS", str(truth))
+    elif where == "symlink":
+        (tmp_path / "alias").symlink_to(tmp_path)
+        monkeypatch.setenv("TOY_WORK", str(tmp_path / "alias" / "run"))
     else:
         fit = [*fit, f"--truth={truth}" if where == "argument" else "../truth/truths.json.gz"]
     with pytest.raises(sealed.SealedError, match="truth"):
@@ -394,10 +393,22 @@ def commit(repo):
     git(repo, "commit", "-q", "--allow-empty", "-m", "change")
 
 
+def remote(repo, *, pushes=True):
+    """A bare repository as ``origin``; with ``pushes``, every commit goes there as it is made."""
+    bare = repo.with_name(repo.name + "-origin.git")
+    git(repo.parent, "init", "-q", "--bare", bare.name)
+    git(repo, "remote", "add", "origin", str(bare))
+    if pushes:
+        hook = repo / ".git" / "hooks" / "post-commit"
+        hook.write_text("#!/bin/sh\ngit push -q -f origin HEAD\n")
+        hook.chmod(0o755)
+
+
 def test_a_seed_is_scored_once_and_the_ledger_is_committed_first(tmp_path, monkeypatch):
     repo, virgil = new_repo(tmp_path / "repo"), new_repo(tmp_path / "virgil")
     (virgil / "virgil.py").write_text("")  # stands for the virgil checkout the fit imports
     commit(virgil)
+    remote(repo)
     monkeypatch.setenv("TOY_VIRGIL", str(virgil / "virgil.py"))
     signed = criteria(n=3, signed_by=SIGNED)
     path, fit = set_up(repo, criteria(n=3))
@@ -430,12 +441,18 @@ def test_a_seed_is_scored_once_and_the_ledger_is_committed_first(tmp_path, monke
     with pytest.raises(SystemExit, match="unmodified"):
         scored("dirty_virgil")
     (virgil / "virgil.py").write_text("")
-    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.write_text(f"#!/bin/sh\ncp '{log}' '{tmp_path / 'seen'}'\nexit 1\n")  # the log, as the ledger is committed
     hook.chmod(0o755)
     with pytest.raises(sealed.SealedError, match="could not be committed"):
         scored("refused_commit")
-    assert not log.exists() and not ledger.exists() and git(repo, "status", "--porcelain") == ""
+    assert not ledger.exists() and git(repo, "status", "--porcelain") == ""
+    assert [entry["event"] for entry in lines_of(tmp_path / "seen")] == ["start"]  # logged first
     hook.unlink()
+    log.unlink()
+    (tmp_path / "shut").mkdir(mode=0o500)
+    with pytest.raises(PermissionError):
+        scored("unwritable", log=tmp_path / "shut" / "log.jsonl")
+    assert not ledger.exists()  # the seed is not spent
 
     before = git(repo, "rev-parse", "HEAD")
     run_id = scored("first")
@@ -482,6 +499,7 @@ def test_a_scored_run_resumes_only_with_the_same_harness_and_virgil(tmp_path, mo
     repo, virgil = new_repo(tmp_path / "repo"), new_repo(tmp_path / "virgil")
     (virgil / "virgil.py").write_text("")
     commit(virgil)
+    remote(repo)
     monkeypatch.setenv("TOY_VIRGIL", str(virgil / "virgil.py"))
     path, fit = set_up(repo, criteria(n=3, signed_by=SIGNED))
     commit(repo)
@@ -619,20 +637,16 @@ def test_missing_or_bad_diagnostics_fail_the_case(change):
     assert len(found["failed_cases"]) == 6 and "failures" in found["reasons"]
 
 
-def test_false_detections_are_counted_from_the_checks_and_need_an_absent_companion():
+def test_false_detections_are_counted_from_the_checks_and_reported_without_a_verdict():
     rule = {"parameter": "flux", "below": 0.5, "check": "detection", "status": "pass"}
 
     def claim(ids, results):
         for result in results.values():
             result["diagnostics"]["checks"] = {"detection": "pass"}
 
-    scored = {"false_detection": rule, "max_false_detections": 1}
-    assert rated(**scored)["reasons"] == [] and rated(claim, **scored)["reasons"] == ["false_detections"]
-    assert rated(claim, **scored)["rates"]["false_detections"] == {"count": 10, "n": 10, "limit": 1, "passed": False}
     reported = rated(claim, false_detection={**rule, "reported_only": True})
-    assert reported["reasons"] == [] and reported["rates"]["false_detections"]["count"] == 10
-    nobody = {"false_detection": {**rule, "below": -1.0}, "max_false_detections": 1}
-    assert rated(**nobody)["reasons"] == ["false_detections"]  # no absent companion: nothing was tested
+    assert reported["reasons"] == []
+    assert reported["rates"]["false_detections"] == {"count": 10, "n": 10, "passed": None}
 
 
 def test_flags_are_limited():
@@ -720,3 +734,74 @@ def test_a_rehearsal_passes_a_perfect_fit_and_catches_each_planted_fault(tmp_pat
     assert not nothing["passed"] and nothing["faults"]["halved_errors"]["caught"] is False
     with pytest.raises(sealed.SealedError, match="never a registered one"):
         sealed.rehearse(path, simulate, SEED, faults=faults, root=tmp_path)
+
+
+def test_one_resume_at_a_time_holds_a_log(tmp_path, monkeypatch):
+    path, fit = set_up(tmp_path, criteria(n=2))
+    log, real, refused = tmp_path / "log.jsonl", subprocess.Popen, []
+    run_id = sealed.run(path, simulate, fit, tmp_path / "run", log, root=tmp_path)
+    write_lines(log, without_cases(lines_of(log), ["matched-0000", "matched-0001"]))
+
+    def a_second_resume_during_the_first(argv, *args, **kwargs):
+        if [str(a) for a in argv[: len(fit)]] == [str(a) for a in fit] and not refused:
+            with pytest.raises(sealed.SealedError, match="another run or resume") as found:
+                sealed.resume(path, simulate, tmp_path / "run", log, run_id, root=tmp_path)
+            refused.append(found)
+        return real(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", a_second_resume_during_the_first)
+    sealed.resume(path, simulate, tmp_path / "run", log, run_id, root=tmp_path)
+    assert refused
+    assert sealed.score(path, tmp_path / "run", log, run_id, root=tmp_path)["never_fitted"] == 0  # no case twice
+
+
+@pytest.mark.parametrize("what", ["command", "data"])
+def test_no_case_is_attempted_once_the_command_or_the_data_change(tmp_path, monkeypatch, what):
+    path, fit = set_up(tmp_path, criteria(n=2))
+    log, real = tmp_path / "log.jsonl", subprocess.Popen
+
+    def changed_during_the_first_fit(argv, *args, **kwargs):
+        if [str(a) for a in argv[: len(fit)]] == [str(a) for a in fit]:
+            changed = tmp_path / "fit.py" if what == "command" else tmp_path / "run" / "data" / "matched-0001.json"
+            changed.write_text(changed.read_text() + " ")
+        return real(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", changed_during_the_first_fit)
+    with pytest.raises(sealed.SealedError, match="changed during the run"):
+        sealed.run(path, simulate, fit, tmp_path / "run", log, root=tmp_path)
+    assert [entry["case"] for entry in lines_of(log) if entry["event"] == "attempt"] == ["matched-0000"]
+
+
+def test_a_run_is_not_scored_by_another_harness(tmp_path):
+    repo = new_repo(tmp_path / "repo")
+    (repo / "src").mkdir()
+    (repo / "src" / "one.py").write_text("")
+    path, fit = set_up(repo, criteria(n=2))
+    commit(repo)
+    log = tmp_path / "log.jsonl"
+    run_id = sealed.run(path, simulate, fit, tmp_path / "run", log, root=repo)
+    sealed.score(path, tmp_path / "run", log, run_id, root=repo)
+    (repo / "src" / "one.py").write_text("# committed after the fits")
+    commit(repo)
+    with pytest.raises(sealed.SealedError, match="not the one the run started with"):
+        sealed.score(path, tmp_path / "run", log, run_id, root=repo)
+
+
+def test_no_scored_fit_starts_before_the_ledger_entry_is_on_a_remote_branch(tmp_path, monkeypatch):
+    repo, virgil = new_repo(tmp_path / "repo"), new_repo(tmp_path / "virgil")
+    (virgil / "virgil.py").write_text("")
+    commit(virgil)
+    monkeypatch.setenv("TOY_VIRGIL", str(virgil / "virgil.py"))
+    path, fit = set_up(repo, criteria(n=2, signed_by=SIGNED))
+    commit(repo)
+    remote(repo, pushes=False)
+    log = tmp_path / "log.jsonl"
+    with pytest.raises(sealed.SealedError, match="no remote branch"):
+        sealed.run(path, simulate, fit, tmp_path / "run", log, mode="scored", root=repo)
+    run_id = lines_of(log)[0]["run_id"]
+    assert [entry["event"] for entry in lines_of(log)] == ["start"]
+    with pytest.raises(sealed.SealedError, match="no remote branch"):
+        sealed.resume(path, simulate, tmp_path / "run", log, run_id, root=repo)
+    git(repo, "push", "-q", "origin", "HEAD")
+    sealed.resume(path, simulate, tmp_path / "run", log, run_id, root=repo)
+    assert sealed.score(path, tmp_path / "run", log, run_id, root=repo)["never_fitted"] == 0

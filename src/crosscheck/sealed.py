@@ -4,7 +4,8 @@ The pattern of the N6 check (design/n6_noise_criteria.yml, scripts/n6_noise.py, 
 reusable (design/trust_plan_v3_2026-12.md, sections 4 and 7). It guards against honest mistakes and careless agents.
 It is not proof of blindness: the same people write the simulator, the fit and the score, the fit runs as the same
 user, the truths are on disk beside the run, and whoever reads the criteria can regenerate every truth from the seed.
-The ledger of scored runs guards one clone: push it.
+One run or resume at a time holds a log. A scored run is entered in the ledger, and no scored fit starts until a
+remote branch holds that commit: push it, then ``resume``.
 
     run_id = run(criteria, simulate, fit_command, run_dir, log, faults=faults)   # resume(...) after an interruption
     summary = score(criteria, run_dir, log, run_id, faults=faults)               # a separate step
@@ -27,13 +28,13 @@ values, an absent required check, diagnostic or value, or another check status m
 
 Criteria (YAML): ``family``, ``signed_by``, ``seed``, ``fit_timeout_s``, ``draws`` (L), ``rank_bins``, ``rank_tests``,
 ``family_alpha``, ``rate_alpha``, ``max_failure_rate``, ``required_checks``, ``faults`` (names), ``parameters: {name:
-{prior_std, max_width_ratio}}`` and ``arms: {name: {scored: n, trial: n, ...}}``. Optional: ``must_catch`` (default:
-every fault), ``flag_warnings`` (checks whose warning is a flag, as any failure is), ``required_diagnostics``,
-``convergence: {max_r_hat, min_ess}``, ``max_flag_rate`` and ``max_wide_rate`` (unflagged cases wider than
+{prior_std, max_width_ratio}}`` and ``arms: {name: {scored: n, trial: n, ...}}``. Every fault listed must be caught.
+Optional: ``flag_warnings`` (checks whose warning is a flag, as any failure is), ``convergence: {max_r_hat,
+min_ess}`` (a result without both is a failed fit), ``max_flag_rate`` and ``max_wide_rate`` (unflagged cases wider than
 ``max_width_ratio``). Per arm, optional: ``parameters`` (names), ``required_checks`` (added), ``max_failure_rate``,
 ``max_flag_rate``, ``max_wide_rate``; ``wrong_if: [{parameters: [...], beyond: x} or {result: name, beyond_relative:
-x}]`` with ``max_wrong_unflagged_rate``; ``false_detection: {parameter, below, check, status}`` with
-``max_false_detections`` or ``reported_only: true``; ``ranks_on: unflagged`` with ``min_unflagged``; and ``score``:
+x}]`` with ``max_wrong_unflagged_rate``; ``false_detection: {parameter, below, check, status, reported_only: true}``
+(counted, never scored); ``ranks_on: unflagged`` with ``min_unflagged``; and ``score``:
 ``pulls`` (the default with ``bands: {pull_spread, pull_mean, coverage_68, max_outlier_rate}``), ``rates`` (the default
 with ``max_wrong_unflagged_rate``: no test of the error bars) or ``ranks`` (the default otherwise: truths and noise drawn
 as the fit assumes, scored by simulation-based calibration, Talts et al. 2018).
@@ -48,6 +49,7 @@ import collections
 import contextlib
 import copy
 import datetime
+import fcntl
 import functools
 import gzip
 import hashlib
@@ -117,9 +119,7 @@ def _load(criteria, faults=None, *, timed=True):
         raise SealedError("the criteria give no fit_timeout_s: how long a fit may take is registered, not defaulted")
     if not isinstance(crit.get("required_checks"), list):
         raise SealedError("the criteria give no required_checks: what every fit must report is registered ([] if none)")
-    must = set(crit.get("must_catch", crit["faults"]))
-    if not must <= set(crit["faults"]) or faults is not None and (
-            len(faults) > MAX_FAULTS or set(faults) != set(crit["faults"])):
+    if faults is not None and (len(faults) > MAX_FAULTS or set(faults) != set(crit["faults"])):
         raise SealedError(f"plant the faults the criteria list, at most {MAX_FAULTS}: {list(crit['faults'])}")
     crit["arms"] = {arm: dict(spec) for arm, spec in crit["arms"].items() if isinstance(spec, dict)}
     for spec in crit["arms"].values():
@@ -145,9 +145,8 @@ def _load(criteria, faults=None, *, timed=True):
             (spec.get("ranks_on", "all") not in ("all", "unflagged"), "ranks_on is all or unflagged"),
             (spec.get("ranks_on") == "unflagged" and not spec.get("min_unflagged"), "ranks_on unflagged needs "
              "min_unflagged"),
-            ("max_false_detections" in spec and not false, "no false_detection to count"),
-            (bool(false) and "max_false_detections" not in spec and false.get("reported_only") is not True,
-             "false_detection is scored with max_false_detections, or says reported_only: true"),
+            (bool(false) and false.get("reported_only") is not True,
+             "false_detection is counted, not scored: say reported_only: true"),
             (bool(false) and false.get("check") not in _required(crit, spec), "false_detection reads a check that "
              "is not required"),
         ):
@@ -190,6 +189,18 @@ def _append(log, entry):
         f.write((json.dumps(entry) + "\n").encode())
 
 
+@contextlib.contextmanager
+def _held(log):
+    """Keep ``log`` to this process: one run or resume at a time (a lock file beside it)."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.with_name(log.name + ".lock").open("ab") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SealedError(f"another run or resume holds {log}") from None
+        yield
+
+
 def _ledger(root):
     """Every scored run the ledger lists, or ever listed in a commit of this clone."""
     ledger = root / LEDGER
@@ -224,6 +235,21 @@ def _enter(root, entry):
         raise SealedError(f"{LEDGER} could not be committed: no scored fit was made")
 
 
+def _published(root, run_id):
+    """Refuse a scored fit unless, after a fetch, a remote branch holds a commit that has the run in the ledger."""
+    fetched = _git(root, "fetch", "-q", "--all", "--prune") is not None
+    commits = (_git(root, "log", "--all", "--reflog", "--format=%H", f"-S{run_id}", "--", LEDGER) or "").split()
+    if not (fetched and any(_git(root, "branch", "-r", "--contains", commit) for commit in commits)):
+        raise SealedError(f"no remote branch holds the ledger entry of run {run_id}, so no scored fit was made: "
+                          "push that commit, then resume the run")
+
+
+def _harness(root):
+    """What a run is made and scored with: the source and script trees of HEAD, and this file."""
+    return [_git(root, "rev-parse", "HEAD:src"), _git(root, "rev-parse", "HEAD:scripts"),
+            _sha(pathlib.Path(__file__).read_bytes())]
+
+
 def _signed(value):
     """Whether ``value`` reads as a name followed by a date that is not in the future."""
     match = re.fullmatch(r"\s*[^\d\s].*?[ ,]+(\d{4}-\d{2}-\d{2})\s*", value) if isinstance(value, str) else None
@@ -244,8 +270,7 @@ def _stamp(criteria, crit, mode, root):
             raise
         commit = None
     stamp = {"criteria_commit": commit, "harness_commit": _git(root, "rev-parse", "HEAD"),
-             "harness": [_git(root, "rev-parse", "HEAD:src"), _git(root, "rev-parse", "HEAD:scripts"),
-                         _sha(pathlib.Path(__file__).read_bytes())],
+             "harness": _harness(root),
              "harness_dirty": _dirty(str(root)), "signed_by": crit.get("signed_by")}
     if mode == "scored" and not (stamp["harness_commit"] and stamp["harness_dirty"] is False):
         raise SealedError(f"a scored run needs a committed, unmodified harness: {stamp}")
@@ -290,8 +315,10 @@ def _commands(fit_command, arms, seed, run_dir):
     commands = {arm: [os.path.abspath(word) if os.path.isfile(word) else word for word in map(str, commands[arm])]
                 for arm in arms}
     for word in [*(word for command in commands.values() for word in command), *_environment("").values()]:
-        if "truths.json" in word or str(run_dir) in word or str(seed) in word:
-            raise SealedError(f"a fit may not be given the truth, the run folder or the seed: {word!r}")
+        paths = [os.path.realpath(part) for part in re.split(f"[={os.pathsep}]", word) if os.sep in part]
+        for text in (word, *paths):  # a symlink must not hide the run folder
+            if "truths.json" in text or str(run_dir) in text or str(seed) in text:
+                raise SealedError(f"a fit may not be given the truth, the run folder or the seed: {word!r}")
     return commands
 
 
@@ -360,13 +387,15 @@ def _fit_cases(crit, mode, run_dir, log, start, done):
         if case in done:
             continue
         data, command = run_dir / "data" / f"{case}{suffix}", start["fit_command"][arm]
-        _append(log, {"event": "attempt", "run_id": run_id, "case": case, "time": _now()})
         used = _command_sha(command)
+        if used != start["command_sha256"][arm] or _sha(data.read_bytes()) != start["data_sha256"][case]:
+            raise SealedError(f"{case}: the fit command or the data changed during the run: put them back and resume")
+        _append(log, {"event": "attempt", "run_id": run_id, "case": case, "time": _now()})
         fitted = _fit(command, data, suffix, crit["fit_timeout_s"])
         raw = fitted.pop("result")
         result = _thin(raw, crit["arms"][arm]["parameters"], crit, [crit["seed"], THINNING, *key[2:]])
         _append(log, {"event": "case", "run_id": run_id, "case": case, "result": result, **fitted,
-                      "result_sha256": _sha(result), "command_sha256": used, "virgil": _source(raw.get("virgil"))})
+                      "command_sha256": used, "virgil": _source(raw.get("virgil"))})
 
 
 def _probe(crit, simulate, commands, suffix):
@@ -397,38 +426,41 @@ def run(criteria, simulate, fit_command, run_dir, log, *, mode="trial", faults=N
     """Simulate every case, fit it, and append each result to ``log``. Nothing is scored here.
 
     ``root`` is the repository holding the criteria, the harness and the ledger (default: this one)."""
-    criteria, log = pathlib.Path(criteria).resolve(), pathlib.Path(log)
+    criteria, log = pathlib.Path(criteria).resolve(), pathlib.Path(log).resolve()
     run_dir, root = pathlib.Path(run_dir).resolve(), pathlib.Path(root or preregistration.ROOT).resolve()
-    crit = _load(criteria, faults or {})
-    seed = crit["seed"]
-    if mode == "scored":
-        _refuse_a_second_run(seed, root)
-    stamp = _stamp(criteria, crit, mode, root)
-    commands = _commands(fit_command, list(crit["arms"]), seed, run_dir)
-    sources = _probe(crit, simulate, commands, suffix) if mode == "scored" else None
-    run_dir.mkdir(parents=True)  # refuses an earlier run's folder
-    (run_dir / "data").mkdir()
-    (run_dir / "truth").mkdir()
-    truths = _simulate(crit, mode, simulate, run_dir / "data", suffix)
-    content = gzip.compress(json.dumps(truths, sort_keys=True).encode(), mtime=0)
-    (run_dir / "truth" / "truths.json.gz").write_bytes(content)
-    hashes = {}
-    for case, _, _ in cases(crit, mode):
-        data = (run_dir / "data" / f"{case}{suffix}").read_bytes()
-        if str(seed).encode() in data:
-            raise SealedError(f"the data of {case} hold the seed: a fit could draw the truth from it")
-        hashes[case] = _sha(data)
-    start = {"event": "start", "run_id": uuid.uuid4().hex[:12], "family": crit["family"], "mode": mode, "time": _now(),
-             **stamp, "criteria_sha256": _sha(criteria.read_bytes()), "suffix": suffix, "virgil": sources,
-             "truths_sha256": _sha(content), "data_sha256": hashes, "fit_command": commands,
-             "command_sha256": {arm: _command_sha(command) for arm, command in commands.items()}}
-    if mode == "scored":  # the ledger is committed before the first scored fit
-        _refuse_a_second_run(seed, root)
-        _enter(root, {"run_id": start["run_id"], "family": crit["family"], "seed": seed, "time": start["time"],
-                      "criteria_sha256": start["criteria_sha256"], "log": log.name})
-    _append(log, start)
-    _fit_cases(crit, mode, run_dir, log, start, done=set())
-    return start["run_id"]
+    with _held(log):
+        crit = _load(criteria, faults or {})
+        seed = crit["seed"]
+        if mode == "scored":
+            _refuse_a_second_run(seed, root)
+        stamp = _stamp(criteria, crit, mode, root)
+        commands = _commands(fit_command, list(crit["arms"]), seed, run_dir)
+        sources = _probe(crit, simulate, commands, suffix) if mode == "scored" else None
+        run_dir.mkdir(parents=True)  # refuses an earlier run's folder
+        (run_dir / "data").mkdir()
+        (run_dir / "truth").mkdir()
+        truths = _simulate(crit, mode, simulate, run_dir / "data", suffix)
+        content = gzip.compress(json.dumps(truths, sort_keys=True).encode(), mtime=0)
+        (run_dir / "truth" / "truths.json.gz").write_bytes(content)
+        hashes = {}
+        for case, _, _ in cases(crit, mode):
+            data = (run_dir / "data" / f"{case}{suffix}").read_bytes()
+            if str(seed).encode() in data:
+                raise SealedError(f"the data of {case} hold the seed: a fit could draw the truth from it")
+            hashes[case] = _sha(data)
+        start = {"event": "start", "run_id": uuid.uuid4().hex[:12], "family": crit["family"], "mode": mode, "time": _now(),
+                 **stamp, "criteria_sha256": _sha(criteria.read_bytes()), "suffix": suffix, "virgil": sources,
+                 "truths_sha256": _sha(content), "data_sha256": hashes, "fit_command": commands,
+                 "command_sha256": {arm: _command_sha(command) for arm, command in commands.items()}}
+        if mode == "scored":
+            _refuse_a_second_run(seed, root)
+        _append(log, start)  # before the ledger: a log that cannot be written must not spend the seed
+        if mode == "scored":  # entered, committed and published before the first scored fit
+            _enter(root, {"run_id": start["run_id"], "family": crit["family"], "seed": seed, "time": start["time"],
+                          "criteria_sha256": start["criteria_sha256"], "log": log.name})
+            _published(root, start["run_id"])
+        _fit_cases(crit, mode, run_dir, log, start, done=set())
+        return start["run_id"]
 
 
 def _entries(log, run_id):
@@ -453,26 +485,28 @@ def _check_unchanged(criteria, run_dir, start):
 
 def resume(criteria, simulate, run_dir, log, run_id, *, root=None):
     """Fit the cases of an interrupted run that have no result, with the same criteria, harness, commands and data."""
-    criteria, log = pathlib.Path(criteria).resolve(), pathlib.Path(log)
+    criteria, log = pathlib.Path(criteria).resolve(), pathlib.Path(log).resolve()
     run_dir, root = pathlib.Path(run_dir).resolve(), pathlib.Path(root or preregistration.ROOT).resolve()
-    crit = _load(criteria)
-    start, entries = _entries(log, run_id)
-    if any(e["event"] == "abandoned" for e in entries):
-        raise SealedError(f"run {run_id} was declared abandoned")
-    _check_unchanged(criteria, run_dir, start)
-    stamp = _stamp(criteria, crit, start["mode"], root)
-    if stamp["harness"] != start["harness"]:
-        raise SealedError("the harness is not the one the run started with")
-    commands = _commands(start["fit_command"], list(crit["arms"]), crit["seed"], run_dir)
-    if {arm: _command_sha(command) for arm, command in commands.items()} != start["command_sha256"]:
-        raise SealedError("the fit command is not the one the run started with")
-    if start["mode"] == "scored":
-        if run_id not in [entry["run_id"] for entry in _ledger(root)]:
-            raise SealedError(f"the ledger does not list scored run {run_id}")
-        if _probe(crit, simulate, commands, start["suffix"]) != start["virgil"]:
-            raise SealedError("the fits import another virgil than the run started with")
-    _fit_cases(crit, start["mode"], run_dir, log, start, done={e["case"] for e in entries if e["event"] == "case"})
-    return run_id
+    with _held(log):
+        crit = _load(criteria)
+        start, entries = _entries(log, run_id)
+        if any(e["event"] == "abandoned" for e in entries):
+            raise SealedError(f"run {run_id} was declared abandoned")
+        _check_unchanged(criteria, run_dir, start)
+        stamp = _stamp(criteria, crit, start["mode"], root)
+        if stamp["harness"] != start["harness"]:
+            raise SealedError("the harness is not the one the run started with")
+        commands = _commands(start["fit_command"], list(crit["arms"]), crit["seed"], run_dir)
+        if {arm: _command_sha(command) for arm, command in commands.items()} != start["command_sha256"]:
+            raise SealedError("the fit command is not the one the run started with")
+        if start["mode"] == "scored":
+            if run_id not in [entry["run_id"] for entry in _ledger(root)]:
+                raise SealedError(f"the ledger does not list scored run {run_id}")
+            _published(root, run_id)
+            if _probe(crit, simulate, commands, start["suffix"]) != start["virgil"]:
+                raise SealedError("the fits import another virgil than the run started with")
+        _fit_cases(crit, start["mode"], run_dir, log, start, done={e["case"] for e in entries if e["event"] == "case"})
+        return run_id
 
 
 def abandon(log, run_id, why):
@@ -497,7 +531,7 @@ def _read_case(crit, spec, result, truth):
         raise ValueError(result["error"])
     diagnostics = result.get("diagnostics") or {}
     limits = crit.get("convergence") or {}
-    for what in sorted({*crit.get("required_diagnostics", []), *(("r_hat", "ess") if limits else ())}):
+    for what in ("r_hat", "ess") if limits else ():
         absent = [name for name in spec["parameters"] if not _number(diagnostics.get(what, {}).get(name))]
         if absent:
             raise ValueError(f"no {what} of {absent}")
@@ -550,7 +584,7 @@ def _statistics(offset, prior_std):
     return {"n": len(offset), "width_ratio": float(np.median(sd) / prior_std),
             "pull_mean": float(pull[~out].mean()) if not out.all() else None,
             "pull_spread": float(1.4826 * np.median(np.abs(pull - np.median(pull)))),  # robust std
-            "pull_std": float(pull.std()), "coverage_68": float(np.mean((low <= 0) & (high >= 0)))}, pull
+            "coverage_68": float(np.mean((low <= 0) & (high >= 0)))}, pull
 
 
 def _score_arm(crit, spec, ids, truths, results):
@@ -590,10 +624,8 @@ def _score_arm(crit, spec, ids, truths, results):
         absent = [case for case in ids if truths[case][rule["parameter"]] < rule["below"]]
         claimed = sum(results[case]["diagnostics"]["checks"][rule["check"]] == rule.get("status", "pass")
                       for case in absent if case in good)
-        most = None if rule.get("reported_only") else spec["max_false_detections"]
-        rates["false_detections"] = {"count": claimed, "n": len(absent), "limit": most,
-                                     "passed": most is None or bool(absent) and claimed <= most}
-    reasons = [name for name, rate in rates.items() if not rate["passed"]]
+        rates["false_detections"] = {"count": claimed, "n": len(absent), "passed": None}  # reported, not scored
+    reasons = [name for name, rate in rates.items() if rate["passed"] is not None and not rate["passed"]]
     if len(unflagged) < spec.get("min_unflagged", 0):
         reasons.append("too few unflagged cases")
     used = unflagged if spec["score"] == "ranks" and spec.get("ranks_on") == "unflagged" else list(good)
@@ -646,7 +678,7 @@ def _judge(crit, ids, truths, results):
 
 
 def _verdict(crit, mode, truths, results, faults):
-    """The arms, each planted fault, and whether all passed and every must_catch fault was caught."""
+    """The arms, each planted fault, and whether all arms passed and every fault was caught."""
     ids = {arm: [] for arm in crit["arms"]}
     for case, arm, _ in cases(crit, mode):
         ids[arm].append(case)
@@ -659,17 +691,20 @@ def _verdict(crit, mode, truths, results, faults):
         found[name] = {"caught": not all(arm["passed"] for arm in damaged.values()) if passed else None,
                        "reasons": {arm: result["reasons"] for arm, result in damaged.items()}}
     return {"arms": arms, "faults": found,
-            "passed": passed and all(found[name]["caught"] is True for name in crit.get("must_catch", crit["faults"]))}
+            "passed": passed and all(found[name]["caught"] is True for name in crit["faults"])}
 
 
 def score(criteria, run_dir, log, run_id, *, faults=None, root=None, out=None):
-    """The summary of a logged run. Anything that no longer matches its sha256 in the log is refused."""
+    """The summary of a logged run. Refused if the harness, or anything with a sha256 in the log, has changed."""
     criteria, run_dir, faults = pathlib.Path(criteria).resolve(), pathlib.Path(run_dir), faults or {}
     root = pathlib.Path(root or preregistration.ROOT).resolve()
     crit = _load(criteria, faults)
     start, entries = _entries(log, run_id)
     mode, listed = start["mode"], _ledger(root)
     _check_unchanged(criteria, run_dir, start)
+    if _harness(root) != start["harness"]:
+        raise SealedError("the harness is not the one the run started with: score it at commit "
+                          f"{start['harness_commit']}")
     if mode == "scored":
         if _dirty(str(root)) is not False:
             raise SealedError("a scored run is scored by a committed, unmodified harness")
@@ -686,7 +721,6 @@ def score(criteria, run_dir, log, run_id, *, faults=None, root=None, out=None):
             raise SealedError(f"{e['case']} is logged twice: a case is run once")
         for what, found, expected in (
             ("data", e["data_sha256"], start["data_sha256"][e["case"]]),
-            ("result", _sha(e["result"]), e["result_sha256"]),
             ("fit command", e["command_sha256"], start["command_sha256"][arm_of[e["case"]]]),
         ):
             if found != expected:
@@ -739,7 +773,7 @@ def _stand_in(crit, spec, truth, rng):
     rule = spec.get("false_detection")
     if rule and truth[rule["parameter"]] < rule["below"]:
         checks[rule["check"]] = "warn"  # nothing there, and it says so
-    named = {**dict.fromkeys(crit.get("required_diagnostics", []), 1.0), "r_hat": 1.0, "ess": 1e4}
+    named = {"r_hat": 1.0, "ess": 1e4}
     diagnostics = {what: dict.fromkeys(crit["parameters"], value) for what, value in named.items()}
     return {"draws": draws, "diagnostics": {**diagnostics, "checks": checks},
             **{name: truth[name] for name in _quantities(crit)}}

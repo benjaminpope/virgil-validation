@@ -124,7 +124,6 @@ max_failure_rate: 0.05     # at most 4 of 200 cases
 max_flag_rate: 1.0         # the image route raises no flags of its own; warnings are listed
 convergence: {max_r_hat: 1.05, min_ess: 100}     # in each of the 3 parameters
 required_checks: []        # this route has no checks
-required_diagnostics: [r_hat, ess]     # diagnostics.r_hat and diagnostics.ess, for each parameter; a result without them is a failed fit
 failed_fit: "a crash, a timeout, a non-finite draw, missing diagnostics, or not converged as above. Counts in the failure rate and nowhere else. ESS below 400 is counted and reported"
 
 reported_only:
@@ -177,4 +176,4 @@ open_for_ben:
 
 harness_needs:
   - "all pooled draws returned by the fit, 99 picked by the scorer; the case id used as the NUTS seed"
-  - "required_diagnostics, max_wide_rate"
+  - "max_wide_rate"
