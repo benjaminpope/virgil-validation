@@ -178,7 +178,7 @@ files:
   tests/test_sbc_numpyro.py: 4.7
   tests/test_sbc_v2.py: 49.1
   tests/test_score_2004.py: 1.8
-  tests/test_sealed_harness.py: 60.0
+  tests/test_sealed_harness.py: 90.0
   tests/test_skyline_render.py: 1.6
   tests/test_skyplane.py: 1.7
   tests/test_sole_checks_hardened.py: 9.8
