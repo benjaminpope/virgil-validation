@@ -1056,6 +1056,38 @@
   reason: "Made after VR-1's first look. scripts/fetch_ci_evidence.sh now refuses a newer failed virgil run of the commit and a manual virgil run without the full tier (second review of vv#399, S1 and S2); no assertion changes. This hunk: two new tests, one for each refusal."
   second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -5,0 +6,2 @@ The data and the chi-squared are those of ``test_unscalable_nuisances``. No rand"
+  class: skip_added
+  hunk_sha256: "b802045896ed0faec8be30a31bf3cec771caaa32fa3476229797e1f0802e39b1"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: import inspect."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
+  ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -10 +12 @@ from evidence.plugin import record"
+  class: skip_added
+  hunk_sha256: "7bafe2ad1ca27c555474b8c41290150dd7f02923b515924dc461e5f85ea49dd3"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: also import error_scale, to tell whether virgil has 896."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
+  ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -16,0 +19,2 @@ ROOTS = [\"mathematics\"]"
+  class: skip_added
+  hunk_sha256: "b3a5c7c30a548e2ecfec05832be5c6b84365f0dd443d47414d14bf383108f14c"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: BEFORE_896: error_scale has its full argument only with 896."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
+  ledger: null
+- commit: 8996168361cc07f07aa199bf2bf17e9ef9f70a50
+  file: tests/test_unscalable_empty_block.py
+  hunk_header: "@@ -41 +45,2 @@ def measured(paths, lines, nuisance):"
+  class: skip_added
+  hunk_sha256: "f399963b1ec81d2bd32d3f63d709ebbf2d9bcaa7d64911d09e649fdf604fb649"
+  reason: "Made after VR-1's first look. virgil#896 skips a block with no data, which F39's strict expected failure tests for; VIRGIL_REF of tests.yml does not contain 896. No tolerance or assertion changed. This hunk: the strict expected failure applies only when BEFORE_896."
+  second_reader: "Claude Opus 5.6 subagent, 2026-12-24, did not write the change"
+  ledger: null
 - commit: 5b85f4d9af3f9c9404fca0c9fe33526885c64f35
   file: src/crosscheck/starlet_kkt_ref.py
   hunk_header: "@@ -45,0 +46 @@ import numpy as np"
