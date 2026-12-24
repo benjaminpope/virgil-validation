@@ -132,7 +132,10 @@ def _box_quadratic(H, g, b):
     Hs, cs = H / np.outer(s, s), (g - H @ b) / s
     x = _pivot(Hs, cs, b > 0.0)
     if x is None:
-        inner = b + decrement(H, g, b, False).y
+        try:
+            inner = b + decrement(H, g, b, False).y
+        except Unconverged as err:  # only a hint for the face; the best feasible step will do
+            inner = b + err.y
         x = _pivot(Hs, cs, inner > 1e-9 * inner.max())
     if x is None:
         raise Unconverged("the active-set solve did not settle")
