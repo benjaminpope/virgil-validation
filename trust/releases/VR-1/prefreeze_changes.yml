@@ -431,6 +431,14 @@
   reason: "Same bound: subprocess.TimeoutExpired is re-raised as RuntimeError naming the worker, task and timeout ('timed out after N s and was killed'), so the test errors with a clear message, never a skip (rule N10). Covered by tests/test_worker_timeout.py (new file)."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
+- commit: 234d70ef87731a33d3827a3431a1a298979310bc
+  file: tests/test_n6_campaign.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "c0d0a4db7a95b039d865b15264f847b1cb4fdef8e7ca14daadcf14c6b98a1875"
+  reason: "Made after VR-1's first look. The test of the recorded N6 run, which FAILED: a guard pins the summary's failed verdict and its three failed seeds, and a strict expected failure (ledger F41) says the campaign passed, so the failure shows as a known finding. No existing test, tolerance or criterion changed."
+  second_reader: null
+  ledger: F41
 
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/_newton_cg_guard.py
