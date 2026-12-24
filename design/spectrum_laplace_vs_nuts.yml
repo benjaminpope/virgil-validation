@@ -66,3 +66,23 @@ report:
 # | commit | what changed | changed after seeing a result | note |
 # |---|---|---|---|
 # | (this commit) | first version | no | |
+# | (next commit) | readings of points the first version leaves open (R1-R6 below); no threshold changed | no | before any run of this test; the pilots named above had been seen |
+#
+# Readings, each the stricter or more conservative one:
+# R1. Along a scan, both ln Z curves are cubic splines over the scanned range: the exact one integrates a spline of the
+#     NUTS gradient, the Laplace one interpolates virgil's values. "The Laplace optimum" is the maximum of the Laplace
+#     curve, "the exact maximum" that of the exact curve, and loss = exact(exact max) - exact(Laplace optimum). The one
+#     extra point per side is added if either maximum is at the end of a scan.
+# R2. Requirements, per scan, over every point in it: split R-hat <= 1.01 for every sampled coordinate and for both
+#     estimator series of the scan's direction; no divergence in any draw kept (the first half of a doubled run stays);
+#     the loss MCSE is the standard deviation of the loss when each point's gradient is perturbed by its own MCSE; the
+#     plain and control-variate gradients (fitted coefficient; the latter is the one used) agree within 4 combined
+#     standard errors at every point; virgil's MAP converged at every point. Otherwise the scan is not tested.
+# R3. The pass fraction and "at_least" are counted over all scans of a group, so a scan not tested does not pass.
+#     "worst" is over the tested scans.
+# R4. A scan point outside the bounds (length, order) is dropped, not moved. The bright-star length bound (the beam's
+#     minor axis) applies to the optimum as well as the scans. Its optimum is over (sigma, length, order), and its flux
+#     is free in both arms (LogUniform(1e-4, 1e3), as in design/gp_hyper_weights_vs_nuts.yml).
+# R5. Toy data are drawn under the likelihood that both arms use (virgil's). Closure phases are therefore correlated as
+#     virgil models them. Complex visibilities have independent Gaussian errors on the real and imaginary parts.
+# R6. A doubled run is the same chains continued: its first 1000 draws per chain are the original ones.
