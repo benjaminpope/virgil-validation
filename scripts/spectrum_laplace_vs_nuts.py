@@ -603,16 +603,35 @@ def run_point(pb, sampler, centre, direction, k, draws, warmup):
 # ----------------------------------------------------------------------------
 # A scan
 # ----------------------------------------------------------------------------
-def analyse_scan(offsets, gradients, errors, laplace_ln_z, seed=0, resamples=2000):
-    """Losses along one scan (R1): exact ln Z from a spline of the gradient, Laplace ln Z from a spline of virgil's."""
+def laplace_best(pb, centre, direction, offsets, values):
+    """The offset that maximizes virgil's evidence within the scanned range (R1): virgil itself, never a spline."""
+    from scipy.optimize import minimize_scalar
+
+    seen = dict(zip(offsets, values))
+
+    def minus(t):
+        sigma, length, order, off = point_parameters(centre, direction, float(t))
+        departure = off[0] * pb["shapes"][0] + off[1] * pb["shapes"][1]
+        value = laplace(pb, sigma, length, order, departure if any(off) else None)["ln_z"]
+        value = value if onp.isfinite(value) else -1e12
+        seen[float(t)] = value
+        return -value
+
+    top = max(range(len(offsets)), key=lambda i: values[i])
+    lo, hi = offsets[max(top - 1, 0)], offsets[min(top + 1, len(offsets) - 1)]
+    if hi > lo:
+        minimize_scalar(minus, bounds=(lo, hi), method="bounded", options=dict(xatol=0.02, maxiter=30))
+    best = max(seen, key=seen.get)
+    return dict(offset=float(best), gain=float(seen[best] - seen[0]))
+
+
+def analyse_scan(offsets, gradients, errors, laplace_ln_z, best_laplace, seed=0, resamples=2000):
+    """Losses along one scan (R1): exact ln Z from a spline of the gradient, at the Laplace maximum ``best_laplace``."""
     offsets = onp.asarray(offsets, float)
     order = onp.argsort(offsets)
     x = offsets[order]
     g, se, lap = (onp.asarray(a, float)[order] for a in (gradients, errors, laplace_ln_z))
     fine = onp.linspace(x[0], x[-1], int(round((x[-1] - x[0]) * 500)) + 1)
-
-    def spline(values):
-        return CubicSpline(x, values) if len(x) > 2 else lambda t: onp.interp(t, x, values)
 
     if len(x) > 2:
         basis = CubicSpline(x, onp.eye(len(x))).antiderivative()
@@ -622,8 +641,7 @@ def analyse_scan(offsets, gradients, errors, laplace_ln_z, seed=0, resamples=200
         weights = (x[-1] - x[0]) * onp.stack([slope - 0.5 * slope**2, 0.5 * slope**2], axis=1)
         weights = weights - weights[onp.argmin(onp.abs(fine))]
     exact = weights @ g
-    lap_fine = spline(lap)(fine)
-    i_exact, i_laplace = int(onp.argmax(exact)), int(onp.argmax(lap_fine))
+    i_exact, i_laplace = int(onp.argmax(exact)), int(onp.argmin(onp.abs(fine - best_laplace)))
     loss = float(exact[i_exact] - exact[i_laplace])
     rng = onp.random.default_rng(seed)
     noisy = weights @ (g[:, None] + se[:, None] * rng.standard_normal((len(x), resamples)))
@@ -728,9 +746,12 @@ def run_case(case, out, commit, smoke=False):
                 if counts[k] > draws:
                     r["divergences_first"] = point(direction, k, draws)["divergences"]
             name = direction
+            values = [records[k]["laplace_ln_z"] for k in offsets]
+            best = cached(f"lapmax_{direction}_{offsets[0]:+d}_{offsets[-1]:+d}",
+                          lambda: laplace_best(pb, centre, direction, offsets, values))  # fmt: skip
             result = analyse_scan(offsets, [records[k]["gradient"][name]["cv"] for k in offsets],
-                                  [records[k]["gradient"][name]["se_cv"] for k in offsets],
-                                  [records[k]["laplace_ln_z"] for k in offsets])  # fmt: skip
+                                  [records[k]["gradient"][name]["se_cv"] for k in offsets], values, best["offset"])  # fmt: skip
+            result["laplace_gain"] = best["gain"]  # over the scan's centre
             # the extension, once per side, if either maximum is at the end of the scan
             new = []
             for side, end in ((-1, min(offsets)), (1, max(offsets))):

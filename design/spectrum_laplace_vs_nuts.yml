@@ -66,13 +66,15 @@ report:
 # | commit | what changed | changed after seeing a result | note |
 # |---|---|---|---|
 # | (this commit) | first version | no | |
-# | (next commit) | readings of points the first version leaves open (R1-R6 below); no threshold changed | no | before any run of this test; the pilots named above had been seen |
+# | d066f64d | readings of points the first version leaves open (R1-R6 below); no threshold changed | no | before any run of this test; the pilots named above had been seen |
+# | (next commit) | R1: the Laplace maximum is searched with virgil's log_evidence, not read off a spline of its values | yes (the seed-1 smoke run; no registered seed had been run) | a spline through three points at the 1-pixel length bound put a maximum where virgil has none, and a loss of 9.5 nats with it |
 #
 # Readings, each the stricter or more conservative one:
-# R1. Along a scan, both ln Z curves are cubic splines over the scanned range: the exact one integrates a spline of the
-#     NUTS gradient, the Laplace one interpolates virgil's values. "The Laplace optimum" is the maximum of the Laplace
-#     curve, "the exact maximum" that of the exact curve, and loss = exact(exact max) - exact(Laplace optimum). The one
-#     extra point per side is added if either maximum is at the end of a scan.
+# R1. The exact ln Z along a scan is the integral of a cubic spline through the NUTS gradient, and "the exact maximum"
+#     is its maximum over the scanned range. "The Laplace optimum" is the offset in that range that maximizes virgil's
+#     log_evidence itself (a one-dimensional search with a fresh MAP at every point, never a spline of Laplace values).
+#     loss = exact(exact max) - exact(Laplace optimum). The one extra point per side is added if either maximum is at
+#     the end of a scan.
 # R2. Requirements, per scan, over every point in it: split R-hat <= 1.01 for every sampled coordinate and for both
 #     estimator series of the scan's direction; no divergence in any draw kept (the first half of a doubled run stays);
 #     the loss MCSE is the standard deviation of the loss when each point's gradient is perturbed by its own MCSE; the
