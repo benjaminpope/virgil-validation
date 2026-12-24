@@ -4,7 +4,9 @@ The image is a unit-flux image (with a free total flux in radio data), solved he
 SciPy's L-BFGS-B in ``sqrt(p)`` from the fixed ``moments`` starts of the case table. The root of ``ln(chi^2 / N)`` in ``log10 w`` is bracketed by steps of one decade and
 closed with Brent's method; without a root in the bracket the end nearest the target is returned, flagged,
 as is any weight whose chi^2 / N misses the tolerance. A solve has converged only if SciPy says so and its
-gradient is small; otherwise it is restarted, and one that stays failed is never read as a chi^2.
+gradient is small; otherwise it is restarted, and one that stays failed is never read as the answer's chi^2.
+To bracket the root, a solve whose every restart stopped at the iteration limit, its gradient still small, may
+show which side of the target a weight lies on, if every start agrees and misses by more than the tolerance.
 """
 
 from typing import NamedTuple
@@ -43,7 +45,7 @@ class Morozov(NamedTuple):
     flagged: bool
     image: np.ndarray  # pixel flux of the fit at that weight
     evaluations: int
-    failures: int = 0  # solves that stayed failed, none of them the lowest
+    failures: int = 0  # solves that stayed failed, none of them the lowest at the returned weight
 
 
 class SolveFailed(RuntimeError):
@@ -55,6 +57,7 @@ class Solve(NamedTuple):
     value: float  # the objective
     converged: bool
     message: str
+    limited: bool = False  # unconverged only because every restart reached max_iter; the gradient is small
 
 
 def lowest_chi2_red(response):
@@ -116,6 +119,7 @@ def solve(response, penalty, start, max_iter=20000):
         return value, gradient * (2.0 * x / n)
 
     x = np.sqrt(n * np.maximum(start, 1e-12))
+    at_limit = True
     for _ in range(RESTARTS):
         out = minimize(
             objective, x, jac=True, method="L-BFGS-B",
@@ -126,9 +130,11 @@ def solve(response, penalty, start, max_iter=20000):
         value, gradient = objective(x)
         largest = float(np.abs(gradient).max())
         converged = bool(out.success) and largest < MAX_GRADIENT
+        at_limit = at_limit and getattr(out, "status", None) == 1 and out.nit >= max_iter  # 1 is also maxfun
         if converged:
             break
-    return Solve(x * x / n, float(value), converged, f"{out.message}, maximum gradient {largest:.1e}")
+    limited = at_limit and not converged and largest < MAX_GRADIENT
+    return Solve(x * x / n, float(value), converged, f"{out.message}, maximum gradient {largest:.1e}", limited)
 
 
 def morozov_weight(
@@ -139,6 +145,7 @@ def morozov_weight(
 
     ``start`` is one image or a stack of them. V^2 and closure phases have several minima, so each
     weight is solved from every start of the same fixed set and the lowest converged objective is kept.
+    Where that fails, the weight may still bracket the root (see the module), never be the one returned.
     """
     N = response.data.n_independent
     model = "flux" if free_flux(response) else "unit"
@@ -153,12 +160,17 @@ def morozov_weight(
             solves = [solve(response, penalty, one, max_iter) for one in starts]
             good = [s for s in solves if s.converged]
             lowest = min(solves, key=lambda s: s.value)
+            refused = None
             if not good or lowest.value < min(s.value for s in good) - FAILED_SLACK:
-                raise SolveFailed(f"w = {10.0**log_w:g}: the lowest objective is from a failed solve ({lowest.message})")
+                refused = f"w = {10.0**log_w:g}: the lowest objective is from a failed solve ({lowest.message})"
+                misses = [float(np.log(response.chi2(s.image, model, 1.0) / N / target)) for s in solves]
+                one_side = all(m > tolerance for m in misses) or all(m < -tolerance for m in misses)
+                if not (one_side and all(s.converged or s.limited for s in solves)):
+                    raise SolveFailed(refused)
             failures.extend(s.message for s in solves if not s.converged)
-            image = min(good, key=lambda s: s.value).image
+            image = (lowest if refused else min(good, key=lambda s: s.value)).image
             value = float(np.log(response.chi2(image, model, 1.0) / N / target))
-            seen[log_w] = (0.0 if abs(value) <= tolerance else value, value, image)
+            seen[log_w] = (0.0 if abs(value) <= tolerance else value, value, image, refused)
         return seen[log_w][0]
 
     lo, hi = np.log10(bracket[0]), np.log10(bracket[1])
@@ -180,7 +192,9 @@ def morozov_weight(
         # the walk stopped at an end; chi^2 rises with the weight, so that is the end nearest 1, and the
         # other one, which may have no solve at all, is not tried
         root = b
-    _, value, image = seen[root]
+    _, value, image, refused = seen[root]
+    if refused:
+        raise SolveFailed(refused)  # the returned weight needs a converged solve
     chi2_red = float(target * np.exp(value))
     # Brent also closes on a jump between two minima, where there is no root
     flagged = bool(not abs(value) <= tolerance)
