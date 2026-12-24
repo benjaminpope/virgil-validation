@@ -75,6 +75,7 @@ files:
   tests/test_dsharp_fit.py: 432.6
   tests/test_dsharp_gp.py: 106.5
   tests/test_ehtim_imaging.py: 22.7
+  tests/test_ehtim_imaging_tools.py: 150.0
   tests/test_ehtim_reconstruction.py: 210.2
   tests/test_ensemble_draws.py: 5.5
   tests/test_epochs.py: 26.3
@@ -135,6 +136,7 @@ files:
   tests/test_orbits_page.py: 1.5
   tests/test_pmoired_conventions.py: 4.8
   tests/test_pmoired_fits.py: 73.7
+  tests/test_pmoired_more_nodes.py: 80.0
   tests/test_pmoired_problems.py: 2.0
   tests/test_pmoired_vs_virgil.py: 14.1
   tests/test_polar_disk_brute_force.py: 20.1

@@ -31,6 +31,21 @@ and pinned by `tests/test_ehtim_imaging.py`,
 | total flux | a soft `flux` term β (Σb − F)² | exactly 1 (softmax) |
 | parameterisation | log pixels (`transform=['log']`), L-BFGS-B | softmax logits |
 
+### Imaging tools
+
+Read from eht-imaging 1.3.2's docstrings (`ehtim/image.py`,
+`ehtim/obsdata.py`) and pinned, each with a wrong mapping that fails, by
+`tests/test_ehtim_imaging_tools.py`.
+
+| Quantity | eht-imaging | virgil |
+| --- | --- | --- |
+| Gaussian beam | `blur_gauss([fwhm_maj, fwhm_min, theta])`, radians, theta North to East; the kernel is centred on a pixel only for odd sides | `convolve_beam`, FWHMs in mas and PA in degrees; kernel centred on a pixel for any size |
+| beam of the data | `fit_beam(weighting='uniform')`: Powell fit to the dirty beam's quadratic expansion (no flags: leave flagged samples out) | `beam`, the same ellipse in closed form, over unflagged samples |
+| dirty image | `dirtyimage`, `dirtybeam`: transform exp(+2πi(ux + vy)), unit-sum beam | `dirty_image` = dirtyimage / central pixel of dirtybeam, given conj(V) |
+| centroid | `centroid()`: (East, North) in radians, from the image centre | `Centroid.centroid`, mas, plus `dra`/`ddec` |
+| grid rotation | `rotate(angle)`: counterclockwise, so North to East | `rotation_deg`: position angle of the grid's "up", compared at 90° |
+| correlation | `find_shift`'s zero-shift element over the number of pixels | `metrics.ncc` |
+
 ## Differences that are not errors
 
 * **D9, TSV edges.** eht-imaging's `stv2` pads the image with zeros but
