@@ -67,7 +67,7 @@ report:
 # |---|---|---|---|
 # | (this commit) | first version | no | |
 # | d066f64d | readings of points the first version leaves open (R1-R6 below); no threshold changed | no | before any run of this test; the pilots named above had been seen |
-# | (next commit) | R1: the Laplace maximum is searched with virgil's log_evidence, not read off a spline of its values | yes (the seed-1 smoke run; no registered seed had been run) | a spline through three points at the 1-pixel length bound put a maximum where virgil has none, and a loss of 9.5 nats with it |
+# | 08ff71f6 | R1: the Laplace maximum is searched with virgil's log_evidence, not read off a spline of its values | yes (the seed-1 smoke run; no registered seed had been run) | a spline through three points at the 1-pixel length bound put a maximum where virgil has none, and a loss of 9.5 nats with it |
 #
 # Readings, each the stricter or more conservative one:
 # R1. The exact ln Z along a scan is the integral of a cubic spline through the NUTS gradient, and "the exact maximum"
