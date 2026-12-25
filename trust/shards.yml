@@ -74,6 +74,7 @@ files:
   tests/test_dsharp.py: 3.1
   tests/test_dsharp_fit.py: 432.6
   tests/test_dsharp_gp.py: 106.5
+  tests/test_e2e_simulate.py: 30.0
   tests/test_ehtim_imaging.py: 22.7
   tests/test_ehtim_reconstruction.py: 210.2
   tests/test_ensemble_draws.py: 5.5
@@ -181,6 +182,7 @@ files:
   tests/test_sbc_numpyro.py: 4.7
   tests/test_sbc_v2.py: 49.1
   tests/test_score_2004.py: 1.8
+  tests/test_sealed_harness.py: 130.0
   tests/test_skyline_render.py: 1.6
   tests/test_skyplane.py: 1.7
   tests/test_sole_checks_hardened.py: 9.8

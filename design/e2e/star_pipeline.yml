@@ -1,0 +1,155 @@
+# DRAFT for Ben to sign. Family star_pipeline: StarPipeline.
+# Binding rules: design/trust_plan_v3_2026-12.md sections 3 to 7. Harness: src/crosscheck/sealed.py (held branch).
+# A failed criterion is a result. Nothing is rerun to get a pass.
+#
+# CHANGE LOG
+# | commit | what changed | changed after seeing a result: yes/no | note |
+# |---|---|---|---|
+# | not committed | first draft, 2026-12-25 | no | no virgil fit run by the author, no result of this test seen |
+# | not committed | second draft, 2026-12-25, after an independent review of the draft | no | the limb-darkened arm is dropped: virgil does not sample that model on such data. The realistic arm scores the reported diameter; 1 % gains; draws picked at random; failed fits; timeout |
+# | not committed | third draft, 2026-12-25, after questions from the author of the simulator | no | simulator spelled out (hour angles, gains, file, signs, truths, fault keys); checks as carried out; stars beyond the first null deleted |
+# | not committed | fourth draft, 2026-12-25, after one trial binary was timed (its time only was read) and a review of the harness | no | limit on the share of wide posteriors; machine-readable rule for a wrong diameter; required_checks |
+#
+# DISCLOSURE. The author read virgil's documentation and the source of pipeline/star.py and _checks_star.py, so must not write
+# the simulator. Power figures: the author's own numpy models (toy_star.py, toy_star_ld.py, toy_star_ud.py, power_rev.py; no virgil).
+# NOT READY TO SIGN: timed, but no trial has been scored.
+
+family: star_pipeline
+signed_by: null
+seed: 2026122504
+virgil_read: fdcee744abafb766e49dc5ed57d83938808d3dc0
+
+promise:
+  - {text: "Measure a star's angular diameter, with and without limb darkening.", source: "src/virgil/pipeline/star.py:214"}
+  - {text: "log-uniform in the diameter over diam_range_mas ... The fit is on the quoted errors",
+     source: "docs/pipeline.md:101"}
+  - {text: "each with a status of pass, warn or fail", source: "docs/pipeline.md:294"}
+
+nodes:
+  credited:                # root statistics only
+    virgil.pipeline.StarPipeline: "StarPipeline(OIData(file), output=dir).run() -> samples(name='uniform'), summary star.diam_mas and checks"
+  called_only: [virgil.fitting.fit, virgil.grid_fit.likelihood_grid, virgil.likelihood.numpyro_model,
+                virgil.models.UniformDisk, virgil.models.QuadraticLimbDarkenedDisk, virgil.oidata.OIData]
+  why_limb_darkening_is_not_scored: >-
+    pipeline/star.py (_posterior, _shape_ratios) does not sample a limb-darkened model that is not selected when the data would shrink q1 or q2
+    by less than a fifth. On these data they shrink by 0 to 3 % at every diameter from 0.59 to 2.78 mas (reviewer's run of
+    _shape_ratios; my own model gives 1 to 2 %), so correct code returns no samples. docs/pipeline.md:98 still says "NUTS for every fitted model": a fault in the page.
+  class_note: "p2_classes and p5_maps give class C. Agreed, from the source."
+
+already_scored_elsewhere:  # cited and left out
+  - "one uniform disk recovered and one control: tests/test_042_pipelines.py"
+  - "Laplace pulls of a uniform disk fitted from the truth: design/pull_campaign.yml"
+  - "numpyro_model on a star with a companion: design/sbc_v2.yml"
+
+simulator:
+  data: {array: 4 UTs, dec_deg: -50, hour_angles_h: [-3, 3, 5], wavelengths_um: [1.5, 2.4], channels: 6,
+         frames: "three hour angles, -3 h, 3 h and 5 h, one frame each (not start, stop, count)",
+         observables: "6 baselines x 6 channels x 3 frames = 108 V2, 72 closure phases (54 independent)", sigma_v2: 0.02, sigma_cp_deg: 1.0,
+         closure_noise: "drawn per baseline, as crosscheck.simulate does (docs/conventions.md:112-118)"}
+  gains: >-
+    realistic arm only. g_i drawn from N(0, 0.01^2), one per telescope i and frame, the same in every channel. |V_ij| is multiplied by
+    exp(g_i + g_j), so V2 by exp(2 (g_i + g_j)); closure phases do not change. Noise of 0.02 is added to V2 afterwards. Widths on ln|V|
+    are also virgil's own convention for gains (docs/conventions.md:331).
+  file: >-
+    OIFITS 2 with OI_VIS2 and OI_T3. T3AMP and T3AMPERR are NaN and nothing is FLAGged. That is allowed: virgil reads T3AMP only when asked with
+    extras="t3amp", and none are read by default (docs/oifits_files.md:26-31); its reader flags a closure phase on T3PHI and
+    T3PHIERR alone (read in the source of oifits.py), and the pipelines ask for no extras.
+  signs: "u East, v North, V = sum of w exp(-2 pi i (u x + v y)), x East, y North (docs/conventions.md:60)"
+  limb_darkening: "quadratic law, u1 = 2 sqrt(q1) q2 and u2 = sqrt(q1) (1 - 2 q2): Kipping (2013), as docs/limb_darkening.md:19"
+  first_null_mas: 2.93     # uniform disk, on the finest fringe spacing of 2.40 mas
+  checked_by: >-
+    noise-free V2 and closure phases of a uniform and a quadratic limb-darkened disk against PMOIRED (external_bridge.pmoired_models), with a
+    control that swaps q1 and q2 and must fail; both disks against a direct pixel sum. Noise covariance against its closed form.
+
+fit: "every setting at its default (the sampler seed too: 0 for every case), except diam_range_mas in the matched arm. The fit returns all pooled draws"
+fit_timeout_s: 400        # 4 x 100 s: the longest of two trial cases per arm, 2 threads on Sirius, virgil 1b5e90d2 (timed by the coordinator)
+
+draws: 99                 # picked by the scorer at random without replacement, rng [seed, 3, arm, case]
+rank_bins: 20
+rank_tests: [mean_rank, coverage_68]
+family_alpha: 0.01         # Holm over 1 parameter x 2 tests = 2
+rate_alpha: 0.05
+max_wide_rate: 0.05        # in every arm. Wide: in any scored parameter, the draws' spread over prior_std is above max_width_ratio. Counted among
+                           # unflagged cases, 95 % upper bound. The median width alone passes a fit that ignores the data in 40 % of cases
+
+parameters:                # natural logarithm of the diameter
+  ln_diam_uniform: {prior_std: 0.449, max_width_ratio: 0.10}
+
+required_checks: [chi2_uniform, chi2_limb_darkened, resolution, r_hat, ess, divergences]    # in diagnostics.checks, names as in the
+                           # pipeline's summary (source read at fdcee744); a result without one is a failed fit
+flag_warnings: []          # only a check with status fail is a flag. Warnings are counted by name and reported
+
+arms:
+  matched_uniform:
+    truths: "uniform disk, log-uniform on 0.59 to 2.78 mas (0.2 to 0.95 of the first null)"
+    fit_setting: {diam_range_mas: [0.59, 2.78]}     # so that the truths come from exactly the fit's prior
+    parameters: [ln_diam_uniform]
+    scored: 200
+    trial: 6
+  realistic:
+    truths: "weak near-infrared darkening (q1 uniform on 0.03 to 0.25, q2 uniform on 0.2 to 0.5), diameter log-uniform on 1.17 to 2.78 mas, gains of 1 % on |V| per telescope and frame"
+    fit_setting: {}        # all defaults
+    truth_of_ln_diam_uniform: "ln of the true limb-darkened diameter, not of an equivalent uniform disk"
+    parameters: [ln_diam_uniform]
+    scored: 200
+    trial: 6
+    wrong_if:
+      - {result: diam_mas, beyond_relative: 0.10}    # the result's diam_mas (summary star.diam_mas), over the truth of that name, minus 1
+    max_wrong_unflagged_rate: 0.05       # at most 4 of 200
+    max_flag_rate: 0.25                  # at most 39 of 200
+    no_pull_bands: >-
+      On purpose. The pipeline reports the uniform-disk diameter here, which is by definition smaller than the limb-darkened one:
+      2.7 % in my model, 5 to 6 of its own error bars. Bands on the pulls would fail correct code.
+
+why_not_the_default_range: >-
+  By default the diameter prior runs to four times the coarsest fringe spacing (89 mas here). Then 58 % of truths from
+  that prior lie beyond the first null, and in about 90 % of those (in my model) a closure-phase flip walls the posterior in. The documentation
+  says the pipeline then fails its divergences check (docs/pipeline.md:306). Most of the campaign would be flagged cases.
+
+max_failure_rate: 0.05     # at most 4 of 200 in each arm
+failed_fit: "a crash, a timeout, non-finite or missing samples of the uniform disk, a missing diam_mas, a required check that is absent. Counts in the failure rate and nowhere else. R-hat and ESS are the pipeline's own checks"
+
+reported_only:
+  - "how often the limb-darkened model is sampled, and how often it is preferred (6 of 500 in my model of the realistic arm)"
+  - "how far the reported diameter is from the true limb-darkened one, and how often the resolution check warns"
+
+power:                     # simulated
+  chance_of_failing_correct_code: {rank_family: 0.011, wrong_answers: "0.004 at a true rate of 0.5 % (2 wrong of 500 in my model), 0.05 at 1 %",
+                                   wide_posteriors: "none: the widest uniform-disk posterior is 0.06 of the prior. If 1 % were wide: 0.05",
+                                   failure_rate_if_1_percent_of_fits_fail: "0.05 per arm"}
+  found_9_times_in_10: {error_bar_too_small_by: 1.35, error_bar_too_large_by: 1.32, bias_in_error_bars: 0.30,
+                        true_rate_of_wrong_and_unflagged: 0.04, true_failure_rate: 0.04,
+                        true_share_of_wide_posteriors: 0.04}
+  error_bars_small_by: {"1.20": 0.43, "1.33": 0.88, "1.50": 0.99}
+  sharpness: "posterior width in my model: 0.009 in ln diameter, 0.02 of the prior"
+  wording_of_a_pass: "for a uniform star smaller than the first null the diameter's error bar is right to within about 35 %, on noise that is as quoted. With weak limb darkening and 1 % gains the reported diameter is wrong by more than 10 % without a flag less than 5 % of the time"
+
+faults:                    # planted in the outputs, no extra fits; each must fail
+  small_bars: "draws pulled in to 1/1.5 of their distance from their mean"
+  diameter_off: "the reported diameter and the draws multiplied by 1.2"
+  always_flagged: "every case returned with a flag"
+  shuffled: "truths assigned to the wrong cases"
+  prior_only: "draws replaced by draws from the prior: must fail sharpness"
+fault_keys: >-
+  always_flagged must write diagnostics.checks.detection = "fail" in every result. The harness reads "flags" only when a
+  result has no diagnostics.checks, so adding to "flags" alone plants nothing. prior_only must set every entry of diagnostics.checks to "pass".
+  The reported diameter is returned as diam_mas, in mas, at the top level of a result (it is the summary's star.diam_mas). diameter_off
+  multiplies diam_mas and adds ln 1.2 to the draws.
+
+real_data_anchor: >-
+  Reported: chi-squared per independent datum of the best model, for the realistic arm and for the three GRAVITY calibrator files in
+  gravity_viscal_check/reduced on the Pro. No diameter is compared: their catalogue diameters are not independent enough to score.
+
+cost:
+  estimate: "about 100 s per case on 2 threads: 11 h of 2-thread slots for 400 scored runs. 12 trials. This pipeline has no simulated searches, so the binary pipeline's cost warning does not apply"
+  first_step: "done: two cases per arm timed on Sirius, 92 to 100 s"
+
+not_covered:
+  - "stars beyond the first null, unresolved stars, spots, companions"
+  - "every limb-darkened posterior; the choice between the two models; error_scale='fit'"
+  - "error bars when the noise is larger than quoted: only grossly wrong diameters are counted there"
+
+harness_needs:
+  - "all pooled draws returned by the fit, 99 picked by the scorer"
+  - "wrong_if on a value of the result, relative to the truth of that name. Not on the median of the draws: they differ when the limb-darkened model is preferred"
+  - "required_checks, max_wide_rate"
