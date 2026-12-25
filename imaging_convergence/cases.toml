@@ -1,0 +1,216 @@
+# Frozen inputs of virgil's held-out imaging test (virgil design/imaging_convergence_criteria.md).
+# Lengths of the sky ("units") are in lambda/B_max of each dataset: its smallest over the samples.
+# No value here was chosen or changed by looking at whether virgil's fits certify.
+# After the pilot, the commit of this file is written in the criteria's "Case-table commit" line: the
+# full sha of `git log -1 --format=%H -- imaging_convergence/cases.toml`, which is what the runner compares.
+
+[grid]
+npix = 64                    # criteria: every fit
+npix_h2 = 32                 # criteria: the H2 trials
+n_main = 4                   # criteria: pixels per lambda/B_max
+n_oversampling = [2, 6]      # criteria
+seeds = [0, 1, 2]            # criteria: 3 per cell
+
+[weights]
+factors = [10.0, 1.0, 0.1, 0.01]   # criteria: times w_D
+
+# ----------------------------------------------------------------- datasets (the index is the list order)
+
+[[data]]
+name = "oi_mask"
+# Seven holes on a hexagonal grid with all 21 baselines distinct (Tuthill et al. 2000), scaled to a
+# 5.5 m longest baseline: an ordinary mask on an 8 m telescope.
+kind = "oi_mask"
+holes_m = [[-2.259, -0.510], [-0.884, 1.871], [-0.196, 3.062], [-1.571, -1.701], [-0.196, -1.701], [2.554, 0.680], [2.554, -1.701]]
+rolls_deg = [-40.0, -28.6, -17.1, -5.7, 5.7, 17.1, 28.6, 40.0]   # eight pointings across 80 deg of field rotation
+wavel_m = [3.8e-6]           # L' masking
+sigma_vis2 = 0.02            # typical calibrated masking V^2 precision
+sigma_cp_deg = 1.0           # typical masking closure-phase precision
+
+[[data]]
+name = "oi_track"
+# Four telescopes with 47 to 132 m baselines (the scale of an auxiliary-telescope quadruplet),
+# six hour angles and six H-band channels: an ordinary single-night imaging set.
+kind = "oi_track"
+stations_enu_m = [[-32.0, -48.0, 0.0], [56.0, 33.0, 0.0], [73.0, -12.0, 0.0], [34.0, 36.0, 0.0]]
+hour_angles_h = [-3.0, -1.8, -0.6, 0.6, 1.8, 3.0]
+dec_deg = -45.0
+latitude_deg = -24.6         # Paranal
+wavel_m = [1.52e-6, 1.57e-6, 1.62e-6, 1.67e-6, 1.72e-6, 1.77e-6]
+sigma_vis2 = 0.02
+sigma_cp_deg = 1.0
+
+[[data]]
+name = "radio_track"
+# Six antennas on a 6 km east-west line over 12 h of hour angle: an ordinary sparse synthesis track
+# (375 visibilities, within the criteria's 512).
+kind = "radio_track"
+stations_enu_m = [[0.0, 0.0, 0.0], [153.0, 0.0, 0.0], [1270.0, 0.0, 0.0], [2000.0, 0.0, 0.0], [4500.0, 0.0, 0.0], [6000.0, 0.0, 0.0]]
+hour_angles_h = [-6.0, -5.5, -5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0]
+dec_deg = -50.0              # a southern source, so the east-west line covers both uv axes
+latitude_deg = -30.3
+freq_hz = 8.4e9              # X band
+total_flux_jy = 0.5          # true total flux
+reference_flux_jy = 0.5      # F0 of LinearImage: the total flux taken as known from short spacings
+sigma_jy = 0.005             # per Re and Im: 1 % of the total flux
+
+[[data]]
+name = "radio_snapshot"
+# A 27-antenna Y (nine per arm, radius proportional to k^1.716, the VLA design of Thompson, Moran &
+# Swenson) in one integration: 351 visibilities.
+kind = "radio_y"
+arm_radius_m = 600.0
+arm_azimuths_deg = [355.0, 115.0, 236.0]
+antennas_per_arm = 9
+radius_power = 1.716
+hour_angles_h = [0.0]
+dec_deg = 30.0
+latitude_deg = 34.08
+freq_hz = 22.0e9             # K band
+total_flux_jy = 0.5
+reference_flux_jy = 0.5
+sigma_jy = 0.005
+
+# ----------------------------------------------------------------- morphologies (units of lambda/B_max)
+# All fit inside the smallest field used (8 units: 32 pixels at n = 4).
+# components_optical (Ben, 2026-12-23): in optical data the ring, field disc and gapped disc hold half the light
+# and an off-centre star the other half. Radio data, and the bare cells, see components.
+
+[[morphology]]
+name = "point_disc"          # a compact source on a resolved disc a few beams across
+components = [
+    { type = "point", flux = 0.3 },
+    { type = "disc", flux = 0.7, diam = 4.0 },
+]
+
+[[morphology]]
+name = "ring"                # a resolved ring one beam wide
+components = [{ type = "annulus", flux = 1.0, diam_in = 3.0, diam_out = 5.0 }]
+components_optical = [
+    { type = "annulus", flux = 0.5, diam_in = 3.0, diam_out = 5.0 },
+    { type = "gaussian", flux = 0.5, fwhm = 0.5, east = -1.0, north = -0.5 },
+]
+
+[[morphology]]
+name = "binary_extended"     # a compact and an off-centre extended source, a few beams apart
+# The compact source is a Gaussian of FWHM 0.5 (2026-12-23): as a point it sat on a corner of four pixels and no
+# non-negative radio image fitted it.
+components = [
+    { type = "gaussian", flux = 0.7, fwhm = 0.5, east = -1.0, north = -0.5 },
+    { type = "gaussian", flux = 0.3, fwhm = 1.5, east = 1.5, north = 1.0 },
+]
+
+[[morphology]]
+name = "field_disc"          # a disc filling most of the smallest field (7 of 8 units)
+components = [{ type = "disc", flux = 1.0, diam = 7.0 }]
+components_optical = [
+    { type = "disc", flux = 0.5, diam = 7.0 },
+    { type = "gaussian", flux = 0.5, fwhm = 0.5, east = -1.0, north = -0.5 },
+]
+
+[[morphology]]
+name = "gapped_disc"         # equal surface brightness inside 2.5 and between 4 and 6 units
+components = [
+    { type = "disc", flux = 0.2381, diam = 2.5 },
+    { type = "annulus", flux = 0.7619, diam_in = 4.0, diam_out = 6.0 },
+]
+components_optical = [
+    { type = "disc", flux = 0.11905, diam = 2.5 },
+    { type = "annulus", flux = 0.38095, diam_in = 4.0, diam_out = 6.0 },
+    { type = "gaussian", flux = 0.5, fwhm = 0.5, east = -1.0, north = -0.5 },
+]
+
+# Optical shapes without the star, only to check that virgil refuses them: each with every regularizer
+[bare]
+morphologies = ["ring", "field_disc", "gapped_disc"]
+factor = 1.0                 # times w_D
+seed = 0
+
+# ----------------------------------------------------------------- starts, priors, regularizers
+
+[start]
+# The moments start: a circular Gaussian built on the fit's grid, of unit sum (times F0 on a LinearImage).
+# 2: about the sources' half-size, and the start's smallest |V| is ~1e-6. At 4 it is ~1e-16 on a 64-pixel
+# field: every closure phase of the start is then round-off, and a gradient solver cannot leave it.
+fwhm_units = 2.0
+# The flat arm starts from equal pixels. cal.flux starts at virgil's CalibrationNuisance.defaults().
+# Optical fits are staged (Ben, 2026-12-23): V^2 alone from this start, then all the data from that fit's model.
+# The bare cells are one call on all the data (2026-12-23): the V^2 step would steer them off the nulls they test.
+
+[priors]
+softmax = "virgil.imaging.image_priors: ImproperUniform on log_brightness"   # MEM
+cal_flux = "CalibrationNuisance default: LogUniform(1e-4, 1e2)"
+linear = "virgil.imaging.image_priors: flat on pixels; box [0, inf) from method='lbfgsb' for 'linear'"   # TSV, TV
+
+[regularizers]
+order = ["mem", "tsv", "tv"]       # criteria
+mem = { virgil = "MaxEntropy", default_image = "flat" }
+tsv = { virgil = "TSV", beam_units = 1.0 }                   # beam_mas = lambda/B_max of the dataset
+tv = { virgil = "TV", beam_units = 1.0, epsilon = 0.01 }     # virgil's default epsilon
+
+[morozov]
+solver = "imaging_convergence.check.morozov.morozov_weight: L-BFGS-B in pixels = x^2, best of the starts below, then Brent in log10 w"
+# V^2 and closure phases have several minima (chi^2/N from 0.25 to 60 by start alone on a pilot mask set),
+# so each weight keeps the lowest objective of these moments starts.
+start_widths_units = [1.0, 1.5, 2.0]  # at 3 the start's |V| is ~1e-14 on the 64-pixel OI fields: no phases
+bracket = [1e-4, 1e10]
+# An optical cell whose solve fails takes the weight from complex visibilities of the same sky, which no fit
+# sees (cases.stand_in); it is flagged, and its fits stay in every denominator. A radio cell has no fallback.
+# The stand-in is solved for chi^2/N = max(1, c0 + stand_in_excess), c0 being the lowest non-negative pixels of
+# unit sum reach. 0.5 is the reviewer's choice (2026-12-24; for Ben to confirm in virgil PR 895).
+stand_in_excess = 0.5
+tolerance = 0.01             # |chi2/N - 1|
+max_iter = 20000
+
+# ----------------------------------------------------------------- virgil calls
+
+[calls]
+# Pixels (Ben, 2026-12-23): MEM keeps virgil's softmax Image; TSV and TV use non-negative pixels, a LinearImage
+# with method='lbfgsb', and in optical data with the option that shows the regularizers the unit-sum image
+# (virgil 0.4.2 has no such option: its optical baselines are softmax). Optical fits are two calls: the first on
+# data.select(observables='vis') with certify=False, the second on all the data with init=stage.values, judged.
+# radio: model(**values) returns scene(values); oi: the image itself is the model.
+softmax_oi = "stage = fit(image, priors, data.select(observables='vis'), [reg], init=init, certify=False, dtype='float64'); fit(image, priors, data, [reg], init=stage.values, dtype='float64')"
+softmax_radio = "fit(model, priors, (), [reg], init=init, likelihoods=[data.term(scene, CalibrationNuisance(data, gains=False, offsets=False, sigmas=False, alpha=False))], dtype='float64')"
+normalized_oi = "as softmax_oi with image = LinearImage(parametrization='linear', <unit-sum option>) and method='lbfgsb'"
+sqrt = "fit(LinearImage(parametrization='sqrt'), ..., dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
+linear = "fit(LinearImage(parametrization='linear'), ..., method='lbfgsb', dtype='float64'); radio uses CalibrationNuisance(..., fit_flux=False)"
+newton_polish = "newton_polish(result, priors, data, [reg], level=2, max_steps=300): virgil package I6. The polish arm is not runnable yet."
+
+[polish]
+max_steps = 300              # of newton_polish, set explicitly
+
+[job]
+time_limit_s = 3600          # per fit, the fit and its report; to be checked against the pilot's timings
+
+# ----------------------------------------------------------------- the two sets of ten pilot fits (entropy 101)
+
+[pilot]
+# The fit start widths the pilot compares on its main-arm fits (runner stages `starts`, `starts-report`): one
+# runner-test cell stalled from 2 and not from 1.5, too little to choose on. Ben sees the table before the
+# case table is frozen.
+fit_start_widths_units = [1.5, 2.0]
+run1_bit_identity = [
+    "main.d0.m0.s0.mem.w1",
+    "main.d0.m1.s0.tsv.w0.1",
+    "main.d1.m2.s0.tv.w1",
+    "main.d1.m4.s0.mem.w0.1",
+    "main.d2.m0.s0.tsv.w1",
+    "main.d2.m3.s0.tv.w0.1",
+    "main.d3.m1.s0.mem.w1",
+    "main.d3.m2.s0.tsv.w10",
+    "main.d3.m4.s0.tv.w1",
+    "oversampling.d2.m1.n2.s0.mem.w1",
+]
+run2_bit_identity = [
+    "polish.d0.m0.s0.mem.w0.1",
+    "polish.d0.m3.s0.mem.w0.01",
+    "polish.d1.m1.s0.mem.w0.1",
+    "polish.d1.m4.s0.mem.w0.01",
+    "polish.d2.m0.s0.mem.w0.1",
+    "polish.d2.m2.s0.mem.w0.01",
+    "polish.d2.m4.s0.mem.w0.1",
+    "polish.d3.m1.s0.mem.w0.01",
+    "polish.d3.m2.s0.mem.w0.1",
+    "polish.d3.m3.s0.mem.w0.01",
+]

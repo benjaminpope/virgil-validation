@@ -178,3 +178,29 @@ def decrement(H, g, b, fixed_flux, parts=None):
     r = gs - zs + (0.0 if a is None else nu * a)
     upper = float(0.5 * r @ cho_solve(factor_H, r, check_finite=False) + zs @ (scale * b))
     return Solution(best, lower, max(upper, lower))
+
+
+def free_total(H, g, g_penalty, b, parts, target):
+    """``(decrease, y)`` at a feasible step of a unit-sum image whose total is free, as virgil's guard takes it.
+
+    ``H, g, parts`` are those of :func:`decrement` at fixed total. With the total free the model gains the
+    direction ``b``: the data's Gauss-Newton does not see it and the penalty, of ``b / sum(b)``, has
+    ``H b = -g_penalty`` there, so ``y = z + a b`` with ``sum(z) = 0`` decreases the model by what ``z`` does with
+    gradient ``g - a g_penalty`` in the box of ``(1 + a) b``. That has no upper limit, so the search over ``a``
+    stops at the first step that reaches ``target``, or returns the best one tried.
+    """
+    best = (0.0, np.zeros_like(b))
+    for a in (-0.5, 0.5, *(10.0**k for k in range(13))):
+        slope = g - a * g_penalty
+        try:
+            found = decrement(H, slope, (1.0 + a) * b, True, parts)
+            z, value = found.y, found.lower
+        except Unconverged as err:
+            if err.y is None or err.lower is None:
+                continue
+            z, value = err.y, err.lower
+        if value > best[0]:
+            best = (value, z + a * b)
+        if best[0] >= target:
+            break
+    return best
