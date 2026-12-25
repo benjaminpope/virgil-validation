@@ -35,7 +35,9 @@ Where the file leaves a choice, the check does this.
 - **Floor.** Derivatives of softmax and sqrt images are at `b + 1e-12 max b`, in the certificate,
   the decrement and the marginal widths.
 - **Level 2 upper bound.** A `decrement_upper` below a feasible point that itself exceeds 0.005 nats fails:
-  the bound that certified is false. A lower bound above the checker's dual bound is only flagged.
+  the bound that certified is false. For MEM, Level 2 bounds the Newton decrement without the pixel bounds,
+  which can exceed every feasible point's, so a bound below that decrement fails too where it exceeds
+  0.005 nats. A lower bound above the checker's dual bound is only flagged.
 - **Path 3.** A Hutchinson `z_max` is not reproduced (the criteria ask it of paths 1 and 2); the fit is
   marked unchecked and listed.
 - **Off the face of b\*** there is no marginal width; any change there makes the distance infinite. The face
@@ -56,8 +58,9 @@ Where the file leaves a choice, the check does this.
   its refusal, without numbers, which is accepted only where the checker's own floor moves J that far. No raised
   `kkt_report` is a refusal, in any arm. A 0.4.2 fit's `converged` is not judged. The score gives the number of
   fits excused this way in each arm and stratum, beside H1a's verdict.
-- **sigma at the fitted image** is recorded beside H1b's distance, not gated: whether H1b should use it is
-  Ben's decision.
+- **H1b** gates `J(b) - J(b*) <= 0.01` nats and the distance with each pixel's larger width, at b* or at the
+  fitted image; a pixel off the fitted image's face has the width at b*. The distances with either width alone
+  are recorded beside them.
 - **Softest mode, MEM.** "H at b*" is read as the Hessian at b* itself, `w/(F0 b)`, not floored. The review
   found the mode and its eligibility the same with and without the floor in 12 radio MEM cells. It decides only
   which H2 trials are eligible, never a verdict on a fit: the decrement along the mode is floored.
@@ -142,27 +145,21 @@ H4 gates on virgil's J, as the criteria say; pairs where the check's J orders ol
 listed beside it. A 0.4.2 fit that itself failed gives no pair; the score counts and lists those.
 
 The virgil commit is not set here: the job passes it, and it must contain PR 878 (the certificate,
-with `kkt_report` of a softmax image fitted through a function), packages K1, K3 and K2, and the pixel-floor
-fix (07cacd88): without it a floor refusal beyond 1/2 nat raises, and fails H1a.
+with `kkt_report` of a softmax image fitted through a function) and packages K1, K3 and K2. Both runs also
+need the pixel-floor fix (07cacd88): where the floor moves J by more than half a nat, `kkt_report` returns a
+refusal without numbers. Without it `kkt_report` raises there, and a raised report fails H1a.
 
 A fit is rerun by running `fit` again: its record is written whole or not at all. A fit that passes the
 case table's time limit twice is recorded as uncertified, and so, the first time, is one ended by any signal
 but SIGTERM (out of memory, a compiler abort, a segmentation fault); the score lists each. SIGTERM is the
 cluster stopping its task, and the fit is run again.
 
-The polish arm refuses to run until `newton_polish` exists. It needs, from virgil package I6:
-
-- a call that takes a fit's result with the arguments it was fitted with (the model or function, priors,
-  data, regularizer and likelihood terms) and returns a `FitResult` whose `values`, `info["converged"]`,
-  `info["stop"]`, `info["steps"]` and `info["certificate"]` describe the polished point, in float64,
-  without changing the input;
-- for a lone `MaxEntropy` on a `LinearImage(parametrization="sqrt")` with free flux, on OI data and on
-  radio data with `CalibrationNuisance(fit_flux=False)`;
-- a Level 2 report of the polished point from `kkt_report` (`level=2`, `decrement_upper` in nats, with
-  `certified` meaning Level 2), beside the Level 1 report;
-- an explicit, deterministic result when it cannot bound the decrement (`certified=False`, never an
-  exception or `None`).
-
-The runner will then write `fits/<name>.before.npz` (the L-BFGS-B pixels, for H1c) and the record's
-`report_level2`. `score --run 2` refuses until that package also adds the Level 2 checks: H1a on
-`report_level2`, H2 on the MEM trials, and `converged=False` on every uncertified polish fit.
+The polish arm (run 2) needs a virgil with `newton_polish` and `kkt_report(level=2)`, and refuses to run
+without it. Each fit is the square-root MEM fit by L-BFGS-B (`method="lbfgsb"`; a record of any
+other is refused), then `newton_polish` with the case table's `max_steps` on the same terms. The record holds the polished point's `info`, its Level 1 `report` and its
+`report_level2`, the steps of the fit before it (`before`), and its pixels in `fits/<name>.before.npz` (H1c).
+Run it with `prepare`, `fit --arms polish`, `h2` (which also reports Level 2 on the MEM trials) and
+`check --run 2`, then `score --run 2`: H1a on both reports, H1b and H1c on the radio cells, H2 at Level 2
+and H3 of the polish arm. At Level 2 the softest and ln b trials also need Level 2's own bound over 0.005
+nats (an infinite one counts). The score lists the trials away from b* whose bound was not over it: the one
+pixel and zeroed ones are not gated on it, as they can be worth less than the limit.

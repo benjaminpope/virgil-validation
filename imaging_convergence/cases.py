@@ -290,6 +290,7 @@ def planned_optima(manifest, table):
     """H2's 360 optima, or the cells of a pilot's selected radio fits."""
     optima = h2_optima(table)
     if manifest.get("only"):
-        chosen = {(f.dataset.data, f.dataset.morphology, f.reg, f.factor, f.dataset.seed) for f in planned(manifest, table)}
+        picked = planned(manifest, table, ARMS)  # the polish arm's cells too: run 2 judges H2 at Level 2
+        chosen = {(f.dataset.data, f.dataset.morphology, f.reg, f.factor, f.dataset.seed) for f in picked}
         optima = [o for o in optima if (o[0].data, o[0].morphology, o[1], o[2], o[0].seed) in chosen]
     return optima

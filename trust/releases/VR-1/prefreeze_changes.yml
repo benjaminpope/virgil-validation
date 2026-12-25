@@ -1368,6 +1368,102 @@
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395 with #404): the same hunk as the row for 0ac0959b, with one added line. The renamed test's two assertions on a returned bound are replaced by assertions that it raises, with no bound without the parts of H and a bound in (0.5, 1.5] with them (the true largest decrease is 1.5) at a feasible step; two new tests with their validates markers and the helper null_image follow. The image of test_a_fit_on_a_visibility_null_gets_no_decrement is on a closure-phase null, so its stand-in report says certified=False and converged=False, and a report claiming True must fail. The added line gives that stand-in report guard_convex, a key the checker now requires."
   second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
   ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -71,0 +72,5 @@ def certifies():"
+  class: code_changed
+  hunk_sha256: "71a7daa3d30d0188c9e11bb652c42b48bec6d32d5ab309e39198ed0332e0d37e"
+  reason: "Made after VR-1's first look. src/virgil_bridge/imaging_convergence.py (the imaging check's only virgil calls, virgil-validation#409, run 2): adds can_polish(), so the runner can refuse the polish arm with a virgil that has no newton_polish. New lines only."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -103 +108,3 @@ in two steps unless ``one_step`` (the bare shapes)."
+  class: code_changed
+  hunk_sha256: "ebeed0b60aee1b7cdea500ab2ab6240fcb75b549d96900120aad69456209bfb8"
+  reason: "Made after VR-1's first look. src/virgil_bridge/imaging_convergence.py (the imaging check's only virgil calls, virgil-validation#409, run 2): Call takes an optional method, stored and passed on to fit; the default None leaves every run 1 call as it was."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -144,2 +151,2 @@ in two steps unless ``one_step`` (the bare shapes)."
+  class: code_changed
+  hunk_sha256: "bcb54c67ff37b0c31a19e2d3fa278607dc1dc6941d56b840b2b8b487e00be3cc"
+  reason: "Made after VR-1's first look. src/virgil_bridge/imaging_convergence.py (the imaging check's only virgil calls, virgil-validation#409, run 2): fit passes method when one was given (the polish arm gives lbfgsb, which the criteria name), else as before: lbfgsb for linear and normalized images only."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -172 +179,6 @@ in two steps unless ``one_step`` (the bare shapes)."
+  class: code_changed
+  hunk_sha256: "9903abe5bda3525c070b46d44011d5f09f73ee688a34342249066b8c7a39e726"
+  reason: "Made after VR-1's first look. src/virgil_bridge/imaging_convergence.py (the imaging check's only virgil calls, virgil-validation#409, run 2): adds Call.polish, newton_polish on the fit's own priors, data, regularizer and likelihoods with level=2, and lets report take a level."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -180,0 +193 @@ in two steps unless ``one_step`` (the bare shapes)."
+  class: code_changed
+  hunk_sha256: "449a93b15662d9a5b407a2af4526136a898c7889e295d4fc55b2c4d9e11ac4cf"
+  reason: "Made after VR-1's first look. src/virgil_bridge/imaging_convergence.py (the imaging check's only virgil calls, virgil-validation#409, run 2): report passes level to kkt_report only when it is not 1, so a Level 1 call is unchanged."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -182 +195 @@ in two steps unless ``one_step`` (the bare shapes)."
+  class: code_changed
+  hunk_sha256: "2ca8c5ea16c91cfeb06b4a467afa58de94f0d032b9502646b8b4c7f6b949ec83"
+  reason: "Made after VR-1's first look. src/virgil_bridge/imaging_convergence.py (the imaging check's only virgil calls, virgil-validation#409, run 2): the same kkt_report call with the level argument appended."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -215,0 +229,8 @@ def timed_fit(call):"
+  class: code_changed
+  hunk_sha256: "6929c040aacb32036007cc83b9728d0c20146ff851b2c5e907fc982416c50867"
+  reason: "Made after VR-1's first look. src/virgil_bridge/imaging_convergence.py (the imaging check's only virgil calls, virgil-validation#409, run 2): adds timed_polish, which times newton_polish as timed_fit times fit. New lines only."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: tests/test_imaging_convergence_runner.py
+  hunk_header: "@@ -8,0 +9 @@ import subprocess"
+  class: function_removed
+  hunk_sha256: "52f85ba7b1f7791ae78d4d4f606379ce2feb94a87ce354fb10da853e395501af"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_runner.py (virgil-validation#409, run 2): imports types, for the stand-in bridge of the polish arm's test. One import line."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: tests/test_imaging_convergence_runner.py
+  hunk_header: "@@ -195 +196 @@ def test_an_incomplete_run_is_not_scored(table, tmp_path):"
+  class: function_removed
+  hunk_sha256: "17c38a5e6c68dc0ddcf3634f37377d397d7e03eecc1c157570b3e3b718322ffc"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_runner.py (virgil-validation#409, run 2): test_the_polish_arm_refuses_to_run is renamed test_the_polish_arm_needs_newton_polish: the runner now runs the arm, so what it must refuse is a virgil without newton_polish."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 1b8472238066d6843d78d28091b7b3793bd7a3ec
+  file: tests/test_imaging_convergence_runner.py
+  hunk_header: "@@ -197 +198,4 @@ def test_the_polish_arm_refuses_to_run(table, tmp_path):"
+  class: function_removed
+  hunk_sha256: "2609e04acd228d7a067d003e5be8b9cc8f2a7591e6666ef21578a545f07ec830"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_runner.py (virgil-validation#409, run 2): the renamed test's assertion changes from a refusal naming package I6 (the arm was not implemented) to a refusal for a stand-in bridge whose can_polish() is False."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: f9f102392460f1491049ed222476e523c0eac47d
+  file: tests/test_imaging_convergence_runner.py
+  hunk_header: "@@ -654,6 +657,0 @@ def test_a_first_timeout_leaves_the_shard_failed_and_a_second_is_recorded(table,"
+  class: function_removed
+  hunk_sha256: "b649ae52a2e6f957963f72abea55422b364f60d4e46539592ff3d30dfa2ca32e"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_runner.py (virgil-validation#409, run 2): removes test_run_2_is_not_scored_before_its_level_2_checks, which asserted that score refuses run 2 because its Level 2 checks did not exist. They now do; test_run_2_is_scored_on_the_polish_fits, with the same validates marker, replaces it and still asserts that an incomplete run 2 is refused."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 779b578fb68e0a3de02a1cf4a7d3485eca9845b5
+  file: tests/test_imaging_convergence_runner.py
+  hunk_header: "@@ -735,0 +734,4 @@ def test_bare_cells_are_one_call_and_the_binary_has_no_point(table, tmp_path):"
+  class: function_removed
+  hunk_sha256: "14c2bb8aab7971357a012f2225b7dc1e1c5e777bb3f8d3b5822dc3e3e3e35cb5"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_runner.py (virgil-validation#409, run 2): test_bare_cells_are_one_call_and_the_binary_has_no_point also asserts that the polish arm's first fit gets method lbfgsb. Added lines only."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
 - commit: 743a5896557379725b375304afe2ff0821d4a239
   file: tests/test_imaging_convergence_check.py
   hunk_header: "@@ -639,0 +706,116 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):"
