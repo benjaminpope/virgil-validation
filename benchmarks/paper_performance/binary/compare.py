@@ -1,7 +1,8 @@
-"""Gate and summary for the binary comparison. Imports neither virgil nor PMOIRED.
+"""Gate and summary for the binary comparison. Imports neither virgil, PMOIRED nor fouriever.
 
     $BENCH_PYTHON binary/compare.py --gate [--out gate_results.json]    run both gate workers, apply cases.yml thresholds
-    $BENCH_PYTHON binary/compare.py --rows DIR                           pair virgil / PMOIRED rows, print the table
+    $BENCH_PYTHON binary/compare.py --rows DIR                           pair virgil / PMOIRED rows, print the table;
+                                                                          T4: virgil / fouriever, time per effective sample
 
 Gate (plan section 4): both codes' model V2 and closure phase at the truth, on B-sim-6 and B-sim-ud, against the
 noise-free file written by crosscheck (1e-8 in V2, 1e-6 deg in closure phase); chi2 at the truth against
@@ -25,6 +26,10 @@ G = sh.CASES["gate"]
 V2_TOL = G["model_vs_crosscheck_noise_free"]["v2_abs_max"]
 CP_TOL = G["model_vs_crosscheck_noise_free"]["cp_abs_max_deg"]
 CHI2_TOL = G["chi2_at_truth_vs_neutral"]["pmoired_rel"]
+# cases.yml, tasks.T4.agreement
+T4_MEAN_MAX = 0.5                 # |difference of posterior means| in pooled posterior sd
+T4_SD_RATIO = (0.8, 1.25)         # virgil sd / fouriever sd, real data
+T4_SD_RATIO_SIM = (1.0, 1.2)      # the same on the simulated cases, where the direction is known
 
 
 def run_gate(out=None):
@@ -64,6 +69,79 @@ def load_rows(d):
     return [json.loads(p.read_text()) for p in sorted(Path(d).glob("binary__*.json"))]
 
 
+def agreement(v, f, sd_ratio=T4_SD_RATIO):
+    """Do two posteriors ({name: {mean, sd}}) agree in mean and width (cases.yml, tasks.T4.agreement)?"""
+    out = {}
+    for k in sh.T4_NAMES:
+        pooled = np.sqrt((v[k]["sd"] ** 2 + f[k]["sd"] ** 2) / 2)
+        d = float(abs(v[k]["mean"] - f[k]["mean"]) / pooled)
+        r = float(v[k]["sd"] / f[k]["sd"])
+        out[k] = {"mean_diff_sd": d, "sd_ratio": r,
+                  "agrees": bool(d <= T4_MEAN_MAX and sd_ratio[0] <= r <= sd_ratio[1])}
+    return out
+
+
+def _per_ess(rows, clock):
+    """Median cold and warm seconds per effective sample over the processes' rows of one code."""
+    cold = [r["iterations"]["runs"][0][f"{clock}_s_per_ess"] for r in rows]
+    warm = [x[f"{clock}_s_per_ess"] for r in rows for x in r["iterations"]["runs"][1:]]
+    return float(np.median(cold)), float(np.median(warm)) if warm else None
+
+
+def _per_ensemble_ess(rows, clock):
+    """As ``_per_ess``, with fouriever's ensemble-mean effective sample size (``ess_min_ensemble``)."""
+    cold = [r["iterations"]["runs"][0][f"{clock}_s"] / r["iterations"]["runs"][0]["ess_min_ensemble"] for r in rows]
+    warm = [x[f"{clock}_s"] / x["ess_min_ensemble"] for r in rows for x in r["iterations"]["runs"][1:]]
+    return float(np.median(cold)), float(np.median(warm)) if warm else None
+
+
+def summarise_mcmc(rows):
+    """T4: virgil against fouriever by (case, threads, virgil's device; fouriever runs on the CPU): milliseconds per
+    effective sample (CPU and wall, cold and warm), the ratio fouriever / virgil, and whether the posteriors agree."""
+    by = {}
+    for r in rows:
+        if not r["case"].endswith("-T4") or r["status"] != "ok":
+            continue
+        by.setdefault((r["case"], r["threads"]), {}).setdefault((r["code"], r["settings"].get("device", "cpu")), []).append(r)
+    out = []
+    for (case, thr), d in sorted(by.items()):
+        f = d.get(("fouriever", "cpu"))
+        for (code, device), v in sorted(d.items()):
+            if code != "virgil" or not f:
+                continue
+            row = {"case": case, "threads": thr, "virgil_device": device, "processes": [len(v), len(f)]}
+            for clock in ("cpu", "wall"):
+                for name, a, b in zip(("cold", "warm"), _per_ess(v, clock), _per_ess(f, clock)):
+                    row[f"virgil_{clock}_{name}_ms"] = None if a is None else 1e3 * a
+                    row[f"fouriever_{clock}_{name}_ms"] = None if b is None else 1e3 * b
+                    row[f"ratio_{clock}_{name}"] = None if None in (a, b) else b / a
+                for name, a, b in zip(("cold", "warm"), _per_ess(v, clock), _per_ensemble_ess(f, clock)):
+                    row[f"fouriever_{clock}_{name}_ensemble_ms"] = None if b is None else 1e3 * b
+                    row[f"ratio_{clock}_{name}_ensemble"] = None if None in (a, b) else b / a
+            row["agreement"] = agreement(v[0]["accuracy"]["posterior"], f[0]["accuracy"]["posterior"],
+                                         T4_SD_RATIO_SIM if case.startswith("B-sim") else T4_SD_RATIO)
+            row["posteriors_agree"] = all(x["agrees"] for x in row["agreement"].values())
+            row["ess_min"] = {"virgil": min(x["ess_min"] for r in v for x in r["iterations"]["runs"]),
+                              "fouriever": min(x["ess_min"] for r in f for x in r["iterations"]["runs"])}
+            out.append(row)
+    return out
+
+
+def mcmc_table(summary):
+    fmt = lambda x: "-" if x is None else f"{x:.3g}"  # noqa: E731
+    lines = ["case | thr | virgil device | clock | virgil cold/warm [ms/ESS] | fouriever cold/warm [ms/ESS] | "
+             "fouriever/virgil cold/warm | the same, fouriever ensemble-mean ESS | posteriors agree"]
+    for r in summary:
+        for c in ("cpu", "wall"):
+            lines.append(f"{r['case']} | {r['threads']} | {r['virgil_device']} | {c} | "
+                         f"{fmt(r[f'virgil_{c}_cold_ms'])}/{fmt(r[f'virgil_{c}_warm_ms'])} | "
+                         f"{fmt(r[f'fouriever_{c}_cold_ms'])}/{fmt(r[f'fouriever_{c}_warm_ms'])} | "
+                         f"{fmt(r[f'ratio_{c}_cold'])}/{fmt(r[f'ratio_{c}_warm'])} | "
+                         f"{fmt(r[f'ratio_{c}_cold_ensemble'])}/{fmt(r[f'ratio_{c}_warm_ensemble'])} | "
+                         f"{'yes' if r['posteriors_agree'] else 'NO ' + json.dumps(r['agreement'])}")
+    return "\n".join(lines)
+
+
 def summarise(rows):
     """Pair rows by (case, config, threads); warm and cold times, ratio other/virgil, accuracy differences."""
     by = {}
@@ -93,12 +171,19 @@ def main():
     ap.add_argument("--gate", action="store_true")
     ap.add_argument("--out", default=None)
     ap.add_argument("--rows", default=None)
+    ap.add_argument("--mcmc-out", default=None, help="with --rows: also write the T4 summary as JSON here")
     a = ap.parse_args()
     if a.gate:
         s = run_gate(a.out)
         sys.exit(0 if s["status"] == "pass" else 1)
     if a.rows:
-        print(summarise(load_rows(a.rows)))
+        rows = load_rows(a.rows)
+        print(summarise(rows))
+        mcmc = summarise_mcmc(rows)
+        if mcmc:
+            print("\n" + mcmc_table(mcmc))
+        if a.mcmc_out:
+            Path(a.mcmc_out).write_text(json.dumps(mcmc, indent=1) + "\n")
         return
     ap.print_help()
 
