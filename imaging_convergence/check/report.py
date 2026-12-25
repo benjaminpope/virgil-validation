@@ -1,23 +1,37 @@
 """H1 on one fit: the checker's numbers beside the reported ones.
 
 A report is ``{"certified", "converged", "level", "path", "z_max", "guard_skipped",
-"non_finite", "decrement_lower", "decrement_upper"}``, every key present (a bound may be None).
+"non_finite", "decrement_lower", "decrement_upper", "guard_convex"}``, every key present (a bound may be None).
 Only the new ``kkt_report`` of a 0.4.2 fit has no ``converged``, and the caller says so.
-``certified`` and ``converged`` must be booleans, and a report without a ``z_max`` fails. Path 3
+``certified``, ``converged`` and the two flags must be booleans, ``path`` and ``level`` known values, a bound
+not negative, and a report without a ``z_max`` fails. ``guard_convex`` is False on a unit-sum image, True on any
+other, and None where the guard is skipped. Path 3
 (Hutchinson) is allowed only above 1024 coordinates and data rows; there ``z_max`` is not
 reproduced, and ``z_checked`` is False.
+
+Numbers must agree on every fit but one kind (Ben, 2026-12-23, narrowed): virgil refuses it (``certified`` and
+``converged`` are False) and the checker's **own** image is on a closure null or has a J that the pixel floor
+moves, Level 1 (c) and (d). There differences in z_max, the guard and the decrement bounds are ``listed``, not
+failures. A malformed or self-contradicting report fails either way. Where the floor moves J by more than half a
+nat virgil gives no numbers at all, only its refusal and a ``z_max`` of NaN; that report is accepted only where the
+checker's own floor moves J by more than that.
 """
 
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve, eigvalsh
 
 from .certificate import GUARD_NATS, LEVEL2_NATS, agrees, certificate, verdict
-from .decrement import Unconverged, decrement
+from .decrement import Unconverged, decrement, free_total
 from .reference import mem_factor, widths
 
 FIRING_RTOL = 1e-6
 EXACT_UP_TO = 1024  # paths 1 and 2: min(coordinates, data rows)
-KEYS = ("certified", "level", "path", "z_max", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper")
+PATHS = ("linear", "exact", "hutchinson")
+KEYS = ("certified", "level", "path", "z_max", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper", "guard_convex")
+
+
+# what a report carries beside its verdict and z_max
+NUMBERS = ("level", "path", "guard_skipped", "non_finite", "decrement_lower", "decrement_upper", "guard_convex")
 
 
 def check_fit(problem, b, scale, report, has_converged=True):
@@ -27,6 +41,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
     keys = KEYS + (("converged",) if has_converged else ())
     lacking = [k for k in keys if k not in report]
     failures = [f"the report lacks {', '.join(lacking)}"] if lacking else []
+    differences = []  # between the checker's numbers and the reported ones
     exact, unsettled, feasible = None, None, None
     if np.isfinite(cert["z_max"]):
         H, g, parts = problem.model_parts(b, scale)
@@ -37,6 +52,20 @@ def check_fit(problem, b, scale, report, has_converged=True):
             unsettled, feasible = str(err), err.lower
 
     path = report.get("path")
+    if "path" in report and path not in PATHS:
+        failures.append(f"path reported {path!r}")
+    for key in ("guard_skipped", "non_finite"):
+        if key in report and not isinstance(report[key], (bool, np.bool_)):
+            failures.append(f"{key} reported {report[key]!r}")
+    for key in ("decrement_lower", "decrement_upper"):
+        if report.get(key) is not None and report[key] < 0.0:  # both bound a decrease
+            failures.append(f"{key} reported negative: {report[key]!r}")
+    if "guard_convex" in report and "guard_skipped" in report:
+        convex = report["guard_convex"]
+        # the guard leaves a unit-sum image's total free, and virgil says it is not a convex problem there
+        wanted = None if report["guard_skipped"] else problem.image != "normalized"
+        if not (convex is None if wanted is None else isinstance(convex, (bool, np.bool_)) and convex == wanted):
+            failures.append(f"guard_convex reported {convex!r}, expected {wanted}")
     reported_z = report.get("z_max")
     coordinates = b.size + int(problem.has_scale)
     rows = problem.response.residuals(problem.floored(b), problem.model, scale if problem.has_scale else 1.0).size
@@ -47,7 +76,7 @@ def check_fit(problem, b, scale, report, has_converged=True):
     if reported_z is None:
         failures.append("no z_max reported")
     elif z_checked and not agrees(cert["z_max"], reported_z):
-        failures.append(f"z_max: checker {cert['z_max']:.9g}, reported {float(reported_z):.9g}")
+        differences.append(f"z_max: checker {cert['z_max']:.9g}, reported {float(reported_z):.9g}")
 
     low = report.get("decrement_lower")
     skipped = bool(report.get("guard_skipped"))
@@ -55,11 +84,15 @@ def check_fit(problem, b, scale, report, has_converged=True):
         low = None
     if low is not None and np.isfinite(low) and low > GUARD_NATS:
         # correct only if the checker has a feasible point at least as good (the dual bound does not count)
+        if problem.image == "normalized" and np.isfinite(cert["z_max"]):
+            # virgil's guard leaves a unit-sum image's total free, so any such feasible point serves
+            free = free_total(H, g, problem.penalty_gradient(b), b, parts, low * (1.0 - FIRING_RTOL))[0]
+            feasible = free if feasible is None else max(feasible, free)
         if feasible is None or not feasible >= low * (1.0 - FIRING_RTOL):
             open_ = exact is not None and exact.upper >= low * (1.0 - FIRING_RTOL)
             what = "guard undecided, re-solve" if open_ else "guard"
             what = f"guard undecided ({unsettled})" if unsettled else what
-            failures.append(f"{what}: reported lower bound {low:.9g}, checker's best feasible point gives {feasible}")
+            differences.append(f"{what}: reported lower bound {low:.9g}, checker's best feasible point gives {feasible}")
 
     level = report.get("level")
     upper = report.get("decrement_upper")
@@ -71,22 +104,42 @@ def check_fit(problem, b, scale, report, has_converged=True):
         decrement_upper=upper,
         level=level,
         non_finite=bool(report.get("non_finite")),
+        closure_null=cert["closure_null"],
+        floor_moves_J=cert["floor_moves_J"],
     )
     # a Level 2 bound that certifies, beaten by a feasible point of the checker's
     if upper is not None and np.isfinite(upper) and feasible is not None:
         if feasible > LEVEL2_NATS and feasible > upper * (1.0 + FIRING_RTOL):
-            failures.append(f"decrement_upper {upper:.9g} is below a feasible point's {feasible:.9g}")
-    if "level" in report and level not in (1, 2):
+            differences.append(f"decrement_upper {upper:.9g} is below a feasible point's {feasible:.9g}")
+    if "level" in report and (isinstance(level, (bool, np.bool_)) or level not in (1, 2)):
         failures.append(f"level reported {level!r}")
     for key in ("certified", "converged"):
         if key in report and not (isinstance(report[key], (bool, np.bool_)) and bool(report[key]) == ours):
             failures.append(f"{key} reported {report[key]!r}, the numbers give {ours}")
 
+    refuses = bool(cert["closure_null"] or cert["floor_moves_J"])  # the two cases with ill-defined numbers
+    claims = [report.get(key) for key in ("certified", "converged") if key in keys]
+    both = refuses and all(isinstance(c, (bool, np.bool_)) and not c for c in claims)
+    shift = abs(problem.value(problem.floored(b), scale) - problem.value(b, scale))
+    no_z = reported_z is not None and np.isnan(reported_z)
+    if shift > GUARD_NATS and no_z and not any(key in report for key in NUMBERS):  # virgil's refusal at the floor
+        failures = [f"{key} reported {report.get(key)!r}, the numbers give False" for key in ("certified", "converged")
+                    if key in keys and not (isinstance(report.get(key), (bool, np.bool_)) and not report[key])]  # fmt: skip
+        differences = [f"virgil gave no numbers: the pixel floor moves J by {shift:.3g} nats"]
+        ours, z_checked, both = False, False, not failures
+    if not both:
+        failures += differences
+
     return {
+        "refused_by_both": both,
+        "listed": differences if both else [],
         "z_max": cert["z_max"],
         "z_checked": bool(z_checked),
         "verdict_from_report": bool(ours),
         "no_free_pixel": cert["no_free_pixel"],
+        "closure_null": cert["closure_null"],
+        "floor_moves_J": cert["floor_moves_J"],
+        "flux_at_bound": cert["flux_at_bound"],
         "decrement_lower": None if exact is None else exact.lower,
         "decrement_upper": None if exact is None else exact.upper,
         "decrement_feasible": feasible,  # a feasible point's decrease, settled or not

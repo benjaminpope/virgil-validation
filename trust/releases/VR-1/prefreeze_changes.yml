@@ -976,6 +976,14 @@
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the import from decrement also brings in Unconverged, which the rewritten and new tests use. Nothing is removed."
   second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
   ledger: null
+- commit: 3b5995610cb36684611d0b8a399da69a563ca283
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -26 +26 @@ from imaging_convergence.check import morozov, reference, report, simulate, tria"
+  class: function_removed
+  hunk_sha256: "dcd210cec3658023a25f82d17336f964eb358c721204880be5c0c172556615d0"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): the import from decrement also brings in free_total, used by the new reference test test_the_free_total_step_of_a_unit_sum_image_decreases_the_full_model_by_what_it_says, which checks that step against the full Hessian taken by differences of the penalty's gradient. Nothing is removed."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
 - commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
   file: tests/test_imaging_convergence_check.py
   hunk_header: "@@ -524 +524 @@ def test_flux_off_the_face_of_the_optimum_is_never_at_zero_distance():"
@@ -991,6 +999,14 @@
   hunk_sha256: "b17ba33d36b9bf8a0a1fbc7882d9e2d061d2f05d8483799755eb0ad8734fc5d9"
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#400): the renamed test's two assertions on a returned bound are replaced by assertions that it raises, with no bound without the parts of H and a bound in (0.5, 1.5] with them (the true largest decrease is 1.5) at a feasible step (b + y >= 0, as the old test required of its step); two new tests with their validates markers, and the helper null_image, follow."
   second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-23; did not write the change; accepted all four rows"
+  ledger: null
+- commit: 0ac0959bb66907f2b6bc2d0d36aace217afe5156
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -527,2 +545,48 @@ def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():"
+  class: validates_changed
+  hunk_sha256: "bf13e091419874f0891d84ded454c4a13041761834c8ee2af4b723f284611c02"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395 with #404): the same hunk as the row for 0a752ef1, after #404's rule that an image on a closure-phase null is not certified (Level 1 (c)). The image of test_a_fit_on_a_visibility_null_gets_no_decrement is on such a null, so the stand-in report now says certified=False and converged=False (virgil sets both when it refuses). Its earlier assertions are unchanged, and one is added: the same report claiming certified=True and converged=True must find closure_null and fail on \"certified reported True\". The docstring of null_image now says that the certification it records is that of virgil 45f86708, before the rule."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
   ledger: null
 - commit: 011c0d3a8cf1f928eb91fbb75f2fa1e200e6d626
   file: tests/test_imaging_convergence_check.py
@@ -1335,4 +1351,36 @@
   hunk_sha256: "82bcda764ebf2f8bd8b9f9574bfb3c4ff2c1ab25f9fbc76a85db602e0ea6d88d"
   reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: perturbed z and verdicts; record the z error."
   second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
+  ledger: null
+- commit: dc5d0f5fea8db3ba2f1ee55e10db523fbdb6dbb4
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -384,0 +385 @@ def honest(prob, b, **change):"
+  class: function_removed
+  hunk_sha256: "5023e1e3ef832dcc6834166b4f2caf5f5c464240bf8ef7761f5f4a31007516bc"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): the stand-in report built by honest() now also carries guard_convex (True unless the image is unit-sum), a key the checker requires and checks from this change. One line is added; no assertion changes and nothing is removed."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: dc5d0f5fea8db3ba2f1ee55e10db523fbdb6dbb4
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -527,2 +546,49 @@ def test_the_decrement_of_a_semidefinite_model_is_still_a_feasible_bound():"
+  class: validates_changed
+  hunk_sha256: "7689676283477f9c2c4eb4813cb2dcd810dfd8e38004e52be9b6d81a540971bc"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395 with #404): the same hunk as the row for 0ac0959b, with one added line. The renamed test's two assertions on a returned bound are replaced by assertions that it raises, with no bound without the parts of H and a bound in (0.5, 1.5] with them (the true largest decrease is 1.5) at a feasible step; two new tests with their validates markers and the helper null_image follow. The image of test_a_fit_on_a_visibility_null_gets_no_decrement is on a closure-phase null, so its stand-in report says certified=False and converged=False, and a report claiming True must fail. The added line gives that stand-in report guard_convex, a key the checker now requires."
+  second_reader: "Claude Sonnet 5.5 (High), headless agy run in plan mode, 2026-12-24; did not write the change; accepted the row"
+  ledger: null
+- commit: 743a5896557379725b375304afe2ff0821d4a239
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -639,0 +706,116 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):"
+  class: parametrize_changed
+  hunk_sha256: "c60437dd2d44038d4ef8341ede48b5ffbaab506289673ea0ad92eba5a8407a30"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): new tests of morozov_weight and morozov.solve for a weight search that reads a solve stopped by its iteration limit on the side of the target it shows. All lines are added; no existing test, assertion or tolerance changes. Prompted by failed pilot weight solves (seeds 101-103); no held-out seed computed and no certification of a weak cell seen."
+  second_reader: "Claude Sonnet subagent, 2026-12-24, did not write the change; read both commits, ran the mutations and accepted the row"
+  ledger: null
+- commit: c38be31264ce45bb66fbcee4a086766f8535aa2b
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -639,0 +706,145 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):"
+  class: parametrize_changed
+  hunk_sha256: "f3880ed86d971808b79a2d29bb6a5d34d56c37df9b73efed537a409f7a610864"
+  reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): the morozov_weight and morozov.solve tests added earlier in this branch, for a weight search that now halves a bracketing step whose solve fails. Two tests are new (a failed step is halved; the weight is refused when the halvings run out). test_a_bracketing_weight_is_refused is changed: its solves now fail below w = 99, not 20, and it expects the refusal at w = 86.6, not 10, because below w = 20 alone a shorter step now passes; its three cases are unchanged. No tolerance of an existing comparison changes. Prompted by failed pilot weight searches (seeds 101-103); no held-out seed computed and no certification of a weak cell seen."
+  second_reader: "Claude Sonnet subagent, 2026-12-25, did not write the change; ran the mutations and accepted the row"
   ledger: null

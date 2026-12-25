@@ -23,7 +23,7 @@ from crosscheck import sky  # noqa: E402
 from imaging_convergence.check import certificate as cert  # noqa: E402
 from imaging_convergence.check import data as D  # noqa: E402
 from imaging_convergence.check import morozov, reference, report, simulate, trials  # noqa: E402
-from imaging_convergence.check.decrement import Solution, Unconverged, decrement  # noqa: E402
+from imaging_convergence.check.decrement import Solution, Unconverged, decrement, free_total  # noqa: E402
 from imaging_convergence.check.penalties import Penalty  # noqa: E402
 
 
@@ -382,7 +382,26 @@ def honest(prob, b, **change):
     ok = cert.verdict(out["z_max"], low)
     base = {"certified": ok, "converged": ok, "z_max": out["z_max"], "decrement_lower": low, "path": "linear"}
     base |= {"level": 1, "guard_skipped": False, "non_finite": False, "decrement_upper": None}
+    base |= {"guard_convex": prob.image != "normalized"}
     return base | change
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["standards"], kind="guard")
+def test_numbers_may_differ_only_on_a_refused_null_or_floor(monkeypatch):
+    prob, b = problem(radio_data(), "mem", 2.0, "sqrt"), random_image()
+
+    def judge(**said):
+        refused = honest(prob, b)
+        assert not refused["certified"]  # a random image: z_max refuses it
+        return report.check_fit(prob, b, 1.0, refused | {"z_max": 2.0 * refused["z_max"]} | said)
+
+    out = judge()  # both refuse, but for neither of the two reasons
+    assert not out["refused_by_both"] and any(f.startswith("z_max") for f in out["failures"])
+    monkeypatch.setattr(cert, "FLOOR", 0.05)  # the floor now moves J
+    out = judge()
+    assert out["refused_by_both"] and not out["failures"] and "z_max" in out["listed"][0]
+    out = judge(certified=True, converged=True)  # virgil certifies what the checker refuses
+    assert not out["refused_by_both"] and any("certified reported True" in f for f in out["failures"])
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
@@ -546,7 +565,7 @@ def test_the_decrement_scores_its_point_from_the_parts_of_H():
 
 
 def null_image():
-    """The imaging pilot's certified TSV fit of point_disc (virgil 45f86708, seed 101), and its problem."""
+    """The imaging pilot's TSV fit of point_disc that virgil 45f86708 certified (seed 101), and its problem."""
     with np.load(ROOT / "tests" / "data" / "imaging_convergence_h1a.npz") as f:
         d = dict(f)
     names = ("u", "v", "wavel", "frame", "vis2", "d_vis2", "cp", "d_cp", "i1", "i2", "i3")
@@ -561,14 +580,18 @@ def test_a_fit_on_a_visibility_null_gets_no_decrement():
     # scored from the assembled H, this image was offered a "decrease" of 2.7e8 nats on a J of 1594
     prob, b = null_image()
     assert np.abs(prob.response.visibility(b, "unit")).min() < 1e-11
-    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.0024282751196912948}
+    said = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": 0.0024282751196912948}
     said |= {"guard_skipped": False, "non_finite": False, "decrement_upper": None}
     said |= {"decrement_lower": 1.2092619655248166e-05}
+    said |= {"guard_convex": prob.image != "normalized"}
     out = report.check_fit(prob, b, 1.0, said)
     assert out["decrement_lower"] is None and out["above_half_nat"] and "singular" in out["decrement_unsettled"]
     # scored from the parts, the feasible decrease of this nonnegative model cannot exceed J
     assert 0.0 <= out["decrement_feasible"] <= prob.value(prob.floored(b))
     assert not any(f.startswith(("guard", "certified", "converged")) for f in out["failures"])
+    # the visibility null is in a triangle, so rule (c) refuses the certificate that virgil 45f86708 claimed
+    claimed = report.check_fit(prob, b, 1.0, said | {"certified": True, "converged": True})
+    assert claimed["closure_null"] and "certified reported True, the numbers give False" in claimed["failures"]
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
@@ -681,6 +704,151 @@ def test_a_failed_solve_is_never_read_as_a_chi2(monkeypatch, success):
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize("under, read", [(0.009, True), (0.011, False)])
+def test_a_failed_solve_may_undercut_a_converged_one_by_a_hundredth_of_a_nat(monkeypatch, under, read):
+    prob = problem(radio_data())
+    flat = np.full(prob.n, 1.0 / prob.n)
+
+    def one(response, penalty, start, max_iter):
+        converged = bool(start[0] > flat[0])
+        return morozov.Solve(flat, 1.0 if converged else 1.0 - under, converged, "ABNORMAL")
+
+    monkeypatch.setattr(morozov, "solve", one)
+    starts = np.stack([2.0 * flat, flat])
+    if read:
+        assert morozov.morozov_weight(prob.response, "mem", starts).failures > 0
+    else:
+        with pytest.raises(morozov.SolveFailed, match="failed solve"):
+            morozov.morozov_weight(prob.response, "mem", starts)
+
+
+def rising_response():
+    """A radio response whose chi^2 / N is the image's first value: the solves below put it there."""
+    data = SimpleNamespace(kind="radio", n_independent=100)
+    return SimpleNamespace(data=data, npix=NPIX, pixel_mas=1.0, chi2=lambda image, *_: 100.0 * image[0])
+
+
+def two_starts(monkeypatch, second, first_at=lambda w: np.sqrt(w / 30.0)):
+    """Two starts, chi^2 / N = sqrt(w / 30): the first converges; ``second(w, chi2)`` may replace the other's solve.
+
+    ``first_at(w)`` is the converged start's chi^2 / N.
+    """
+
+    def solve(response, penalty, start, max_iter):
+        chi2 = np.sqrt(penalty.weight / 30.0)
+        first = morozov.Solve(np.array([first_at(penalty.weight)]), 1.0, True, "")
+        return first if start[0] == 1.0 else (second(penalty.weight, chi2) or first)
+
+    monkeypatch.setattr(morozov, "solve", solve)
+    return np.stack([np.ones(NPIX * NPIX), np.zeros(NPIX * NPIX)])
+
+
+def lower(chi2, limited=True):
+    """An unconverged solve whose objective undercuts the converged one by 1 nat."""
+    return morozov.Solve(np.array([chi2]), 0.0, False, "ITERATIONS REACHED LIMIT", limited)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_solve_at_the_iteration_limit_may_bracket_the_root(monkeypatch):
+    """At w = 10 the lowest objective is a limit-stopped solve, below the target as the other start is."""
+    starts = two_starts(monkeypatch, lambda w, chi2: lower(0.9 * chi2) if w < 20 else None)
+    out = morozov.morozov_weight(rising_response(), "mem", starts)
+    assert not out.flagged and out.weight == pytest.approx(30.0, rel=0.03) and out.failures == 1
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize(
+    "converged_at_10, other_at_10, limited",
+    [(0.58, 1.5, True), (0.995, 0.5, True), (0.58, 0.5, False)],
+    ids=["starts disagree", "one within the tolerance", "not stopped by the limit alone"],
+)
+def test_a_bracketing_weight_is_refused(monkeypatch, converged_at_10, other_at_10, limited):
+    """Refused at every weight below the first, so the halvings run out at 1/16 of a decade below it."""
+    starts = two_starts(monkeypatch, lambda w, _: lower(other_at_10, limited) if w < 99 else None,
+                        lambda w: converged_at_10 if w < 99 else np.sqrt(w / 30.0))  # fmt: skip
+    with pytest.raises(morozov.SolveFailed, match=r"w = 86\.5964: .*failed solve"):
+        morozov.morozov_weight(rising_response(), "mem", starts)
+
+
+def tried_below(monkeypatch, fails_below):
+    """Two starts whose solve fails below ``fails_below``, and the ``log10 w`` they are asked for, in order."""
+    tried = []
+
+    def second(w, chi2):
+        tried.append(float(np.log10(w)))
+        return lower(chi2, limited=False) if w < fails_below else None
+
+    return two_starts(monkeypatch, second), tried
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_failed_bracketing_step_is_halved(monkeypatch):
+    """From w = 100 the decade step to w = 10 fails; the root, w = 30, is above the lowest weight that solves."""
+    starts, tried = tried_below(monkeypatch, 20.0)
+    out = morozov.morozov_weight(rising_response(), "mem", starts)
+    assert not out.flagged and out.weight == pytest.approx(30.0, rel=0.03) and out.failures == 0
+    assert tried[:6] == pytest.approx([2.0, 1.0, 1.5, 1.0, 1.25, 1.375])  # the step stays halved
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_weight_is_refused_when_the_halvings_run_out(monkeypatch):
+    starts, tried = tried_below(monkeypatch, 99.0)
+    with pytest.raises(morozov.SolveFailed, match="failed solve"):
+        morozov.morozov_weight(rising_response(), "mem", starts)
+    assert tried == pytest.approx([2.0, 1.0, 1.5, 1.75, 1.875, 1.9375])
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_the_returned_weight_needs_a_converged_solve(monkeypatch):
+    """No root above w = 50, so the walk ends there, on a limit-stopped solve that shows its side."""
+    starts = two_starts(monkeypatch, lambda w, chi2: lower(chi2) if w < 60 else None)
+    with pytest.raises(morozov.SolveFailed, match="w = 50: .*failed solve"):
+        morozov.morozov_weight(rising_response(), "mem", starts, bracket=(50.0, 1e10))
+
+
+LIMIT = (1, "limit", False)  # status, message, success: what minimize reports
+STALL = (2, "ABNORMAL", False)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize(
+    "ends, steps, flat_gradient, limited",
+    [
+        ([LIMIT] * 5, 7, True, True),
+        ([LIMIT] * 5, 7, False, False),
+        ([LIMIT] * 5, 6, True, False),
+        ([STALL] * 5, 7, True, False),
+        ([STALL] + [LIMIT] * 4, 7, True, False),
+    ],
+    ids=["limit every time", "gradient above the ceiling", "evaluation limit", "stalled", "stalled once"],
+)
+def test_only_the_iteration_limit_with_a_small_gradient_is_limited(monkeypatch, ends, steps, flat_gradient, limited):
+    left = iter(ends)
+
+    def stop(fun, x, **_):
+        status, message, success = next(left)
+        return SimpleNamespace(x=x, success=success, status=status, nit=steps, message=message)
+
+    class Zero:
+        """A penalty that costs nothing, so the gradient is the data's alone."""
+
+        n = 4
+
+        def value(self, b):
+            return 0.0
+
+        def gradient(self, b):
+            return np.zeros(4)
+
+    slope = 0.0 if flat_gradient else 1e3
+    data = SimpleNamespace(kind="radio")
+    response = SimpleNamespace(data=data, gradient=lambda p, *_: (np.zeros(1), slope * np.arange(4.0), None))
+    monkeypatch.setattr(morozov, "minimize", stop)
+    out = morozov.solve(response, Zero(), np.full(4, 0.25), max_iter=7)
+    assert not out.converged and out.limited is limited
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_the_weight_comes_from_a_minimum_not_a_stalled_restart(monkeypatch):
     """A 4-telescope track, point and disc, 32x32, from a start of half a beam: L-BFGS-B stalls there."""
     npix, solves, minimize = 32, [], morozov.minimize
@@ -779,6 +947,159 @@ def test_the_distance_at_the_fitted_image_takes_its_sigma_there(optimum):
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_the_bend_of_a_log_map_is_no_width_of_a_prior():
+    # a parameter at the edge of an Exponential(20) prior, x = exp(v): J = chi^2 / 2 + 20 x
+    x, rate, g_x, h_x = 1e-12, 20.0, 3.0, 4.0  # data gradient and curvature in x
+    v, d_data, h_data, free = np.log(x), g_x * x, h_x * x**2, (-np.inf, np.inf)
+    prior = cert.prior_terms(rate, 0.0, x, x)
+    assert prior == (rate * x, 0.0)  # its gradient counts, its bend does not
+    assert cert.nuisance_z(v, d_data, h_data, free, prior) == pytest.approx((g_x + rate) / np.sqrt(h_x))  # far above 1
+    bent = (prior[0], rate * x)
+    assert abs(cert.nuisance_z(v, d_data, h_data, free, bent)) < 1e-4  # the bend, counted, would certify
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_nuisance_prior_adds_its_gradient_and_only_its_own_width():
+    assert cert.prior_terms(0.7, 4.0, 1.0, 0.0) == (0.7, 4.0)  # Normal, fitted as itself
+    assert cert.prior_terms(3.0, 1.0, 5.0, 5.0) == pytest.approx((15.0, 25.0))  # Normal(2, 1) above its mean, log map
+    assert cert.prior_terms(-3.0, 1.0, 2.0, 2.0) == (-6.0, 0.0)  # below it: 4 - 6 is negative
+    assert cert.prior_terms(0.5, -0.25, 1.0, 0.0) == (0.5, 0.0)  # LogUniform fitted as itself: 1/x, no curvature
+    assert cert.prior_terms(np.inf, 1.0, 1.0, 1.0)[1] == 0.0
+
+
+def binary_on_two_pixels(ratio, on_null=False, samples=(0.2, 0.2, 0.4, 1.0, 0.3)):
+    """A two-point image and V^2 data on baselines ``samples`` x the null one, |V| there ``ratio`` x the largest."""
+    pixel, wavel = 0.5, 4.8e-6
+    null = 0.5 * wavel / np.deg2rad(2 * pixel / 3.6e6)  # u.(separation) = half a turn
+    u = null * np.asarray(samples)
+    half_turn = np.pi * 0.5 * min(samples)  # the largest |V| is there: |V|^2 = cos^2 + (d sin)^2 for flux ratio d
+    d = ratio * np.cos(half_turn) / np.sqrt(1.0 - (ratio * np.sin(half_turn)) ** 2)
+    # two triangles that share a leg, as the closure whitener asks; the second takes the null sample if ``on_null``
+    triangles = ((0, 1, 2), (0, 1, 3) if on_null else (0, 4, 2))
+    i1, i2, i3 = np.array(triangles).T
+    zero = np.zeros_like(u)
+    data = D.OIData(u, zero, np.full(len(u), wavel), zero, zero, zero + 1.0, np.zeros(2), np.ones(2), i1, i2, i3)
+    b = np.zeros(NPIX * NPIX)
+    b[[4 * NPIX + 3, 4 * NPIX + 5]] = 0.5 * (1.0 + d), 0.5 * (1.0 - d)
+    penalty = Penalty("mem", 1.0, NPIX, pixel, D.lambda_over_bmax_mas(data))
+    return cert.Problem(D.Response(data, NPIX, pixel), penalty, "linear"), b
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_closure_phase_on_a_visibility_null_is_found_from_the_model():
+    for ratio, on_null in ((0.0, True), (0.98e-3, True), (1.02e-3, False), (0.5, False)):
+        prob, b = binary_on_two_pixels(ratio)
+        amplitude = np.abs(prob.response.visibility(b))
+        # 1.02e-3 of the largest |V| (0.95) is below 1e-3 itself: the rule is relative to the dataset's largest
+        assert amplitude[3] / amplitude.max() == pytest.approx(ratio, rel=1e-3, abs=1e-12)
+        assert cert.closure_null(prob, b) is False  # the null sample is in no closure phase
+        prob, b = binary_on_two_pixels(ratio, on_null=True)
+        assert cert.closure_null(prob, b) is on_null
+        assert cert.certificate(prob, b)["closure_null"] is on_null
+    assert cert.closure_null(prob, np.zeros_like(b)) is True  # no model amplitude to stand on
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_radio_data_have_no_closure_phase_null():
+    prob = problem(radio_data(), "tsv", 1e-4, "linear")
+    assert cert.closure_null(prob, random_image()) is False
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_fit_certified_on_a_closure_phase_null_fails_h1a():
+    prob, b = binary_on_two_pixels(0.0, on_null=True)
+    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.01}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": 1e-5, "decrement_upper": None}
+    said |= {"guard_convex": prob.image != "normalized"}
+    assert cert.verdict(0.01, 1e-5) and not cert.verdict(0.01, 1e-5, closure_null=True)
+    out = report.check_fit(prob, b, 1.0, said)
+    assert out["closure_null"] and not out["verdict_from_report"]
+    assert "certified reported True, the numbers give False" in out["failures"]
+    refused = report.check_fit(prob, b, 1.0, said | {"certified": False, "converged": False})
+    assert not any(f.startswith(("certified", "converged")) for f in refused["failures"])
+
+
+def moved_by_the_floor(limits):
+    """A radio fit that is exact, so J = 0, with errors set so that the pixel floor moves J by ``limits`` x 1e-6.
+
+    A square-root image: it is floored, and in radio data its model is linear in b."""
+    data = radio_data()
+    prob = problem(data, "tsv", 0.0, "sqrt")
+    b = random_image()
+    data.vis = prob.response.A @ b
+    data.weight = np.ones_like(data.weight)
+    data.weight *= limits * cert.FLOOR_MOVE / prob.value(b + cert.FLOOR * b.max())
+    return prob, b
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_the_pixel_floor_may_move_j_by_its_limit_and_no_more():
+    for limits, moves in ((0.5, False), (2.0, True)):
+        prob, b = moved_by_the_floor(limits)
+        assert prob.value(b) == 0.0
+        assert prob.value(b + cert.FLOOR * b.max()) == pytest.approx(limits * 1e-6, rel=1e-2)
+        assert cert.floor_moves_j(prob, b) is moves
+        assert cert.certificate(prob, b)["floor_moves_J"] is moves
+    assert cert.verdict(0.01, 1e-5) and not cert.verdict(0.01, 1e-5, floor_moves_J=True)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_linear_image_has_no_floor_to_move_j():
+    prob, b = moved_by_the_floor(2.0)
+    linear = problem(prob.response.data, "tsv", 0.0, "linear")
+    normalized = normalized_problem("tsv", 30.0)
+    assert not cert.floor_moves_j(normalized, sparse_image())
+    assert cert.floor_moves_j(prob, b) and not cert.floor_moves_j(linear, b)
+    assert not cert.certificate(linear, b)["floor_moves_J"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+@pytest.mark.parametrize("key, value", [("path", None), ("path", "weird"), ("guard_skipped", None),
+                                        ("guard_skipped", "weird"), ("non_finite", None), ("level", True),
+                                        ("decrement_lower", -5.0), ("decrement_upper", -1e-3)])  # fmt: skip
+def test_a_malformed_report_fails(optimum, key, value):
+    prob, ref = optimum
+    good = honest(prob, ref.b)
+    assert report.check_fit(prob, ref.b, 1.0, good)["failures"] == []
+    out = report.check_fit(prob, ref.b, 1.0, good | {key: value})
+    assert any(key in f for f in out["failures"]), out["failures"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["standards"], kind="guard")
+def test_guard_convex_is_false_on_a_unit_sum_image_alone(optimum):
+    prob, ref = optimum
+    summed = normalized_problem("tsv", 30.0), sparse_image()
+    for (p, b), wanted in (((prob, ref.b), True), (summed, False)):
+        good = honest(p, b, guard_convex=wanted)
+        assert not any("guard_convex" in f for f in report.check_fit(p, b, 1.0, good)["failures"])
+        for wrong in (not wanted, None):
+            out = report.check_fit(p, b, 1.0, good | {"guard_convex": wrong})
+            assert any("guard_convex" in f for f in out["failures"]), (wanted, wrong)
+        skipped = good | {"guard_skipped": True, "decrement_lower": None}
+        assert any("guard_convex" in f for f in report.check_fit(p, b, 1.0, skipped)["failures"])
+        out = report.check_fit(p, b, 1.0, skipped | {"guard_convex": None})
+        assert not any("guard_convex" in f for f in out["failures"])
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_fit_certified_where_the_pixel_floor_moves_j_fails_h1a():
+    prob, b = moved_by_the_floor(2.0)
+    said = {"certified": True, "converged": True, "level": 1, "path": "exact", "z_max": 0.01}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": 1e-5, "decrement_upper": None}
+    said |= {"guard_convex": prob.image != "normalized"}
+    out = report.check_fit(prob, b, 1.0, said)
+    assert out["floor_moves_J"] and not out["verdict_from_report"]
+    assert "certified reported True, the numbers give False" in out["failures"]
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_total_flux_at_a_bound_of_its_prior_is_flagged():
+    low, high = cert.FLUX_BOX
+    assert not cert.flux_at_bound(1.0)
+    assert cert.flux_at_bound(low) and cert.flux_at_bound(high * (1.0 - 1e-4))
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
 def test_a_level_2_bound_is_checked_where_the_model_is_singular(optimum, monkeypatch):
     prob, ref = optimum
     said = honest(prob, ref.b, level=2, decrement_upper=0.001)
@@ -839,3 +1160,102 @@ def test_ordinary_optima_sit_far_from_the_singularity_threshold(optimum):
     H = prob.model_system(ref.b)[0]
     s = np.sqrt(np.diag(H))
     assert 1.0 / np.linalg.cond(H / np.outer(s, s)) > 1e4 * len(H) * np.finfo(float).eps
+
+
+def normalized_problem(kind="tsv", weight=3.0):
+    return problem(oi_data(), kind, weight, "normalized")
+
+
+def sparse_image():
+    b = random_image()
+    b[::3] = 0.0
+    return b / b.sum()
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+@pytest.mark.parametrize("kind", ["tsv", "tv"])
+def test_a_normalized_images_gradient_and_penalty_curvature_match_finite_differences(kind):
+    prob, b = normalized_problem(kind), 1.7 * sparse_image()  # any total, exact zeros
+    _, _, _, g, _ = prob.linearize(b)
+    np.testing.assert_allclose(g, central(prob.value, b, 1e-6), rtol=1e-5, atol=1e-5 * np.abs(g).max())
+    assert prob.value(3.0 * b) == pytest.approx(prob.value(b), rel=1e-12)  # no term sets the total
+    assert abs(g @ b) <= 1e-9 * np.abs(g * b).sum()  # so mu = 0
+    # second differences of the penalty along a direction that keeps the total
+    y = np.random.default_rng(3).normal(size=b.size)
+    y -= y.mean()
+    h = 2e-6
+    penalty = lambda x: prob.penalty.value(x / x.sum())  # noqa: E731
+    second = (penalty(b + h * y) - 2.0 * penalty(b) + penalty(b - h * y)) / h**2
+    assert y @ prob.penalty_hessian(b) @ y == pytest.approx(second, rel=1e-3)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_normalized_optimum_with_zero_pixels_certifies_whatever_its_total():
+    prob = normalized_problem("tsv", 30.0)
+
+    def objective(x):
+        return prob.value(x), prob.linearize(x)[3]
+
+    start = morozov.moments_image(NPIX, prob.response.pixel_mas, 3.0 * prob.response.pixel_mas)
+    options = {"maxiter": 20000, "maxfun": 40000, "ftol": 1e-15, "gtol": 1e-10, "maxcor": 50}
+    b = minimize(objective, start, jac=True, method="L-BFGS-B", bounds=[(0.0, None)] * start.size, options=options).x
+    assert np.any(b == 0.0)
+    out = cert.certificate(prob, b)
+    H, g, parts = prob.model_parts(b)
+    exact = decrement(H, g, b, prob.fixed_flux, parts)
+    assert out["z_max"] <= cert.Z_TOL and exact.upper <= 1e-4 and not out["no_free_pixel"]
+    for total in (1e-3, 40.0):
+        other = cert.certificate(prob, total * b)
+        assert other["z_max"] == pytest.approx(out["z_max"], rel=1e-3, abs=1e-6)
+    assert np.sum(exact.y) == pytest.approx(0.0, abs=1e-9)  # the step keeps the total
+    # moved off the optimum, it is refused
+    moved = b.copy()
+    moved[np.argmax(b)] *= 1.5
+    assert cert.certificate(prob, moved)["z_max"] > cert.Z_TOL
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+@pytest.mark.parametrize("kind", ["tsv", "tv"])
+def test_the_free_total_step_of_a_unit_sum_image_decreases_the_full_model_by_what_it_says(kind):
+    """``free_total`` against the full Hessian, assembled by differences of the penalty's gradient."""
+    prob, b = normalized_problem(kind, 30.0), 1.7 * sparse_image()
+    H, g, parts = prob.model_parts(b)
+    g_penalty = prob.penalty_gradient(b)
+    step = 1e-6 * b.sum() / b.size
+    P = np.array([(prob.penalty_gradient(b + step * e) - prob.penalty_gradient(b - step * e)) / (2 * step)
+                  for e in np.where(np.eye(b.size) > 0, 1.0, 0.0)])  # fmt: skip
+    full = parts[0].T @ parts[0] + 0.5 * (P + P.T)
+    interior = b > step  # the box's corner has no two-sided difference
+    assert np.allclose((full @ b)[interior], -g_penalty[interior], rtol=1e-4, atol=1e-6 * np.abs(g_penalty).max())
+    held = decrement(H, g, b, True, parts).lower
+    target = 10.0 * held + 1.0
+    value, y = free_total(H, g, g_penalty, b, parts, target)
+    assert value >= target > held and np.all(b + y >= -1e-9 * b.max()) and abs(y.sum()) > 0.1 * b.sum()
+    a = y.sum() / b.sum()
+    z = y - a * b
+    exact = -(g @ z - a * (g_penalty @ z) + 0.5 * z @ (parts[0].T @ (parts[0] @ z) + parts[1] @ z))
+    assert value == pytest.approx(exact, rel=1e-8)
+    assert value == pytest.approx(-(g @ y + 0.5 * y @ full @ y), rel=1e-3)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_guard_firing_on_a_unit_sum_image_is_confirmed_with_the_total_free():
+    prob, b = normalized_problem("tsv", 30.0), 1.7 * sparse_image()
+    H, g, parts = prob.model_parts(b)
+    held = decrement(H, g, b, True, parts).lower
+    low = 10.0 * held + 1.0  # more than any step at fixed total reaches
+    said = {"certified": False, "converged": False, "level": 1, "path": "exact", "z_max": cert.certificate(prob, b)["z_max"]}
+    said |= {"guard_skipped": False, "non_finite": False, "decrement_lower": low, "decrement_upper": None}
+    said |= {"guard_convex": prob.image != "normalized"}
+    assert not any("guard" in f for f in report.check_fit(prob, b, 1.0, said)["failures"])
+    # the same bound on a unit-sum softmax image, whose total is held, is one no feasible point reaches
+    held_prob = problem(oi_data(), "tsv", 30.0, "softmax")
+    said["z_max"] = cert.certificate(held_prob, b)["z_max"]
+    said["decrement_lower"] = 10.0 * decrement(*held_prob.model_system(b), b, True).upper + 1.0
+    assert any(f.startswith("guard") for f in report.check_fit(held_prob, b, 1.0, said)["failures"])
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="guard")
+def test_a_normalized_image_is_refused_for_radio_data():
+    with pytest.raises(ValueError, match="optical"):
+        problem(radio_data(), "tsv", 1.0, "normalized")
