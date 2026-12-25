@@ -55,3 +55,10 @@ imaging and metrics helpers are the extended track and are listed as such, not a
 
 astropy is not a root of trust in the registry (`ROOTS`), so its tests are marked with the root
 `golden:astropy` (listed in `trust/golden.yml`: values produced by astropy, counted with the other golden sources as one root); adding an astropy root would be a registry change outside this package.
+
+## Masking coverage against dLux
+
+`tests/test_coverage_orbit_external.py` checks `virgil.coverage.nrm_oidata`
+against dLux images of the same mask: the baselines sit on the splodges, and
+the V² and closure phases of a binary match the calibrated dLux values, with
+the mask upright and turned by 37°.

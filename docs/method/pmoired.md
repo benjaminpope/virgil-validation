@@ -154,3 +154,12 @@ Jacobian of that mapping.
 | pulls over 200 shared realisations, closure-phase noise from baseline phases (realistic) | PMOIRED + Statistics | virgil sd 1.04 (calibrated, within 1 ± 0.15); PMOIRED sd 1.10 (errors ~10 % small; accepted range 0.85–1.40) |
 | the same with independent noise per triangle | PMOIRED + Statistics | PMOIRED sd 0.98 (calibrated, within 1 ± 0.15); virgil sd 0.95 (conservative) |
 
+
+## VLTI uv tracks
+
+`tests/test_coverage_orbit_external.py` compares `virgil.coverage.vlti_oidata`
+with `pmoired.oifake.projBaseline`, giving virgil PMOIRED's station positions
+and latitude. virgil's pair (i, j) is PMOIRED's `projBaseline(T_j, T_i)`. The
+default station positions differ (virgil's UT3 is at (44.915, 66.183) m,
+PMOIRED's at (44.9044, 66.2087) m: 11 mm East and 26 mm North) and are not
+compared here; neither has been checked against an ESO document.

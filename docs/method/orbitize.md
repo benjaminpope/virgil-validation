@@ -99,3 +99,9 @@ separation and position angle; virgil's `PositionData.from_sep_pa` documents
 | # | orbitize! | Problem | Evidence | Severity |
 | --- | --- | --- | --- | --- |
 | P7 | 3.4.0 | `read_input` asks for the RVs of non-primary bodies relative to the barycentre's RV, but `System.compute_model` adds the instrument's fitted γ to every RV row of that instrument, the companion's included, whenever primary RVs are present; with companion RVs alone no γ is fitted. So the model of barycentric companion RVs moves by γ (7 km/s in the test) when primary RVs are added. Physically, adding γ is right for absolute companion RVs from the same spectrograph, as virgil does; the documentation and the code disagree. | `test_radial_velocities_match_orbitize_system` (pinned); `test_p7_companion_rvs_are_barycentric_as_documented` (strict xfail) | low: documentation, or the joint-RV model |
+
+## The moving binary
+
+`tests/test_coverage_orbit_external.py` also checks
+`virgil.models.OrbitalBinary` against orbitize!'s positions, both as snapshots
+and through data carrying one time per snapshot.
