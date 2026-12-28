@@ -5,6 +5,7 @@ carry no certificate.
 """
 
 import dataclasses
+import gc
 import importlib.metadata
 import inspect
 import json
@@ -77,6 +78,13 @@ def can_polish():
 def has_unit_sum():
     """Whether this virgil's ``LinearImage`` takes the ``UNIT_SUM`` option."""
     return set(UNIT_SUM) <= set(inspect.signature(models.LinearImage.__init__).parameters)
+
+
+def release():
+    """Free what JAX compiled for the calls so far; drop the ``Call`` first. Each new one compiles again, so without
+    this a long process only gains mapped memory regions, towards Linux's limit (``vm.max_map_count``, 65530)."""
+    jax.clear_caches()
+    gc.collect()
 
 
 def to_virgil(data):
