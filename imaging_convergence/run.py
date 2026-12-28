@@ -309,6 +309,8 @@ def rereport(args):
                 out[f"{label}_objective"] = None
                 out[f"{label}_error"] = f"{type(err).__name__}: {err}"[:500]
         write_json(path, out)
+        del call, own
+        virgil.release()
         print(fit.name, out.get("old_objective"), out.get("new_objective"), flush=True)
 
 
@@ -351,6 +353,8 @@ def run_h2(args):
             except Exception as err:  # noqa: BLE001 - recorded, and failed by the scorer
                 report = {"error": f"{type(err).__name__}: {err}"[:500]}
             write_json(path, report | {"environment": env})
+            del call
+            virgil.release()
         print("h2", kind, len(entry["trials"]), "trials", flush=True)
 
 
