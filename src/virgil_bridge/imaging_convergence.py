@@ -69,6 +69,11 @@ def certifies():
     return "certify" in inspect.signature(fitting.fit).parameters
 
 
+def can_polish():
+    """Whether this virgil has ``newton_polish``."""
+    return hasattr(imaging, "newton_polish")
+
+
 def has_unit_sum():
     """Whether this virgil's ``LinearImage`` takes the ``UNIT_SUM`` option."""
     return set(UNIT_SUM) <= set(inspect.signature(models.LinearImage.__init__).parameters)
@@ -100,7 +105,9 @@ class Call:
 in two steps unless ``one_step`` (the bare shapes).
     """
 
-    def __init__(self, data, pixel_mas, reg, weight, settings, image, flux, reference_flux=None, one_step=False):
+    def __init__(self, data, pixel_mas, reg, weight, settings, image, flux, reference_flux=None, one_step=False,
+                 method=None):  # fmt: skip
+        self.method = method
         self.image, self.radio = image, data.kind == "radio"
         self.staged = not (self.radio or one_step)
         observed = to_virgil(data)
@@ -141,8 +148,8 @@ in two steps unless ``one_step`` (the bare shapes).
 
     def fit(self, init=None, data=None, **kwargs):
         """virgil's default method (L-BFGS-B for non-negative pixels) and step limit, in float64."""
-        if self.image in ("linear", "normalized"):
-            kwargs.setdefault("method", "lbfgsb")
+        if self.method or self.image in ("linear", "normalized"):
+            kwargs.setdefault("method", self.method or "lbfgsb")
         return fitting.fit(
             self.model,
             self.priors,
@@ -169,7 +176,12 @@ in two steps unless ``one_step`` (the bare shapes).
                 raise RuntimeError(f"the zero-step fit moved {key}: its loss is not J of the image given")
         return float(out.info["loss"])
 
-    def report(self, result):
+    def polish(self, result, max_steps):
+        """``newton_polish`` of a fit of this call, to Level 2."""
+        return imaging.newton_polish(result, self.priors, self.data, self.regularizers,
+                                     likelihoods=list(self.likelihoods), level=2, max_steps=max_steps)  # fmt: skip
+
+    def report(self, result, level=1):
         """What ``kkt_report`` says of a result, or why it could not.
 
         A softmax image fitted through a function (radio, with ``cal.flux``) is reported with that
@@ -178,8 +190,9 @@ in two steps unless ``one_step`` (the bare shapes).
         try:
             if self.model is not self.template:
                 result = dataclasses.replace(result, model=self.model)
+            asked = {} if level == 1 else {"level": level}
             raw = imaging.kkt_report(
-                result, self.priors, self.data, self.regularizers, likelihoods=list(self.likelihoods)
+                result, self.priors, self.data, self.regularizers, likelihoods=list(self.likelihoods), **asked
             )
         except Exception as err:  # noqa: BLE001 - recorded, and failed by the scorer
             return {"error": f"{type(err).__name__}: {err}"[:500]}
@@ -213,3 +226,11 @@ def timed_fit(call):
     result, first = call.staged_fit() if call.staged else (call.fit(), None)
     jax.block_until_ready(result.values)
     return result, time.perf_counter() - start, first
+
+
+def timed_polish(call, result, max_steps):
+    """``(polished, seconds)``, compilation included."""
+    start = time.perf_counter()
+    out = call.polish(result, max_steps)
+    jax.block_until_ready(out.values)
+    return out, time.perf_counter() - start

@@ -101,8 +101,7 @@ def one(args):
     run, table = open_run(args.out)
     manifest = run.manifest
     fit = cases.fit_by_name(table, args.name)
-    if fit.arm == "polish":
-        raise commits.Refused("the polish arm is declared but refuses to run: newton_polish is not settled (I6)")
+    polish = fit.arm == "polish"
     key, folder, width = fit.name, "fits", args.start_width
     if width is not None:
         starts.refuse_held_out(manifest)
@@ -116,6 +115,8 @@ def one(args):
         raise commits.Refused(f"the baselines run on virgil {virgil.BASELINE_VERSION}, not {env['virgil']}")
     if not baseline and not env["certifies"]:
         raise commits.Refused(f"virgil {env['virgil']} has no certificate")
+    if polish and not virgil.can_polish():
+        raise commits.Refused(f"virgil {env['virgil']} has no newton_polish")
     if fit.image == "normalized" and not virgil.has_unit_sum():  # else every such fit is an "error"
         raise commits.Refused(f"virgil {env['virgil']} has no LinearImage option {sorted(virgil.UNIT_SUM)}")
     commits.same_virgil(manifest, env, baseline)
@@ -126,8 +127,13 @@ def one(args):
     try:
         call = fit_call(run, table, virgil, fit)
         result, seconds, first = virgil.timed_fit(call)
+        if polish:
+            before = result
+            result, more = virgil.timed_polish(call, before, table["polish"]["max_steps"])
+            seconds += more
         b, scale = call.image_and_flux(result.values)
         report = None if baseline else call.report(result)
+        second = call.report(result, level=2) if polish else None
     except Exception as err:  # noqa: BLE001 - criteria: an exception counts as uncertified
         record.update(status="error", error=f"{type(err).__name__}: {err}"[:2000], traceback=traceback.format_exc()[-4000:])
     else:
@@ -138,6 +144,10 @@ def one(args):
         if first is not None:  # the V^2 stage, whose time is part of ``seconds``
             record["stage1"] = {k: first.info.get(k) for k in ("steps", "stop", "converged", "loss")}
         write_arrays(run.root / folder / f"{key}.npz", **result.values)
+        if polish:  # H1c reads the image before the polish
+            record["report_level2"] = second
+            record["before"] = {k: before.info.get(k) for k in ("method", "steps", "stop", "converged", "loss")}
+            write_arrays(run.root / folder / f"{key}.before.npz", **before.values)
     record["peak_rss_gb"] = peak_rss_gb()
     write_json(run.record_path(key, folder), record)
     print(key, record["status"], record.get("seconds"), flush=True)
@@ -153,7 +163,9 @@ def fit_call(run, table, virgil, fit):
     if fit.image != "softmax":
         flux = flux * reference
     settings = cases.regularizer_settings(table, fit.reg, unit)
-    return virgil.Call(data, pixel_mas, fit.reg, weight, settings, fit.image, flux, reference, one_step=spec.bare)
+    # the criteria: the polish arm fits by L-BFGS-B, then newton_polish; every other arm names no method here
+    named = {"method": "lbfgsb"} if fit.arm == "polish" else {}
+    return virgil.Call(data, pixel_mas, fit.reg, weight, settings, fit.image, flux, reference, one_step=spec.bare, **named)
 
 
 def provenance(manifest, env, baseline):
@@ -322,7 +334,7 @@ def run_h2(args):
     for kind, entry in summary.items():
         for name in entry["trials"]:
             path = run.root / "h2" / kind / f"{name}.json"
-            if path.exists():
+            if path.exists() and not h2.lacks_level2(name, read_json(path)):
                 continue
             spec, reg, factor = by_name[name]
             data, pixel_mas, unit = run.dataset(table, spec)
@@ -334,6 +346,8 @@ def run_h2(args):
             call = virgil.Call(data, pixel_mas, reg, weight, settings, image, b, h2.reference_flux(table, spec))
             try:
                 report = call.report(call.result_at(call.init))
+                if reg == "mem":  # run 2 judges Level 2 on the MEM trials
+                    report["level2"] = call.report(call.result_at(call.init), level=2)
             except Exception as err:  # noqa: BLE001 - recorded, and failed by the scorer
                 report = {"error": f"{type(err).__name__}: {err}"[:500]}
             write_json(path, report | {"environment": env})
@@ -345,7 +359,8 @@ def check(args):
     from . import score as scorer
 
     run, table = open_run(args.out)
-    for fit, rereport_of in shard(scorer.to_check(planned(run.manifest, table)), args.shard):
+    arms = cases.ARMS_RUN1 if args.run == 1 else ("polish",)
+    for fit, rereport_of in shard(scorer.to_check(planned(run.manifest, table, arms)), args.shard):
         name = f"rereport/{fit.name}" if rereport_of else fit.name
         if not run.record_path(fit.name, "rereport" if rereport_of else "fits").exists():
             print("no record yet", name)
@@ -396,7 +411,7 @@ def parser():
     compare.add_argument("--out", required=True, nargs="+", help="pilot runs' directories")
     stage("rereport", rereport, sharded=True)
     stage("h2", run_h2)
-    stage("check", check, sharded=True)
+    stage("check", check, sharded=True).add_argument("--run", type=int, choices=(1, 2), default=1)
     stage("score", score).add_argument("--run", type=int, choices=(1, 2), required=True)
     return p
 

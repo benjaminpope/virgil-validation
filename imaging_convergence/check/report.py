@@ -107,10 +107,18 @@ def check_fit(problem, b, scale, report, has_converged=True):
         closure_null=cert["closure_null"],
         floor_moves_J=cert["floor_moves_J"],
     )
-    # a Level 2 bound that certifies, beaten by a feasible point of the checker's
-    if upper is not None and np.isfinite(upper) and feasible is not None:
-        if feasible > LEVEL2_NATS and feasible > upper * (1.0 + FIRING_RTOL):
+    # a Level 2 bound that certifies, beaten by a feasible point of the checker's or by MEM's Newton decrement
+    if upper is not None and np.isfinite(upper):
+        def beats(x):
+            return x is not None and x > LEVEL2_NATS and x > upper * (1.0 + FIRING_RTOL)
+
+        if beats(feasible):
             differences.append(f"decrement_upper {upper:.9g} is below a feasible point's {feasible:.9g}")
+        elif level == 2 and problem.penalty.kind == "mem" and not problem.fixed_flux and np.isfinite(cert["z_max"]):
+            # Level 2 bounds the decrement without b >= 0, which can exceed every feasible point's
+            newton = newton_decrement(problem, b, scale)
+            if beats(newton):
+                differences.append(f"decrement_upper {upper:.9g} is below the Newton decrement {newton:.9g}")
     if "level" in report and (isinstance(level, (bool, np.bool_)) or level not in (1, 2)):
         failures.append(f"level reported {level!r}")
     for key in ("certified", "converged"):
@@ -154,6 +162,13 @@ def check_fit(problem, b, scale, report, has_converged=True):
     }
 
 
+def newton_decrement(problem, b, scale=1.0):
+    """``g.H^-1.g / 2`` of MEM's pixel block, without the bounds: what Level 2 bounds from above."""
+    x, M = mem_factor(problem, b)
+    q = x * problem.linearize(b, scale)[3]
+    return 0.5 * float(q @ cho_solve(cho_factor(M, check_finite=False), q, check_finite=False))
+
+
 def kappa_s(problem, b):
     """H1c: the condition number of ``D^-1/2 H D^-1/2`` on the free pixels, ``D = diag(H^d)``.
 
@@ -181,8 +196,19 @@ def distance(b, reference):
     return float(np.max(np.abs(b - reference.b) / reference.sigma))
 
 
+def widest_distance(problem, b, reference):
+    """H1b: ``max |b - b*| / sigma``, sigma the larger of the marginal widths at b* and at ``b``.
+
+    A pixel off the face of ``b`` has no width there, so the one at b* is used. Any change off the face of b* is
+    still infinite: neither may excuse a displacement.
+    """
+    at_fit = widths(problem, b)
+    sigma = np.where(np.isfinite(at_fit), np.maximum(reference.sigma, at_fit), reference.sigma)
+    return distance(b, reference._replace(sigma=sigma))
+
+
 def fitted_distance(problem, b, reference):
-    """``max |b - b*| / sigma`` with sigma at the fitted image ``b``, recorded beside H1b and not gated."""
+    """``max |b - b*| / sigma`` with sigma at the fitted image ``b`` alone, recorded beside H1b."""
     sigma = widths(problem, b)
     on = np.isfinite(sigma) & (sigma > 0.0)
     if np.any(b[~on] != reference.b[~on]):
