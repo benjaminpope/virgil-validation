@@ -258,7 +258,9 @@ def test_the_decrement_is_the_best_face(fixed_flux):
         exact = by_enumeration(H, g, b, fixed_flux)
         scale = max(exact, 1e-9)
         assert d.lower == pytest.approx(exact, abs=1e-7 * scale), trial
-        assert d.upper >= exact - 1e-9 * scale and d.upper == pytest.approx(exact, abs=1e-6 * scale), trial
+        # the solver's stop is absolute, x.z < 1e-11 (check/decrement.py), which bounds upper - exact however small exact is;
+        # 1e-6 * scale is for round-off
+        assert d.upper >= exact - 1e-9 * scale and d.upper == pytest.approx(exact, abs=1e-11 + 1e-6 * scale), trial
         assert np.all(b + d.y >= -1e-15)
         if fixed_flux:
             assert abs(d.y.sum()) <= 1e-12 * b.sum()

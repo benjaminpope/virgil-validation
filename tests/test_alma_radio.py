@@ -743,7 +743,9 @@ def _free_image_fit(data, nuis, nu0, brightness, truth, sigma, init):
 
 
 @pytest.mark.slow
-@pytest.mark.validates("virgil.radio.ComplexVisData.term", "virgil.radio.CalibrationNuisance", roots=["statistics"], tier="B", headline="max_abs_pull")
+# alpha: under the null the 46 pulls are standard normals (Fisher approximation), correlated or not, so by Sidak's inequality
+# P(max |pull| > 3) <= 1 - (1 - 2 (1 - Phi(3)))^46 = 1 - 0.9973^46 = 0.117
+@pytest.mark.validates("virgil.radio.ComplexVisData.term", "virgil.radio.CalibrationNuisance", roots=["statistics"], tier="B", headline="max_abs_pull", alpha=0.12)
 @pytest.mark.skipif(not SUBSAMPLE.exists(), reason="IM Lup subsample missing (scripts/alma_imlup_subsample.py)")
 def test_nuisances_are_recovered_within_three_sigma_on_im_lups_uv_coverage():
     """Inject a numpy ring + blob (48^2, 25 mas) with g in 0.9-1.1 over 6 observations, offsets of a few mas,

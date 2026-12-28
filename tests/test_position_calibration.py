@@ -15,7 +15,7 @@ profiled OIFITS chi-squared surface.
      independently confirmed against ``PMOIRED``'s profiled OIFITS ``delta_chi2``.
 2. External OIFITS profiled-likelihood confirmation on ``property="likelihood"``
    (``roots=["pmoired"]``):
-   * Realistic noisy 5-epoch OIFITS files (``sigma_v2 = 0.002``, ``sigma_cp_deg = 0.1``)
+   * Realistic noisy 5-epoch OIFITS files (``sigma_v2 = 0.0005``, ``sigma_cp_deg = 0.025``)
      of a Keplerian binary on the elongated 3-station VLTI array ``UTS3`` are
      generated in standard unrotated, unscaled East/North sky coordinates.
    * ``PMOIRED`` (seeded blindly from its own serial in-process ``VmodelOI`` 2D
@@ -60,7 +60,7 @@ UTS3 = np.array([
     [103.306, 43.999],
 ])
 ELEMENTS = (400.0, 35.0, 0.25, 52.0, 65.0, 115.0, 9.5)
-PERTURBED_ELEMENTS = (400.0, 35.015, 0.25, 52.05, 65.0, 115.06, 9.508)
+PERTURBED_ELEMENTS = (400.0, 35.00375, 0.25, 52.0125, 65.0, 115.015, 9.502)  # a few sigma from ELEMENTS
 T_REF = 60000.0
 MJDS = np.linspace(60010.0, 60310.0, 5)
 PLATE_SCALE_M = 1.045
@@ -89,8 +89,11 @@ def noisy_binary_oifits(tmp_path_factory):
             hour_angles_h=np.linspace(-3.0, 3.0, 7),
             wavelengths=np.linspace(1.5e-6, 2.4e-6, 6),
             dec_deg=-50.0,
-            sigma_v2=0.002,
-            sigma_cp_deg=0.1,
+            # PMOIRED's covariance is the least-squares J^T J: its chi^2 surface departs from that quadratic form by
+            # a residual-curvature term whose relative size is about (2 pi B / lambda) x (position error), 1 % per
+            # epoch at sigma_v2 = 0.002 and 0.1 deg. It scales with the noise, so it is a quarter of that here
+            sigma_v2=0.0005,
+            sigma_cp_deg=0.025,
             rng=np.random.default_rng(17 + idx),
         )
         paths.append(path)
@@ -272,7 +275,10 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin
     astrometry and 2 x 2 Schur-complement covariance matches SciPy's normalized
     multivariate normal log-density to < 1e-10 (on both Cartesian covariances and
     natural anisotropic from_sep_pa uncertainties) AND reproduces PMOIRED's own
-    unreduced OIFITS delta_chi2 (profiled over star,ud and c,f) to < 5e-3."""
+    unreduced OIFITS delta_chi2 (profiled over star,ud and c,f) to < 5e-3 (of
+    the delta_chi2 for a perturbed orbit from the best fit; of the sum of the
+    two orbits' delta_chi2 for the difference between orbits, whose errors are
+    each a fraction of its own delta_chi2 while their difference can be zero)."""
     pytest.importorskip("pmoired")
     dra_true, ddec_true = co.position(MJDS - T_REF, *ELEMENTS)
     dra_pert, ddec_pert = co.position(MJDS - T_REF, *PERTURBED_ELEMENTS)
@@ -281,6 +287,8 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin
     seps, pas, sep_errs, pa_errs = [], [], [], []
     dchi2_pm_from_mle = 0.0
     dchi2_pm_pert_vs_true = 0.0
+    probe_pm = {1: 0.0, 2: 0.0}  # PMOIRED's profiled dchi2 at +-n sigma along each epoch's correlated axis
+    probe_xy = []  # the 1 sigma step along that axis, per epoch
 
     for idx, path in enumerate(noisy_binary_oifits):
         oi_data, (gx, gy) = _blind_pmoired_seed_and_data(path)
@@ -330,6 +338,20 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin
         px_list.append(px)
         py_list.append(py)
         covs_xy.append(cov_xy)
+
+        lam, vec = np.linalg.eigh(cov_xy)
+        step = vec[:, -1] * np.sqrt(lam[-1])
+        probe_xy.append(step)
+        for n in probe_pm:
+            for sign in (1.0, -1.0):  # the mean of the two signs cancels odd terms
+                x, y = np.array([px, py]) + sign * n * step
+                fixed = {"star,f": 1.0, "c,ud": 0.0, "c,x": float(x), "c,y": float(y)}
+                res = pm.fit(
+                    path,
+                    {**fixed, "star,ud": res_mle["best"]["star,ud"], "c,f": res_mle["best"]["c,f"]},
+                    free=["star,ud", "c,f"],
+                )
+                probe_pm[n] += 0.5 * (_pmoired_unreduced_chi2(oi_data, {**fixed, **res["best"]}) - c2_mle)
         sep, pa_deg, s_err, p_err = _polar_uncertainties_from_cov(px, py, cov_xy)
         seps.append(sep)
         pas.append(pa_deg)
@@ -373,19 +395,25 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin
     dchi2_pd_from_mle = -2.0 * (got_ll_cov - ll_mle_cov)
     dchi2_pd_pert_vs_true = -2.0 * (got_ll_cov - float(pos_cov.loglike(true_orbit)))
     rel_err_mle = abs(dchi2_pd_from_mle - dchi2_pm_from_mle) / dchi2_pm_from_mle
-    rel_err_orbits = abs(dchi2_pd_pert_vs_true - dchi2_pm_pert_vs_true) / dchi2_pm_pert_vs_true
+    # dchi2(pert) + dchi2(true), both from the best fit: the scale of the errors in their difference
+    scale_orbits = 2.0 * dchi2_pm_from_mle - dchi2_pm_pert_vs_true
+    rel_err_orbits = abs(dchi2_pd_pert_vs_true - dchi2_pm_pert_vs_true) / scale_orbits
 
-    # Dropping off-diagonal (x, y) correlation (r ~ -0.66) misses PMOIRED's profiled dchi2
+    # Dropping the off-diagonal (x, y) correlation (r ~ -0.66) misses PMOIRED's profiled dchi2. The probes are
+    # fixed along each covariance's major axis (a fixed orbit perturbation can lie where the correlation term
+    # cancels): there the full covariance gives n^2 per epoch and the diagonal one 1.4 to 1.6 times that.
     diag_cov = np.array([np.diag(np.diag(c)) for c in cov_arr])
-    pos_diag_wrong = vo.PositionData(MJDS, px_arr, py_arr, diag_cov, t_ref=T_REF)
-    ll_mle_diag = sum(
-        float(stats.multivariate_normal([px_arr[k], py_arr[k]], diag_cov[k]).logpdf([px_arr[k], py_arr[k]]))
-        for k in range(len(MJDS))
-    )
-    dchi2_diag_from_mle = -2.0 * (float(pos_diag_wrong.loglike(pert_orbit)) - ll_mle_diag)
-    dchi2_diag_orbits = -2.0 * (float(pos_diag_wrong.loglike(pert_orbit)) - float(pos_diag_wrong.loglike(true_orbit)))
-    assert abs(dchi2_diag_from_mle - dchi2_pm_from_mle) / dchi2_pm_from_mle > 0.10
-    assert abs(dchi2_diag_orbits - dchi2_pm_pert_vs_true) / dchi2_pm_pert_vs_true > 0.08
+    steps = np.array(probe_xy)
+
+    def probe_dchi2(cov, n):
+        """PositionData's dchi2 of data n sigma from the orbit along the correlated axes."""
+        at = vo.PositionData(MJDS, dra_true, ddec_true, cov, t_ref=T_REF)
+        off = vo.PositionData(MJDS, dra_true - n * steps[:, 0], ddec_true - n * steps[:, 1], cov, t_ref=T_REF)
+        return -2.0 * float(off.loglike(true_orbit) - at.loglike(true_orbit))
+
+    for n, floor in ((1, 0.10), (2, 0.08)):
+        assert abs(probe_dchi2(cov_arr, n) - probe_pm[n]) / probe_pm[n] < 5e-3
+        assert abs(probe_dchi2(diag_cov, n) - probe_pm[n]) / probe_pm[n] > floor
 
     record("rel_profiled_dchi2_err", max(rel_err_mle, rel_err_orbits))
     record("abs_dloglike_cov", dlogl_cov)

@@ -97,6 +97,10 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC
     Gaussian of flux ``f_g`` and axes (``fwhm``, ``ratio``, ``pa``), and over-resolved flux 1 - f_p - f_g, and A = 1
     unless ``fit_amplitude`` (a data set normalised without part of its flux has V^2 above 1 at zero baseline).
 
+    V^2 depends only on sqrt(A) f_p and sqrt(A) f_g, so A and the over-resolved flux cannot both be measured. With
+    ``fit_amplitude`` the two products are fitted and A is reported as the smallest value >= 1 that they allow,
+    max(1, V^2 at zero baseline): above 1 there is no over-resolved flux, otherwise A is 1.
+
     A grid of sizes (log-spaced over ``theta_range``, mas), ratios and angles fixes the geometry; for each, the two
     fluxes are a non-negative least squares on |V|; the three best are refined with a soft-L1 loss on V^2. The errors
     are quoted errors added in quadrature with ``floor`` (a start must not chase error bars of 1e-4).
@@ -119,6 +123,7 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC
     sizes = np.geomspace(theta_range[0], theta_range[1], n_size)
     angles = np.linspace(0.0, 180.0, n_pa, endpoint=False)
     scored = []
+    zero_max = np.sqrt(2.5) if fit_amplitude else 1.0  # largest |V| at zero baseline, sqrt(A) (f_p + f_g): A <= 2.5
     for size in sizes:
         for ratio in ratios:
             for pa in angles if ratio < 1.0 else angles[:1]:
@@ -128,29 +133,28 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC
                 # is not needed: the refinement below bounds it; the grid only ranks geometries.
                 (fp, fg), _ = nnls(design, amp / sigma_amp)
                 total = fp + fg
-                if total > 1.0:
-                    fp, fg = fp / total, fg / total
+                if total > zero_max:
+                    fp, fg = fp * zero_max / total, fg * zero_max / total
                 resid = (amplitude_of(fp, fg, g) - amp) / sigma_amp
                 scored.append((float(np.sum(resid**2)), size, ratio, pa, fp, fg))
     scored.sort(key=lambda row: row[0])
     best = None
-    lower = [0.0, 0.0, theta_range[0], 0.2, -90.0] + ([0.5] if fit_amplitude else [])
-    upper = [1.0, 1.0, theta_range[1], 1.0, 270.0] + ([2.5] if fit_amplitude else [])
+    lower = [0.0, 0.0, theta_range[0], 0.2, -90.0]  # the two fluxes here are sqrt(A) f_p and sqrt(A) f_g
+    upper = [zero_max, zero_max, theta_range[1], 1.0, 270.0]
     seen = []
     for _, size, ratio, pa, fp, fg in scored:
         if any(abs(np.log(size / s)) < 1e-9 and r == ratio for s, r in seen) or len(seen) >= 3:
             continue
         seen.append((size, ratio))
-        x0 = np.array([fp, fg, size, ratio, pa] + ([1.0] if fit_amplitude else []), float)
-        x0[:2] = np.clip(x0[:2], 1e-3, 1.0)
+        x0 = np.array([fp, fg, size, ratio, pa], float)
+        x0[:2] = np.clip(x0[:2], 1e-3, zero_max)
         x0[2] = np.clip(x0[2], theta_range[0] * 1.001, theta_range[1] * 0.999)
         x0[3] = np.clip(x0[3], 0.201, 0.999)
 
         def residual(x):
             fp_, fg_ = x[0], x[1]
-            overflow = max(fp_ + fg_ - 1.0, 0.0) * 1e3  # f_p + f_g <= 1, as a steep wall
-            a = x[5] if fit_amplitude else 1.0
-            model = moment_model_v2(u, v, fp_, fg_, x[2], x[3], x[4], a)
+            overflow = max(fp_ + fg_ - zero_max, 0.0) * 1e3  # the bound on |V| at zero baseline, as a steep wall
+            model = moment_model_v2(u, v, fp_, fg_, x[2], x[3], x[4])
             return np.concatenate([(model - v2) / sigma, [overflow]])
 
         try:
@@ -162,8 +166,8 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC
     if best is None:
         return None
     fp, fg, fwhm, ratio, pa = (float(x) for x in best.x[:5])
-    a = float(best.x[5]) if fit_amplitude else 1.0
     total = fp + fg
+    a = max(1.0, total**2) if fit_amplitude else 1.0
     if total > 1.0:
         fp, fg = fp / total, fg / total
     model = moment_model_v2(u, v, fp, fg, fwhm, ratio, pa, a)

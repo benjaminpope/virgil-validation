@@ -131,10 +131,14 @@ vr = pytest.importorskip("virgil.radio")
 import alma_imlup_clean as script  # noqa: E402
 
 
-def _data(n=3000, seed=2, npix=65, pixel_mas=20.0, truth=None):
+def _data(n=3000, seed=2, npix=65, pixel_mas=20.0, truth=None, isotropic=False):
+    """``isotropic`` fixes the coverage (baselines evenly spaced in length, golden-angle azimuths) and leaves only the noise to the seed."""
     rng = np.random.default_rng(seed)
     q = rng.uniform(1.5e5, 2.4e6, n)
     phi = rng.uniform(0, 2 * np.pi, n)
+    if isotropic:
+        q = 1.5e5 + (2.4e6 - 1.5e5) * (np.arange(n) + 0.5) / n
+        phi = np.arange(n) * np.pi * (3.0 - np.sqrt(5.0))
     u, v = q * np.cos(phi), q * np.sin(phi)
     c = (npix - 1) / 2
     rows, cols = np.mgrid[:npix, :npix]
@@ -188,7 +192,8 @@ def test_cotton_schwab_recovers_a_gaussian_with_the_taper():
     g = ac.gaussian_image((npix, npix), (c + 4, c - 3), 5.0, 5.0, 0.0)
     g *= 0.3 / g.sum()
     truth = [(r, cc, g[r, cc]) for r, cc in zip(*np.nonzero(g > 1e-6 * g.max()))]
-    data = _data(n=4000, truth=truth, seed=4)
+    # the beam's position angle is compared with the taper's, so the coverage itself must have none
+    data = _data(n=4000, truth=truth, seed=4, isotropic=True)
     taper = (60.0, 40.0, 20.0)
     imager, res = _run(data, taper=taper, scales=(0, 5, 10), threshold=1.5e-3)
     assert res["stop"] == "threshold" and res["history"][-1]["peak_residual_jy"] < 1.5e-3

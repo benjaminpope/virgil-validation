@@ -433,7 +433,11 @@ def test_radial_gp_matches_independent_matern_cholesky_and_prior_covariance(nu):
     truth_v = (bessel @ weights) / np.sum(weights)
     got_v = np.asarray(disk.model(u * wl, v * wl, wl))
     err_v = record("max_abs_dV", np.abs(got_v - truth_v).max())
-    assert err_v < 5e-12
+    # Both sides factor the same correlation matrix in double precision, and a Cholesky factor is only good to about
+    # eps * cond. For the squared exponential that is 3e-9 (the jitter sets the condition number, 1.3e7), and this
+    # reference itself differs from a 50-digit one by up to 5e-12. The Matern cases keep 5e-12, which they meet.
+    tol = 5e-12 + (np.finfo(float).eps * np.linalg.cond(corr) if np.isinf(nu) else 0.0)
+    assert err_v < tol
 
     # Empirical covariance of .draws() on the nodes matches sigma^2 corr
     draws = np.asarray(disk.profile.draws(jax.random.key(7), n=4000, positive=False))

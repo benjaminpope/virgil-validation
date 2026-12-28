@@ -29,6 +29,7 @@ and virgil.detection.injection_recovery.
 """
 
 import itertools
+import shutil
 import json
 
 from astropy.io import fits
@@ -171,12 +172,43 @@ def _make_synthetic_mc(
     return det.DetectionMC(null=null, injected=injected, meta=meta)
 
 
+def _bootstrap_quantile_moments(arr, q):
+    """Exact sd and kurtosis of the ``q`` quantile (linear interpolation) of a resample, with replacement, of the
+    distinct values ``arr``. The quantile is (1 - g) X(r) + g X(r + 1) with r = floor((n - 1) q) + 1, and with N_i the
+    number of draws at or below the i-th value, P(X(r) <= x_i, X(r + 1) <= x_j) = P(N_i >= r, N_j >= r + 1)."""
+    x = np.sort(arr)
+    n = x.size
+    r = int(np.floor((n - 1) * q)) + 1
+    g = (n - 1) * q - (r - 1)
+    i, j = np.meshgrid(np.arange(1, n + 1), np.arange(1, n + 1), indexing="ij")
+    # for i <= j: N_i >= r + 1, or N_i = r and not all the other n - r draws lie above x_j
+    above = np.where(j < n, (n - j) / np.maximum(n - i, 1), 0.0)
+    cdf = stats.binom.sf(r, n, i / n) + stats.binom.pmf(r, n, i / n) * (1.0 - np.minimum(above, 1.0) ** (n - r))
+    cdf = np.where(j < i, stats.binom.sf(r, n, j / n), cdf)  # X(r + 1) <= x_j implies X(r) <= x_j
+    pmf = np.diff(np.diff(np.pad(cdf, ((1, 0), (1, 0))), axis=0), axis=1)
+    value = (1 - g) * x[:, None] + g * x[None, :]
+    mean = np.sum(pmf * value)
+    var = np.sum(pmf * (value - mean) ** 2)
+    return float(np.sqrt(var)), float(np.sum(pmf * (value - mean) ** 4) / var**2)
+
+
 def _clopper_pearson(k, n, confidence=0.95):
     """Exact Clopper-Pearson binomial confidence interval via Beta quantiles."""
     alpha = 1.0 - confidence
     lo = 0.0 if k == 0 else float(stats.beta.ppf(alpha / 2.0, k, n - k + 1))
     hi = 1.0 if k == n else float(stats.beta.ppf(1.0 - alpha / 2.0, k + 1, n - k))
     return lo, hi
+
+
+def _write_fixed_residuals(clean, noisy):
+    """``clean`` with chosen residuals on channel 0 and none on channel 1, so that the sign-flip states do not hang
+    on one noise draw: V2 residuals of 2, 1.5 and 2.5 sigma (sigma_v2 = 0.015) and a closure phase of 0.5 sigma
+    (0.8 deg). States with the V2 above the model prefer no companion (delta_chi2 = 0), states with it below prefer
+    one; which states are drawn is fixed by the jax key."""
+    shutil.copy(clean, noisy)
+    with fits.open(noisy, mode="update") as hdul:
+        hdul["OI_VIS2"].data["VIS2DATA"][:, 0] += 0.015 * np.array([2.0, 1.5, 2.5])
+        hdul["OI_T3"].data["T3PHI"][:, 0] += 0.5 * 0.8
 
 
 @pytest.mark.validates(
@@ -205,14 +237,9 @@ def test_detection_mc_threshold_order_statistic_and_guards():
             got_thr, got_err = mc.threshold(stat_name, fap, n_boot=400, seed=11)
             want_thr = float(np.quantile(arr, 1.0 - fap))
             worst_thr = max(worst_thr, abs(got_thr - want_thr))
-            boot_rng = np.random.default_rng(77)
-            boot_q = np.quantile(
-                boot_rng.choice(arr, size=(2000, arr.size), replace=True),
-                1.0 - fap,
-                axis=1,
-            )
-            want_err = float(np.std(boot_q))
-            assert abs(got_err - want_err) < 0.25 * want_err
+            want_err, kurtosis = _bootstrap_quantile_moments(arr, 1.0 - fap)
+            # an sd from n_boot = 400 resamples scatters by sqrt((kurtosis - 1) / (4 n_boot)) of itself; 4 of those
+            assert abs(got_err - want_err) < 4.0 * np.sqrt((kurtosis - 1.0) / (4 * 400)) * want_err
 
     record("max_abs_dthreshold", worst_thr)
     assert worst_thr < 1e-13
@@ -347,10 +374,21 @@ def test_detection_mc_gaussian_shift_roc_completeness_and_contrast_curve():
     assert comp["completeness"].shape == (2, flux_grid.size)
     assert np.all(comp["n"] == n_per_cell)
 
+    # The threshold is the empirical (1 - alpha) quantile of the null draws (as checked above), so a cell's
+    # completeness is exactly the fraction of its draws above it; given the threshold, their number is
+    # Binomial(n_per_cell, sf(t_emp - f / sigma_s)), bounded at level 1e-4 over all 24 cells.
+    t_emp = float(np.quantile(null_z, 1.0 - alpha))
+    z_cells = z_all.reshape(seps.size, flux_grid.size, n_per_cell)
+    tail = 1e-4 / (2 * seps.size * flux_grid.size)
     worst_comp = 0.0
     for i, sep in enumerate(seps):
-        want_c = stats.norm.sf(t_pop - flux_grid / sigmas[sep])
-        worst_comp = max(worst_comp, float(np.max(np.abs(comp["completeness"][i] - want_c))))
+        got_c = comp["completeness"][i]
+        np.testing.assert_allclose(got_c, np.mean(z_cells[i] > t_emp, axis=1), rtol=0, atol=1e-12)
+        want_c = stats.norm.sf(t_emp - flux_grid / sigmas[sep])
+        counts = np.rint(got_c * n_per_cell)
+        assert np.all(counts >= stats.binom.ppf(tail, n_per_cell, want_c))
+        assert np.all(counts <= stats.binom.isf(tail, n_per_cell, want_c))
+        worst_comp = max(worst_comp, float(np.max(np.abs(got_c - want_c))))
 
     worst_contrast_rel = 0.0
     for target_c in (0.50, 0.80):
@@ -444,7 +482,6 @@ def test_detection_mc_gaussian_shift_roc_completeness_and_contrast_curve():
     record("max_abs_dcontrast_rel", worst_contrast_rel)
     record("max_abs_dcompleteness", worst_comp)
     record("abs_dauc", auc_err)
-    assert worst_comp < 0.05
     assert worst_contrast_rel < 0.06
     assert auc_err < 0.04
 
@@ -629,10 +666,7 @@ def test_injection_recovery_matches_independent_crosscheck_grid_search(tmp_path)
     clean_b = tmp_path / "boot_clean.fits"
     noisy_b = tmp_path / "boot_noisy.fits"
     simulate.observe(clean_b, _binary_vis(0.0, 0.0, 0.0), UTS3, rng=None, **boot_kw)
-    simulate.observe(noisy_b, _binary_vis(0.0, 0.0, 0.0), UTS3, rng=np.random.default_rng(2026), **boot_kw)
-    with fits.open(noisy_b, mode="update") as hdul:
-        hdul["OI_VIS2"].data["VIS2DATA"][:, 1] = 1.0
-        hdul["OI_T3"].data["T3PHI"][:, 1] = 0.0
+    _write_fixed_residuals(clean_b, noisy_b)
 
     d_bc = ours.load(clean_b)
     d_bn = ours.load(noisy_b)
@@ -865,10 +899,7 @@ def test_injection_recovery_without_uncertainty_matches_independent_grid_search(
     clean_b = tmp_path / "boot_clean.fits"
     noisy_b = tmp_path / "boot_noisy.fits"
     simulate.observe(clean_b, _binary_vis(0.0, 0.0, 0.0), UTS3, rng=None, **boot_kw)
-    simulate.observe(noisy_b, _binary_vis(0.0, 0.0, 0.0), UTS3, rng=np.random.default_rng(2026), **boot_kw)
-    with fits.open(noisy_b, mode="update") as hdul:
-        hdul["OI_VIS2"].data["VIS2DATA"][:, 1] = 1.0
-        hdul["OI_T3"].data["T3PHI"][:, 1] = 0.0
+    _write_fixed_residuals(clean_b, noisy_b)
     d_bc = ours.load(clean_b)
     d_bn = ours.load(noisy_b)
     res_v2 = d_bn["v2"] - d_bc["v2"]

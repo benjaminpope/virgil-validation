@@ -6,6 +6,8 @@ import pathlib
 import pytest
 import yaml
 
+from evidence.meta import virgil_source
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GRAPH = yaml.safe_load(open(ROOT / "trust" / "graph.yml"))
 LEDGER = yaml.safe_load(open(ROOT / "trust" / "ledger.yml"))
@@ -128,22 +130,50 @@ def test_properties_named_by_tests_are_declared_in_the_graph():
         assert set(props) <= declared, (where, sorted(objs), props)
 
 
+def _source_path_problems(nodes, package, commit):
+    """``(node, path, problem)`` for each ``source:`` path that does not agree with the virgil installed at ``package``
+    (its commit ``commit``): missing, unless the node names that commit in ``source_absent_at:``; or present although
+    it does."""
+    prefix = "src/virgil/"
+    problems = []
+    for name, node in nodes.items():
+        absent = commit in node.get("source_absent_at", [])
+        for path in node.get("source", []):
+            assert path.startswith(prefix), (name, path)
+            there = (package / path[len(prefix):]).exists()
+            if there == absent:
+                problems.append((name, path, "declared absent, but present" if there else "missing"))
+    return problems
+
+
 @pytest.mark.validates("evidence", roots=["standards"], kind="guard")
 def test_every_graph_source_path_exists_in_virgil():
     """``source:`` paths drive the freshness dot (scripts/trust.py changed_files); a wrong one reads as
     "unchanged" for ever. Graph paths are repo-relative (``src/virgil/x.py``); the installed package
-    holds the same files at ``virgil/x.py``."""
+    holds the same files at ``virgil/x.py``. ``source_absent_at:`` lists the virgil commits at which a
+    node's source does not exist yet (ledger K3, Ben, 2026-12-28: ``virgil.newton_cg`` alone, at v0.4.2)."""
     import virgil
 
     package = pathlib.Path(virgil.__file__).resolve().parent
-    prefix = "src/virgil/"
-    missing = []
-    for name, node in GRAPH["nodes"].items():
-        for path in node.get("source", []):
-            assert path.startswith(prefix), (name, path)
-            if not (package / path[len(prefix):]).exists():
-                missing.append((name, path))
-    assert not missing, missing
+    assert [n for n, node in GRAPH["nodes"].items() if "source_absent_at" in node] == ["virgil.newton_cg"]
+    problems = _source_path_problems(GRAPH["nodes"], package, virgil_source()["commit"])
+    assert not problems, problems
+
+
+@pytest.mark.validates("evidence", roots=["standards"], kind="guard")
+def test_source_absent_at_excuses_only_the_named_commit_and_only_a_missing_file(tmp_path):
+    """A missing path still fails unless its node names the installed commit, and a node that names it fails if the
+    file is there."""
+    (tmp_path / "old.py").write_text("")
+    nodes = {"virgil.new": {"source": ["src/virgil/new.py"], "source_absent_at": ["tag"]},
+             "virgil.old": {"source": ["src/virgil/old.py"]}}
+    assert _source_path_problems(nodes, tmp_path, "tag") == []
+    missing = [("virgil.new", "src/virgil/new.py", "missing")]
+    assert _source_path_problems(nodes, tmp_path, "other") == missing
+    assert _source_path_problems(nodes, tmp_path, None) == missing
+    (tmp_path / "new.py").write_text("")
+    assert _source_path_problems(nodes, tmp_path, "tag") == [
+        ("virgil.new", "src/virgil/new.py", "declared absent, but present")]
 
 
 def _find_depends_cycles(nodes: dict) -> list[list[str]]:

@@ -154,15 +154,25 @@ def test_a_miscalibrated_campaign_is_different_and_fails_the_rule(tmp_path, monk
     assert all("bias" in v and "width" in v for e in s["precision"]["cells"].values() for v in e["params"].values())
 
 
-@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+# alpha: the only random assertion is the verdict. For standard normal pulls shifted by 0.05, 1250 draws and 20
+# parameters, the chance that some 90 % interval leaves its margin is 20 x P(z > (0.2 - 1.645 / sqrt(1250) - 0.05)
+# sqrt(1250) = 3.66) = 0.0025 from the means (the sd intervals add less); a simulation of this null gives 0.0038
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard", alpha=0.004)
 def test_a_small_bias_inside_the_margin_is_equivalent_and_visible(tmp_path, monkeypatch, capsys):
     s = synthetic_summary(tmp_path, monkeypatch, 1250, shift=0.05)  # inside +-0.2 with room for the 90 % interval
     assert s["precision"]["verdict"] == "equivalent"
-    biases = [v["bias"] for e in s["precision"]["cells"].values() for v in e["params"].values()]
-    assert np.mean(biases) == pytest.approx(0.05, abs=0.01)  # the bias is written even though the verdict is equivalent
+    (tmp_path / "zero").mkdir()
+    s0 = synthetic_summary(tmp_path / "zero", monkeypatch, 1250)  # the same draws without the shift
+    biases, zero = ([v["bias"] for e in x["precision"]["cells"].values() for v in e["params"].values()] for x in (s, s0))
+    # the bias is written even though the verdict is equivalent: paired with the same draws, it is the shift exactly
+    np.testing.assert_allclose(np.subtract(biases, zero), 0.05, rtol=0, atol=1e-12)
 
 
-@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+# alpha: with 60 standard normal pulls per parameter, the verdict is "different" (not "inconclusive") when a 90 %
+# interval of one of 20 means or sds lies wholly outside its margin: |mean| > 0.2 + 1.645 sd / sqrt(60), about 0.41,
+# has probability 20 x 0.0014 = 0.028 and the sd intervals add about 0.012; a simulation of this null (2e5 campaigns,
+# the addendum's intervals) gives 0.040
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard", alpha=0.04)
 def test_too_few_draws_is_inconclusive_not_equivalent(tmp_path, monkeypatch, capsys):
     s = synthetic_summary(tmp_path, monkeypatch, 60)  # a 90 % interval of a mean at N = 60 is wider than the margin
     assert s["precision"]["verdict"] == "inconclusive" and s["precision"]["counts"]["equivalent"] < 40

@@ -505,7 +505,10 @@ def test_r4_compare_self_comparison_gives_zero_differences(syn, r_fit, tmp_path)
     assert (out / "compare.md").exists()
     g = c["gate"]  # the cold-start gate: five items, the DSHARP CLEAN image's measured flux as the reference (no --clean-dir), the same solution on both sides
     assert [i["key"] for i in g["items"]] == list("abcde") and g["flux_reference"] == dict(name="DSHARP CLEAN image flux (measured)", flux_jy=0.2548) and abs(g["items"][0]["value"]) < 1e-6 * abs(o["ours"]["objective"])
-    assert [i["status"] for i in g["items"][:2]] == ["PASS", "PASS"] and g["verdict"] in ("PASS", "FAIL") and "Cold-start gate" in (out / "compare.md").read_text()
+    # (a) and (b) are exact <= comparisons of two evaluations of one solution, so their sign is rounding: the values must be
+    # zero to the rounding of the objective and of chi^2/N (order 1 here), and each status must follow its own value
+    assert abs(g["items"][1]["value"]) < 1e-9
+    assert [i["status"] for i in g["items"][:2]] == ["PASS" if i["value"] <= 0 else "FAIL" for i in g["items"][:2]] and g["verdict"] in ("PASS", "FAIL") and "Cold-start gate" in (out / "compare.md").read_text()
     # the residual dirty images of MPoL's solution (for docs/imaging/imlup.md): the same solution as the fit's own, so the same images
     for e in range(7):
         np.testing.assert_allclose(np.load(out / f"resid_dirty_mpol_obs{e}.npy"), np.load(r_fit / f"resid_dirty_obs{e}.npy"), rtol=1e-4, atol=1e-7 * np.abs(np.load(r_fit / f"resid_dirty_obs{e}.npy")).max())

@@ -116,6 +116,8 @@ def test_detection_statistics_rebuilt_on_the_grid(dataset):
             terms.append(-0.5 * (grid_c2 - null) + lw[i, j])
             f_hat = optimize.minimize_scalar(c2, bounds=(-0.2, 1.0), method="bounded", options={"xatol": 1e-12}).x
             best = max(best, null - c2(max(f_hat, 0.0)))
+            if x == 0.0 and y == 0.0:
+                continue  # a companion on the star leaves the visibilities unchanged: f, and so its S/N, is undefined
             h = 1e-4
             curv = (c2(f_hat + h) - 2 * c2(f_hat) + c2(f_hat - h)) / h**2
             snr = max(snr, f_hat / np.sqrt(2.0 / curv))

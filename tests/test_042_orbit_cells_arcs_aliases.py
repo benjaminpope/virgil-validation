@@ -381,8 +381,9 @@ def test_orbit_cells_ref_polar_disc_mc_kde_and_rescalable_quad(tmp_path):
         phase_noise="triangle",
     )
     d_raw = ours_chi2.load(p_fits)
-    b_med = ref.broad_disc_marginal_loglike(d_raw, 4.0, (0.05, 0.35), s_max=10.0, n_r=28, n_theta=56, n_flux=96)
-    b_fine = ref.broad_disc_marginal_loglike(d_raw, 4.0, (0.05, 0.35), s_max=10.0, n_r=40, n_theta=80, n_flux=192)
+    # The angle is the slowest to converge: 56 and 80 points differ by up to 5e-3 on some noise draws.
+    b_med = ref.broad_disc_marginal_loglike(d_raw, 4.0, (0.05, 0.35), s_max=10.0, n_r=28, n_theta=120, n_flux=96)
+    b_fine = ref.broad_disc_marginal_loglike(d_raw, 4.0, (0.05, 0.35), s_max=10.0, n_r=40, n_theta=160, n_flux=192)
     disc_conv_err = abs(b_med - b_fine)
 
     # Zero-flux / zero-radius limit of broad_disc_marginal_loglike equals point_source_marginal_loglike
@@ -1456,9 +1457,11 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):
     dofs = [np.array([1.0, 0.8]), np.array([0.7, 0.9])]
     bdofs = [{"vis": float(dv[0]), "phi": float(dv[1])} for dv in dofs]
 
+    # ``step`` is virgil's position grid. Its quadrature error against the converged reference was 0.036 nats
+    # at 0.25 mas on one noise draw, more than the 0.025 cut, and at most 0.022 at 0.125 mas on 21 draws.
     # 1. Normalization-invariant log Bayes factors (broad_loglike - marginal_loglike(PointSource)) for s_max=10 and s_max=None
     got_smax = ve.broad_loglike(
-        [d0, d1], dofs, a_max=a_max, flux_range=flux_range, step=0.25, s_max=10.0, n_flux=41
+        [d0, d1], dofs, a_max=a_max, flux_range=flux_range, step=0.125, s_max=10.0, n_flux=41
     ) - np.array(
         [
             float(ve.marginal_loglike(PointSource(1.0), d0, block_dof=bdofs[0], s_max=10.0)),
@@ -1476,7 +1479,7 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):
     )
 
     got_unb = ve.broad_loglike(
-        [d0, d1], dofs, a_max=a_max, flux_range=flux_range, step=0.25, s_max=None, n_flux=41
+        [d0, d1], dofs, a_max=a_max, flux_range=flux_range, step=0.125, s_max=None, n_flux=41
     ) - np.array(
         [
             float(ve.marginal_loglike(PointSource(1.0), d0, block_dof=bdofs[0], s_max=None)),
@@ -1504,7 +1507,7 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):
     )
     want_ud = (
         ref.broad_disc_marginal_loglike(
-            r_ud, 4.5, flux_range, dof=dof_ud, s_max=10.0, primary_diam_mas=2.5, n_r=36, n_theta=72, n_flux=41
+            r_ud, 4.5, flux_range, dof=dof_ud, s_max=10.0, primary_diam_mas=2.5, n_r=36, n_theta=144, n_flux=41
         )
         - ref.point_source_marginal_loglike(r_ud, dof=dof_ud, s_max=10.0, primary_diam_mas=2.5)
     )
@@ -1715,20 +1718,25 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():
         norm_5d += float(np.sum(np.exp(lp_slice) * abs_ell * (2.0 * math.pi) * (rv_val**2) * (vv**2) * dr_ln * dv_ln * dpsi))
     norm_5d_err = abs(norm_5d - 1.0)
 
-    # Pointwise comparison against independent crosscheck Monte Carlo Keplerian draws + Jacobians
+    # Pointwise comparison against independent crosscheck Monte Carlo Keplerian draws + Jacobians.
+    # Both sides are Monte Carlo KDEs, so both use virgil's default 2**20 draws: at 8192 the 5-D
+    # difference scattered by 0.15 nats between seeds, more than the 0.14 cut. The grid normalizations
+    # above keep the 8192-draw prior, which is much quicker to evaluate on a grid.
+    n_fine = 2**20
+    fine = voc.outlier_prior(dom, a_range=(1.0, 20.0), e_max=0.85, flux_floor=1e-4, n=n_fine, seed=0)
     cov5 = np.diag([0.08**2, 0.09**2, 0.35**2, 0.40**2, 0.30**2])
     sigma_f1 = math.sqrt(cov5[4, 4])
     state_pos_mf = np.array([[4.5, -3.2, 0.4, -0.5, +0.25]])
     state_in_mf = np.array([[4.5, -3.2, 0.4, -0.5, -2.0]])
 
     mc_lp5_pos = float(ref.mc_kepler_state_prior_log_density(
-        state_pos_mf, (5.0, 25.0), (1.0, 20.0), 0.85, prior.ln_f_floor, velocity=True, sigma_f=np.array([sigma_f1]), n_mc=8192, seed=11
+        state_pos_mf, (5.0, 25.0), (1.0, 20.0), 0.85, prior.ln_f_floor, velocity=True, sigma_f=np.array([sigma_f1]), n_mc=n_fine, seed=11
     )[0])
     mc_lp3_pos = float(ref.mc_kepler_state_prior_log_density(
-        state_pos_mf, (5.0, 25.0), (1.0, 20.0), 0.85, prior.ln_f_floor, velocity=False, sigma_f=np.array([sigma_f1]), n_mc=8192, seed=11
+        state_pos_mf, (5.0, 25.0), (1.0, 20.0), 0.85, prior.ln_f_floor, velocity=False, sigma_f=np.array([sigma_f1]), n_mc=n_fine, seed=11
     )[0])
-    vg_lp5_pos = float(np.squeeze(prior.log_density(state_pos_mf, velocity=True, sigma_f=np.array([sigma_f1]))))
-    vg_lp3_pos = float(np.squeeze(prior.log_density(state_pos_mf, velocity=False, sigma_f=np.array([sigma_f1]))))
+    vg_lp5_pos = float(np.squeeze(fine.log_density(state_pos_mf, velocity=True, sigma_f=np.array([sigma_f1]))))
+    vg_lp3_pos = float(np.squeeze(fine.log_density(state_pos_mf, velocity=False, sigma_f=np.array([sigma_f1]))))
     kde_3d_err = abs(vg_lp3_pos - mc_lp3_pos)
     kde_5d_err = abs(vg_lp5_pos - mc_lp5_pos)
 
@@ -1746,7 +1754,7 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():
     ns_3d = vns.NightSummary(t_ref=T0 + 2.0, t_ss=0.0, n_frames=1, blocks=("vis",), peaks=(pk_pos_mf,), loglike_null=-3.5)
     ns_empty = vns.NightSummary(t_ref=T0 + 4.0, t_ss=0.05, n_frames=5, blocks=("vis",), peaks=(), loglike_null=-4.25)
 
-    bk_fixed = voc.outlier_log_density([ns_5d, ns_3d, ns_empty], prior)
+    bk_fixed = voc.outlier_log_density([ns_5d, ns_3d, ns_empty], fine)
     assert np.all(np.isfinite(bk_fixed))
     assert abs(float(bk_fixed[2]) - (-4.25)) < 1e-12
     ref_b5 = ref.laplace_outlier_log_density_fixed_scale([pk_pos_mf.loglike], [cov5], [mc_lp5_pos], velocity=True)
@@ -1756,7 +1764,7 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():
     # 4. Large-n interior asymptotic limit (n = 384, interior mode hat = 1.2) of rescalable=True;
     # realistic finite-n, boundary-clipped s_max, and noisy m_f > 0 regimes are tracked as open finding F27 below.
     mc_lp5_sky = float(ref.mc_kepler_state_prior_log_density(
-        state_in_mf, (5.0, 25.0), (1.0, 20.0), 0.85, prior.ln_f_floor, velocity=True, sigma_f=None, n_mc=8192, seed=11
+        state_in_mf, (5.0, 25.0), (1.0, 20.0), 0.85, prior.ln_f_floor, velocity=True, sigma_f=None, n_mc=n_fine, seed=11
     )[0]) + math.log(abs_ell)
     pk_n384 = vns.NightPeak(
         mean=state_in_mf[0],
@@ -1768,7 +1776,7 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():
         rescalable=True,
     )
     ns_n384 = vns.NightSummary(t_ref=T0, t_ss=0.05, n_frames=5, blocks=("vis",), peaks=(pk_n384,), loglike_null=-50.0)
-    bk_n384_vg = float(voc.outlier_log_density([ns_n384], prior, s_max=10.0)[0])
+    bk_n384_vg = float(voc.outlier_log_density([ns_n384], fine, s_max=10.0)[0])
     bk_n384_quad = ref.quad_rescalable_outlier_log_density(
         [75.0], [cov5], [384.0], [1.44 * 384.0], [mc_lp5_sky], [-2.0], prior.ln_f_floor, velocity=True, s_max=10.0
     )
@@ -1785,7 +1793,7 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():
         rescalable=True,
     )
     ns_n384_2b = vns.NightSummary(t_ref=T0, t_ss=0.05, n_frames=5, blocks=("vis", "phi"), peaks=(pk_n384_2b,), loglike_null=-50.0)
-    bk_n384_2b_vg = float(voc.outlier_log_density([ns_n384_2b], prior, s_max=10.0)[0])
+    bk_n384_2b_vg = float(voc.outlier_log_density([ns_n384_2b], fine, s_max=10.0)[0])
     bk_n384_2b_quad = ref.quad_rescalable_outlier_log_density_2block(
         [75.0], [h5_2b], [np.array([192.0, 192.0])], [np.array([1.44 * 192.0, 1.44 * 192.0])], [mc_lp5_sky], [-2.0], prior.ln_f_floor, velocity=True, s_max=10.0
     )
@@ -2029,8 +2037,16 @@ def test_reference_jitter_recovers_extra_astrometric_scatter():
     sqrt (the variance), 1 / ln 2 or 1 / 2 factor, which move it by 17% to 71%, fails; it is below 0.08 mas on
     zero-scatter data at the quoted 0.05 mas, and also when the injected scatter equals the quoted 0.25 mas
     (true excess zero), where omitting the quoted-variance subtraction would read about 0.2 mas (a zero-scatter
-    night has |r| = 0, so only scatter at the quoted level exercises the subtraction); and it grows with the injected scatter (more than 2.5x the clean value at 0.35)."""
-    times = np.array([0.0, 2.0, 5.0, 9.0, 14.0, 19.0, 24.0]) + T0
+    night has |r| = 0, so only scatter at the quoted level exercises the subtraction); and it grows with the
+    injected scatter (more than 2.5x the clean value at 0.35).
+
+    The nights are 3000, not a handful, so that the cuts follow from the estimator's sampling spread. For n
+    nights of 2-D Gaussian scatter with per-axis variance s^2, |r|^2 / 2 is exponential with mean s^2, so the
+    sample median over ln 2 has standard deviation s^2 / (ln 2 sqrt(n)). The helper's scatter is the whole of
+    s, so the 0.15 mas level expects sqrt(0.15^2 - 0.05^2) = 0.141 mas; at n = 3000 its standard deviation is
+    0.002 mas, leaving the lower edge of the 15% band 6 standard deviations away. The 0.08 mas cut on the
+    true-zero-excess case (s^2 = 0.0625 mas^2; the cut is 0.0064 mas^2 of excess variance) is at 3.9."""
+    times = np.linspace(0.0, 24.0, 3000) + T0
     orbit = (12.0, 0.0, 0.0, 45.0, 0.0, 105.0, 9.0)
     dom = voc.PeriodDomain(p_cut=7.0, p_max=17.0, overridden=True)
     t_ab = (times[0], times[-1])
@@ -2075,7 +2091,9 @@ def test_position_cells_marginal_jitter_recovers_extra_astrometric_scatter():
         jax.random.PRNGKey(3),
         log_outlier=bk,
         outlier=op,
-        n_is=400,
+        # virgil's default. At 400 the dominant cell can be undersampled (ESS of a few), which virgil
+        # reports by setting ``failed`` and ``jitter`` = NaN.
+        n_is=4000,
         a_range=(2.0, 20.0),
         e_max=0.8,
         flux_floor=1e-3,
@@ -2109,7 +2127,7 @@ def test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit():
             jax.random.PRNGKey(3),
             log_outlier=voc.outlier_log_density(sums, op),
             outlier=op,
-            n_is=400,
+            n_is=4000,  # virgil's default, as in the recovery test above
             a_range=(2.0, 20.0),
             e_max=0.8,
             flux_floor=1e-3,

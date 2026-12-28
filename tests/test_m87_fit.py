@@ -194,7 +194,10 @@ def test_full_chi2_monotonic_to_antipode():
         chi2 = np.array([float(np.sum(np.asarray(fit.whitened_residual(geodesic_scan(fit, a))) ** 2)) for a in alphas])
         assert chi2[0] < 1e-20
         assert np.all(np.diff(chi2) > 0)  # strictly increasing: the antipode is the worst fit
-        assert abs(chi2[-1] / chi2[30] - 4.0) < 1e-6  # chi^2 = theta^2 |w|^2 along a geodesic: pi vs pi / 2
+        assert abs(chi2[58] / chi2[29] - 4.0) < 1e-6  # chi^2 = theta^2 |w|^2 along a geodesic: theta vs theta / 2
+        # at the antipode every direction meets: the residual takes the largest-misfit one, so it is no smaller than
+        # theta^2 |w|^2 carried to pi along this (or any other) direction
+        assert chi2[-1] >= 4.0 * chi2[30]
         # small angles: the geodesic residual equals the linear tangent one, W (m - x)
         m = geodesic_scan(fit, 1e-4)
         assert np.allclose(np.asarray(fit.whitened_residual(m)), fit.W @ (m - fit.ci), rtol=1e-6)

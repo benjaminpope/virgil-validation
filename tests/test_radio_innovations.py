@@ -88,10 +88,10 @@ def test_gn_diagonal_equals_the_dense_diagonal_of_jtj():
 @needs_diag
 @pytest.mark.validates("virgil.fitting.gauss_newton_diag", roots=["statistics"], headline="max_probe_error_over_stated")
 def test_probe_estimate_is_within_its_stated_stochastic_error_of_the_exact_diagonal():
-    """12 x 12 image, 1024 Rademacher probes: every coordinate is within 4 sqrt(2/m) of the dense diagonal and
+    """12 x 12 image, 16384 Rademacher probes: every coordinate is within 4 sqrt(2/m) of the dense diagonal and
     the rms error is within 1.5 sqrt(2/m) (the stated per-coordinate error of m probes). Source: Bekas et al.
     2007, 2007ApNM...57.1214B."""
-    m = 1024
+    m = 16384
     p = _imaging_problem(12)
     ref = ri.gn_diagonal(p["u"], p["v"], p["weight"], p["eta"], p["pixel"], p["flux"])
     rel = _virgil_diag(p, n_probes=m) / ref - 1
@@ -101,7 +101,10 @@ def test_probe_estimate_is_within_its_stated_stochastic_error_of_the_exact_diago
     record("mean_probe_error_over_stated", rel.mean() / stated)
     assert np.abs(rel).max() < 4 * stated
     assert np.sqrt(np.mean(rel**2)) < 1.5 * stated
-    assert abs(rel.mean()) < 0.5 * stated  # unbiased: a uniform scale error above 2% fails
+    # unbiased: a uniform scale error above 2% fails. The bound is fixed at 0.5 sqrt(2/1024) = 0.022. The probe
+    # errors are correlated between pixels, so their mean does not average down over the 144 pixels; 16384 probes
+    # (not 1024) make its sampling sd four times smaller, with the same bound
+    assert abs(rel.mean()) < 0.5 * np.sqrt(2.0 / 1024)
 
 
 @pytest.mark.slow
@@ -150,6 +153,9 @@ def _toeplitz_case(fraction, offsets_mas, seed=0, n=600):
     q = fraction * 0.5 / (PIXEL * MAS) * np.sqrt(rng.uniform(0, 1, n))
     q[0] = fraction * 0.5 / (PIXEL * MAS)
     phi = rng.uniform(0, 2 * np.pi, n)
+    # virgil's nyquist_fraction is per axis, max(|u|, |v|): put the longest baseline on the u axis, so that the
+    # fraction is ``fraction`` by construction (no other point has a longer baseline, so none exceeds it)
+    phi[0] = 0.0
     u, v = q * np.cos(phi), q * np.sin(phi)
     ddid = rng.integers(0, 4, n)
     obs = DDIDS[ddid]
