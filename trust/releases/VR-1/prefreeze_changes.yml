@@ -599,22 +599,6 @@
   ledger: null
 - commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
   file: tests/test_042_svi_cv_likelihood.py
-  hunk_header: "@@ -1003,0 +1011 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():"
-  class: function_removed
-  hunk_sha256: 368f54bd549cbf16a7f51e02a748a719fe5e5911eb1e65b5e827edc16c31c9aa
-  reason: "Seed-dependent test of VR-1: virgil's fit is run with gtol 1e-10, since the closed form compared at 1e-5 is the exact optimum."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
-- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
-  file: tests/test_042_svi_cv_likelihood.py
-  hunk_header: "@@ -1042,0 +1051 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():"
-  class: function_removed
-  hunk_sha256: 368f54bd549cbf16a7f51e02a748a719fe5e5911eb1e65b5e827edc16c31c9aa
-  reason: "Seed-dependent test of VR-1: virgil's fit is run with gtol 1e-10, since the closed form compared at 1e-5 is the exact optimum."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
-- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
-  file: tests/test_042_svi_cv_likelihood.py
   hunk_header: "@@ -1745 +1775,3 @@ def test_svi_underdispersed_unconverged_guide_flags_khat_control(tmp_path):"
   class: function_removed
   hunk_sha256: b5b13e27c7069c681b1633752744ddf85adf11387b19285df97a8587516aaad7
@@ -816,14 +800,6 @@
 - commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
   file: tests/test_detection_tier_a.py
   hunk_header: "@@ -632,4 +669 @@ def test_injection_recovery_matches_independent_crosscheck_grid_search(tmp_path)"
-  class: code_changed
-  hunk_sha256: c99d29b081a01334cebea268c5353d9e3ba394048ead9d1d20c714153993b15e
-  reason: "Seed-dependent test of VR-1: fixed injected residuals in sigma units, so the case tested does not depend on the draw."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
-- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
-  file: tests/test_detection_tier_a.py
-  hunk_header: "@@ -868,4 +902 @@ def test_injection_recovery_without_uncertainty_matches_independent_grid_search("
   class: code_changed
   hunk_sha256: c99d29b081a01334cebea268c5353d9e3ba394048ead9d1d20c714153993b15e
   reason: "Seed-dependent test of VR-1: fixed injected residuals in sigma units, so the case tested does not depend on the draw."
