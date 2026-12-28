@@ -1225,29 +1225,33 @@ def test_a_pilot_of_polish_fits_has_h2_optima(table):
 
 def h2_stand_in(monkeypatch, table, root, release):
     """``h2`` and ``rereport`` on a stand-in virgil whose report compiles, as virgil's does. Returns what was released
-    (with the Calls still alive at each release) and every record written."""
+    (with the Calls still alive at each release, and the compiled entries just before and just after it) and every
+    record written."""
     import weakref
 
     bridge = run.bridge()
     alive, released = weakref.WeakSet(), []
+    compiled = bridge.jax.jit(lambda b: (b**2).sum() / 3.0)  # outlives every Call: only a cache clear empties it
 
     class Call:
         def __init__(self, data, pixel_mas, reg, weight, settings, image, flux, *args, **kwargs):
             self.init = {"pixels": np.asarray(flux, float)}
             alive.add(self)
+            compiled(self.init["pixels"])  # something to free after each Call, the fit with no report included
 
         def result_at(self, values, method=None):
             return values
 
         def report(self, values, level=1):
-            z = bridge.jax.jit(lambda b: (b**2).sum() / 3.0)(values["pixels"])
+            z = compiled(values["pixels"])
             return {"certified": False, "z_max": float(z), "level": level}
 
         objective = image_and_flux = lambda self, values: 1.0
 
     def freed():
-        released.append(len(alive))
+        held = len(alive), compiled._cache_size()
         release()
+        released.append((*held, compiled._cache_size()))
 
     out, optima = Run(root), cases.h2_optima(table)[:3]
     names = [h2.optimum_name(o) for o in optima]
@@ -1280,11 +1284,15 @@ def h2_stand_in(monkeypatch, table, root, release):
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_every_h2_trial_and_rereport_frees_its_compiled_code_once(table, tmp_path, monkeypatch):
     released, records = h2_stand_in(monkeypatch, table, tmp_path, run.bridge().release)
-    assert len(records) == 4 and released == [0] * 4  # three trials and one fit, with no Call alive at any
+    # three trials and one fit: no Call alive, compiled code before each release and none after it
+    assert len(records) == 4 and len(released) == 4
+    assert all(alive == 0 and before > 0 and after == 0 for alive, before, after in released), released
 
 
 @pytest.mark.validates("imaging_convergence.runner", roots=["standards"], kind="guard")
 def test_freeing_the_compiled_code_leaves_the_records_unchanged(table, tmp_path, monkeypatch):
+    """Checks the runner only: the stand-in's report cannot change with a recompile. That virgil's reports are unchanged
+    was shown by comparing h2 and rereport records byte for byte on Linux (virgil-validation run 52217984769)."""
     release = run.bridge().release  # before either run replaces it
     _, kept = h2_stand_in(monkeypatch, table, tmp_path / "kept", lambda: None)
     _, freed = h2_stand_in(monkeypatch, table, tmp_path / "freed", release)
