@@ -507,6 +507,7 @@ def test_r4_compare_self_comparison_gives_zero_differences(syn, r_fit, tmp_path)
     assert [i["key"] for i in g["items"]] == list("abcde") and g["flux_reference"] == dict(name="DSHARP CLEAN image flux (measured)", flux_jy=0.2548) and abs(g["items"][0]["value"]) < 1e-6 * abs(o["ours"]["objective"])
     # (a) and (b) are exact <= comparisons of two evaluations of one solution, so their sign is rounding: the values must be
     # zero to the rounding of the objective and of chi^2/N (order 1 here), and each status must follow its own value
+    assert abs(g["items"][0]["value"]) < 1e-9 * abs(o["ours"]["objective"])
     assert abs(g["items"][1]["value"]) < 1e-9
     assert [i["status"] for i in g["items"][:2]] == ["PASS" if i["value"] <= 0 else "FAIL" for i in g["items"][:2]] and g["verdict"] in ("PASS", "FAIL") and "Cold-start gate" in (out / "compare.md").read_text()
     # the residual dirty images of MPoL's solution (for docs/imaging/imlup.md): the same solution as the fit's own, so the same images

@@ -198,6 +198,10 @@ def test_full_chi2_monotonic_to_antipode():
         # at the antipode every direction meets: the residual takes the largest-misfit one, so it is no smaller than
         # theta^2 |w|^2 carried to pi along this (or any other) direction
         assert chi2[-1] >= 4.0 * chi2[30]
+        # and it is that largest misfit exactly: (pi sigma_max(W_scan))^2 summed over scans
+        rows = np.concatenate([np.full(len(ii) - 1, k) for k, ii in enumerate(mf._scan_index(fit.tri))])
+        worst = sum(np.linalg.svd(fit.W[np.ix_(rows == k, ii)], compute_uv=False)[0] ** 2 for k, ii in enumerate(mf._scan_index(fit.tri)))
+        assert chi2[-1] == pytest.approx(np.pi**2 * worst, rel=1e-10)
         # small angles: the geodesic residual equals the linear tangent one, W (m - x)
         m = geodesic_scan(fit, 1e-4)
         assert np.allclose(np.asarray(fit.whitened_residual(m)), fit.W @ (m - fit.ci), rtol=1e-6)

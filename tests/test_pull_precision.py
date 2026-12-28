@@ -166,6 +166,8 @@ def test_a_small_bias_inside_the_margin_is_equivalent_and_visible(tmp_path, monk
     biases, zero = ([v["bias"] for e in x["precision"]["cells"].values() for v in e["params"].values()] for x in (s, s0))
     # the bias is written even though the verdict is equivalent: paired with the same draws, it is the shift exactly
     np.testing.assert_allclose(np.subtract(biases, zero), 0.05, rtol=0, atol=1e-12)
+    # and in absolute terms: the mean of the 20 biases has sd 1 / sqrt(20 x 1250) = 0.0063, so this is 4 sd
+    assert np.mean(biases) == pytest.approx(0.05, abs=0.025)
 
 
 # alpha: with 60 standard normal pulls per parameter, the verdict is "different" (not "inconclusive") when a 90 %
