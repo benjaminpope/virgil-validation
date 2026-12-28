@@ -154,7 +154,7 @@ def test_a_miscalibrated_campaign_is_different_and_fails_the_rule(tmp_path, monk
     assert all("bias" in v and "width" in v for e in s["precision"]["cells"].values() for v in e["params"].values())
 
 
-# alpha: the only random assertion is the verdict. For standard normal pulls shifted by 0.05, 1250 draws and 20
+# alpha: the random assertions are the verdict and the 4 sd mean-bias check (6e-5). For standard normal pulls shifted by 0.05, 1250 draws and 20
 # parameters, the chance that some 90 % interval leaves its margin is 20 x P(z > (0.2 - 1.645 / sqrt(1250) - 0.05)
 # sqrt(1250) = 3.66) = 0.0025 from the means (the sd intervals add less); a simulation of this null gives 0.0038
 @pytest.mark.validates("evidence", roots=["statistics"], kind="guard", alpha=0.004)
