@@ -6,9 +6,12 @@ checks are given the function under test or what it returned, so that a control 
 fault and require it to fail.
 """
 
+import ast
 import dataclasses
 import functools
 import math
+import pathlib
+import sys
 import types
 
 import jax
@@ -28,10 +31,167 @@ from virgil.orbits import KeplerOrbit
 pytestmark = pytest.mark.x64
 
 ROOT = ["mathematics"]
+S_MAX = 10.0  # ln s uniform on +-ln 10 (design/orbit_alias_cycles.md section 1.1)
+ERRORS = np.array([0.3, 0.3, 0.3, 0.3, 0.1])  # mas, mas, mas/d, mas/d, ln f
+# position, rate and ln f of a peak are correlated, as they are in real data, and no two of them alike
+CORRELATION = np.array(
+    [
+        [1.00, 0.45, 0.50, -0.10, 0.40],
+        [0.45, 1.00, 0.20, 0.35, -0.30],
+        [0.50, 0.20, 1.00, -0.25, 0.15],
+        [-0.10, 0.35, -0.25, 1.00, -0.20],
+        [0.40, -0.30, 0.15, -0.20, 1.00],
+    ]
+)
+
+# ------------------------------------------------------------------ seeds and caches
+#
+# Each cached value is asked for through an uncached function that builds its generator every time. So every test that uses a
+# seed builds one, which is how the seed sweep (src/evidence/seedsweep.py) knows that it reached the test.
+
+
+def rng_state(seed):
+    """The state ``np.random.default_rng(seed)`` starts from, as a key for a cache."""
+    state = np.random.default_rng(seed).bit_generator.state["state"]
+    return state["state"], state["inc"]
+
+
+def rng_from(state):
+    """The generator that ``rng_state`` was read from."""
+    bits = np.random.PCG64()
+    bits.state = dict(bit_generator="PCG64", state=dict(state=state[0], inc=state[1]), has_uint32=0, uinteger=0)
+    return np.random.Generator(bits)
+
+
+def key_words(seed):
+    """``PRNGKey(seed)`` as a tuple of integers."""
+    return tuple(int(word) for word in np.asarray(jax.random.PRNGKey(seed)))
+
+
+def key_from(words):
+    return jnp.asarray(words, jnp.uint32)
+
+
+def teardown_module():
+    """Free the fits and draws: a shard runs other modules after this one."""
+    for cached in (_chart_space, _live_fit, _quadrature, _own_draws):
+        cached.cache_clear()
+
+
+# ------------------------------------------------------------------ the reference itself
+
+NODES = [f"virgil.orbit_cells.{name}" for name in ("truth_chart", "block_variance", "oracle_evidence", "persist_arrays")]
+CHECK_LIMITS = dict(P_lo=40 / 7, P_hi=8.0, a_lo=4.0, a_hi=9.0, e_max=0.6, f_min=1e-3)
+CHECK_T = np.array([0.0, 2.3, 7.1])
+
+
+@pytest.mark.validates(*NODES, roots=ROOT, kind="reference")
+def test_the_reference_imports_only_numpy_and_scipy():
+    """It stands outside ``src/crosscheck``, which is all that ``test_independence.py`` looks at."""
+    imported = set()
+    for node in ast.walk(ast.parse(pathlib.Path(reference.__file__).read_text())):
+        if isinstance(node, ast.Import):
+            imported |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or ".").split(".")[0])
+    assert imported <= {"numpy", "scipy"} | sys.stdlib_module_names, imported
+
+
+def physical(x):
+    """The orbit a chart vector decodes to, with the free radius of y: (ln P, e, M_a, A, B, F, G, |y|, ln f, ln s)."""
+    o = reference.decode(x, t_a=3.7, S=S_MAX, **CHECK_LIMITS)
+    return np.array([math.log(o.P), o.e, o.M_a, o.A, o.B, o.F, o.G, np.linalg.norm(x[1:5]), o.ln_f, o.ln_s[0]])
+
+
+def difference(p, q):
+    d = p - q
+    d[2] = (d[2] + math.pi) % (2 * math.pi) - math.pi
+    return d
+
+
+@pytest.mark.validates(*NODES, roots=ROOT, kind="reference")
+def test_the_references_prior_is_the_declared_one_in_its_chart():
+    """Change of variables: the declared prior (ln P, e, M, ln f and ln s uniform, the isotropic one of A, B, F, G, a chi_4
+    radius) times the Jacobian of ``decode`` is the sum of ``log_prior_x`` over the vectors that decode to one orbit."""
+    lim = CHECK_LIMITS
+    uniform = (math.log(lim["P_hi"] / lim["P_lo"]), lim["e_max"], 2 * math.pi, -math.log(lim["f_min"]), 2 * math.log(S_MAX))
+    rng, h = np.random.default_rng(6), 1e-5
+    for x in np.clip(rng.standard_normal((6, 10)), -2, 2):
+        steps = h * np.eye(10)
+        jacobian = [
+            (8 * difference(physical(x + s), physical(x - s)) - difference(physical(x + 2 * s), physical(x - 2 * s))) / (12 * h)
+            for s in steps
+        ]
+        orbit = physical(x)
+        images = [g @ x for g in reference.symmetry_group(10)]
+        same = [v for v in images if np.abs(difference(physical(v), orbit)).max() < 1e-9]
+        assert len(same) == 8, len(same)  # the other eight have (A, B, F, G) of the opposite sign: the label swap
+        got = np.logaddexp.reduce(reference.log_prior_x(np.array(same)))
+        expected = float(reference.log_prior_abfg(*orbit[3:7], lim["a_lo"], lim["a_hi"])) + stats.chi(4).logpdf(orbit[7])
+        expected += np.linalg.slogdet(jacobian)[1] - sum(math.log(width) for width in uniform)
+        assert abs(got - expected) < 1e-6, (got, expected)
+
+
+def check_nights(inc, errors, correlated, ln_f):
+    """Three one-peak nights without noise on an orbit of P 6.6 d, e 0.3, a 6 mas."""
+    cov = (CORRELATION if correlated else np.eye(5)) * np.outer(errors, errors)
+    A, B, F, G = reference.thiele_innes(6.0, *np.radians([inc, 40.0, 70.0]))
+    n = 2 * np.pi / 6.6
+    x, y, dx, dy = reference._basis(n * (CHECK_T - 2.0), 0.3, n)
+    means = np.stack([B * x + G * y, A * x + F * y, B * dx + G * dy, A * dx + F * dy, np.full(3, ln_f)], 1)
+    return [reference.Night(float(t), -20.0, (reference.Peak(m, cov, 0.0, 20.0, 20.0),)) for t, m in zip(CHECK_T, means)]
+
+
+@pytest.mark.validates(*NODES[2:], roots=ROOT, kind="reference", alpha=1e-5)
+@pytest.mark.parametrize("inc,rules", [(55.0, ("_E_gauss_hermite", "_E_polar")), (4.0, ("_E_polar",))])
+def test_the_references_amplitude_rules_with_correlated_peaks(inc, rules):
+    """The mean of the prior over the Gaussian of (A, B, F, G, ln f) at one period, eccentricity and phase, with ln f close to
+    its bound, by both rules and by plain draws. Near face-on only the polar rule is used, and only it is right."""
+    nights = check_nights(inc, ERRORS, True, -0.05)
+    ln_f_min, a = math.log(CHECK_LIMITS["f_min"]), (CHECK_LIMITS["a_lo"], CHECK_LIMITS["a_hi"])
+    cfg = dict(a_lo=a[0], a_hi=a[1], La=math.log(a[1] / a[0]), lnfmin=ln_f_min, lnS=0.0, n_polar=16, gh=reference._gh_nodes(5))
+    precision = np.linalg.inv(nights[0].peaks[0].cov)
+    data = [(precision, precision @ night.peaks[0].m) for night in nights]
+    at = [np.array([v]) for v in (math.log(6.6), 0.3, -2.0 * 2 * np.pi / 6.6)]
+    normals = reference._night_normals(*at, CHECK_T, 0.0, data)
+    peaks = [dict(L=0.0, n=20.0, c=20.0, mPm=float(night.peaks[0].m @ p_m)) for night, (_, p_m) in zip(nights, data)]
+    solved = reference._solve_set(reference._Set((0, 1, 2), peaks, cfg), dict(enumerate(normals)))
+    cov = np.linalg.inv(sum(lam[0] for lam, _ in normals))
+    mean, scale = cov @ sum(g[0] for _, g in normals), 1.5
+    draws = mean + scale * np.random.default_rng(7).standard_normal((400_000, 5)) @ np.linalg.cholesky(cov).T
+    inside = (draws[:, 4] < 0) & (draws[:, 4] > ln_f_min)
+    value = np.exp(reference.log_prior_abfg(*draws[:, :4].T, *a)) * inside
+    expected, error = math.log(value.mean()), value.std() / value.mean() / math.sqrt(len(value))
+    assert error < 0.005, error
+    for rule in rules:
+        got = float(getattr(reference, rule)(solved, np.arange(1), np.array([scale]), cfg)[0])
+        assert abs(got - expected) < 5 * error + 0.002, (rule, got, expected, error)
+
+
+@pytest.mark.validates(*NODES[2:], roots=ROOT, kind="reference", alpha=1e-5)
+@pytest.mark.parametrize("inc,correlated,s_max", [(55.0, False, 1.0), (55.0, True, S_MAX), (2.0, True, 1.0)])
+def test_the_references_evidence_against_draws_from_the_prior(inc, correlated, s_max):
+    """``log_evidence`` against the mean of ``log_integrand`` over draws of the declared prior, on three broad nights."""
+    nights = check_nights(inc, np.array([6.0, 6.0, 6.0, 6.0, 2.0]), correlated, -0.3)
+    lim, n, rng = CHECK_LIMITS, 300_000, np.random.default_rng(8)
+    grid = dict(n_P=16, n_e=8, n_M=32, n_polar=12, max_polar=300, max_gh=1000)
+    quadrature = reference.log_evidence(nights, **lim, S=s_max, **grid)
+    a = np.exp(rng.uniform(math.log(lim["a_lo"]), math.log(lim["a_hi"]), n))
+    angles = [np.arccos(rng.uniform(-1, 1, n)), *rng.uniform(0, 2 * np.pi, (2, n))]
+    ln_w = reference.log_integrand(
+        nights, t_a=0.0, P=np.exp(rng.uniform(math.log(lim["P_lo"]), math.log(lim["P_hi"]), n)), e=rng.uniform(0, lim["e_max"], n),
+        M_a=rng.uniform(0, 2 * np.pi, n), **dict(zip("ABFG", reference.thiele_innes(a, *angles))),
+        ln_f=rng.uniform(math.log(lim["f_min"]), 0, n), ln_s=rng.uniform(-1, 1, n) * math.log(s_max),
+    )  # fmt: skip
+    w = np.exp(ln_w - ln_w.max())
+    expected, error = ln_w.max() + math.log(w.mean()), w.std() / w.mean() / math.sqrt(n)
+    error = math.hypot(error, quadrature["sampling_se"])
+    assert error < 0.04, error
+    assert abs(quadrature["ln_Z"] - expected) < 5 * error, (quadrature["ln_Z"], expected, error)
+
 
 # ------------------------------------------------------------------ truth_chart
 
-S_MAX = 10.0  # ln s uniform on +-ln 10 (design/orbit_alias_cycles.md section 1.1)
 RADIUS = math.sqrt(3.0)  # |y_z|: the mode of its chi-4 prior
 CHART_TOL = 1e-9  # rounding only: at most about 2e-11 inside the ranges below (see the spec)
 FIT_TIMES = np.array([0.0, 2.3, 7.1])  # any nights: without peaks they carry no likelihood
@@ -54,13 +214,17 @@ RANGES = {
 }
 
 
-@functools.lru_cache(maxsize=None)
 def chart_space(name, marginal):
     """The chart space of one cell, from a public fit of nights without peaks (no search)."""
+    return _chart_space(name, marginal, key_words(0))
+
+
+@functools.lru_cache(maxsize=None)
+def _chart_space(name, marginal, key):
     r = RANGES[name]
     nights = tuple(NightSummary(float(t), 0.0, 1, r.blocks, (), -200.0) for t in FIT_TIMES)
     fit = orbit_cells.position_leg(
-        nights, -20.0, orbit_cells.Cell(1, r.p[0], r.p[1], 0.0), jax.random.PRNGKey(0),
+        nights, -20.0, orbit_cells.Cell(1, r.p[0], r.p[1], 0.0), key_from(key),
         t_anchor=0.0, t_nights=FIT_TIMES, a_range=r.a, e_max=r.e_max, flux_floor=r.flux_floor,
         jitter=None if marginal else 0.0, jitter_ref=r.jitter_ref if marginal else None, jitter_range=r.jitter,
         n_is=64, posterior_draws=False,
@@ -494,8 +658,7 @@ def test_block_variance_check_rejects_a_faulty_diagnostic(fault):
 
 TRUTH = KeplerOrbit(6.6, 2.0, 0.3, 55.0, 40.0, 70.0, 6.0)
 NIGHT_T = np.array([0.0, 2.3, 7.1, 12.4, 20.0])
-ERRORS = np.array([0.3, 0.3, 0.3, 0.3, 0.1])  # mas, mas, mas/d, mas/d, ln f
-PEAK_COV = np.diag(ERRORS**2)
+PEAK_COV = CORRELATION * np.outer(ERRORS, ERRORS)
 N_OBS = 20.0  # n = chi2 of each night's one error block
 B_K = -20.0
 LIMITS = dict(P_lo=40 / 7, P_hi=8.0, a_lo=4.0, a_hi=9.0, e_max=0.6, f_min=1e-3, S=S_MAX)
@@ -509,24 +672,26 @@ SAME_MODE = 1e-6  # in the chart: two symmetry images of one mode
 ONE_PEAK_LABELS = [0, 0, 0, -1, 0]  # one peak a night; night MOVED is an outlier
 N_DRAWS = 4000  # virgil's default importance draws
 N_ORACLE = 16000  # draws per key of the oracle check (see the spec for why not the default)
-N_ORACLE_WRONG_TRUTH = 64000  # that case puts few draws on the planted mode at some seeds (see the spec)
+ORACLE_PRECISION = 0.04  # n_is is raised until the error a pilot key predicts is below this (see the spec)
+N_ORACLE_MAX = 16 * N_ORACLE
 N_KEYS = 16
 STUDENT = 6.5  # t, 15 degrees of freedom, two-sided false-alarm rate 1e-5
 ESS_FACTOR = 2.0  # virgil's effective sample size against the test-side oracle's, medians over the keys
+LAPLACE_TOL = 1e-3  # two Newton runs to one optimum
 LN_Z_TOL = 1e-9
 LN_W_TOL = 1e-7
 CONDITION = 1e6
 
 
-@functools.lru_cache(maxsize=None)
 def states():
-    """Each night's (dRA, dDec, rates, ln f): the truth plus noise clipped at 2 sigma, with one night moved off the orbit."""
+    """Each night's (dRA, dDec, rates, ln f): the truth plus noise of covariance ``PEAK_COV``, from normal draws clipped at 2,
+    with one night moved off the orbit."""
     rng = np.random.default_rng(0)
     A, B, F, G = reference.thiele_innes(float(TRUTH.a_mas), *np.radians([float(TRUTH.inc), float(TRUTH.omega), float(TRUTH.Omega)]))
     n = 2 * np.pi / float(TRUTH.period)
     x, y, dx, dy = reference._basis(n * (NIGHT_T - TRUTH.t_ref - float(TRUTH.dt_peri)), float(TRUTH.ecc), n)
     m = np.stack([B * x + G * y, A * x + F * y, B * dx + G * dy, A * dx + F * dy, np.full(5, -2.0)], 1)
-    m += np.clip(rng.standard_normal((5, 5)), -2, 2) * ERRORS
+    m += np.clip(rng.standard_normal((5, 5)), -2, 2) @ np.linalg.cholesky(PEAK_COV).T
     m[MOVED, :4] = [-7, -5, 3, -3] if m[MOVED, 0] > 0 else [7, 5, -3, 3]
     return m
 
@@ -562,10 +727,14 @@ def position_fit(kind, key):
     )  # fmt: skip
 
 
-@functools.lru_cache(maxsize=None)
 def live_fit(kind):
     """``(key, fit)`` of a public ``position_leg`` on the five nights."""
-    key = jax.random.PRNGKey(1)
+    return _live_fit(kind, key_words(1))
+
+
+@functools.lru_cache(maxsize=None)
+def _live_fit(kind, words):
+    key = key_from(words)
     return key, position_fit(kind, key)
 
 
@@ -587,9 +756,13 @@ def blind_log_target(x, nights):
 # ------------------------------------------------------------------ oracle_evidence
 
 
-@functools.lru_cache(maxsize=None)
 def quadrature():
     """``(ln Z, grid change)`` of the one-peak nights, with the guards on the reference itself."""
+    return _quadrature(tuple(states().ravel()))
+
+
+@functools.lru_cache(maxsize=None)
+def _quadrature(_states):  # the nights' numbers, as the key of the cache
     nights = blind_nights("one peak")
     fine = reference.log_evidence(nights, **LIMITS)
     coarse = reference.log_evidence(nights, **LIMITS, **COARSE)
@@ -635,8 +808,14 @@ def modes_on_the_orbit(modes):
     return sum(bool(np.abs(images - np.asarray(m.x, float)).max(axis=1).min() < SAME_MODE) for m in modes)
 
 
+ORACLE_COLUMNS = {"log_z", "log_z_error", "ess", "laplace", "gap", "sd", "basin"}  # the docstring's seven, after oracle_
+
+
 def check_oracle(runs, fit, expected, grid_change, basin, n_is=N_ORACLE):
     """The oracle's columns over ``N_KEYS`` keys against an expected ln Z; return ``(offset, scatter)``."""
+    for r in runs:
+        assert set(r) == {f"oracle_{c}" for c in ORACLE_COLUMNS}, f"columns: {sorted(r)}"
+        assert math.isfinite(r["oracle_laplace"]), f"laplace: {r['oracle_laplace']}"
     ln_z = np.array([r["oracle_log_z"] for r in runs])
     errors = np.array([r["oracle_log_z_error"] for r in runs])
     assert len(runs) == N_KEYS and np.isfinite(ln_z).all(), f"ln Z: not finite, {ln_z}"
@@ -658,28 +837,49 @@ def check_oracle(runs, fit, expected, grid_change, basin, n_is=N_ORACLE):
     return offset, scatter
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT)
+def draws_for(error):
+    """``n_is`` for a run whose error at ``N_ORACLE`` draws is ``error``: doubled until the error expected is at most
+    ``ORACLE_PRECISION``, 2.5 times below the limit on the scatter."""
+    n_is = N_ORACLE
+    while error * math.sqrt(N_ORACLE / n_is) > ORACLE_PRECISION and n_is < N_ORACLE_MAX:
+        n_is *= 2
+    return n_is
+
+
+def mode_laplace(mode):
+    """The Gaussian integral of a mode in its own ten coordinates: height, d/2 ln 2 pi and half the log determinant."""
+    return mode.log_target + 5 * math.log(2 * math.pi) + 0.5 * np.linalg.slogdet(np.asarray(mode.cov, float))[1]
+
+
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, alpha=1e-4)
 @pytest.mark.parametrize("case", ORACLE_CASES)
 def test_oracle_evidence(case):
     kind, modes, orbit = ORACLE_CASES[case]
     fit = live_fit(kind)[1]
     assert bool(fit.modes) == (kind != "no peaks"), ("premise: the search finds a mode where there are peaks", fit.modes)
     found = modes_on_the_orbit(fit.modes) if fit.modes else 0
+    best = max(fit.modes, key=lambda m: m.log_target) if fit.modes else None
     if modes == "none":
         fit = dataclasses.replace(fit, modes=[])
     elif modes == "wrong":
         fit = dataclasses.replace(fit, modes=[wrong_mode(fit)])
     x_true = x_of(fit, TRUTH, -2.0) if orbit == "truth" else x_of(fit, WRONG_ORBIT, WRONG_LN_F)
-    n_is = N_ORACLE_WRONG_TRUTH if case == "wrong truth" else N_ORACLE
+    pilot = orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(99), n_is=N_ORACLE)
+    n_is = draws_for(pilot["oracle_log_z_error"])
+    record("oracle_n_is", n_is)
     runs = [orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(100 + k), n_is=n_is) for k in range(N_KEYS)]
     expected, change = (all_outlier_log_z(), 0.0) if kind == "no peaks" else quadrature()
     # the found modes count only if the fit keeps them and the oracle is started at the truth
     basin = found if modes == "as found" and orbit == "truth" else 0
     offset, scatter = check_oracle(runs, fit, expected, change, basin, n_is)
-    if case in ("missed mode", "mode found"):  # the mixture is then the one that own_oracle builds
-        ess, own_ess = [np.median([r["oracle_ess"] for r in rows]) for rows in (runs, own_oracle()[0])]
+    if best and orbit == "truth":  # the optimum is the planted orbit, so its own Gaussian integral is the best found mode's
+        laplace = runs[0]["oracle_laplace"]
+        assert abs(laplace - mode_laplace(best)) < LAPLACE_TOL, f"laplace: {laplace}, not {mode_laplace(best)}"
+    if case in ("missed mode", "mode found"):  # the mixture is then the one that own_oracle builds, from the same modes
+        own_runs = own_oracle(with_found=case == "mode found")[0]
+        ess, own_ess = np.median([r["oracle_ess"] for r in runs]) / n_is, np.median([r["oracle_ess"] for r in own_runs]) / N_ORACLE
         record("oracle_ess_ratio", ess / own_ess)
-        assert 1 / ESS_FACTOR < ess / own_ess < ESS_FACTOR, f"ess: median {ess:.0f}, test-side {own_ess:.0f}"
+        assert 1 / ESS_FACTOR < ess / own_ess < ESS_FACTOR, f"ess: median share {ess:.3f}, test-side {own_ess:.3f}"
     record("oracle_ln_z_offset", offset)
     record("oracle_ln_z_scatter", scatter)
 
@@ -705,16 +905,33 @@ def draw_prior(rng, n):
     return x
 
 
+def own_modes(with_found):
+    """The modes of the test-side mixture: the best found one, which is the truth's optimum, after the fit's own if asked."""
+    modes = live_fit("one peak")[1].modes
+    best = max(modes, key=lambda m: m.log_target)
+    return [*modes, best] if with_found else [best]
+
+
+def own_constants(modes):
+    return reference.mixture_constants([m.x for m in modes], [m.cov for m in modes], [m.log_target for m in modes])
+
+
+def own_draws(k, source, with_found=False):
+    """``(x, log target)`` of draws from the blind defensive ``mixture``, the ``prior`` alone or the ``modes`` alone."""
+    return _own_draws(rng_state(1000 + k), source, with_found)
+
+
 @functools.lru_cache(maxsize=None)
-def own_draws(k, source):
-    """``(x, log target)`` of draws on the best mode: the blind defensive ``mixture``, the ``prior`` alone or the ``mode`` alone."""
-    best = max(live_fit("one peak")[1].modes, key=lambda m: m.log_target)
-    rng = np.random.default_rng(1000 + k)
+def _own_draws(state, source, with_found):
+    rng = rng_from(state)
     x = draw_prior(rng, N_ORACLE)
     if source != "prior":
+        modes = own_modes(with_found)
+        which = rng.choice(len(modes), N_ORACLE, p=np.exp(own_constants(modes)["ln_w"]))
         images = reference.symmetry_group(10)[rng.integers(16, size=N_ORACLE)]
-        noise = rng.standard_normal((N_ORACLE, 10)) @ np.linalg.cholesky(np.asarray(best.cov, float)).T
-        t = np.asarray(best.x, float) + noise / np.sqrt(rng.chisquare(5, N_ORACLE) / 5)[:, None]
+        roots = np.array([np.linalg.cholesky(np.asarray(m.cov, float)) for m in modes])[which]
+        noise = np.einsum("nij,nj->ni", roots, rng.standard_normal((N_ORACLE, 10)))
+        t = np.array([np.asarray(m.x, float) for m in modes])[which] + noise / np.sqrt(rng.chisquare(5, N_ORACLE) / 5)[:, None]
         from_prior = (rng.random(N_ORACLE) < 0.1) & (source == "mixture")
         x = np.where(from_prior[:, None], x, np.einsum("nij,nj->ni", images, t))
     return x, blind_log_target(x, blind_nights("one peak"))
@@ -728,17 +945,17 @@ ORACLE_FAULTS = {
 }
 
 
-def own_oracle(fault=None):
-    """The oracle's columns for a fit without modes, written here, with at most one deliberate fault."""
+def own_oracle(fault=None, with_found=False):
+    """The oracle's columns written here, with at most one deliberate fault: for a fit without modes, or with those it found."""
     fit = live_fit("one peak")[1]
-    best = max(fit.modes, key=lambda m: m.log_target)
-    constants = reference.mixture_constants([best.x], [best.cov], [best.log_target])
+    modes = own_modes(with_found)
+    constants = own_constants(modes)
     if fault == "16-fold split missing from q":
         constants["ln_coef"] = constants["ln_coef"] + math.log(16)
-    source = {"optimum not added": "prior", "prior counted in q but never drawn": "mode"}.get(fault, "mixture")
+    source = {"optimum not added": "prior", "prior counted in q but never drawn": "modes"}.get(fault, "mixture")
     runs = []
     for k in range(N_KEYS):
-        x, target = own_draws(k, source)
+        x, target = own_draws(k, source, with_found)
         ln_q = reference.log_prior_x(x) if fault == "optimum not added" else reference.log_mixture(x, constants)
         ln_w = target - ln_q
         ln_z = float(logsumexp(ln_w) - math.log(N_ORACLE))
@@ -748,13 +965,14 @@ def own_oracle(fault=None):
         runs.append(
             dict(
                 oracle_log_z=ln_z, oracle_log_z_error=error, oracle_ess=ess, oracle_basin=0,
+                oracle_laplace=mode_laplace(modes[-1]),
                 oracle_gap=-gap if fault == "gap negated" else gap, oracle_sd=math.hypot(error, fit.log_z_error),
             )  # fmt: skip
         )
     return runs, dataclasses.replace(fit, modes=[])
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="reference")
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="reference", alpha=1e-4)
 def test_oracle_evidence_check_passes_the_version_without_a_fault():
     runs, fit = own_oracle()
     check_oracle(runs, fit, *quadrature(), 0)
