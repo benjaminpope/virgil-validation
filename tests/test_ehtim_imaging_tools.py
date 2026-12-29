@@ -1,10 +1,8 @@
 """virgil's imaging tools against the same operations in eht-imaging.
 
 eht-imaging 1.3.2 (GPL-3, https://achael.github.io/eht-imaging) runs in its own environment
-(``scripts/setup_external.sh ehtim``). ``EHTIM_CODE`` below only calls its public methods, in a separate
-interpreter; it computes nothing itself. It is not a node of the trust graph, so the graph does not
-verify it separately (a bridge module would need an entry in ``trust/graph.yml``, which is frozen);
-its check is each comparison's control. Conventions, from eht-imaging's docstrings (also on
+(``scripts/setup_external.sh ehtim``) through ``external_bridge/ehtim_worker.py``, whose tasks used here are
+first checked against plain sums. Conventions, from eht-imaging's docstrings (also on
 ``docs/method/ehtim.md``):
 
 * ``Image``: row 0 is North and column 0 East (``centroid`` returns (x East, y North) in radians).
@@ -14,7 +12,8 @@ its check is each comparison's control. Conventions, from eht-imaging's docstrin
   Gaussian with the dirty beam's quadratic expansion, fitted with SciPy's Powell method.
 * ``Obsdata.dirtyimage`` and ``dirtybeam`` take V with the transform exp(+2 pi i (u x + v y)), the
   complex conjugate of the OIFITS visibility, and are normalised to a unit-sum dirty beam, so the image
-  in virgil's units (one for a lone point source) is dirtyimage / (the beam's central pixel).
+  in virgil's units (one for a lone point source) is dirtyimage / (the beam's central pixel), on an odd number of pixels: on an even one no pixel lies on
+  the origin.
 * ``Image.find_shift`` returns the circular cross-correlation of the two images, each less its mean and
   over its standard deviation; its zero-shift element over the number of pixels is Pearson's r
   (``compare_images`` reports the same element, at the best shift, as ``nxcorr``).
@@ -24,11 +23,6 @@ better. The exception is ``fit_beam``: Powell's method stops at its default rela
 so 1e-3 in the FWHMs and 0.1 deg in the position angle. Each comparison has a wrong mapping that must
 miss by at least 100 times its tolerance.
 """
-
-import json
-import subprocess
-import tempfile
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -44,82 +38,9 @@ pytestmark = [pytest.mark.external, pytest.mark.x64]
 
 MAS = np.pi / 180 / 3600 / 1000
 
-EHTIM_CODE = """
-import json, sys
-import numpy as np
-import ehtim as eh
-import ehtim.const_def as ehc
-
-task = json.load(open(sys.argv[1]))
-MAS = np.pi / 180 / 3600 / 1000
-
-def image(arr, psize):
-    return eh.image.Image(np.asarray(arr, float), psize, 0.0, -50.0)
-
-def obsdata(u, v, re, im):
-    tarr = np.zeros(2, dtype=ehc.DTARR)
-    tarr["site"] = ["A", "B"]
-    tarr["x"] = [0.0, 100.0]
-    tarr["sefdr"] = tarr["sefdl"] = 1.0
-    table = np.zeros(len(u), dtype=ehc.DTPOL_STOKES)
-    table["time"] = np.arange(len(u)) * 0.01
-    table["tint"] = 1.0
-    table["t1"] = "A"
-    table["t2"] = "B"
-    table["u"], table["v"] = u, v
-    table["vis"] = np.asarray(re) + 1j * np.asarray(im)
-    table["sigma"] = table["qsigma"] = table["usigma"] = table["vsigma"] = 0.01
-    return eh.obsdata.Obsdata(0.0, -50.0, 230e9, 1e9, table, tarr, polrep="stokes")
-
-kind = task["task"]
-if kind == "beam":
-    out = []
-    for c in task["cases"]:
-        u, v = np.asarray(c["u"]), np.asarray(c["v"])
-        out.append([float(x) for x in obsdata(u, v, np.ones(u.size), np.zeros(u.size)).fit_beam(weighting="uniform")])
-elif kind == "blur":
-    im = image(task["image"], task["pixel"] * MAS)
-    out = [im.blur_gauss([a * MAS, b * MAS, np.deg2rad(t)]).imvec.reshape(im.ydim, im.xdim).tolist()
-           for a, b, t in task["beams"]]
-elif kind == "dirty":
-    n, fov = task["npix"], task["npix"] * task["pixel"] * MAS
-    out = []
-    for c in task["cases"]:
-        obs = obsdata(np.asarray(c["u"]), np.asarray(c["v"]), c["re"], c["im"])
-        dirty = obs.dirtyimage(n, fov, weighting="uniform").imvec.reshape(n, n)
-        beam = obs.dirtybeam(n, fov, weighting="uniform").imvec.reshape(n, n)
-        out.append((dirty / beam[n // 2, n // 2]).tolist())
-elif kind == "centroid":
-    out = []
-    for a, t in zip(task["images"], task["turns"]):
-        im = image(a, task["pixel"] * MAS)
-        im = im.rotate(np.deg2rad(t), interp="linear") if t else im
-        out.append((im.centroid() / MAS).tolist())
-elif kind == "rotate":
-    out = [image(task["image"], 1.0).rotate(np.deg2rad(t), interp="linear").imvec.reshape(
-        len(task["image"]), -1).tolist() for t in task["turns"]]
-elif kind == "ncc":
-    # pixel size 1 (any unit: r has none), so that the target grid is the images' own
-    n = len(task["image"])
-    one = image(task["image"], 1.0)
-    out = []
-    for other in task["others"]:
-        idx, xcorr, _, _ = one.find_shift(image(other, 1.0), psize=1.0, target_fov=float(n))
-        out.append([float(xcorr[0, 0]) / n**2, float(xcorr[idx]) / n**2])
-json.dump(out, open(sys.argv[2], "w"))
-"""
-
-
 def ehtim(task):
-    """Run ``EHTIM_CODE`` on ``task`` in eht-imaging's environment."""
-    with tempfile.TemporaryDirectory() as tmp:
-        src, dst = Path(tmp, "task.json"), Path(tmp, "out.json")
-        src.write_text(json.dumps(task))
-        out = subprocess.run([sp.python("ehtim"), "-c", EHTIM_CODE, str(src), str(dst)], capture_output=True,
-                             text=True, timeout=600, env=sp._env("ehtim"))
-        if out.returncode != 0:
-            raise RuntimeError(f"eht-imaging failed (bash scripts/setup_external.sh ehtim):\n{out.stderr[-3000:]}")
-        return json.loads(dst.read_text())
+    """The results of one task of eht-imaging's worker."""
+    return sp.run("ehtim", "ehtim_worker.py", task)["results"]
 
 
 # ------------------------------------------------------------ (u, v) coverage
@@ -164,8 +85,102 @@ def blobs(shape, rng, n=4):
     return out
 
 
+def bordered(shape, rng, n=3):
+    """``blobs`` with two pixels of zeros all round, which a quarter turn cannot push off the grid."""
+    return np.pad(blobs((shape[0] - 4, shape[1] - 4), rng, n), 2)
+
+
 def angle_diff(a, b):
     return abs((a - b + 90.0) % 180.0 - 90.0)
+
+
+# ------------------------------------------------------------ the worker, against plain sums
+
+
+def grid(shape, pixel):
+    """East and North (mas) of every pixel of an image with row 0 North and column 0 East."""
+    north, east = (0.5 * (n - 1) - np.arange(n) for n in shape)
+    return np.meshgrid(east * pixel, north * pixel)
+
+
+@pytest.mark.validates("external_bridge.ehtim_worker", roots=["mathematics"], kind="reference", headline="max_rel_dfwhm")
+def test_worker_beam_is_the_ellipse_of_the_uv_second_moments():
+    """The dirty beam is mean cos 2 pi (u x + v y) = 1 - 2 pi^2 x' M x + ..., M the mean of (u, v)(u, v)'; a
+    Gaussian of covariance C is 1 - x' C^-1 x / 2, so C = (4 pi^2 M)^-1 and the FWHMs are sqrt(8 ln 2 eig C)."""
+    cases = [((u / w), (v / w)) for u, v, w in COVERAGES]
+    theirs = ehtim({"task": "beam", "cases": [{"u": u.tolist(), "v": v.tolist()} for u, v in cases]})
+    width, angle = 0.0, 0.0
+    for (u, v), (major, minor, theta) in zip(cases, theirs):
+        m = np.array([[np.mean(u * u), np.mean(u * v)], [np.mean(u * v), np.mean(v * v)]])
+        values, vectors = np.linalg.eigh(np.linalg.inv(4 * np.pi**2 * m))  # ascending: the major axis is the last
+        want = np.sqrt(8 * np.log(2) * values)
+        width = np.max([width, abs(minor / want[0] - 1.0), abs(major / want[1] - 1.0)])
+        angle = np.maximum(angle, angle_diff(np.rad2deg(theta), np.rad2deg(np.arctan2(vectors[0, 1], vectors[1, 1]))))
+    record("max_rel_dfwhm", width)
+    record("max_abs_dpa_deg", angle)
+    assert width < 1e-3 and angle < 0.1, (width, angle)
+
+
+@pytest.mark.validates("external_bridge.ehtim_worker", roots=["mathematics"], kind="reference", headline="max_rel_to_peak")
+def test_worker_blur_and_dirty_image_are_direct_sums():
+    """Blur: every pixel's flux spread by a unit-sum Gaussian, pair of pixels by pair (the beams are narrow, so
+    that its normalisation on the grid is that on the plane). Dirty image: the mean over samples of
+    Re V exp(-2 pi i (u x + v y)), V in eht-imaging's convention, which is 1 for a unit point source at the origin.
+    An even grid is refused by both tasks: eht-imaging has no pixel at the origin there."""
+    pixel, shape = 0.4, (15, 21)
+    image = blobs(shape, np.random.default_rng(11))
+    east, north = grid(shape, pixel)
+    de, dn = east[..., None, None] - east, north[..., None, None] - north
+    beams, want = [(1.2, 0.9, 33.0), (1.4, 1.0, 118.0)], []
+    for major, minor, pa in beams:
+        s, c = np.sin(np.deg2rad(pa)), np.cos(np.deg2rad(pa))
+        kernel = np.exp(-4 * np.log(2) * (((de * s + dn * c) / major) ** 2 + ((de * c - dn * s) / minor) ** 2))
+        want.append(np.einsum("ijkl,kl->ij", kernel, image) / kernel[7, 10].sum())
+    task = {"task": "blur", "image": image.tolist(), "psize": pixel * MAS,
+            "beams": [[a * MAS, b * MAS, np.deg2rad(t)] for a, b, t in beams]}
+    blurred = np.max(np.abs(np.array(ehtim(task)) - want)) / np.max(want)
+
+    rng = np.random.default_rng(12)
+    npix, (u, v, w) = 17, COVERAGES[0]
+    u, v = u / w, v / w
+    vis = np.exp(2j * np.pi * MAS * (u * 1.1 - v * 0.6)) + 0.1 * (rng.standard_normal(u.size) + 1j * rng.standard_normal(u.size))
+    east, north = grid((npix, npix), pixel)
+    direct = np.mean(np.real(vis * np.exp(-2j * np.pi * MAS * (u * east[..., None] + v * north[..., None]))), axis=-1)
+    task = {"task": "dirty", "npix": npix, "psize": pixel * MAS,
+            "cases": [{"u": u.tolist(), "v": v.tolist(), "re": vis.real.tolist(), "im": vis.imag.tolist()}]}
+    dirty = np.max(np.abs(np.array(ehtim(task)[0]) - direct)) / np.max(np.abs(direct))
+    record("max_rel_to_peak", np.maximum(blurred, dirty))
+    assert blurred < 1e-10 and dirty < 1e-10, (blurred, dirty)
+    for even in ({**task, "npix": 16}, {"task": "blur", "image": image[:, 1:].tolist(), "psize": MAS, "beams": [[MAS, MAS, 0.0]]}):
+        with pytest.raises(RuntimeError, match="odd"):
+            ehtim(even)
+
+
+@pytest.mark.validates("external_bridge.ehtim_worker", roots=["mathematics"], kind="reference", headline="max_abs_error")
+def test_worker_rotation_centroid_and_correlation_are_direct_sums():
+    """Quarter turns move pixels without interpolation: North to East is ``np.rot90`` with East in column 0.
+    The centroid is sum F x / sum F, in pixels here. The correlations are Pearson's r, as the images stand
+    and the largest over every circular shift."""
+    rng = np.random.default_rng(13)
+    square = bordered((16, 16), rng)
+    square[4, 5] += 4.0
+    wide = blobs((13, 18), rng)
+    turns = [np.pi / 2, -np.pi / 2]
+    turned = [np.rot90(square, 1), np.rot90(square, -1)]
+    error = np.max(np.abs(np.array(ehtim({"task": "rotate", "images": [square.tolist()] * 2, "turns": turns})) - turned))
+
+    got = ehtim({"task": "centroid", "psize": MAS, "images": [a.tolist() for a in (square, square, wide)],
+                 "turns": [*turns, 0.0]})
+    for theirs, im in zip(got, (*turned, wide)):
+        want = np.array([np.sum(im * x) for x in grid(im.shape, 1.0)]) / im.sum()
+        error = np.maximum(error, np.max(np.abs(np.array(theirs) / MAS - want)))
+
+    others = [np.roll(square, (2, -3), (0, 1)) + 0.1 * rng.random(square.shape), 3.0 * square[::-1] + 0.2]
+    for theirs, other in zip(ehtim({"task": "ncc", "image": square.tolist(), "others": [o.tolist() for o in others]}), others):
+        r = [np.corrcoef(square.ravel(), np.roll(other, (i, j), (0, 1)).ravel())[0, 1] for i in range(16) for j in range(16)]
+        error = np.max([error, abs(theirs[0] - r[0]), abs(theirs[1] - np.max(r))])
+    record("max_abs_error", error)
+    assert error < 1e-10, error
 
 
 # ------------------------------------------------------------ the comparisons
@@ -213,7 +228,8 @@ def test_convolve_beam_against_blur_gauss():
     for shape in ((31, 41), (30, 40)):
         image = blobs(shape, np.random.default_rng(2))
         padded = np.pad(image, [(0, 1 - n % 2) for n in shape])
-        theirs = np.array(ehtim({"task": "blur", "image": padded.tolist(), "pixel": pixel, "beams": beams + wrong}))
+        theirs = np.array(ehtim({"task": "blur", "image": padded.tolist(), "psize": pixel * MAS,
+                                 "beams": [[a * MAS, b * MAS, np.deg2rad(t)] for a, b, t in beams + wrong]}))
         theirs = theirs[:, : shape[0], : shape[1]]
         ours = [np.asarray(imaging.convolve_beam(image, pixel, imaging.Beam(*b))) for b in beams]
         worst = [np.max([np.max(np.abs(a - t)) / np.max(t) for a, t in zip(ours, theirs[i : i + 3])]) for i in (0, 3, 6)]
@@ -240,7 +256,7 @@ def test_dirty_image_against_dirtyimage():
         case = {"u": (u / w).tolist(), "v": (v / w).tolist(), "re": vis.real.tolist()}
         cases.append({**case, "im": (-vis.imag).tolist()})
         wrong.append({**case, "im": vis.imag.tolist()})
-    theirs = np.array(ehtim({"task": "dirty", "npix": npix, "pixel": pixel, "cases": cases + wrong}))
+    theirs = np.array(ehtim({"task": "dirty", "npix": npix, "psize": pixel * MAS, "cases": cases + wrong}))
 
     def worst(them):
         return np.max([np.max(np.abs(a - t)) / np.max(np.abs(t)) for a, t in zip(ours, them)])
@@ -251,34 +267,33 @@ def test_dirty_image_against_dirtyimage():
     assert control > 0.1
 
 
-def bordered(shape, rng, n=3):
-    """``blobs`` with two pixels of zeros all round, which a quarter turn cannot push off the grid."""
-    return np.pad(blobs((shape[0] - 4, shape[1] - 4), rng, n), 2)
-
-
 @pytest.mark.validates("virgil.imaging.Centroid", roots=["ehtim"], headline="max_abs_dcentroid_mas")
 def test_centroid_against_image_centroid():
     """LinearImages with an offset origin, one non-square and North up, one square with its grid turned
     (``rotation_deg=90``, grid "up" due East): eht-imaging's centroid of the same pixels, turned by its own
     ``rotate`` (counterclockwise, so North to East; only a quarter turn, which needs no interpolation),
-    plus the offset, and the penalty |c / sigma|^2 / 2 computed from it. Controls: eht-imaging given the
-    image mirrored East-West, and turned the other way."""
+    plus the offset, and the penalty |c / sigma|^2 / 2 computed from it. The pixels do not sum to one, so the
+    division by the total flux is tested, and both parametrizations are used. Controls: eht-imaging given
+    the image mirrored East-West, and turned the other way; the total fluxes are far from one."""
     pixel, offset, sigma = 0.3, np.array([0.7, -1.2]), 1.7
     image = blobs((17, 22), np.random.default_rng(4), 3)
     image[2, 3] += 4.0  # an off-centre spike, so that mirroring moves the centroid
     square = bordered((18, 18), np.random.default_rng(8))
     square[4, 5] += 4.0
     cases = [(image, 0.0), (square, 90.0), (image[:, ::-1], 0.0), (square, -90.0)]
-    theirs = np.array(ehtim({"task": "centroid", "pixel": pixel, "images": [a.tolist() for a, _ in cases],
-                             "turns": [t for _, t in cases]})) + offset
+    theirs = np.array(ehtim({"task": "centroid", "psize": pixel * MAS, "images": [a.tolist() for a, _ in cases],
+                             "turns": [np.deg2rad(t) for _, t in cases]})) / MAS + offset
     prior = imaging.Centroid(sigma)
     diff, value, control = 0.0, 0.0, np.inf
     for (pixels, turn), right, wrong in zip(cases[:2], theirs[:2], theirs[2:]):
-        model = vm.LinearImage(pixels / pixels.sum(), pixel, dra=offset[0], ddec=offset[1], rotation_deg=turn)
-        ours = np.asarray(prior.centroid(model))
-        diff = np.maximum(diff, np.max(np.abs(ours - right)))
-        value = np.maximum(value, abs(float(prior.value(model)) / (0.5 * np.sum((right / sigma) ** 2)) - 1.0))
-        control = np.minimum(control, np.max(np.abs(ours - wrong)))
+        assert abs(pixels.sum() - 1.0) > 1.0
+        for parametrization, values in (("linear", pixels), ("sqrt", np.sqrt(pixels))):
+            model = vm.LinearImage(values, pixel, dra=offset[0], ddec=offset[1], rotation_deg=turn,
+                                   parametrization=parametrization)
+            ours = np.asarray(prior.centroid(model))
+            diff = np.maximum(diff, np.max(np.abs(ours - right)))
+            value = np.maximum(value, abs(float(prior.value(model)) / (0.5 * np.sum((right / sigma) ** 2)) - 1.0))
+            control = np.minimum(control, np.max(np.abs(ours - wrong)))
     record("max_abs_dcentroid_mas", diff)
     record("rel_dvalue", value)
     record("control_abs_dcentroid_mas", control)
@@ -327,7 +342,7 @@ def test_linear_image_visibilities_against_ehtim_transform():
         return (np.array(out["re"]) + 1j * np.array(out["im"])) * shift
 
     def turned(im, turn):
-        return np.array(ehtim({"task": "rotate", "image": im.tolist(), "turns": [turn]})[0])
+        return np.array(ehtim({"task": "rotate", "images": [im.tolist()], "turns": [np.deg2rad(turn)]})[0])
 
     def lone(pixels, parametrization):
         model = vm.LinearImage(pixels, pixel, dra=offset[0], ddec=offset[1], parametrization=parametrization)

@@ -259,9 +259,98 @@ def p6_probe(task):
         return {"ok": False, "n_cphase": 0, "error": f"{type(e).__name__}: {e}"}
 
 
+def _image(arr, psize):
+    """An eht-imaging Image of ``arr`` (row 0 North, column 0 East) with pixels of ``psize`` rad."""
+    import ehtim as eh
+
+    return eh.image.Image(np.asarray(arr, float), float(psize), 0.0, -50.0)
+
+
+def _one_baseline(u, v, vis):
+    """An Obsdata of one baseline at successive times: (u, v) in wavelengths, ``vis`` in eht-imaging's
+    sign convention, equal errors."""
+    import ehtim as eh
+    from ehtim import const_def as ehc
+
+    tarr = np.zeros(2, dtype=ehc.DTARR)
+    tarr["site"] = ["A", "B"]
+    tarr["x"] = [0.0, 100.0]
+    tarr["sefdr"] = tarr["sefdl"] = 1.0
+    table = np.zeros(len(u), dtype=ehc.DTPOL_STOKES)
+    table["time"] = np.arange(len(u)) * 0.01
+    table["tint"] = 1.0
+    table["t1"], table["t2"] = "A", "B"
+    table["u"], table["v"], table["vis"] = u, v, vis
+    for s in ("sigma", "qsigma", "usigma", "vsigma"):
+        table[s] = 0.01
+    return eh.obsdata.Obsdata(0.0, -50.0, 230e9, 1e9, table, tarr, polrep="stokes")
+
+
+def beam(task):
+    """``Obsdata.fit_beam(weighting="uniform")`` of each case's (u, v) in wavelengths: the FWHMs of the
+    major and minor axes (rad) and the major axis's position angle (rad, North to East)."""
+    return {"results": [[float(x) for x in _one_baseline(c["u"], c["v"], np.ones(len(c["u"]))).fit_beam(weighting="uniform")]
+                        for c in task["cases"]]}
+
+
+def blur(task):
+    """``Image.blur_gauss`` of one image (``psize`` rad) by each beam (major, minor FWHM and position angle,
+    rad). Both sides must be odd: on an even side eht-imaging's kernel is not centred on a pixel."""
+    im = _image(task["image"], task["psize"])
+    if im.xdim % 2 == 0 or im.ydim % 2 == 0:
+        raise ValueError(f"blur needs odd sides, not {(im.ydim, im.xdim)}")
+    return {"results": [im.blur_gauss([float(x) for x in b]).imvec.reshape(im.ydim, im.xdim).tolist() for b in task["beams"]]}
+
+
+def dirty(task):
+    """``Obsdata.dirtyimage`` over the central pixel of ``Obsdata.dirtybeam`` (uniform weights) for each
+    case, on ``npix`` pixels a side of ``psize`` rad: 1 at the peak of a unit point source at the origin.
+    ``npix`` must be odd: only then does pixel npix // 2 lie on the origin, where the beam peaks."""
+    n = int(task["npix"])
+    if n % 2 == 0:
+        raise ValueError(f"dirty needs an odd npix, not {n}")
+    out = []
+    for c in task["cases"]:
+        obs = _one_baseline(c["u"], c["v"], np.asarray(c["re"]) + 1j * np.asarray(c["im"]))
+        image, psf = (f(n, n * float(task["psize"]), weighting="uniform").imvec.reshape(n, n)
+                      for f in (obs.dirtyimage, obs.dirtybeam))
+        out.append((image / psf[n // 2, n // 2]).tolist())
+    return {"results": out}
+
+
+def rotate(task):
+    """``Image.rotate`` (counterclockwise as displayed with East left, so North to East) of each image by
+    its angle in ``turns`` (rad), with linear interpolation."""
+    return {"results": [_image(im, 1.0).rotate(float(t), interp="linear").imvec.reshape(np.shape(im)).tolist()
+                        for im, t in zip(task["images"], task["turns"])]}
+
+
+def centroid(task):
+    """``Image.centroid`` (East, North; rad) of each image (pixels of ``psize`` rad), first turned by its
+    angle in ``turns`` (rad, as in ``rotate``) if that is not zero."""
+    out = []
+    for arr, t in zip(task["images"], task["turns"]):
+        im = _image(arr, task["psize"])
+        out.append((im.rotate(float(t), interp="linear") if t else im).centroid().tolist())
+    return {"results": out}
+
+
+def ncc(task):
+    """Normalised cross-correlation of a square image with each of ``others`` from ``Image.find_shift``,
+    over the number of pixels: at zero shift, and at the best (circular) shift."""
+    n = len(task["image"])
+    one = _image(task["image"], 1.0)  # any pixel size: it only has to be the target grid's
+    out = []
+    for other in task["others"]:
+        best, xcorr, _, _ = one.find_shift(_image(other, 1.0), psize=1.0, target_fov=float(n))
+        out.append([float(xcorr[0, 0]) / n**2, float(xcorr[best]) / n**2])
+    return {"results": out}
+
+
 TASKS = {"regularisers": regularisers, "ft": ft, "chisq_cphase": chisq_cphase, "objective": objective,
          "reconstruct": reconstruct,
-         "p6_probe": p6_probe}
+         "p6_probe": p6_probe, "beam": beam, "blur": blur, "dirty": dirty, "rotate": rotate,
+         "centroid": centroid, "ncc": ncc}
 
 if __name__ == "__main__":
     task = json.load(open(sys.argv[1]))

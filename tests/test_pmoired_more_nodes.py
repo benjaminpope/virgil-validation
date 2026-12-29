@@ -34,8 +34,6 @@ import contextlib
 import io
 
 import numpy as np
-import pmoired
-import pmoired.oimodels as om
 import pytest
 from virgil import models as vm
 from virgil.likelihood import whitened_residuals
@@ -298,6 +296,9 @@ def pm_binary(comp=COMP):
 
 def pm_read_and_model(path, params, obs):
     """PMOIRED's reading of the file and its model of ``params`` on those samples."""
+    import pmoired  # here, so that a checkout without PMOIRED can still collect this file
+    import pmoired.oimodels as om
+
     with contextlib.redirect_stdout(io.StringIO()):
         oi = pmoired.OI(str(path), verbose=False)
         oi.setupFit({"obs": obs}, auto=False)
