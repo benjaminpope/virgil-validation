@@ -7,7 +7,9 @@ only the decrease at the best feasible point found.
 Given ``H``'s parts, ``H = J^T J + P``, ``y.H.y`` is taken as ``|J y|^2 + y.P.y``, which cannot lose its
 sign to cancellation in the assembled matrix.
 A dense primal-dual interior-point solve (Mehrotra 1992), Jacobi scaled, then an active-set
-solve on the face it found. The answer comes with a bracket: the value at a feasible point,
+solve on the face it found. Mehrotra's corrector has no convergence proof and can cycle; a solve that
+does not meet its stop is repeated as a plain centred Newton iteration, and where that does not meet it
+either there is no decrement (``Unconverged``). The answer comes with a bracket: the value at a feasible point,
 and the dual bound ``r.H^-1.r / 2 + z.b``.
 """
 
@@ -68,17 +70,27 @@ def _equality_solve(factor, rhs, a):
     return x - nu * w, float(nu)
 
 
-def _interior_point(H, q, a, total, x, max_iter=200):
-    """``min x.H.x/2 + q.x`` over ``x >= 0`` (and ``a.x = total``); returns ``x, z, nu``."""
+def _interior_point(H, q, a, total, x, max_iter=200, corrector=True):
+    """``min x.H.x/2 + q.x`` over ``x >= 0`` (and ``a.x = total``); returns ``x, z, nu, converged``.
+
+    ``corrector=False``: no predictor or second-order term, a centring parameter of 0.1 throughout.
+    """
     n = len(q)
     nu = 0.0
     z = np.maximum(np.abs(H @ x + q), np.mean(x))
     size = 1.0 + np.max(np.abs(q))
-    for _ in range(max_iter):
+
+    def residuals():
         rd = H @ x + q - z + (0.0 if a is None else nu * a)
         rp = 0.0 if a is None else a @ x - total
-        mu = x @ z / n
-        if mu * n < 1e-11 and np.max(np.abs(rd)) < 1e-9 * size and abs(rp) <= 1e-12 * max(1.0, abs(total)):
+        return rd, rp, x @ z / n
+
+    def solved(rd, rp, mu):
+        return bool(mu * n < 1e-11 and np.max(np.abs(rd)) < 1e-9 * size and abs(rp) <= 1e-12 * max(1.0, abs(total)))
+
+    for _ in range(max_iter):
+        rd, rp, mu = residuals()
+        if solved(rd, rp, mu):
             break
         M = H + np.diag(z / x)
         try:
@@ -99,15 +111,18 @@ def _interior_point(H, q, a, total, x, max_iter=200):
             shrink = dv < 0
             return min(1.0, float(np.min(-v[shrink] / dv[shrink]))) if shrink.any() else 1.0
 
-        dx, dz, _ = newton(x * z)
-        alpha = min(longest(x, dx), longest(z, dz))
-        centre = ((x + alpha * dx) @ (z + alpha * dz) / n / mu) ** 3
-        dx, dz, dnu = newton(x * z + dx * dz - centre * mu)
+        if corrector:
+            dx, dz, _ = newton(x * z)
+            alpha = min(longest(x, dx), longest(z, dz))
+            centre = ((x + alpha * dx) @ (z + alpha * dz) / n / mu) ** 3
+            dx, dz, dnu = newton(x * z + dx * dz - centre * mu)
+        else:
+            dx, dz, dnu = newton(x * z - 0.1 * mu)
         alpha = 0.99 * min(longest(x, dx), longest(z, dz))
         x, z, nu = x + alpha * dx, z + alpha * dz, nu + alpha * dnu
         if alpha < 1e-13:
             break
-    return x, z, nu
+    return x, z, nu, solved(*residuals())
 
 
 def decrement(H, g, b, fixed_flux, parts=None):
@@ -130,7 +145,10 @@ def decrement(H, g, b, fixed_flux, parts=None):
     start = np.maximum(scale * b, kappa)
     singular = "H is numerically singular: no decrement of it can be trusted"
     try:
-        xs, zs, nu = _interior_point(Hs, gs - Hs @ (scale * b), a, total, start)
+        q = gs - Hs @ (scale * b)
+        xs, zs, nu, converged = _interior_point(Hs, q, a, total, start)
+        if not converged:
+            xs, zs, nu, converged = _interior_point(Hs, q, a, total, start, corrector=False)
     except LinAlgError:
         if factor_H is None:
             raise Unconverged(singular, y=np.zeros_like(b)) from None
@@ -173,6 +191,8 @@ def decrement(H, g, b, fixed_flux, parts=None):
 
     if factor_H is None:  # without the parts, the value is only as good as H
         raise Unconverged(singular, lower if parts is not None else None, best)
+    if not converged:  # its dual point bounds nothing tightly
+        raise Unconverged("the interior point did not converge: the decrement is not settled", lower, best)
 
     # dual bound: H y = -(g - z + nu 1), in scaled variables
     r = gs - zs + (0.0 if a is None else nu * a)
