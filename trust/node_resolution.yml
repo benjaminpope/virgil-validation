@@ -84,7 +84,7 @@ virgil.fitting.GaussNewtonMass: both
 virgil.fitting.fit: both
 virgil.fitting.gauss_newton_diag: both
 virgil.fitting.gauss_newton_mass: both
-virgil.fitting.kkt_report: both
+virgil.fitting.kkt_report: tag
 virgil.gains.ClosureOffsets: both
 virgil.gains.GainModes: both
 virgil.gains.closure_offsets: both
@@ -193,7 +193,7 @@ virgil.metrics.l1_score: both
 virgil.metrics.lawson_sigma_over_peak: both
 virgil.metrics.ncc: both
 virgil.metrics.resample: both
-virgil.metrics.ring_features: none
+virgil.metrics.ring_features: pin
 virgil.metrics.rms_convolved: both
 virgil.metrics.score: both
 virgil.mode_search.DefensiveMixture: both

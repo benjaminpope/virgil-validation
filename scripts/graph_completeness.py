@@ -36,7 +36,7 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TAG = "1ef68e715b90675cc8018523470a8a81d8d89115"  # virgil v0.4.2
-PIN = "c24a2026f599aca860de0c486256e3bf1a4774f7"  # the commit the evidence is pinned to
+PIN = "11b8d68644bc908d36a984b2af84200c0a2b27a4"  # the commit the evidence is pinned to
 REASONS = ("plotting", "cli", "legacy-shim", "constant-or-exception")
 REEXPORT = "re-export-of "
 

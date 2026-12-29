@@ -1080,8 +1080,7 @@ def test_every_virgil_node_resolves_at_tag_or_pin_except_the_reported_one():
     assert set(table) == virgil_nodes, (sorted(virgil_nodes - set(table)), sorted(set(table) - virgil_nodes))
     assert set(table.values()) <= {"both", "tag", "pin", "none"}
     neither = sorted(n for n, where in table.items() if where == "none")
-    # virgil.metrics.ring_features is in virgil's unmerged branch claude/ring-features-e9d560 only (virgil#715)
-    assert neither == ["virgil.metrics.ring_features"], neither
+    assert neither == [], neither
 
 
 @pytest.mark.validates("evidence", roots=["standards"], kind="guard")
