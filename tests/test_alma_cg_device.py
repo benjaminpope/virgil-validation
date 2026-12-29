@@ -109,6 +109,7 @@ def test_virgils_certificate_agrees_with_the_host_newton_decrement(problem):
     D, info = ac.newton_decrement(obj, f, g, rtol=1e-10, maxit=2000)
     # cert["converged"] is a verdict against dtol since virgil e5753f2; here only the CG solve has to have converged, as before
     assert cert["rel_residual"] <= 1e-10 and info["converged"]
+    assert cert["decrement"] > 100.0 and cert["converged"] is False  # far from the minimum: hundreds of nats against dtol
     assert cert["decrement"] == pytest.approx(D, rel=1e-6) and cert["grad_inf"] == pytest.approx(np.max(np.abs(g)), rel=1e-10)
 
 

@@ -188,7 +188,7 @@
   evidence:
     - tests/test_042_lcurve_ensemble_radio.py::test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard
     - tests/test_042_lcurve_ensemble_radio.py::test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum
-  decision: 'Fixed in virgil#793 (a2072ac and 03d87c79, merge 6120d9c8: the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration). Reproduced on the Air at virgil 1ef68e71 (the frozen RC): the strict xfail XPASSed, so it is flipped to a passing check (grad_rel < NUISANCE_TOL, converged True, and grad_rel > 0 so a hardcoded zero fails). Second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f29.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews): reproduced failing pre-fix at virgil cb459672 (grad_rel 1.27) and passing at 1ef68e71 (9.669e-8), flip not weakened. Since virgil 0.4.3 (f3bc8b8) kkt_report''s nuisance grad_rel is relative to the result''s own gradient and start= is ignored, so the test forms F29''s ratio itself, with the same limit; second read of that change pending.'
+  decision: 'Fixed in virgil#793 (a2072ac and 03d87c79, merge 6120d9c8: the Stage 3 KKT start is now the staged fit''s initial image with nominal calibration). Reproduced on the Air at virgil 1ef68e71 (the frozen RC): the strict xfail XPASSed, so it is flipped to a passing check (grad_rel < NUISANCE_TOL, converged True, and grad_rel > 0 so a hardcoded zero fails). Second-reviewed by an independent Claude Opus 5.5 session on 2026-12-03 (review_f29.md; Ben''s ruling of 2026-12-03 replaces the cross-family requirement of AGENTS.md Verifying reviews): reproduced failing pre-fix at virgil cb459672 (grad_rel 1.27) and passing at 1ef68e71 (9.669e-8), flip not weakened. Since virgil 0.4.3 (f3bc8b8) kkt_report''s nuisance grad_rel is relative to the result''s own gradient and start= is ignored, so the test forms F29''s ratio itself, with the same limit. That change was second-read by a fresh, independent, read-only Claude Opus session on 2026-12-29 (not the author) at virgil-validation 3d7c39f: the rebuilt ratio is 9.669e-8 at virgil 1ef68e71 and 6.5e-8 at 11b8d686, and the test fails at the pre-fix cb459672; approved, no limit loosened.'
   status: fixed
   links: [https://github.com/benjaminpope/virgil/pull/793]
 
@@ -213,7 +213,7 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel
     - tests/test_042_scenes_starlet_kkt.py::test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband
-  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02). Fixed in virgil#855 (ea86d541), in 0.4.3; closed with the pin move to 11b8d68644bc908d36a984b2af84200c0a2b27a4. Second review of the closing: pending.'
+  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02). Fixed in virgil#855 (ea86d541), in 0.4.3; closed with the pin move to 11b8d68644bc908d36a984b2af84200c0a2b27a4. Closing second-reviewed by a fresh, independent, read-only Claude Opus session on 2026-12-29 (not the author): the test fails at virgil 1ef68e71 and with the z verdict removed (z_max 1.970, matching the independent reference).'
   status: fixed
   links: [https://github.com/benjaminpope/virgil/pull/855]
   note: >-
@@ -804,7 +804,7 @@
   kind: 'bug (a visphi block whose line window holds no channel, with a finite prior_width or nuisance modes, is listed although chi-squared rescales exactly; measured at v0.4.2 (1ef68e71) and c24a2026.)'
   evidence:
     - tests/test_unscalable_empty_block.py::test_f39_a_block_with_no_data_is_not_listed
-  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; accepted for 0.4.3 as a known issue, Ben, 2026-12-23. Fixed in virgil#896 (34bc5de3), which the 0.4.3 release commit 11b8d68644bc908d36a984b2af84200c0a2b27a4 contains; closed with the pin move. Second review of the closing: pending.'
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; accepted for 0.4.3 as a known issue, Ben, 2026-12-23. Fixed in virgil#896 (34bc5de3), which the 0.4.3 release commit 11b8d68644bc908d36a984b2af84200c0a2b27a4 contains; closed with the pin move. Closing second-reviewed by a fresh, independent, read-only Claude Opus session on 2026-12-29 (not the author): the test fails both cases at virgil 1ef68e71 and with the empty-block skip removed.'
   note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block. virgil#896: unscalable_nuisances skips a block with no data. The evidence test is an ordinary check since the pin moved to a virgil with 896 (0.4.3).'
   status: fixed
   links: [https://github.com/benjaminpope/virgil/pull/896]

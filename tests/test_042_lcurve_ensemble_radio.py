@@ -1340,6 +1340,8 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
     assert float(img_kkt["kkt_w"]) < float(vfit.KKT_W_TOL)
     nuis_kkt = staged.kkt["nuisances"]["cal.gain"]
     assert float(nuis_kkt["grad_norm"]) < 5e-3
+    # flat box prior, gains inside it: virgil's grad_rel is the gradient over itself (since 0.4.3, f3bc8b8)
+    assert float(nuis_kkt["grad_rel"]) == pytest.approx(1.0, abs=1e-12)
 
     nom_nuis = vr.CalibrationNuisance(
         radio, ref_obs=1, offsets=False, sigmas=False, alpha=False, fit_flux=False
@@ -1407,9 +1409,10 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
 )
 def test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum():
     """F29, fixed in virgil#793 (a2072ac and 03d87c79, merge 6120d9c8): Stage 3's ``kkt_report`` takes the staged fit's initial image with nominal
-    calibration (g = 1) as ``start=``, not Stage 2's already-minimized nuisances, so the nuisance ``grad_rel`` is
-    ~1e-7 < NUISANCE_TOL at a stationary joint solution (it was 1.10 and ``converged`` False). The gain gradient is
-    not trivially zero (injected gains 1.18 / 0.84 are fitted, so ``grad_rel`` is a small positive number)."""
+    calibration (g = 1) as the reference for the nuisance gradient, not Stage 2's already-minimized nuisances, so the
+    ratio is ~1e-7 < NUISANCE_TOL at a stationary joint solution (it was 1.10 and ``converged`` False). virgil 0.4.3
+    no longer takes that reference from ``start=``, so the test forms the ratio from ``grad_norm`` itself. The gain
+    gradient is not trivially zero (injected gains 1.18 / 0.84 are fitted, so the ratio is a small positive number)."""
     rng = np.random.default_rng(121)
     n, scale = 6, 35.0
     shape = ref.gaussian_blob_ref(n, scale, sigma_mas=45.0, dra=10.0, ddec=-8.0)
