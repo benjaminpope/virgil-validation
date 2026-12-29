@@ -127,15 +127,15 @@ def test_worker_blur_and_dirty_image_are_direct_sums():
     that its normalisation on the grid is that on the plane). Dirty image: the mean over samples of
     Re V exp(-2 pi i (u x + v y)), V in eht-imaging's convention, which is 1 for a unit point source at the origin.
     An even grid is refused by both tasks: eht-imaging has no pixel at the origin there."""
-    pixel, shape = 0.4, (15, 21)
+    pixel, shape = 0.4, (21, 27)
     image = blobs(shape, np.random.default_rng(11))
     east, north = grid(shape, pixel)
     de, dn = east[..., None, None] - east, north[..., None, None] - north
-    beams, want = [(1.2, 0.9, 33.0), (1.4, 1.0, 118.0)], []
+    beams, want = [(1.1, 0.7, 33.0), (1.2, 0.8, 118.0)], []
     for major, minor, pa in beams:
         s, c = np.sin(np.deg2rad(pa)), np.cos(np.deg2rad(pa))
         kernel = np.exp(-4 * np.log(2) * (((de * s + dn * c) / major) ** 2 + ((de * c - dn * s) / minor) ** 2))
-        want.append(np.einsum("ijkl,kl->ij", kernel, image) / kernel[7, 10].sum())
+        want.append(np.einsum("ijkl,kl->ij", kernel, image) / kernel[10, 13].sum())
     task = {"task": "blur", "image": image.tolist(), "psize": pixel * MAS,
             "beams": [[a * MAS, b * MAS, np.deg2rad(t)] for a, b, t in beams]}
     blurred = np.max(np.abs(np.array(ehtim(task)) - want)) / np.max(want)
