@@ -98,13 +98,20 @@ def test_ring_features_recover_the_ring_on_128_pixels(i):
 
 
 @pytest.mark.validates(NODE, roots=["mathematics"], kind="reference", headline="diameter_error_px")
-@pytest.mark.parametrize("i", range(len(RINGS)))
+@pytest.mark.parametrize("i", [0, 2, 3, 4])
 def test_ring_features_recover_the_ring_on_64_pixels(i):
     f = features(i)
     check_lengths_and_asymmetry(f, i)
-    # FINDING: ring 1 (a = 0.3, sigma under one pixel) is off by 1.65 deg here, over the 1 deg of
-    # criterion 1d in design/m87_replication.md. Recorded, not asserted; no accuracy in pa is claimed.
-    record("pa_error_deg", dangle(f["pa"], RINGS[i][3]))
+    assert record("pa_error_deg", dangle(f["pa"], RINGS[i][3])) <= 1.0
+
+
+@pytest.mark.validates(NODE, roots=["mathematics"], kind="reference", headline="diameter_error_px")
+def test_ring_features_recover_all_but_the_angle_of_ring_1_on_64_pixels():
+    """FINDING (ledger C5): ring 1 (a = 0.3, sigma under one pixel) is off by 1.65 deg here, over the
+    1 deg of criterion 1d in design/m87_replication.md. Its pa error is recorded, not asserted."""
+    f = features(1)
+    check_lengths_and_asymmetry(f, 1)
+    record("pa_error_deg", dangle(f["pa"], RINGS[1][3]))
 
 
 @pytest.mark.validates(NODE, roots=["mathematics"], kind="control")
