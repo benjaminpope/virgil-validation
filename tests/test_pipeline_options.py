@@ -51,6 +51,20 @@ def write_file(path, frame_mjds, n_tel=3, wavelengths=(2.0e-6, 2.3e-6), vis=None
     return path
 
 
+def write_moving_file(path, frame_mjds, position, flux, **kw):
+    """As ``write_file``, the companion at ``position(mjd)`` (East, North; mas) in each frame."""
+    write_file(path, frame_mjds, vis=binary(*position(frame_mjds[0]), flux), **kw)
+    for mjd in frame_mjds[1:]:
+        other = write_file(path.with_suffix(".frame"), frame_mjds, vis=binary(*position(mjd), flux), **kw)
+        with fits.open(path, mode="update") as h, fits.open(other) as g:
+            for name in ("OI_VIS2", "OI_T3"):
+                rows = h[name].data["MJD"] == mjd
+                assert rows.any() and np.array_equal(h[name].data["MJD"], g[name].data["MJD"])
+                column = "VIS2DATA" if name == "OI_VIS2" else "T3PHI"
+                h[name].data[column][rows] = g[name].data[column][rows]
+    return path
+
+
 def load_nights(paths, tmp_path, name, metadata=None, **settings):
     """``(rows, output)`` of the ``load`` stage."""
     output = tmp_path / name
@@ -85,7 +99,7 @@ def test_a1_gap_days(tmp_path):
     check_nights(nights_of(rows), [[(T0, 6), (T0 + 1.205, 12)], [(T0 + 10.01, 18)], [(T0 + 20.605, 24)]])
 
 
-@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT)
+@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=["self-consistency"])
 def test_a2_metadata_mjd(tmp_path):
     frames = [[0.0], [2.99, 3.01], [5.99, 6.0, 6.01]]
     paths = [write_file(tmp_path / f"f{k}.fits", [T0 + t for t in ts]) for k, ts in enumerate(frames)]
@@ -96,7 +110,7 @@ def test_a2_metadata_mjd(tmp_path):
     check_nights(nights_of(rows), [[(T0, 6)], [(T0 + 6, 18)], [(T0 + 20, 12)]])
 
 
-@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=ROOT)
+@pytest.mark.validates("virgil.pipeline.OrbitPipeline", roots=["self-consistency"])
 def test_a3_metadata_epoch_and_exclude(tmp_path):
     frames = [[0.0], [3.0, 3.01, 4.5, 4.51, 4.52, 4.53, 4.54], [6.0, 6.01, 6.02], [9.0, 9.01, 9.02, 9.03]]
     paths = [write_file(tmp_path / f"f{k}.fits", [T0 + t for t in ts]) for k, ts in enumerate(frames)]
@@ -127,17 +141,20 @@ def test_a4_period_window_default(tmp_path):
     """``p_max``, and ``p_min`` with the median separation (not the largest) and the longest night (not a typical one)."""
     centres = [0.0, 3.1, 7.4, 10.0]
     night_hours = [[-2.0, 0.0, 2.0], [-3.0, 0.0, 3.0], [-2.0, 0.0, 2.0], [-2.0, 0.0, 2.0]]  # the second night is longer
-    radius, inc = 7.5, math.radians(50.0)  # a circular orbit of 13 d, at rest within a night
+    orbit = (13.0, 1.0, 0.15, 50.0, 30.0, 20.0, 7.5)  # as TRUTH below; the companion moves within a night too
     wavelengths = np.linspace(1.9e-6, 2.3e-6, 4)
     rng = np.random.default_rng(1604)
     paths, finest, seps = [], [], []
+
+    def position(mjd):
+        east, north = ref.sky_state(np.array([mjd - T0]), *orbit)[:2]
+        return float(east[0]), float(north[0])
+
     for k, (t, hours) in enumerate(zip(centres, night_hours)):
-        angle = math.radians(20.0) + 2 * math.pi * t / 13.0
-        dra, ddec = radius * math.sin(angle) * math.cos(inc), radius * math.cos(angle)
-        seps.append(math.hypot(dra, ddec))
-        path = write_file(
-            tmp_path / f"n{k}.fits", [T0 + t + h / 24 for h in hours], n_tel=4, wavelengths=wavelengths, hours=hours,
-            vis=binary(dra, ddec, 0.2), sigma_v2=0.005, sigma_cp_deg=0.3, rng=rng,
+        seps.append(math.hypot(*position(T0 + t)))
+        path = write_moving_file(
+            tmp_path / f"n{k}.fits", [T0 + t + h / 24 for h in hours], position, 0.2, n_tel=4, wavelengths=wavelengths,
+            hours=hours, sigma_v2=0.005, sigma_cp_deg=0.3, rng=rng,
         )
         paths.append(path)
         with fits.open(path) as h:
@@ -155,15 +172,13 @@ def test_a4_period_window_default(tmp_path):
         paths, output=tmp_path / "run", a_range=(3.0, 9.0), ecc_max=0.3, max_grid=41, n_peaks=2, primary_diam=None,
         vis_amp=False, flip_flux=False, n_candidates=8, n_refine=2, max_steps=60, n_is=100, quicklook_execute=False,
     )
-    aliases = tmp_path / "run" / "stages" / "search" / "aliases.json"
-    try:
-        pipe.run(through="search")
-    except ValueError:
-        # virgil writes aliases.json, then raises from the stage's plot when no period band has a finite evidence, as
-        # here. Either outcome is accepted, so that a fix in virgil does not break this test of the window.
-        if not aliases.exists():
-            raise
-    got = json.loads(aliases.read_text())["p_range"]
+    assert pipe.run(through="search").status == "partial"
+    search = tmp_path / "run" / "stages" / "search"
+    assert (search / "report.json").exists()
+    found = json.loads((search / "aliases.json").read_text())
+    got = found["p_range"]
+    best = max((band for band in found["bands"] if band["log_z"] is not None), key=lambda band: band["log_z"])
+    assert record("period_rel_err", abs(best["period"] / orbit[0] - 1)) <= 0.01, best
 
     largest = window(max(seps), max(lengths))[0]
     typical = window(np.median(seps), np.median(lengths))[0]
@@ -201,7 +216,7 @@ def ring_and_star(u, v, w):
     return (1 + flux * ring) / (1 + flux)
 
 
-@pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=["mathematics", "statistics"], headline="scale_rel_err")
+@pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=ROOT, headline="scale_rel_err")
 def test_b2_error_scale_rescale(tmp_path):
     factor, sigma_v2, sigma_cp = 2.0, 0.01, 1.0
     hours, wavelengths = np.linspace(-4.0, 4.0, 10), np.linspace(1.9e-6, 2.3e-6, 7)
@@ -242,6 +257,15 @@ def test_b2_error_scale_rescale(tmp_path):
     assert abs(scale / factor - 1) <= 5 / math.sqrt(2 * n_data), scale
 
 
+def match(coords, wavel, table_coords, waves):
+    """``(row, channel)`` in the file of each sample, by its baseline coordinates (m) and wavelength."""
+    distance = np.abs(coords[:, None] - table_coords[None]).max(axis=2)
+    row, channel = np.argmin(distance, axis=1), np.argmin(np.abs(wavel[:, None] - waves[None]), axis=1)
+    assert np.all(np.sort(distance, axis=1)[:, 0] < 1e-3) and np.all(np.sort(distance, axis=1)[:, 1] > 0.1)
+    np.testing.assert_allclose(waves[channel], wavel, rtol=1e-6)
+    return row, channel
+
+
 @pytest.mark.validates("virgil.pipeline.DiskPipeline", roots=ROOT)
 def test_b3_wavel_range_and_error_floor(tmp_path):
     wavelengths = np.linspace(1.9e-6, 2.3e-6, 5)
@@ -253,8 +277,9 @@ def test_b3_wavel_range_and_error_floor(tmp_path):
         h["OI_VIS2"].data["VIS2ERR"][:] = sigma_v2
         h["OI_T3"].data["T3PHIERR"][:] = sigma_cp
         waves = np.asarray(h["OI_WAVELENGTH"].data["EFF_WAVE"], float)
-        v2 = np.array(h["OI_VIS2"].data["VIS2DATA"], float)
-        cp = np.deg2rad(np.array(h["OI_T3"].data["T3PHI"], float))
+        v2, cp = [np.array(h[t].data[c], float) for t, c in (("OI_VIS2", "VIS2DATA"), ("OI_T3", "T3PHI"))]
+        v2_uv = np.column_stack([h["OI_VIS2"].data[c] for c in ("UCOORD", "VCOORD")]).astype(float)
+        t3_uv = np.column_stack([h["OI_T3"].data[c] for c in ("U1COORD", "V1COORD", "U2COORD", "V2COORD")]).astype(float)
     data = OIData(str(path))
     low, high = 1.95e-6, 2.25e-6
     keep = (waves >= low) & (waves <= high)
@@ -265,19 +290,18 @@ def test_b3_wavel_range_and_error_floor(tmp_path):
 
     n_rows = v2.shape[0]
     np.testing.assert_allclose(np.unique(np.asarray(got.wavel, float)), waves[keep], rtol=1e-6)
-    order = np.argsort(np.asarray(got.vis, float))
-    want_order = np.argsort(v2[:, keep].ravel())
-    np.testing.assert_allclose(np.asarray(got.vis, float)[order], v2[:, keep].ravel()[want_order], rtol=1e-6)
-    want_dv = np.tile(np.maximum(sigma_v2[keep], floor_v2), n_rows)
-    np.testing.assert_allclose(np.asarray(got.d_vis, float)[order], want_dv[want_order], rtol=1e-6)
+    u, v, wavel = [np.asarray(x, float) for x in (got.u, got.v, got.wavel)]
+    row, channel = match(np.column_stack([u, v]), wavel, v2_uv, waves)
+    assert len(got.vis) == n_rows * keep.sum() == len(set(zip(row, channel)))
+    np.testing.assert_allclose(np.asarray(got.vis, float), v2[row, channel], rtol=1e-6)
+    np.testing.assert_allclose(np.asarray(got.d_vis, float), np.maximum(sigma_v2[channel], floor_v2), rtol=1e-6)
 
-    phase = np.angle(np.exp(1j * np.asarray(got.phi, float)))
-    want_phase = np.angle(np.exp(1j * cp[:, keep].ravel()))
-    order, want_order = np.argsort(phase), np.argsort(want_phase)
-    assert phase.shape == want_phase.shape
-    np.testing.assert_allclose(phase[order], want_phase[want_order], rtol=0, atol=1e-6)
-    want_dp = np.tile(np.maximum(np.deg2rad(sigma_cp[keep]), floor_cp), cp.shape[0])
-    np.testing.assert_allclose(np.asarray(got.d_phi, float)[order], want_dp[want_order], rtol=1e-6)
+    i, j = np.asarray(got.i_cps1), np.asarray(got.i_cps2)
+    row, channel = match(np.column_stack([u[i], v[i], u[j], v[j]]), wavel[i], t3_uv, waves)
+    assert len(got.phi) == len(cp) * keep.sum() == len(set(zip(row, channel)))
+    difference = np.angle(np.exp(1j * (np.asarray(got.phi, float) - np.deg2rad(cp[row, channel]))))
+    assert np.max(np.abs(difference)) <= 1e-6, difference
+    np.testing.assert_allclose(np.asarray(got.d_phi, float), np.maximum(np.deg2rad(sigma_cp[channel]), floor_cp), rtol=1e-6)
 
     unset = vp.DiskPipeline(data, output=tmp_path / "unset", error_scale="quoted").processed
     for name in ("wavel", "vis", "d_vis", "phi", "d_phi"):
@@ -333,7 +357,7 @@ def test_c1_common_origin():
     numbers, zeta2 = orbit_numbers(plain)
     period, a, inc = numbers
     assert abs(period / TRUTH[0] - 1) < 0.01 and abs(a / TRUTH[6] - 1) < 0.03, numbers
-    assert min(abs(inc - TRUTH[3]), abs(180 - inc - TRUTH[3])) < 3.0, numbers
+    assert abs(inc - TRUTH[3]) < 3.0, numbers  # not 180 - inc, which is the retrograde orbit
 
     # zeta**2 = e exp(i M_a), M_a the mean anomaly at t_anchor (the two signs of zeta are one orbit)
     e, t_peri = TRUTH[2], TRUTH[1]

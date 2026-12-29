@@ -38,25 +38,26 @@ unflagged night positions, `night` the longest run of frames with no gap above h
 spacing lambda / B_max.
 
 Simulation: four nights at T, T + 3.1, T + 7.4, T + 10 d; four UTs; frames at -2, 0, +2 h, except the second night at
--3, 0, +3 h; channels 1.9 to 2.3 um; a point companion of flux ratio 0.2, at rest within a night, on a circular orbit of
-radius 7.5 mas, inclined 50 deg, period 13 d; Gaussian noise, sigma_V2 = 0.005, sigma_CP = 0.3 deg. The separations are
-7.24, 5.07, 6.31 and 5.48 mas (median 5.89, largest 7.24), and the night lengths 1/6, 1/4, 1/6, 1/6 d (longest 0.25, typical
+-3, 0, +3 h; channels 1.9 to 2.3 um; a point companion of flux ratio 0.2 that moves along its
+orbit from frame to frame (P 13 d, periastron 1 d, e 0.15, i 50 deg, omega 30, Omega 20, a 7.5 mas); Gaussian noise,
+sigma_V2 = 0.005, sigma_CP = 0.3 deg. The separations at the night centres are 6.52, 4.71, 8.05 and 5.20 mas (median 5.86,
+largest 8.05), and the night lengths 1/6, 1/4, 1/6, 1/6 d (longest 0.25, typical
 0.167). `res` is the smallest of lambda / |B| over the simulated samples. The expected window is
 `crosscheck.orbit_cells_ref.period_window_bounds` with the night times, the median separation and the longest night:
-about (6.15, 40) d.
+about (6.11, 40) d.
 
-**Reading `p_range`.** The search stage writes `aliases.json`, then draws a plot. On this scene at `c24a2026` and
-`1ef68e71` no period band has a finite evidence and the plot raises `ValueError` (below). The test catches a `ValueError`
-only if `aliases.json` exists by then, and reads `p_range` from that file either way, so a fix in virgil does not break it.
-It asserts nothing about the search itself.
+**The search.** It must finish: status `partial` (the posterior stage is not run), `report.json` written, and the best band's
+period within 1 % of 13 d. No `ValueError` is caught.
 
-Limits: `p_max` to 1e-9 relative (rounding only). `p_min` to 2 %: it is proportional to the fitted separation, whose noise
-is of order 0.02 mas (0.3 %) here. **Controls:** `p_min` must be more than 2 % from the rule with the largest separation
-(about 7.55 d, 19 % away) and from the rule with the typical night (about 4.10 d, 50 % away).
+Limits: `p_max` to 1e-9 relative (rounding only). `p_min` to 2 %: it is proportional to the fitted separation. A night is fitted
+with one position while the companion moves 0.4 to 1 mas during it, which displaces the fit: an independent least-squares fit of a
+still companion to these files (no virgil) gives a median separation 0.9879 of the true one, and virgil's `p_min` is 0.9880 of the
+rule. **Controls:** `p_min` must be more than 2 % from the rule with the largest separation
+(about 8.39 d, 28 % away) and from the rule with the typical night (about 4.07 d, 48 % away).
 
 **What A4 can and cannot see.** It holds `p_max` (four times the span) and `p_min`'s separation (median, not largest), night
 (longest, not typical) and resolution. It assumes that all four nights' positions are used: with one night flagged the
-median of the other three is at least 7 % from 5.89 mas, so A4 would fail. virgil's documents differ on the separation:
+median of the other three is 5.20 or 6.52 mas, 11 % from 5.86 mas, so A4 would fail. virgil's documents differ on the separation:
 `orbit_methods.md` says the median, the docstring of `period_window` says the largest.
 
 ## B. `DiskPipeline`
@@ -65,7 +66,7 @@ median of the other three is at least 7 % from 5.89 mas, so A4 would fail. virgi
 |---|---|---|
 | B1 | `DiskPipeline(data)`; an unknown name | model `"gp"` (documented default), `error_mode` `"rescale"` (`"auto"` is rescale for `"gp"`, quoted for `"rings"`); `ValueError` for `"disk"`, `"GP"`, `""` |
 | B2 | `error_scale="rescale"` on errors quoted at half the true noise, `run(through="profile")` | `processed` keeps the channels in `wavel_range` only; its errors, V² and closure phase, are the floored quoted ones times one factor s with `\|s / 2 - 1\| <= 5 / sqrt(2 N)`. With `error_scale="quoted"` they are the floored quoted ones |
-| B3 | `wavel_range` and `error_floor`, `error_scale="quoted"` | `processed` keeps the channels inside [min, max] and no other, with their values; each error is max(quoted, floor), phases in radians (1e-6 relative: FITS storage) |
+| B3 | `wavel_range` and `error_floor`, `error_scale="quoted"` | `processed` keeps the channels inside [min, max] and no other, with their values; each sample, found in the file by its baseline coordinates and wavelength, has its own value and error max(quoted, floor), phases in radians (1e-6 relative: FITS storage) |
 
 **B2 data.** Central point star and an inclined ring (radius 5 mas, Gaussian width 1.2 mas, flux 0.8 of the star,
 inclination 42 deg, position angle 68 deg); four UTs, 10 hour angles from -4 to 4 h, 7 channels from 1.9 to 2.3 um, of which
@@ -103,7 +104,7 @@ Nights at 0, 2.3, 7.1, 12.4, 20 d, rounded to multiples of 2^-30 d; `t_anchor` t
 the same numbers, so with the same key it gives the same results: limits 1e-8 relative (P, a), 1e-6 deg (i) and 1e-6 nats
 (ln Z), which allow only for reduction order. (The same times are not exact in float32, where MJD 60000 is spaced by
 0.004 d.) The unshifted fit must also not fail, must have `log_z_error` below 0.1, and its best mode must be the
-truth to 1 % (P), 3 % (a) and 3 deg (i), so that "unchanged" is not two equal failures. Neither fit draws a
+truth to 1 % (P), 3 % (a) and 3 deg (i, not 180 - i: the retrograde orbit fails), so that "unchanged" is not two equal failures. Neither fit draws a
 posterior (`posterior_draws=False`).
 
 **C1, the anchor.** The relation between `zeta` and the anchor is stated only in the docstring of virgil's
@@ -157,27 +158,29 @@ Added after an independent review of the first tests, which planted mistakes the
 | 9 | `exclude` by file name removes only the file's first dataset | A3 |
 | 10 | `position_leg` subtracts the first night's time instead of `t_anchor` | C1 |
 | 11 | `shared` is used only when the search finds no mode | C3b |
+| 12 | V² and its errors in reverse order against the baselines | B3 (missed by the checks before the tenth commit) |
+| 13 | cos i with the wrong sign | C1 (missed by the checks before the tenth commit) |
 
 ## Observed
 
-The same at `c24a2026` and `1ef68e71`, with the checks of the eighth commit.
+The same at `c24a2026` and `1ef68e71`, with the checks of the tenth commit (A4, B3, C1) and the eighth (B2, C3b).
 
 | Check | Observed | Limit |
 |---|---|---|
-| A4 | `p_range` = (6.1447, 40.0) d: `p_min` 0.012 % from the rule; 19 % from the largest-separation value, 50 % from the typical-night value | 2 %; both controls more than 2 % |
+| A4 | `p_range` = (6.0366, 40.0) d: `p_min` 1.2 % from the rule; 28 % from the largest-separation value, 48 % from the typical-night value; best period 13.0027 d, no flags | 2 %; both controls more than 2 %; period 1 % |
 | B2 | s / 2 = 1.0557 | \|s / 2 - 1\| <= 0.152 |
 | C3b | 373 of 20000 draws near the moved mean, 0 without `shared`; ln Z differs by 0.0013 | 337.5 +/- 91; at most 16.9 |
 
-B2's s / 2 at the test's seed is 2.6 standard deviations (1 / sqrt(2 N) = 0.022) from 1. With the noise seeds of B2 and A4
-replaced by 1, 2 and 3 (copies of the test file, `c24a2026` only), s / 2 = 1.008, 1.008 and 0.998, and A4's `p_min` stayed
-within 0.07 % of the rule.
+B2's s / 2 at the test's seed is 1.8 standard deviations (1 / sqrt(2 N) = 0.030) from 1. With its noise seed replaced by 1, 2 and 3
+(copies of the test file, `c24a2026` only), s / 2 = 1.008, 1.008 and 0.998. B2 is one noise draw, not an ensemble, so its root is
+`mathematics` only.
 
 ## Not covered
 
 Errors for unknown `metadata` or `exclude` keys (no docstring states them). `gap_days` for an `Epochs` or dict input (not
 used there). A `period_range` window cut by `n_bands_max`; a `period_range` that is set. Relative error floors; floors with
 four telescopes (floored before whitening). The `geometry`, `compare` and `posterior` stages of the disk pipeline, and
-`error_scale="fit"`. The orbit search's result on the A4 scene. Which nights the period window leaves out as flagged (A4). A `metadata` `mjd` in the orbit likelihood (below). `position_leg` with a marginalized jitter, or a partial miss (a search that finds some modes).
+`error_scale="fit"`. The orbit search's result on the A4 scene, beyond its best period. Which nights the period window leaves out as flagged (A4). A `metadata` `mjd` in the orbit likelihood (below). `position_leg` with a marginalized jitter, or a partial miss (a search that finds some modes).
 
 ## Change log
 
@@ -193,6 +196,7 @@ four telescopes (floored before whitening). The `geometry`, `compare` and `poste
 | seventh | C1: the sentence on how far a wrong anchor moves the point was wrong; no check or limit changed | no (arithmetic) | |
 | eighth | A4: the unequal scene and one longer night replace the equal scene, `p_range` read from `aliases.json`, compared through `period_window_bounds`, two controls. C3b: a mode the search did not find, counted against its weight (it was: the samples differ). B2: 5 / sqrt(N) to 5 / sqrt(2 N), a tighter limit. C1: headline metric `zeta2_error` (was `log_z_shift`). The `metadata` `mjd` finding reworded from measurements | yes (second review) | known before this commit: A4's `p_min` on this scene, B2's observed value, and C3b's counts from one trial script at n = 2000 (37 to 39 near the moved mean, expected 34, none without `shared`) |
 | ninth | observed values added; no check or limit changed | yes | |
+| tenth | A4: the companion moves within a night, on an orbit of e = 0.15 (it was circular and still within a night, which no orbit gives), the search must finish and find the period, and no `ValueError` is caught; limits unchanged. B3: samples matched by coordinates, not by sorted values. C1: no `180 - i`. Roots: B2 `mathematics` only; A2 and A3 `self-consistency` | yes (Carbon review) | with motion but e = 0 the search still found no valid mode at this effort; it did with `n_candidates` 32, `n_refine` 6, `max_steps` 200, `n_is` 500. With e = 0.15 it does at the effort already set |
 | fourth | B1 (default model, refused names) has the root `self-consistency`, not `mathematics` | no | documented behaviour, not a calculation; no check, value or limit changed |
 
 ## Found while running
@@ -205,7 +209,7 @@ separate script, at both `c24a2026` and `1ef68e71` at virgil's default search ef
 75, 310, 160 deg, 6 mas), with `max_grid=41`, `primary_diam=None`, quicklook off and every other setting at its default. It
 is therefore not only a matter of too little effort. With A4's narrower settings (`a_range=(3, 9)`, `ecc_max=0.3`,
 `n_peaks=2`, `vis_amp` and `flip_flux` off) the same files completed, one band of three with a finite evidence, flagged
-`poor-fit`. A4's scene, with the test's settings, raises it at both commits (one band, `no-valid-mode`). The tests do not
+`poor-fit`. A4's scene before the tenth commit raised it at both commits (one band, `no-valid-mode`). The tests do not
 assert this behaviour.
 
 **A `metadata` `mjd` does not reach the per-sample likelihood.** `from_oifits` documents `mjd` as "the night's time, when
