@@ -1607,6 +1607,22 @@
   reason: "Made after VR-1's first look. The test of the recorded N6 run, which FAILED: a guard pins the summary's failed verdict and its three failed seeds, and a strict expected failure (ledger F41) says the campaign passed, so the failure shows as a known finding. No existing test, tolerance or criterion changed."
   second_reader: "Claude Opus 5.6, independent read 2026-12-24"
   ledger: F41
+- commit: cefb2647c77389ba9dc0cbe264ef75e6496cdeea
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -7,0 +8 @@ import dataclasses"
+  class: code_changed
+  hunk_sha256: "2080ce674cb95c4b8a38103378e8d370fa8d1d0e0397afd12b4d3e6a5a7bc75a"
+  reason: "Made after VR-1's first look. One process's mapped memory regions only grew over H2's reports, towards Linux's limit. It imports gc. No record, threshold or criterion changes (records identical byte for byte on pilot seed 101, Linux run 52217984769)."
+  second_reader: "Claude Opus 5.6, independent read 2026-12-28 (had suggested the cache clearing in the ozstar_scripts#165 review; wrote none of the code)"
+  ledger: null
+- commit: cefb2647c77389ba9dc0cbe264ef75e6496cdeea
+  file: src/virgil_bridge/imaging_convergence.py
+  hunk_header: "@@ -76,0 +83,7 @@ def has_unit_sum():"
+  class: code_changed
+  hunk_sha256: "74873ebbb80d11eacd3d4452c9ab59e59a40845106564337548fa95b2a2db252"
+  reason: "Made after VR-1's first look. One process's mapped memory regions only grew over H2's reports, towards Linux's limit. It adds release(): jax.clear_caches() and gc.collect(), which h2 calls after each trial and rereport after each fit. No record, threshold or criterion changes (records identical byte for byte on pilot seed 101, Linux run 52217984769)."
+  second_reader: "Claude Opus 5.6, independent read 2026-12-28 (had suggested the cache clearing in the ozstar_scripts#165 review; wrote none of the code)"
+  ledger: null
 
 - commit: 8ec00b847e1c89bbaea890fa1c16ee26eed90ba5
   file: tests/_newton_cg_guard.py
