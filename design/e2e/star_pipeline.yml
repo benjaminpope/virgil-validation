@@ -9,6 +9,7 @@
 # | not committed | second draft, 2026-12-25, after an independent review of the draft | no | the limb-darkened arm is dropped: virgil does not sample that model on such data. The realistic arm scores the reported diameter; 1 % gains; draws picked at random; failed fits; timeout |
 # | not committed | third draft, 2026-12-25, after questions from the author of the simulator | no | simulator spelled out (hour angles, gains, file, signs, truths, fault keys); checks as carried out; stars beyond the first null deleted |
 # | not committed | fourth draft, 2026-12-25, after one trial binary was timed (its time only was read) and a review of the harness | no | limit on the share of wide posteriors; machine-readable rule for a wrong diameter; required_checks |
+# | this commit | fifth draft, 2026-12-29, after an automated review of the pull request | no | the matched arm gets the realistic arm's limit on flags: without one, 200 fits that failed the pipeline's own checks would have passed |
 #
 # DISCLOSURE. The author read virgil's documentation and the source of pipeline/star.py and _checks_star.py, so must not write
 # the simulator. Power figures: the author's own numpy models (toy_star.py, toy_star_ld.py, toy_star_ud.py, power_rev.py; no virgil).
@@ -86,6 +87,7 @@ arms:
     parameters: [ln_diam_uniform]
     scored: 200
     trial: 6
+    max_flag_rate: 0.25                  # at most 39 of 200, as in the realistic arm
   realistic:
     truths: "weak near-infrared darkening (q1 uniform on 0.03 to 0.25, q2 uniform on 0.2 to 0.5), diameter log-uniform on 1.17 to 2.78 mas, gains of 1 % on |V| per telescope and frame"
     fit_setting: {}        # all defaults

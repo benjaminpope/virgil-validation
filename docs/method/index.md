@@ -410,7 +410,7 @@ evidence of calibration.
 ### Sealed end-to-end tests
 
 Some of virgil's features are new, so no outside code or paper can check them. For these we make data with known
-answers, let virgil fit the files, and score the answers in a separate step. **No node of the trust graph has any
+answers, let virgil fit the files, and score the answers in a separate step. **No part of virgil has any
 credit from this yet:** the criteria, `design/e2e/*.yml`, are unsigned drafts, and no scored run has been made.
 
 - **Simulators** (`src/crosscheck/e2e_simulate.py`): binaries, stars and images drawn from a Gaussian field. A

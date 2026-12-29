@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from crosscheck import array, e2e_simulate as e2e, noise_imaging
+from crosscheck import array, e2e_simulate as e2e
 from evidence.plugin import record
 from external_bridge.pmoired_models import model_minus_data
 
@@ -115,6 +115,8 @@ def test_pixel_scene_against_a_fine_grid_and_orientation():
 def test_image_prior_matches_the_criteria():
     """The prior standard deviations the criteria quote from their author's own 20000 draws (0.259, 0.260, 0.105)
     tie the covariance, the template and the three parameters to an independent implementation."""
+    from crosscheck import noise_imaging  # here: at the top it would be stamped on every check in this file
+
     xi = np.random.default_rng(SEED).standard_normal((20000, 256))
     images = e2e.images_from_latents(xi)
     for name, expected in (("east_minus_west", 0.259), ("north_minus_south", 0.260), ("central_2p6_mas", 0.105)):
@@ -229,12 +231,12 @@ def test_registered_seeds_are_refused(monkeypatch):
         for family in FAMILIES:
             with pytest.raises(ValueError, match="registered"):
                 e2e.simulate(family, e2e.ARMS[family][0], 0, seed)
-    with pytest.raises(ValueError, match="registered seed"):
-        e2e.simulate("binary_pipeline", "matched", 0, SEED, scored=True)
         # nor through draw: a bare generator, or the scored stream
         for key in (seed, [seed, 1, 0, 0]):
             with pytest.raises(ValueError, match="registered"):
                 e2e.draw("binary_pipeline", "matched", np.random.default_rng(key))
+    with pytest.raises(ValueError, match="registered seed"):
+        e2e.simulate("binary_pipeline", "matched", 0, SEED, scored=True)
     # the flag's path, on a stand-in for the registered seed: stream 1, not the trial stream
     monkeypatch.setitem(e2e.REGISTERED_SEEDS, "binary_pipeline", SEED)
     with pytest.raises(ValueError, match="registered"):

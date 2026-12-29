@@ -9,6 +9,7 @@
 # | not committed | second draft, 2026-12-25, after an independent review of the draft | no | draws picked at random, a NUTS seed per case; 1 % gains; new bands with a basis, for the two differences only; failed fits; timeout; what a wrong field sigma does |
 # | not committed | third draft, 2026-12-25, after questions from the author of the simulator | no | simulator spelled out (point pixels, image formula, hour angles, gains, file, signs); checks as carried out; stronger field and ring with a knot deleted |
 # | not committed | fourth draft, 2026-12-25, after one trial binary was timed (its time only was read) and a review of the harness | no | limit on the share of wide posteriors; required_diagnostics |
+# | this commit | fifth draft, 2026-12-29, after an automated review of the pull request | no | at most 1 % divergent transitions (virgil's own limit, pipeline/_checks.py); a fit that does not converge fails the case; NUTS in float64 |
 #
 # DISCLOSURE. The author of this file read virgil's documentation and the source of fields.py and imaging.py (laplace_samples),
 # so must not write the simulator. The power figures come from the author's own numpy models (no virgil):
@@ -123,9 +124,9 @@ arms:
 
 max_failure_rate: 0.05     # at most 4 of 200 cases
 max_flag_rate: 1.0         # the image route raises no flags of its own; warnings are listed
-convergence: {max_r_hat: 1.05, min_ess: 100}     # in each of the 3 parameters
+convergence: {max_r_hat: 1.05, min_ess: 100, max_divergence_fraction: 0.01}     # the first two in each of the 3 parameters
 required_checks: []        # this route has no checks
-failed_fit: "a crash, a timeout, a non-finite draw, missing diagnostics, or not converged as above. Counts in the failure rate and nowhere else. ESS below 400 is counted and reported"
+failed_fit: "a crash, a timeout, a fit (the start of NUTS) that reports converged False, a non-finite draw, missing diagnostics, or not converged as above. Counts in the failure rate and nowhere else. ESS below 400 is counted and reported"
 
 reported_only:
   - "the central flux in the realistic arm: pull spread, mean, coverage"

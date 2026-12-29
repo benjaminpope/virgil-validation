@@ -18,7 +18,8 @@ Each fit runs in a temporary folder that holds only its data file, as ``fit_comm
 or ``{arm: command}``); the id is the start of the data's sha256. It prints as its last line a JSON object::
 
     {"draws": {parameter: [...]}, "virgil": virgil.__file__,
-     "diagnostics": {"checks": {name: "pass" | "warn" | "fail"}, "r_hat": {parameter: x}, "ess": {parameter: x}}}
+     "diagnostics": {"checks": {name: "pass" | "warn" | "fail"}, "r_hat": {parameter: x}, "ess": {parameter: x},
+                     "divergence_fraction": x}}
 
 with, at the top level, any value of the result that a ``wrong_if`` rule names. Of the pooled draws the harness keeps L,
 picked at random without replacement by the rng ``[seed, 3, arm, case]`` (so fits that share a sampler seed do not share
@@ -30,7 +31,7 @@ Criteria (YAML): ``family``, ``signed_by``, ``seed``, ``fit_timeout_s``, ``draws
 ``family_alpha``, ``rate_alpha``, ``max_failure_rate``, ``required_checks``, ``faults`` (names), ``parameters: {name:
 {prior_std, max_width_ratio}}`` and ``arms: {name: {scored: n, trial: n, ...}}``. Every fault listed must be caught.
 Optional: ``flag_warnings`` (checks whose warning is a flag, as any failure is), ``convergence: {max_r_hat,
-min_ess}`` (a result without both is a failed fit), ``max_flag_rate`` and ``max_wide_rate`` (unflagged cases wider than
+min_ess, max_divergence_fraction}`` (all three; a result without them, or beyond them, is a failed fit), ``max_flag_rate`` and ``max_wide_rate`` (unflagged cases wider than
 ``max_width_ratio``). Per arm, optional: ``parameters`` (names), ``required_checks`` (added), ``max_failure_rate``,
 ``max_flag_rate``, ``max_wide_rate``; ``wrong_if: [{parameters: [...], beyond: x} or {result: name, beyond_relative:
 x}]`` with ``max_wrong_unflagged_rate``; ``false_detection: {parameter, below, check, status, reported_only: true}``
@@ -79,6 +80,7 @@ MAX_FAULTS = 5
 STREAMS = {"scored": 1, "trial": 2}  # part of every seed key: a trial never draws a scored case
 THINNING = 3  # the third stream: which L of a fit's draws are kept
 OUTLIER = 5.0  # |pull| beyond this is counted apart
+CONVERGENCE = {"max_r_hat", "min_ess", "max_divergence_fraction"}
 STATUSES = ("pass", "warn", "fail")
 STAND_IN_WIDTH = 0.1  # the rehearsal's posterior width, as a fraction of the widest allowed
 
@@ -119,6 +121,8 @@ def _load(criteria, faults=None, *, timed=True):
         raise SealedError("the criteria give no fit_timeout_s: how long a fit may take is registered, not defaulted")
     if not isinstance(crit.get("required_checks"), list):
         raise SealedError("the criteria give no required_checks: what every fit must report is registered ([] if none)")
+    if crit.get("convergence") and set(crit["convergence"]) != CONVERGENCE:
+        raise SealedError(f"convergence gives {sorted(CONVERGENCE)}, no more and no less")
     if faults is not None and (len(faults) > MAX_FAULTS or set(faults) != set(crit["faults"])):
         raise SealedError(f"plant the faults the criteria list, at most {MAX_FAULTS}: {list(crit['faults'])}")
     crit["arms"] = {arm: dict(spec) for arm, spec in crit["arms"].items() if isinstance(spec, dict)}
@@ -511,9 +515,10 @@ def resume(criteria, simulate, run_dir, log, run_id, *, root=None):
 
 def abandon(log, run_id, why):
     """Declare that an incomplete run will not be resumed: it can then be scored, and it has not passed."""
-    log = pathlib.Path(log)
-    _entries(log, run_id)
-    _append(log, {"event": "abandoned", "run_id": run_id, "why": why, "time": _now()})
+    log = pathlib.Path(log).resolve()
+    with _held(log):  # not while a run or resume is fitting its cases
+        _entries(log, run_id)
+        _append(log, {"event": "abandoned", "run_id": run_id, "why": why, "time": _now()})
 
 
 # ---------------------------------------------------------------------------------------------------------- score
@@ -535,6 +540,10 @@ def _read_case(crit, spec, result, truth):
         absent = [name for name in spec["parameters"] if not _number(diagnostics.get(what, {}).get(name))]
         if absent:
             raise ValueError(f"no {what} of {absent}")
+    if limits and not _number(diagnostics.get("divergence_fraction")):
+        raise ValueError("no divergence_fraction")
+    if limits and diagnostics["divergence_fraction"] > limits["max_divergence_fraction"]:
+        raise ValueError(f"{diagnostics['divergence_fraction']:.2g} of the transitions diverged")
     if limits and not all(diagnostics["r_hat"][name] <= limits["max_r_hat"]
                           and diagnostics["ess"][name] >= limits["min_ess"] for name in spec["parameters"]):
         raise ValueError("not converged")
@@ -559,10 +568,11 @@ def _read_case(crit, spec, result, truth):
 
 
 def _rate(count, n, limit, alpha):
-    """A rate with its exact (Clopper-Pearson) interval; it passes if the upper bound is within ``limit``, if any."""
+    """A rate with its exact (Clopper-Pearson) interval; it passes if the upper bound is within ``limit``, if any.
+    Of no cases nothing is known: the interval is 0 to 1, so any limit below 1 fails."""
     low, high = cp_interval(count, n, alpha) if n else (0.0, 1.0)
     return {"count": count, "n": n, "interval": [low, high], "limit": limit,
-            "passed": limit is None or not n or high <= limit}
+            "passed": limit is None or high <= limit}
 
 
 @functools.lru_cache
@@ -775,6 +785,7 @@ def _stand_in(crit, spec, truth, rng):
         checks[rule["check"]] = "warn"  # nothing there, and it says so
     named = {"r_hat": 1.0, "ess": 1e4}
     diagnostics = {what: dict.fromkeys(crit["parameters"], value) for what, value in named.items()}
+    diagnostics["divergence_fraction"] = 0.0
     return {"draws": draws, "diagnostics": {**diagnostics, "checks": checks},
             **{name: truth[name] for name in _quantities(crit)}}
 

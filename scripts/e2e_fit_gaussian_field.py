@@ -6,13 +6,17 @@
 
 ``settings`` are the criteria's held values and sampler lengths; the sampler seed comes from CASE_ID (hexadecimal).
 The last line printed is the JSON that ``crosscheck.sealed`` reads: the three flux fractions of every posterior image,
-with their R-hat and effective sample size. Row 0 is North and column 0 East (docs/conventions.md).
+with their R-hat and effective sample size, and the fraction of divergent transitions. A fit that does not converge ends
+the case: the mass matrix and the start of every chain are taken from it. Row 0 is North and column 0 East (docs/conventions.md).
 """
 
 import argparse
 import json
 
 import jax
+
+jax.config.update("jax_enable_x64", True)  # fit runs in float64 by itself, NUTS does not
+
 import numpy as np
 import virgil
 from numpyro.diagnostics import effective_sample_size, split_gelman_rubin
@@ -55,12 +59,14 @@ def main():
     priors = image_priors(scene)
     (latent,) = priors  # the field's latents only: sigma, length, order and flux are held
     best = fit(scene, priors, data)
+    if not best.info["converged"]:
+        raise RuntimeError(f"the fit did not converge: {best.info.get('stop')}")
     kernel = NUTS(numpyro_model(best.model, priors, data, flat_coordinates=True),
                   init_strategy=init_to_value(values=best.values),
                   **gauss_newton_mass(scene, priors, data, best.values, flat_coordinates=True))
     mcmc = MCMC(kernel, num_warmup=held["warmup"], num_samples=held["samples"], num_chains=held["chains"],
                 chain_method="sequential", progress_bar=False)
-    mcmc.run(jax.random.PRNGKey(int(args.case_id, 16) % 2**31))
+    mcmc.run(jax.random.PRNGKey(int(args.case_id, 16) % 2**31), extra_fields=("diverging",))
     latents = mcmc.get_samples(group_by_chain=True)[latent]  # chain, draw, row, column
     chains, draws = latents.shape[:2]
     images = jax.lax.map(lambda x: best.model.set(latent, x).env.brightness, latents.reshape(-1, NPIX, NPIX))
@@ -69,7 +75,8 @@ def main():
     print(json.dumps({
         "draws": {name: value.tolist() for name, value in found.items()}, "virgil": virgil.__file__,
         "diagnostics": {"r_hat": {name: float(split_gelman_rubin(value)) for name, value in by_chain.items()},
-                        "ess": {name: float(effective_sample_size(value)) for name, value in by_chain.items()}},
+                        "ess": {name: float(effective_sample_size(value)) for name, value in by_chain.items()},
+                        "divergence_fraction": float(np.mean(mcmc.get_extra_fields()["diverging"]))},
     }))
 
 

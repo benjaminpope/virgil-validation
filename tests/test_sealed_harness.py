@@ -21,7 +21,9 @@ import yaml
 
 from crosscheck import sealed
 
-pytestmark = pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
+# closed-form posteriors, exact rates and rank calibration; then the record keeping (git, sha256, the log, isolation)
+statistical = pytest.mark.validates("crosscheck.sealed", roots=["mathematics", "statistics"], kind="reference")
+standards = pytest.mark.validates("crosscheck.sealed", roots=["standards"], kind="reference")
 
 N = 200  # cases per arm
 SEED = 20261224
@@ -144,6 +146,7 @@ def rescore(toy, log, **kwargs):
     return sealed.score(path, folder / "run", log, run_id, **{"faults": FAULTS, "root": folder, **kwargs})
 
 
+@statistical
 def test_correct_code_passes_and_the_run_is_a_trial(toy):
     folder, _, run_id, summary = toy
     assert summary["passed"], {arm: result["reasons"] for arm, result in summary["arms"].items()}
@@ -158,6 +161,7 @@ def test_correct_code_passes_and_the_run_is_a_trial(toy):
     assert [e["event"] for e in log] == ["attempt", "case"] * 2 * N  # each attempt is logged before its fit
 
 
+@standards
 def test_the_log_keeps_the_picked_draws_and_summaries_and_the_truths_are_saved_once(toy):
     folder = toy[0]
     start, _, first, *_ = lines_of(folder / "log.jsonl")
@@ -177,23 +181,27 @@ def test_the_log_keeps_the_picked_draws_and_summaries_and_the_truths_are_saved_o
     ("biased", "matched", "mu:mean_rank: ranks not uniform"),
     ("biased", "realistic", "mu: pull_mean outside its band"),
 ])
+@statistical
 def test_a_planted_fault_is_caught_for_its_own_reason(toy, fault, arm, reason):
     found = toy[3]["faults"][fault]
     assert found["caught"] is True
     assert reason in found["reasons"][arm], found["reasons"]
 
 
+@statistical
 def test_a_prior_posterior_is_calibrated_and_only_the_sharpness_limit_sees_it(toy):
     reasons = toy[3]["faults"]["prior_as_posterior"]["reasons"]
     assert all(found == ["mu: not sharper than the prior allows"] for found in reasons.values()), reasons
 
 
+@statistical
 def test_a_fault_that_is_not_caught_fails_the_run(toy):
     summary = rescore(toy, toy[0] / "log.jsonl", faults={**FAULTS, "halved_errors": lambda results: results})
     assert all(arm["passed"] for arm in summary["arms"].values())
     assert summary["faults"]["halved_errors"]["caught"] is False and not summary["passed"]
 
 
+@standards
 def test_an_incomplete_run_is_scored_only_when_declared_abandoned(toy, tmp_path):
     dropped = [f"matched-{i:04d}" for i in range(30)]
     log = tmp_path / "log.jsonl"
@@ -212,6 +220,7 @@ def test_an_incomplete_run_is_scored_only_when_declared_abandoned(toy, tmp_path)
         sealed.resume(toy[1], simulate, toy[0] / "run", log, toy[2], root=toy[0])
 
 
+@standards
 def test_an_abandoned_run_never_passes_even_if_little_is_missing(toy, tmp_path):
     log = tmp_path / "log.jsonl"
     write_lines(log, without_cases(lines_of(toy[0] / "log.jsonl"), ["matched-0001"]))
@@ -220,6 +229,7 @@ def test_an_abandoned_run_never_passes_even_if_little_is_missing(toy, tmp_path):
     assert all(arm["passed"] for arm in summary["arms"].values()) and summary["passed"] is False
 
 
+@standards
 def test_an_interrupted_run_resumes_only_the_cases_without_a_result(tmp_path, monkeypatch):
     path, fit = set_up(tmp_path, criteria(n=4))
     log, real, fits = tmp_path / "log.jsonl", subprocess.Popen, []
@@ -251,6 +261,7 @@ def test_an_interrupted_run_resumes_only_the_cases_without_a_result(tmp_path, mo
     ("criteria", "other criteria"), ("command", "not the one the run started with"), ("data", "changed after"),
     ("truths", "the truths are not those"),
 ])
+@standards
 def test_resume_refuses_anything_that_changed(tmp_path, what, match):
     path, fit = set_up(tmp_path, criteria(n=2))
     log = tmp_path / "log.jsonl"
@@ -272,6 +283,7 @@ def test_resume_refuses_anything_that_changed(tmp_path, what, match):
 
 
 @pytest.mark.parametrize("what", ["fit command", "data"])
+@standards
 def test_a_log_line_that_does_not_match_its_hashes_is_refused(toy, tmp_path, what):
     entries = lines_of(toy[0] / "log.jsonl")
     entries[2]["command_sha256" if what == "fit command" else "data_sha256"] = "0" * 64
@@ -280,6 +292,7 @@ def test_a_log_line_that_does_not_match_its_hashes_is_refused(toy, tmp_path, wha
         rescore(toy, tmp_path / "log.jsonl")
 
 
+@standards
 def test_a_case_logged_twice_is_refused(toy, tmp_path):
     entries = lines_of(toy[0] / "log.jsonl")
     write_lines(tmp_path / "log.jsonl", [*entries, entries[2]])
@@ -287,6 +300,7 @@ def test_a_case_logged_twice_is_refused(toy, tmp_path):
         rescore(toy, tmp_path / "log.jsonl")
 
 
+@standards
 def test_an_earlier_run_folder_is_never_overwritten(toy):
     folder, path, *_ = toy
     with pytest.raises(FileExistsError):
@@ -307,6 +321,7 @@ def breaking_simulator():
     return breaking
 
 
+@standards
 def test_a_fit_that_leaves_out_what_the_criteria_rely_on_is_a_failed_fit(tmp_path):
     path, fit = set_up(tmp_path, criteria(n=10, fit_timeout_s=5, required_checks=["fit"], flag_warnings=["fit"]))
     run_id = sealed.run(path, breaking_simulator(), fit, tmp_path / "run", tmp_path / "log.jsonl", root=tmp_path)
@@ -322,6 +337,7 @@ def test_a_fit_that_leaves_out_what_the_criteria_rely_on_is_a_failed_fit(tmp_pat
         assert arm["rates"]["failures"]["count"] == 8 and arm["rates"]["flags"]["count"] == 1 and not arm["passed"]
 
 
+@standards
 def test_a_timeout_takes_what_the_fit_started_with_it(tmp_path):
     (tmp_path / "data.json").write_text("{}")
     start = time.time()
@@ -333,7 +349,9 @@ def test_a_timeout_takes_what_the_fit_started_with_it(tmp_path):
     ("fit_timeout_s", None, "fit_timeout_s"), ("fit_timeout_s", 0, "fit_timeout_s"),
     ("fit_timeout_s", "30 min", "fit_timeout_s"), ("required_checks", None, "required_checks"),
     ("flag_warnings", ["grid_edge"], "a fit could leave them out"),
+    ("convergence", {"max_r_hat": 1.05, "min_ess": 100}, "max_divergence_fraction"),
 ])
+@standards
 def test_criteria_that_leave_a_rule_open_are_refused(tmp_path, key, value, why):
     path, fit = set_up(tmp_path, criteria(n=2, **{key: value}))
     with pytest.raises(sealed.SealedError, match=why):
@@ -351,6 +369,7 @@ def test_criteria_that_leave_a_rule_open_are_refused(tmp_path, key, value, why):
     ({"parameters": ["nu"]}, "do not define"),
     ({"score": "pulls"}, "need bands"),
 ])
+@standards
 def test_an_arm_with_a_limit_but_not_what_it_needs_is_refused(tmp_path, arm, why):
     path, fit = set_up(tmp_path, criteria(n=2, required_checks=["fit"],
                                           arms={"a": {"scored": 2, "trial": 2, **arm}}))
@@ -359,6 +378,7 @@ def test_an_arm_with_a_limit_but_not_what_it_needs_is_refused(tmp_path, arm, why
 
 
 @pytest.mark.parametrize("where", ["argument", "relative", "environment", "symlink"])
+@standards
 def test_a_truth_path_never_reaches_a_fit(tmp_path, monkeypatch, where):
     path, fit = set_up(tmp_path, criteria(n=2))
     truth = tmp_path / "run" / "truth" / "truths.json.gz"
@@ -404,6 +424,7 @@ def remote(repo, *, pushes=True):
         hook.chmod(0o755)
 
 
+@standards
 def test_a_seed_is_scored_once_and_the_ledger_is_committed_first(tmp_path, monkeypatch):
     repo, virgil = new_repo(tmp_path / "repo"), new_repo(tmp_path / "virgil")
     (virgil / "virgil.py").write_text("")  # stands for the virgil checkout the fit imports
@@ -495,6 +516,7 @@ def test_a_seed_is_scored_once_and_the_ledger_is_committed_first(tmp_path, monke
 
 @pytest.mark.parametrize("what,match", [("harness", "not the one the run started with"), ("virgil", "another virgil"),
                                         (None, None)])
+@standards
 def test_a_scored_run_resumes_only_with_the_same_harness_and_virgil(tmp_path, monkeypatch, what, match):
     repo, virgil = new_repo(tmp_path / "repo"), new_repo(tmp_path / "virgil")
     (virgil / "virgil.py").write_text("")
@@ -525,6 +547,7 @@ def test_a_scored_run_resumes_only_with_the_same_harness_and_virgil(tmp_path, mo
     ("A. Test 2026-01-01", True), ("A. Test", False), ("2026-01-01", False), ("A. Test 2026-13-01", False),
     ("A. Test 2999-01-01", False), (None, False), (True, False),
 ])
+@standards
 def test_a_signature_is_a_name_and_a_date(value, signed):
     assert sealed._signed(value) is signed
 
@@ -544,6 +567,7 @@ print(json.dumps({"draws": {"mu": [i / 99 for i in range(99)]},
 """ % SEED
 
 
+@standards
 def test_a_fit_is_given_no_way_to_the_truth_or_the_seed(tmp_path, monkeypatch):
     root = (tmp_path / "tmp").resolve()
     root.mkdir()
@@ -558,6 +582,7 @@ def test_a_fit_is_given_no_way_to_the_truth_or_the_seed(tmp_path, monkeypatch):
             assert entry["result"]["diagnostics"] == {"found": [], "listed": [["data.json"]], "told": False}
 
 
+@standards
 def test_data_that_hold_the_seed_are_refused(tmp_path):
     path, fit = set_up(tmp_path, criteria(n=2))
 
@@ -570,6 +595,7 @@ def test_data_that_hold_the_seed_are_refused(tmp_path):
     assert not (tmp_path / "log.jsonl").exists()
 
 
+@standards
 def test_two_versions_of_virgil_in_one_run_are_refused(tmp_path, monkeypatch):
     path, fit = set_up(tmp_path, criteria(n=2))
     monkeypatch.setenv("TOY_VIRGIL", str(tmp_path / "one.py"))
@@ -587,7 +613,8 @@ def test_two_versions_of_virgil_in_one_run_are_refused(tmp_path, monkeypatch):
 
 def rated(edit=None, n=40, **arm):
     """One arm of ``n`` cases with exact posteriors of width 1 about the truth, scored after ``edit`` changes them."""
-    crit = criteria(n=n, convergence={"max_r_hat": 1.05, "min_ess": 100}, flag_warnings=["detection"],
+    crit = criteria(n=n, convergence={"max_r_hat": 1.05, "min_ess": 100, "max_divergence_fraction": 0.01},
+                    flag_warnings=["detection"],
                     required_checks=["detection"], max_failure_rate=0.1, max_flag_rate=1.0)  # 0 of 40: below 0.08
     crit["parameters"] = {name: {"prior_std": 10.0, "max_width_ratio": 0.5} for name in ("x", "flux")}
     spec = {"scored": n, "trial": n, "score": "rates", "parameters": ["x"], **arm}
@@ -595,7 +622,7 @@ def rated(edit=None, n=40, **arm):
     ids = [f"a-{i:04d}" for i in range(n)]
     truths = {case: {"x": 0.0, "flux": float(i % 4), "size": 2.0} for i, case in enumerate(ids)}
     results = {case: {"draws": {"x": PRIOR}, "size": 2.0, "diagnostics": {
-        "r_hat": {"x": 1.0}, "ess": {"x": 500},
+        "r_hat": {"x": 1.0}, "ess": {"x": 500}, "divergence_fraction": 0.01,
         "checks": {"detection": "warn" if truths[case]["flux"] == 0 else "pass"}}} for case in ids}
     if edit:
         edit(ids, results)
@@ -614,6 +641,7 @@ def every(count, change):
     ({"parameters": ["x"], "beyond": 1.0}, lambda r: r.update(draws={"x": [v + 3 for v in PRIOR]})),
     ({"result": "size", "beyond_relative": 0.1}, lambda r: r.update(size=2.3)),
 ])
+@statistical
 def test_wrong_and_unflagged_answers_are_limited(rule, change):
     limit = {"wrong_if": [rule], "max_wrong_unflagged_rate": 0.1}
     assert rated(**limit)["reasons"] == []
@@ -621,6 +649,7 @@ def test_wrong_and_unflagged_answers_are_limited(rule, change):
     assert found["rates"]["wrong_unflagged"]["count"] == 8 and found["reasons"] == ["wrong_unflagged"]
 
 
+@standards
 def test_a_result_without_the_value_a_rule_reads_is_a_failed_fit():
     limit = {"wrong_if": [{"result": "size", "beyond_relative": 0.1}], "max_wrong_unflagged_rate": 0.1}
     found = rated(every(6, lambda r: r.pop("size")), **limit)
@@ -631,12 +660,16 @@ def test_a_result_without_the_value_a_rule_reads_is_a_failed_fit():
     lambda r: r["diagnostics"].update(r_hat={"x": 1.4}), lambda r: r["diagnostics"].pop("r_hat"),
     lambda r: r["diagnostics"].update(ess={"x": 5}), lambda r: r["diagnostics"].update(checks={}),
     lambda r: r["diagnostics"].update(checks={"detection": "ok"}), lambda r: r.pop("diagnostics"),
+    lambda r: r["diagnostics"].update(divergence_fraction=0.011), lambda r: r["diagnostics"].pop("divergence_fraction"),
+    lambda r: r["diagnostics"].update(divergence_fraction=float("nan")),
 ])
+@standards
 def test_missing_or_bad_diagnostics_fail_the_case(change):
     found = rated(every(6, change))
     assert len(found["failed_cases"]) == 6 and "failures" in found["reasons"]
 
 
+@statistical
 def test_false_detections_are_counted_from_the_checks_and_reported_without_a_verdict():
     rule = {"parameter": "flux", "below": 0.5, "check": "detection", "status": "pass"}
 
@@ -649,12 +682,14 @@ def test_false_detections_are_counted_from_the_checks_and_reported_without_a_ver
     assert reported["rates"]["false_detections"] == {"count": 10, "n": 10, "passed": None}
 
 
+@statistical
 def test_flags_are_limited():
     honest = rated(max_flag_rate=0.5)
     assert honest["rates"]["flags"]["count"] == 10 and honest["warnings"] == {"detection": 10} and honest["reasons"] == []
     assert rated(max_flag_rate=0.3)["reasons"] == ["flags"]
 
 
+@statistical
 def test_a_few_wide_cases_fail_though_the_median_width_passes():
     widen = every(8, lambda r: r.update(draws={"x": [8 * v for v in PRIOR]}))
     assert rated(widen, score="ranks")["parameters"]["x"]["width_ratio"] < 0.5
@@ -663,6 +698,21 @@ def test_a_few_wide_cases_fail_though_the_median_width_passes():
     assert found["rates"]["wide"]["count"] == 8 and found["rates"]["wide"]["n"] == 30 and found["reasons"] == ["wide"]
 
 
+@statistical
+def test_a_rate_of_no_cases_does_not_pass_a_limit():
+    """Clopper-Pearson with n = 0 is the whole interval 0 to 1."""
+    empty = sealed._rate(0, 0, 0.05, 0.05)
+    assert empty["passed"] is False and empty["interval"] == [0.0, 1.0]
+    assert sealed._rate(0, 0, None, 0.05)["passed"] is True  # no limit, nothing to fail
+
+    def flag_all(ids, results):
+        for result in results.values():
+            result["diagnostics"]["checks"] = {"detection": "fail"}
+
+    assert "wide" in rated(flag_all, max_wide_rate=0.1)["reasons"]  # nothing unflagged is left to be narrow
+
+
+@statistical
 def test_ranks_on_unflagged_cases_need_enough_of_them():
     def flag_all(ids, results):
         for result in results.values():
@@ -674,6 +724,7 @@ def test_ranks_on_unflagged_cases_need_enough_of_them():
     assert "too few unflagged cases" in found["reasons"] and "nothing to score" in found["reasons"]
 
 
+@statistical
 def test_an_arm_scores_its_own_parameters_and_a_rates_arm_tests_no_error_bars():
     def widen(ids, results):
         for result in results.values():
@@ -685,6 +736,7 @@ def test_an_arm_scores_its_own_parameters_and_a_rates_arm_tests_no_error_bars():
     assert rated(widen, score="ranks")["reasons"] == ["x: not sharper than the prior allows"]
 
 
+@statistical
 def test_fits_that_share_one_sampler_seed_do_not_share_their_monte_carlo_error():
     """The pipelines sample every case with seed 0: the posterior draws of a case are its mean plus its width times
     the same numbers. Correct code must then fail about as rarely as alpha says. 300 campaigns of 190 cases, each with
@@ -710,12 +762,14 @@ def test_fits_that_share_one_sampler_seed_do_not_share_their_monte_carlo_error()
     assert failed["random"] / campaigns <= 0.03 and failed["spaced"] / campaigns >= 0.08, failed
 
 
+@standards
 def test_trial_cases_share_no_seed_with_scored_cases():
     crit = criteria()
     trial, scored = ({tuple(key) for _, _, key in sealed.cases(crit, mode)} for mode in ("trial", "scored"))
     assert len(trial) == len(scored) == 2 * N and not trial & scored
 
 
+@standards
 def test_the_faults_are_the_ones_listed_and_at_most_five(tmp_path):
     names = [f"f{i}" for i in range(6)]
     path, fit = set_up(tmp_path, criteria(n=2, faults=names))
@@ -724,6 +778,7 @@ def test_the_faults_are_the_ones_listed_and_at_most_five(tmp_path):
             sealed.run(path, simulate, fit, tmp_path / "run", tmp_path / "log.jsonl", faults=faults, root=tmp_path)
 
 
+@statistical
 def test_a_rehearsal_passes_a_perfect_fit_and_catches_each_planted_fault(tmp_path):
     faults = {name: FAULTS[name] for name in ("halved_errors", "prior_as_posterior", "dropped_cases")}
     path, _ = set_up(tmp_path, criteria(faults=list(faults), fit_timeout_s=None))  # no fit is run
@@ -736,6 +791,7 @@ def test_a_rehearsal_passes_a_perfect_fit_and_catches_each_planted_fault(tmp_pat
         sealed.rehearse(path, simulate, SEED, faults=faults, root=tmp_path)
 
 
+@standards
 def test_one_resume_at_a_time_holds_a_log(tmp_path, monkeypatch):
     path, fit = set_up(tmp_path, criteria(n=2))
     log, real, refused = tmp_path / "log.jsonl", subprocess.Popen, []
@@ -746,6 +802,8 @@ def test_one_resume_at_a_time_holds_a_log(tmp_path, monkeypatch):
         if [str(a) for a in argv[: len(fit)]] == [str(a) for a in fit] and not refused:
             with pytest.raises(sealed.SealedError, match="another run or resume") as found:
                 sealed.resume(path, simulate, tmp_path / "run", log, run_id, root=tmp_path)
+            with pytest.raises(sealed.SealedError, match="another run or resume"):
+                sealed.abandon(log, run_id, "while it is still fitting")
             refused.append(found)
         return real(argv, *args, **kwargs)
 
@@ -756,6 +814,7 @@ def test_one_resume_at_a_time_holds_a_log(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("what", ["command", "data"])
+@standards
 def test_no_case_is_attempted_once_the_command_or_the_data_change(tmp_path, monkeypatch, what):
     path, fit = set_up(tmp_path, criteria(n=2))
     log, real = tmp_path / "log.jsonl", subprocess.Popen
@@ -772,6 +831,7 @@ def test_no_case_is_attempted_once_the_command_or_the_data_change(tmp_path, monk
     assert [entry["case"] for entry in lines_of(log) if entry["event"] == "attempt"] == ["matched-0000"]
 
 
+@standards
 def test_a_run_is_not_scored_by_another_harness(tmp_path):
     repo = new_repo(tmp_path / "repo")
     (repo / "src").mkdir()
@@ -787,6 +847,7 @@ def test_a_run_is_not_scored_by_another_harness(tmp_path):
         sealed.score(path, tmp_path / "run", log, run_id, root=repo)
 
 
+@standards
 def test_no_scored_fit_starts_before_the_ledger_entry_is_on_a_remote_branch(tmp_path, monkeypatch):
     repo, virgil = new_repo(tmp_path / "repo"), new_repo(tmp_path / "virgil")
     (virgil / "virgil.py").write_text("")
