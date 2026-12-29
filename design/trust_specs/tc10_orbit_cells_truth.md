@@ -189,6 +189,11 @@ would leave it at 3e-5. The false-alarm rate of a case is then that of the two b
 - 0 < `oracle_ess` <= `n_is`.
 - In "missed mode" and "mode found" the mixture is the one the test-side oracle builds (below), from the optimum alone or from the
   fit's modes and the optimum. So the median `oracle_ess`, as a share of the draws, is within a factor of 2 of its median. The factor was fixed before the ratio was seen; the variance band alone allows about 5 to 10.
+- The fit's own modes stay in the mixture (the docstring: the optimum is "added"). In "mode found" they are the same peak as the
+  optimum, so an oracle that dropped them would give the same numbers. A separate case gives the fit one mode at the wrong orbit
+  with 2.5 times the covariance: the optimum is then left with a share w of the mixture's modes, 0.01 < w < 0.1 by the blind
+  `mixture_constants`, and the median `oracle_ess` over 4 keys must fall to w times that of a fit without modes, within a factor
+  of 2. The control drops the fit's modes. Added after the case was found missing by planting that fault; no tolerance changed.
 
 **Change after the first run of this section (`n_is` 4000 to 16000).** The first run failed one control: the test-side version
 for "the prior share missing from q" had dropped the prior's term and kept the 0.9 on the modes, which is a different fault

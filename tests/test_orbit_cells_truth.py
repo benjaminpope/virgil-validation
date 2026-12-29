@@ -895,6 +895,39 @@ def test_oracle_evidence_basin_leaves_out_a_wrong_mode():
     assert out["oracle_basin"] == found, f"basin: {out['oracle_basin']}, not {found}"
 
 
+def check_oracle_keeps_the_modes():
+    """The effective sample size falls by the mixture weight left to the optimum when the fit has a heavy mode elsewhere."""
+    fit = live_fit("one peak")[1]
+    assert fit.modes, "premise: the search finds a mode"
+    best = max(fit.modes, key=lambda m: m.log_target)
+    heavy = wrong_mode(fit, cov_scale=2.5)
+    left = float(np.exp(own_constants([heavy, best])["ln_w"][1]))
+    assert 0.01 < left < 0.1, f"premise: the optimum has {left:.3g} of the mixture's modes"
+    x_true = x_of(fit, TRUTH, -2.0)
+
+    def ess(modes):
+        kept = dataclasses.replace(fit, modes=modes)
+        runs = [orbit_cells.oracle_evidence(kept, x_true, jax.random.PRNGKey(200 + k), n_is=N_ORACLE) for k in range(4)]
+        return float(np.median([r["oracle_ess"] for r in runs]))
+
+    ratio = ess([heavy]) / ess([]) / left
+    assert 1 / ESS_FACTOR < ratio < ESS_FACTOR, f"modes kept: the sample size falls by {ratio:.3g} times the weight {left:.3g}"
+    return ratio
+
+
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, headline="ess_over_expected")
+def test_oracle_evidence_keeps_the_fit_s_own_modes_in_the_mixture():
+    record("ess_over_expected", check_oracle_keeps_the_modes())
+
+
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="control")
+def test_control_an_oracle_that_drops_the_fit_s_modes_is_rejected(monkeypatch):
+    real = orbit_cells._cell_evidence
+    monkeypatch.setattr(orbit_cells, "_cell_evidence", lambda space, modes, key, n_is: real(space, modes[-1:], key, n_is))
+    with pytest.raises(AssertionError, match="modes kept"):
+        check_oracle_keeps_the_modes()
+
+
 def draw_prior(rng, n):
     """Draws of the blind chart prior."""
     x = rng.logistic(size=(n, 10))
