@@ -10,7 +10,8 @@ This file is committed before the new tests first run against virgil.
 
 virgil's source was read (the planted mistakes are lines of it), and virgil is expected to pass. Expected values come from
 arithmetic or from the test's own code written from the docstrings, never from virgil's output, except in R4 (virgil
-against virgil, root `self-consistency`).
+against virgil). R4 and the checks of documented or coded behaviour alone (A5, B1, D9, D12, D13) have the root
+`self-consistency`; the rest have `mathematics`.
 
 Sources: the docstrings of `EnsembleSpec`, `Draw`, `Ensemble`, `Member`, `reference_starts`, `run_group`, `combine`,
 `gp_members`, `starting_image`, `dirty_image`, `l_curve`, `TV`, `TSV`, `MaxEntropy`, `Centroid`, `Image.from_brightness`,
@@ -107,7 +108,8 @@ the case is about them, so each case drops for one reason only.
 | D13 | a 9 x 1 mas member and one of 24 x 0.5 mas that the running mean refuses (`mean_rtol` 0.1) | the grid is 24 x 0.5 mas, from both (`combine`'s docstring: "resample the survivors to a common grid"); `mean` is the first member's. Root `self-consistency` |
 
 Limits: rounding (1e-9 relative to the peak for images and `std`, 1e-10 for visibilities, 1e-8 relative for chi²);
-`mean.brightness` 3e-6 of the peak, because `Image.from_brightness` raises pixels below 1e-6 of the peak. D10: the
+`mean.brightness` 3e-6 of the peak, set when the expected mean did not yet have `Image.from_brightness`'s floor (pixels
+below 1e-6 of the peak are raised to it); it now has, and the limit is unchanged. D10: the
 shifts are whole pixels and the tails outside the grid are below 1e-13, so its images and `std` are held to 1e-9 of the
 peak, with the floor applied to the expected mean.
 
@@ -161,7 +163,8 @@ The reviewer's ten, which all 36 of the first cases passed:
 the members that pass the window, diverged, chi² and outlier cuts, before the running mean, so a member that the running
 mean then rejects still sets the grid. `combine`'s own docstring ("resample the survivors to a common grid") and
 `docs/imaging_ensemble.md` (step 3) describe what the code does, so this reads as an error in the `Ensemble` docstring. D13 pins
-what the code does. The strict-xfail test of the docstring and the ledger entry follow after `vr1-results`, as they change frozen files.
+what the code does. The strict-xfail test of the docstring and the ledger entry change frozen files, so they wait for `vr1-results`; this PR is
+not to be merged without them.
 
 ```python
 import jax
@@ -272,4 +275,6 @@ stand-ins replace them). `"dirty"` for mixed DISCO data.
 | 1f115dc7 | "Readings to check" added; "Not covered" rewritten, and the claim that recentring is tested in `test_042_lcurve_ensemble_radio.py` withdrawn (a mistake in it survives that file) | yes | reason: review. That the mistake survives `test_042` is the reviewer's result, not rerun by the author |
 | 263507c4 | D1 also checks every member's `chi2_red` and `gp` (D11 for L-curve members); "Planted mistakes" and "Observed" extended with the reviewer's ten | yes | reason: review; no limit changed |
 | review of PR #418 | D12 and D13 added; B1 has the root `self-consistency`; A3 records the larger of its two errors; commits filled in above | no | reason: review |
+| automatic review of PR #418 | A1 and D4 have the root `mathematics` alone, not `statistics` too: one draw within 5 sigma, and fixed numbers, test no distribution. A1 has `alpha=1.2e-6`, the chance that either of its two 5-sigma limits fails | no | no limit changed |
+| automatic review of PR #418 | noise seeds are integers, not lists, and A1-A5's data are made again for each test, so that a seed sweep reaches them | yes | the noise is different; no limit or expected value changed |
 | review of PR #418 | the expected `mean` of D1-D8 and D13 has the documented 1e-6 floor of `Image.from_brightness` applied, as in D10 | yes | D13 first gave 5.7e-6 against the limit 3e-6: about 250 empty border pixels raised to the floor change the unit sum. The limit is unchanged |

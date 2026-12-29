@@ -19,7 +19,6 @@ from virgil.oidata import OIData
 
 pytestmark = pytest.mark.x64
 
-ROOT = ["mathematics"]
 SEED = 20261224
 MAS = np.pi / 180.0 / 3600.0 / 1000.0
 STARTS = ("moments", "flat", "dirty")
@@ -112,11 +111,11 @@ SCENES = {  # sigma major, sigma minor, major-axis PA, East, North, flux, star
 SIGMA_V2, SIGMA_PHASE = 0.002, 0.01
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def observed():
     out = {}
     for k, (name, scene) in enumerate(SCENES.items()):
-        rng = np.random.default_rng([SEED, k])
+        rng = np.random.default_rng(SEED + k)
         vis = gaussian_vis(*scene)
         v2 = np.abs(vis) ** 2 + SIGMA_V2 * rng.standard_normal(vis.size)
         phase = np.angle(vis) + SIGMA_PHASE * rng.standard_normal(vis.size)
@@ -128,7 +127,7 @@ def observed():
     return out
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def reference(observed):
     cache = {}
 
@@ -172,7 +171,7 @@ def core_width(brightness, scale):
     return math.sqrt(np.sum(w * (east**2 + north**2)) / np.sum(w) / 2)
 
 
-@pytest.mark.validates("virgil.ensemble.reference_starts", roots=["mathematics", "statistics"], headline="sigma_pull")
+@pytest.mark.validates("virgil.ensemble.reference_starts", roots=["mathematics"], headline="sigma_pull", alpha=1.2e-6)
 def test_a1_moments_of_a_centred_gaussian_are_the_truth(observed, reference):
     moments = reference("centred")["moments"]
     b, scale = np.asarray(moments.brightness), moments.pixel_scale_mas
@@ -219,7 +218,7 @@ def test_a2_moments_is_the_fitted_round_gaussian(observed, reference, name):
     assert float(moments.flux) == pytest.approx(flux, rel=1e-3)
 
 
-@pytest.mark.validates("virgil.ensemble.reference_starts", roots=ROOT, headline="max_flat_err")
+@pytest.mark.validates("virgil.ensemble.reference_starts", roots=["mathematics"], headline="max_flat_err")
 @pytest.mark.parametrize("name", ["offset", "lone"])
 def test_a3_flat_is_uniform_on_the_moments_grid(observed, reference, name):
     data, v2, _, star = observed[name]
@@ -251,7 +250,7 @@ def dirty_ref(v2, phase, n, scale, star):
     return np.einsum("k,kr,kc->rc", vis, rows, cols).real / vis.size
 
 
-@pytest.mark.validates("virgil.ensemble.reference_starts", roots=ROOT, headline="ratio_scatter")
+@pytest.mark.validates("virgil.ensemble.reference_starts", roots=["mathematics"], headline="ratio_scatter")
 @pytest.mark.parametrize("name", ["offset", "lone"])
 def test_a4_dirty_is_the_positive_dirty_image(observed, reference, name):
     _, v2, phase, star = observed[name]
@@ -392,7 +391,7 @@ FAMILIES = {
 }
 
 
-@pytest.mark.validates("virgil.ensemble.run_group", roots=ROOT, headline="scene_scatter")
+@pytest.mark.validates("virgil.ensemble.run_group", roots=["mathematics"], headline="scene_scatter")
 @pytest.mark.parametrize("star", [True, False])
 @pytest.mark.parametrize("family", list(FAMILIES))
 def test_c1_what_run_group_fits(monkeypatch, family, star):
@@ -467,7 +466,7 @@ def truth_image():
 
 def make_dataset(seed, sigma, index=slice(None), copies=1):
     """V² of the truth (star plus image of flux 0.6): ``(OIData, index, copies, v2, sigma)``."""
-    rng = np.random.default_rng([SEED, seed])
+    rng = np.random.default_rng(SEED + 10 * seed)
     v2 = np.tile(np.abs(star_vis(truth_image(), P, 0.6, index)) ** 2, copies)
     v2 = v2 + sigma * rng.standard_normal(v2.size)
     record_ = {"u": np.tile(U[index], copies), "v": np.tile(V[index], copies), "wavel": np.tile(WAVEL[index], copies),
@@ -579,7 +578,7 @@ def l_curve_group(index, corner):
     return ve.Group(ve.Draw(index, "tsv", NPIX, P, "flat", tuple(weights)), curve), members, weights
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 @pytest.mark.parametrize("window_dex", [0.5, 1.0, 2.0])
 def test_d1_l_curve_window(window_dex):
     datasets = [make_dataset(1, 0.01)]
@@ -604,7 +603,7 @@ def test_d1_l_curve_window(window_dex):
     record("max_image_error", check_average(ens, datasets, [m for m, r in zip(members, reasons) if r is None]))
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 def test_d2_diverged_members():
     datasets = [make_dataset(1, 0.01), make_dataset(2, 0.02)]
     members = [
@@ -617,7 +616,7 @@ def test_d2_diverged_members():
     run_case(datasets, members, [None, "diverged", None, "diverged", None])
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 @pytest.mark.parametrize("ratio", [None, 3.0])
 def test_d3_chi2_ratio_on_every_dataset(ratio):
     datasets = [make_dataset(1, 0.01), make_dataset(2, 0.02)]
@@ -648,7 +647,7 @@ def test_d12_chi2_ratio_is_against_each_datasets_own_minimum():
     run_case(datasets, members, ["chi2", None, None], chi2_ratio=2.0)
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics", "statistics"], headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 @pytest.mark.parametrize("cut", [5.0, 3.0])
 def test_d4_outliers_in_total_chi2(cut):
     # median 1.03, median absolute deviation 0.02: the limits are 1.03 + cut * 1.4826 * 0.02
@@ -670,7 +669,7 @@ def test_d4_outliers_in_total_chi2(cut):
     assert ens.trace[0] == pytest.approx(want, rel=1e-8)
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 def test_d6_common_grid_is_that_of_the_survivors():
     datasets = [make_dataset(1, 0.01)]
     members = [
@@ -753,7 +752,7 @@ def running_mean_members():
     return datasets, members, totals, r
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 @pytest.mark.parametrize("factor", [None, 2.0, 0.0])
 def test_d7_running_mean_against_the_best(factor):
     datasets, members, totals, r = running_mean_members()
@@ -777,7 +776,7 @@ def test_d7_running_mean_against_the_best(factor):
     record("max_image_error", check_average(ens, datasets, kept))
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 @pytest.mark.parametrize("excess", [0.6, 1.5])
 def test_d8_every_dataset_is_judged(excess):
     baseline = np.hypot(QE, QN)
@@ -824,7 +823,7 @@ def lone(image, chi2_red):
     return FitResult(model=model, values={}, info={"chi2": [chi2_red * U.size], "ndata": [U.size]})
 
 
-@pytest.mark.validates("virgil.ensemble.combine", roots=ROOT, headline="max_image_error")
+@pytest.mark.validates("virgil.ensemble.combine", roots=["mathematics"], headline="max_image_error")
 def test_d10_without_a_star_members_are_recentred_on_the_best():
     n = 25
     sigmas = (1.0, 1.3, 0.8)
@@ -832,7 +831,7 @@ def test_d10_without_a_star_members_are_recentred_on_the_best():
     images = [blob(n, P, east, north, s) for (east, north), s in zip(places, sigmas)]
     totals = (1.02, 1.00, 1.01)  # the second is the best, at (1, -1)
     centred = [blob(n, P, *places[1], s) for s in sigmas]
-    rng = np.random.default_rng([SEED, 6])
+    rng = np.random.default_rng(SEED + 60)
     vis = pixel_vis(images[1], P)
     v2 = np.abs(vis) ** 2 + 0.01 * rng.standard_normal(vis.size)
     phase = np.angle(vis) + 0.01 * rng.standard_normal(vis.size)  # phases: no 180° ambiguity to consider
