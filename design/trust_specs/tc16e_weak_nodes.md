@@ -103,7 +103,7 @@ ell_theta (1.7, 31), all different.
 | P1 | the keys | the latents, and `sigma` / `ell` (radial processes), `prior.sigma` / `prior.ell_r` / `prior.ell_theta` (kernel); each resolves with `scene.get` |
 | P2 | each hyperparameter's log density at lo (1 + 1e-6), 1.3 lo, sqrt(lo hi), 0.7 hi, hi (1 - 1e-6) | -ln x - ln ln(hi / lo), its own bounds; 1e-12 |
 | P3 | each hyperparameter's support | holds those points; excludes lo / 10, lo (1 - 1e-6), hi (1 + 1e-6), 10 hi |
-| P4 | each latent prior | `shape()` is the latents' shape; log density at zero, at random values and at 30 is the sum of -x²/2 - ln(2 pi)/2 (1e-9) |
+| P4 | each latent prior | `event_shape` is the latents' shape and `batch_shape` is empty (one draw of the whole array); the log density is a scalar and at zero, at random values and at 30 it is the sum of -x²/2 - ln(2 pi)/2 (1e-9) |
 | P5 | only sigma, only ell, only ell_theta, none | exactly the latents plus the named hyperparameters |
 | P6 | a bare disk (no prefix) and a rotated disk (`source.`) | the key lists; each resolves |
 
@@ -152,7 +152,8 @@ documented requirement; a `Centroid` needs an image, which a point-source binary
 |---|---|
 | N1 | one noise dict (vis_scale, phi_error) for both datasets, fixed option `vis_error_rel=0.02`, two regularizers, three likelihood terms: a callable with two residuals of opposite sign, a callable with one, and a term with its own `loglike` |
 | N2 | N1 with `flat_coordinates=True`: the same density at the same values (documented) |
-| N6 | the unconstrained coordinates (`numpyro.infer.util.unconstrain_fn`) of N1 and N2, to 1e-9: Normal z = x; Uniform and, in N1, LogUniform z = logit of (x - a) / (b - a); in N2 a LogUniform, parameter or error term, z = logit of ln(x / a) / ln(b / a) (documented); the model's `flat_coordinates` attribute |
+| N6 | the unconstrained coordinates (`numpyro.infer.util.unconstrain_fn`) of N1 and N2, to 1e-9: Normal z = x; Uniform and, in N1, LogUniform z = logit of (x - a) / (b - a); in N2 a LogUniform, parameter or error term, z = logit of ln(x / a) / ln(b / a) (documented); the model's `flat_coordinates` attribute; `constrain_fn` takes z back to x, to 1e-9 |
+| N7 | what NUTS samples: `-potential_energy` of N1 and N2 at z is the expected log density plus the sum of ln \|dx/dz\|, to 1e-8. dra: 0; Uniform and, in N1, LogUniform: ln((b - a) t (1 - t)), t = (x - a) / (b - a); in N2 a LogUniform: ln(x ln(b / a) t (1 - t)), t = ln(x / a) / ln(b / a). Control: the terms ln x of N2 sum to more than 1 nat, so leaving them out (priors flat in x) would show |
 | N3 | a noise list: vis_scale on the first dataset, phi_scale on the second |
 | N4 | phi_error tied to the flux, with a `log_prior`, the same object for both datasets; `noise[0].phi_error` and `noise[1].phi_error` are deterministic sites with the term's value (documented) |
 | N5 | a regularizer with `probabilistic = False` is refused with `ValueError` (documented) |
@@ -209,6 +210,10 @@ correlated closure phases, gains, models that return one scene per dataset.
 | review, tests | units compared as units, not as strings | yes (reason: review) | the first run of the new assertion failed on `MJD`, which virgil writes as `d`, FITS's symbol for the day the standard asks for; the other 18 cases passed |
 | review of PR #417 | the recorded share of the Jacobian term used 2t for 2t(1 - t): 0.14 becomes 0.058; nothing asserts on it | yes | error found by the reviewer |
 | review of PR #417 | the tests of `overwrite`, of frames at one time and of the two `gp_priors` key lists have the root `self-consistency`, not `mathematics` | no | they check documented behaviour, not a closed form |
+| second review of PR #417 | N7 and the return trip of N6 added | no (reason: review) | nothing called the forward transform or its Jacobian, which NUTS uses |
+| second review of PR #417 | P4 asserts the event and batch shapes and a scalar log density | no (reason: review) | the sum over the test's own `np.sum` hid latents declared with batch axes |
+| second review of PR #417 | M1 has the root `self-consistency`, not `mathematics` | no | the threshold is virgil's documented convention |
+| second review of PR #417 | `crosscheck` imported inside the functions that use it | no | the evidence plugin credited it to every test in the file |
 
 ## Observed (c24a2026)
 
