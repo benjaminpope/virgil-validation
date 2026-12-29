@@ -23,7 +23,9 @@ the only possible ones. The file also holds the evidence integral (its part R3),
   times the Jacobian of `decode` by finite differences, equals the sum of `log_prior_x` over the images that decode to the same
   orbit, of which there are 8 of the 16 (the other 8 are the label swap). To 1e-6: rounding of the differences is about 1e-9;
 - the two rules for the integral over A, B, F, G and ln f, with correlated errors and ln f close to its bound, agree with 400 000
-  plain draws, within 5 standard errors plus 0.002 for the order of the rules. At 4 deg only the polar rule is asked: near
+  random draws, within 5 standard errors plus 0.002 for the order of the rules. The draws are Gaussian, but half of
+  those of the smaller of the orbit's two circular parts are uniform in radius and angle: the prior has a pole at zero there,
+  where Gaussian draws have no finite variance. At 4 deg only the polar rule is asked: near
   face-on the integrand is singular, `log_evidence` uses the polar rule there, and the Gauss-Hermite rule is 0.7 nats off;
 - `log_evidence` agrees with the mean of `log_integrand` over 300 000 prior draws within 5 standard errors (at most 0.04 nats
   each), on three broad nights: diagonal errors with S = 1, correlated errors with S = 10, and correlated errors at 2 deg.
@@ -191,9 +193,9 @@ would leave it at 3e-5. The false-alarm rate of a case is then that of the two b
   fit's modes and the optimum. So the median `oracle_ess`, as a share of the draws, is within a factor of 2 of its median. The factor was fixed before the ratio was seen; the variance band alone allows about 5 to 10.
 - The fit's own modes stay in the mixture (the docstring: the optimum is "added"). In "mode found" they are the same peak as the
   optimum, so an oracle that dropped them would give the same numbers. A separate case gives the fit one mode at the wrong orbit
-  with 2.5 times the covariance: the optimum is then left with a share w of the mixture's modes, 0.01 < w < 0.1 by the blind
-  `mixture_constants`, and the median `oracle_ess` over 4 keys must fall to w times that of a fit without modes, within a factor
-  of 2. The control drops the fit's modes. Added after the case was found missing by planting that fault; no tolerance changed.
+  with 2.5 times the covariance, which leaves few draws for the optimum. The median `oracle_ess` over 16 keys, relative to a fit
+  without modes, must fall as it does in the test-side mixture of the same two modes (16 seeds; now and then one draw takes most of the weight, and a median of 4 is then too noisy), within a factor of 2; the premise
+  is that it falls there below 0.2. The control drops the fit's modes. Added after the case was found missing by planting that fault; no tolerance changed.
 
 **Change after the first run of this section (`n_is` 4000 to 16000).** The first run failed one control: the test-side version
 for "the prior share missing from q" had dropped the prior's term and kept the 0.9 on the modes, which is a different fault
@@ -295,3 +297,4 @@ not saved). A mode at its star-swapped image (labelled outlier on every night by
 | this commit | sections 3 and 4: correlated peak errors | no | same review; chosen before any run of virgil on them |
 | this commit | section 3: `n_is` from a pilot's error in every case, `alpha` declared, "mode found" compared with the mixture of the fit's modes and the optimum, all seven columns present, `oracle_laplace` against the mode's own Gaussian integral | yes | same review; no limit changed |
 | this commit | seeds are drawn outside the caches, and the caches are freed after the module | no | same review; no check changed |
+| this commit | section 1: draws for the amplitude rules uniform in radius about the pole; section 3: the kept-modes ratio is compared with the test-side mixture, not with the optimum's share of the modes, over 16 keys instead of 4 | yes | after a seed sweep: at offsets 1 and 3 the draws' own error was 0.0052 and 0.0078, over its 0.005 limit, and at offsets 1 and 7 the ratio was 5.9 and 2.6 times the share. At offsets 1, 3 and 7 the sample sizes of virgil and of the test-side mixture agree key by key. Both faults were in the test. No limit changed; the premise on the share became one on the fall |

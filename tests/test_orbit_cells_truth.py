@@ -154,6 +154,36 @@ def check_nights(inc, errors, correlated, ln_f):
     return [reference.Night(float(t), -20.0, (reference.Peak(m, cov, 0.0, 20.0, 20.0),)) for t, m in zip(CHECK_T, means)]
 
 
+def prior_under_a_gaussian(mean, cov, a, ln_f_min, rng, n):
+    """``(mean, standard error)`` of the prior density of (A, B, F, G), cut to the range of ln f, over a Gaussian in
+    (A, B, F, G, ln f).
+
+    With u and V the two circular parts of the orbit, the prior goes as 1 / (|u| |V|). Near face-on one of them is close to
+    zero, where Gaussian draws have no finite variance. So half the draws of that pair are uniform in radius and angle, whose
+    factor of the radius cancels the pole, and each draw is weighted by the Gaussian over the mixture of the two."""
+    to_uv = np.array([[1, 0, 0, 1, 0], [0, 1, -1, 0, 0], [1, 0, 0, -1, 0], [0, 1, 1, 0, 0], [0, 0, 0, 0, 1.0]])
+    m, c = to_uv @ mean, to_uv @ cov @ to_uv.T
+    pair = min(([0, 1], [2, 3]), key=lambda ij: np.linalg.norm(m[ij]))
+    rest = [i for i in range(5) if i not in pair]
+    gain = c[np.ix_(pair, rest)] @ np.linalg.inv(c[np.ix_(rest, rest)])
+    conditional = c[np.ix_(pair, pair)] - gain @ c[np.ix_(rest, pair)]
+    x = np.empty((n, 5))
+    x[:, rest] = m[rest] + rng.standard_normal((n, 3)) @ np.linalg.cholesky(c[np.ix_(rest, rest)]).T
+    centre = m[pair] + (x[:, rest] - m[rest]) @ gain.T
+    r_max = math.sqrt(np.trace(conditional))
+    radius, angle = r_max * rng.random(n), 2 * np.pi * rng.random(n)
+    radial = np.stack([radius * np.cos(angle), radius * np.sin(angle)], 1)
+    gaussian = centre + rng.standard_normal((n, 2)) @ np.linalg.cholesky(conditional).T
+    x[:, pair] = np.where(rng.random((n, 1)) < 0.5, radial, gaussian)
+    r = np.linalg.norm(x[:, pair], axis=1)
+    p = stats.multivariate_normal(np.zeros(2), conditional).pdf(x[:, pair] - centre)
+    q = 0.5 * p + 0.5 * (r < r_max) / (2 * np.pi * r_max * r)
+    original = x @ np.linalg.inv(to_uv).T
+    inside = (original[:, 4] < 0) & (original[:, 4] > ln_f_min)
+    value = p / q * np.exp(reference.log_prior_abfg(*original[:, :4].T, *a)) * inside
+    return value.mean(), value.std() / math.sqrt(n)
+
+
 @pytest.mark.validates(
     "virgil.orbit_cells.oracle_evidence",
     "virgil.orbit_cells.persist_arrays",
@@ -164,7 +194,7 @@ def check_nights(inc, errors, correlated, ln_f):
 @pytest.mark.parametrize("inc,rules", [(55.0, ("_E_gauss_hermite", "_E_polar")), (4.0, ("_E_polar",))])
 def test_the_references_amplitude_rules_with_correlated_peaks(inc, rules):
     """The mean of the prior over the Gaussian of (A, B, F, G, ln f) at one period, eccentricity and phase, with ln f close to
-    its bound, by both rules and by plain draws. Near face-on only the polar rule is used, and only it is right."""
+    its bound, by both rules and by random draws. Near face-on only the polar rule is used, and only it is right."""
     nights = check_nights(inc, ERRORS, True, -0.05)
     ln_f_min, a = math.log(CHECK_LIMITS["f_min"]), (CHECK_LIMITS["a_lo"], CHECK_LIMITS["a_hi"])
     cfg = dict(a_lo=a[0], a_hi=a[1], La=math.log(a[1] / a[0]), lnfmin=ln_f_min, lnS=0.0, n_polar=16, gh=reference._gh_nodes(5))
@@ -176,10 +206,8 @@ def test_the_references_amplitude_rules_with_correlated_peaks(inc, rules):
     solved = reference._solve_set(reference._Set((0, 1, 2), peaks, cfg), dict(enumerate(normals)))
     cov = np.linalg.inv(sum(lam[0] for lam, _ in normals))
     mean, scale = cov @ sum(g[0] for _, g in normals), 1.5
-    draws = mean + scale * np.random.default_rng(7).standard_normal((400_000, 5)) @ np.linalg.cholesky(cov).T
-    inside = (draws[:, 4] < 0) & (draws[:, 4] > ln_f_min)
-    value = np.exp(reference.log_prior_abfg(*draws[:, :4].T, *a)) * inside
-    expected, error = math.log(value.mean()), value.std() / value.mean() / math.sqrt(len(value))
+    value, error = prior_under_a_gaussian(mean, scale**2 * cov, a, ln_f_min, np.random.default_rng(7), 400_000)
+    expected, error = math.log(value), error / value
     assert error < 0.005, error
     for rule in rules:
         got = float(getattr(reference, rule)(solved, np.arange(1), np.array([scale]), cfg)[0])
@@ -920,22 +948,23 @@ def test_oracle_evidence_basin_leaves_out_a_wrong_mode():
 
 
 def check_oracle_keeps_the_modes():
-    """The effective sample size falls by the mixture weight left to the optimum when the fit has a heavy mode elsewhere."""
+    """With a heavy mode elsewhere in the fit, few draws are left for the optimum: the effective sample size must fall as it
+    does in the mixture written here."""
     fit = live_fit("one peak")[1]
     assert fit.modes, "premise: the search finds a mode"
-    best = max(fit.modes, key=lambda m: m.log_target)
-    heavy = wrong_mode(fit, cov_scale=2.5)
-    left = float(np.exp(own_constants([heavy, best])["ln_w"][1]))
-    assert 0.01 < left < 0.1, f"premise: the optimum has {left:.3g} of the mixture's modes"
+    heavy, _ = own_modes("heavy")
+    own = [np.median([own_ess(k, modes) for k in range(N_KEYS)]) for modes in ("heavy", False)]
+    fall = own[0] / own[1]
+    assert fall < 0.2, f"premise: the sample size here falls only to {fall:.3g}"
     x_true = x_of(fit, TRUTH, -2.0)
 
     def ess(modes):
         kept = dataclasses.replace(fit, modes=modes)
-        runs = [orbit_cells.oracle_evidence(kept, x_true, jax.random.PRNGKey(200 + k), n_is=N_ORACLE) for k in range(4)]
+        runs = [orbit_cells.oracle_evidence(kept, x_true, jax.random.PRNGKey(200 + k), n_is=N_ORACLE) for k in range(N_KEYS)]
         return float(np.median([r["oracle_ess"] for r in runs]))
 
-    ratio = ess([heavy]) / ess([]) / left
-    assert 1 / ESS_FACTOR < ratio < ESS_FACTOR, f"modes kept: the sample size falls by {ratio:.3g} times the weight {left:.3g}"
+    ratio = ess([heavy]) / ess([]) / fall
+    assert 1 / ESS_FACTOR < ratio < ESS_FACTOR, f"modes kept: the sample size falls to {ratio * fall:.3g}, not {fall:.3g}"
     return ratio
 
 
@@ -963,9 +992,13 @@ def draw_prior(rng, n):
 
 
 def own_modes(with_found):
-    """The modes of the test-side mixture: the best found one, which is the truth's optimum, after the fit's own if asked."""
-    modes = live_fit("one peak")[1].modes
+    """The modes of the test-side mixture: the best found one, which is the truth's optimum, after the fit's own if asked,
+    or after one ``heavy`` mode at the wrong orbit."""
+    fit = live_fit("one peak")[1]
+    modes = fit.modes
     best = max(modes, key=lambda m: m.log_target)
+    if with_found == "heavy":
+        return [wrong_mode(fit, cov_scale=2.5), best]
     return [*modes, best] if with_found else [best]
 
 
@@ -992,6 +1025,13 @@ def _own_draws(state, source, with_found):
         from_prior = (rng.random(N_ORACLE) < 0.1) & (source == "mixture")
         x = np.where(from_prior[:, None], x, np.einsum("nij,nj->ni", images, t))
     return x, blind_log_target(x, blind_nights("one peak"))
+
+
+def own_ess(k, with_found):
+    """Effective sample size of the test-side mixture."""
+    x, target = own_draws(k, "mixture", with_found)
+    ln_w = target - reference.log_mixture(x, own_constants(own_modes(with_found)))
+    return float(np.exp(2 * logsumexp(ln_w) - logsumexp(2 * ln_w)))
 
 
 ORACLE_FAULTS = {
