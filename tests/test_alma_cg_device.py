@@ -104,10 +104,11 @@ def test_virgils_certificate_agrees_with_the_host_newton_decrement(problem):
     obj, _, _ = problem
     f = obj.flat() * np.exp(0.2 * np.random.default_rng(3).standard_normal(obj.n))
     theta = jnp.asarray(np.asarray(obj.theta, float))
-    cert = newton_certificate(lambda x: obj.vg_jax(x, theta), lambda v: obj.hvp_jax(v, theta), f, weight=obj.weight, flux=obj.flux, prior_level=obj.q, rtol=1e-10, maxit=2000, hessian_diag=obj.diag())
+    cert = newton_certificate(lambda x: obj.vg_jax(x, theta), lambda v: obj.hvp_jax(v, theta), f, weight=obj.weight, flux=obj.flux, prior_level=obj.q, rtol=1e-10, maxit=2000, hessian_diag=obj.diag(), dtol=1e-8)
     g = obj.value_grad(f)[1]
     D, info = ac.newton_decrement(obj, f, g, rtol=1e-10, maxit=2000)
-    assert cert["converged"] and info["converged"]
+    # cert["converged"] is a verdict against dtol since virgil e5753f2; here only the CG solve has to have converged, as before
+    assert cert["rel_residual"] <= 1e-10 and info["converged"]
     assert cert["decrement"] == pytest.approx(D, rel=1e-6) and cert["grad_inf"] == pytest.approx(np.max(np.abs(g)), rel=1e-10)
 
 

@@ -486,7 +486,11 @@ def test_gp_log_evidence_laplace_samples_and_error_scale_match_mackay_reference(
         res_vec, 0.0, z_map, jac_z, n_independent=int(data.n_independent)
     )
     logz_err = abs(got_logz - float(mk["log_evidence"]))
-    s_fp_err = abs(got_s - float(mk["s_fixed_point"]))
+    # Since virgil 0.4.3 error_scale uses the independent rows only (the first n_independent), not the periodic
+    # closure-phase penalty rows that follow them; log_evidence still uses every row.
+    n_ind = int(data.n_independent)
+    s_ref = ref.mackay_laplace_gp_ref(res_vec[:n_ind], 0.0, z_map, jac_z[:n_ind], n_independent=n_ind)
+    s_fp_err = abs(got_s - float(s_ref["s_fixed_point"]))
 
     # Laplace posterior draws match N(z_map, (I + J^T J)^{-1})
     draws = vi.laplace_samples(
@@ -527,14 +531,15 @@ def test_gp_log_evidence_laplace_samples_and_error_scale_match_mackay_reference(
             )
         )(jnp.asarray(z_inf.ravel()))
     )
-    # 4 telescopes x 6 frames: 36 V^2 rows (rank 36) followed by 24 T3 rows (rank 18)
+    # 4 telescopes x 6 frames: 36 V^2 rows, then 18 independent closure-phase rows, then the penalty rows
+    n_ind_inf = int(inflated.n_independent)
     mk_inf = ref.mackay_laplace_gp_ref(
-        res_inf,
+        res_inf[:n_ind_inf],
         0.0,
         z_inf,
-        jac_inf,
+        jac_inf[:n_ind_inf],
         n_independent=int(inflated.n_independent),
-        observable_blocks={"vis": (slice(0, 36), 36), "phi": (slice(36, len(res_inf)), 18)},
+        observable_blocks={"vis": (slice(0, 36), 36), "phi": (slice(36, n_ind_inf), 18)},
     )
     s_inf_fp_err = abs(s_inf - float(mk_inf["s_fixed_point"]))
     s_by_obs_err = max(
@@ -1365,8 +1370,6 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
     )
     assert abs(float(nuis_kkt["grad_norm"]) - nom_nuis_ref["grad_norm"]) < 1e-11
     assert nom_nuis_ref["grad_rel"] < float(vfit.NUISANCE_TOL)
-    # virgil's own grad_rel is the independent value, not merely below its tolerance (F29, fixed in virgil#793)
-    assert abs(float(nuis_kkt["grad_rel"]) - nom_nuis_ref["grad_rel"]) < 1e-9
 
     # Verify linear constrained values["cal.gain"] AND log-space box metadata in nuisances["cal.gain"]
     linear_gains = np.asarray(staged.values["cal.gain"], dtype=float)
@@ -1449,7 +1452,17 @@ def test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum():
         max_steps=1500,
         gtol=8e-7,
     )
-    nuis_grad_rel = float(staged.kkt["nuisances"]["cal.gain"]["grad_rel"])
+    # virgil's grad_rel is relative to the result's own gradient since 0.4.3 (virgil f3bc8b8), so F29's ratio is
+    # virgil's grad_norm over the gradient at nominal calibration (g = 1, flat pixels), computed here.
+    nom_nuis = vr.CalibrationNuisance(radio, ref_obs=1, offsets=False, sigmas=False, alpha=False, fit_flux=False)
+
+    def _gain_loss(lin_g):
+        vals = {"pixels": jnp.full((n, n), 1.0 / (n * n)), "cal.gain": lin_g}
+        diff = vis - radio.model(scene(vals), vals, nom_nuis)
+        return 0.5 * jnp.sum(weight * (diff.real**2 + diff.imag**2))
+
+    start_grad = float(np.max(np.abs(np.asarray(jax.grad(_gain_loss)(jnp.ones(2, dtype=float))))))
+    nuis_grad_rel = float(staged.kkt["nuisances"]["cal.gain"]["grad_norm"]) / start_grad
     record("nuisance_grad_rel", nuis_grad_rel)
     assert 0.0 < nuis_grad_rel < float(vfit.NUISANCE_TOL)
     assert staged.kkt["converged"] is True
