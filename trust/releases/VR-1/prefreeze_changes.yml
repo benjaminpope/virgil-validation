@@ -5,6 +5,22 @@
 # hunks, graph nodes and depends entries added) need no row.
 # A row matches a hunk by (file, class, hunk_sha256): the sha256 of the hunk's normalised - and + lines. An edited hunk needs
 # a new row; hunk_header and commit are for the reader. Reason and second_reader are required (CI runs with --strict).
+- commit: da848d05899c94df4573967061fc9b41236d5967
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -7,0 +8 @@ each caught."
+  class: function_removed
+  hunk_sha256: "e8095a3a87201c6ae8ca335bbb6aad9338032b7fbebc6e37db42eb4f35f42ae0"
+  reason: "adds 'import importlib', used to reach the decrement module for the new HO-2 non-convergence test; nothing is removed"
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: da848d05899c94df4573967061fc9b41236d5967
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -29,0 +31 @@ from imaging_convergence.check.penalties import Penalty  # noqa: E402"
+  class: function_removed
+  hunk_sha256: "1218a88a831ddf655c55ba2632f7d1dc1dc6955c32cdfd4d99c8d5bbcd759b93"
+  reason: "binds decrement_module for the test that forces the interior point to stop unconverged; nothing is removed and no assertion changes"
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
 - commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
   file: src/crosscheck/informed_starts.py
   hunk_header: "@@ -121,0 +126 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
