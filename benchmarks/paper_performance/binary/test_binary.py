@@ -159,6 +159,7 @@ def test_t4_settings_match_cases_yml():
     assert f"nburn = {f['nburn']}, nstep = {f['nstep']}" in t4["fouriever"]
     assert f"<= {compare.T4_MEAN_MAX}" in t4["agreement"]
     assert f"[{compare.T4_SD_RATIO[0]}, {compare.T4_SD_RATIO[1]}]" in t4["agreement"]
+    assert f"[{compare.T4_SD_RATIO_SIM[0]}, {compare.T4_SD_RATIO_SIM[1]}]" in t4["agreement"]
     assert "0aaffe09252be95a7664fae8feb9e87650ae5711" in t4["other_code"]
     fetch = (HERE.parent / "env" / "fetch_fouriever.sh").read_text()
     assert "COMMIT=0aaffe09252be95a7664fae8feb9e87650ae5711\n" in fetch
@@ -192,6 +193,25 @@ def test_ensemble_ess_sees_correlation_between_walkers():
     assert sh.ensemble_ess(own) == pytest.approx(16000, rel=0.15)
     # walkers sharing half their variance: var(ensemble mean) = 0.5 + 0.5/8, so ESS = 2000 / 0.5625
     assert sh.ensemble_ess(np.sqrt(0.5) * (own + common_part)) == pytest.approx(3556, rel=0.15)
+
+
+def test_constant_or_nan_chains_fail_the_run():
+    pytest.importorskip("arviz_stats")
+    rng = np.random.default_rng(0)
+    moving = {n: rng.standard_normal((4, 500)) for n in sh.T4_NAMES}
+    sh.check_chains(moving, sh.posterior_summary(moving))
+    for bad in (np.full((4, 500), 0.1), np.full((4, 500), np.nan)):
+        chains = {**moving, "flux": bad}
+        with pytest.raises(RuntimeError, match="flux"):
+            sh.check_chains(chains, sh.posterior_summary(chains))
+
+
+def test_mcmc_summary_leaves_out_populated_cache_rows():
+    rows = [_mcmc_row("virgil", "cpu", 1e-3, 1.0), _mcmc_row("fouriever", "cpu", 1e-2, 1.0)]
+    slow = _mcmc_row("virgil", "cpu", 1.0, 1.0)
+    slow["settings"]["jax_cache"] = "populated"
+    (out,) = compare.summarise_mcmc([slow, *rows])
+    assert out["processes"] == [1, 1] and out["ratio_cpu_cold"] == pytest.approx(10.0)
 
 
 def _mcmc_row(code, device, per_ess, mean):

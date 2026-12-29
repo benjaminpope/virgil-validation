@@ -95,14 +95,28 @@ def _per_ensemble_ess(rows, clock):
     return float(np.median(cold)), float(np.median(warm)) if warm else None
 
 
+def _diagnostics(rows):
+    """What says whether a code's chains can be trusted, over all the runs of its processes."""
+    runs = [x for r in rows for x in r["iterations"]["runs"]]
+    rhat = [x["rhat_max"] for x in runs if "rhat_max" in x]
+    return {"rhat_max": max(rhat) if rhat else None,
+            "divergences": sum(x.get("divergences", 0) for x in runs),
+            "fit_not_converged": sum(not x.get("fit_converged", True) for x in runs),
+            "ess_min_below_wanted": any(r["iterations"].get("ess_min_below_wanted", False) for r in rows),
+            "flags": sorted({flag for r in rows for flag in r.get("flags") or []})}
+
+
 def summarise_mcmc(rows):
     """T4: virgil against fouriever by (case, threads, virgil's device; fouriever runs on the CPU): milliseconds per
     effective sample (CPU and wall, cold and warm), the ratio fouriever / virgil, and whether the posteriors agree."""
     by = {}
     for r in rows:
-        if not r["case"].endswith("-T4") or r["status"] != "ok":
+        # cold times are those of an empty compile cache: processes run with a filled one do not enter (cases.yml)
+        if not r["case"].endswith("-T4") or r["status"] != "ok" or r["settings"].get("jax_cache") == "populated":
             continue
-        by.setdefault((r["case"], r["threads"]), {}).setdefault((r["code"], r["settings"].get("device", "cpu")), []).append(r)
+        # fouriever only runs on the CPU, whatever BENCH_DEVICE said when its row was written
+        device = "cpu" if r["code"] == "fouriever" else r["settings"].get("device", "cpu")
+        by.setdefault((r["case"], r["threads"]), {}).setdefault((r["code"], device), []).append(r)
     out = []
     for (case, thr), d in sorted(by.items()):
         f = d.get(("fouriever", "cpu"))
@@ -123,6 +137,7 @@ def summarise_mcmc(rows):
             row["posteriors_agree"] = all(x["agrees"] for x in row["agreement"].values())
             row["ess_min"] = {"virgil": min(x["ess_min"] for r in v for x in r["iterations"]["runs"]),
                               "fouriever": min(x["ess_min"] for r in f for x in r["iterations"]["runs"])}
+            row["diagnostics"] = {"virgil": _diagnostics(v), "fouriever": _diagnostics(f)}
             out.append(row)
     return out
 
@@ -130,7 +145,8 @@ def summarise_mcmc(rows):
 def mcmc_table(summary):
     fmt = lambda x: "-" if x is None else f"{x:.3g}"  # noqa: E731
     lines = ["case | thr | virgil device | clock | virgil cold/warm [ms/ESS] | fouriever cold/warm [ms/ESS] | "
-             "fouriever/virgil cold/warm | the same, fouriever ensemble-mean ESS | posteriors agree"]
+             "fouriever/virgil cold/warm | the same, fouriever ensemble-mean ESS | posteriors agree | "
+             "virgil and fouriever diagnostics"]
     for r in summary:
         for c in ("cpu", "wall"):
             lines.append(f"{r['case']} | {r['threads']} | {r['virgil_device']} | {c} | "
@@ -138,7 +154,8 @@ def mcmc_table(summary):
                          f"{fmt(r[f'fouriever_{c}_cold_ms'])}/{fmt(r[f'fouriever_{c}_warm_ms'])} | "
                          f"{fmt(r[f'ratio_{c}_cold'])}/{fmt(r[f'ratio_{c}_warm'])} | "
                          f"{fmt(r[f'ratio_{c}_cold_ensemble'])}/{fmt(r[f'ratio_{c}_warm_ensemble'])} | "
-                         f"{'yes' if r['posteriors_agree'] else 'NO ' + json.dumps(r['agreement'])}")
+                         f"{'yes' if r['posteriors_agree'] else 'NO ' + json.dumps(r['agreement'])} | "
+                         f"{json.dumps(r['diagnostics'])}")
     return "\n".join(lines)
 
 

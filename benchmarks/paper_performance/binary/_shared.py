@@ -263,6 +263,15 @@ def ensemble_ess(x):
     return ess * float(x.var() / xm.var())
 
 
+def check_chains(chains, post):
+    """A chain that never moved in some parameter, or whose summaries are not finite, has not sampled the posterior:
+    fail the run, for either code. Checked here because ``min`` and ``max`` over parameters can pass over a NaN."""
+    for name, p in post.items():
+        finite = all(np.isfinite(v) for v in p.values())
+        if not (finite and p["ess_bulk"] > 0 and np.ptp(np.asarray(chains[name], float)) > 0):
+            raise RuntimeError(f"the {name} chains are constant or have no finite summary: {p}")
+
+
 def mcmc_repeats(sw, run, size):
     """The cold run then the warm ones of T4. ``run(k)`` does the whole procedure for repeat ``k`` and returns
     ``(chains, extra)``; wall (``sw``) and CPU time are taken around it, the chain summaries outside it."""
@@ -275,6 +284,7 @@ def mcmc_repeats(sw, run, size):
         cpu = time.process_time() - c0
         wall = sw.lists[name][-1] if repeat else sw.times[name]
         post = posterior_summary(chains)
+        check_chains(chains, post)
         ess = min(p["ess_bulk"] for p in post.values())
         runs.append({"wall_s": wall, "cpu_s": cpu, "ess_min": ess,
                      "ess_min_mean_method": min(p["ess_mean"] for p in post.values()),

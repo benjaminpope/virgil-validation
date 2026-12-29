@@ -35,3 +35,8 @@ Entries after the first measured run only: date, what changed, why (never becaus
   which differ from the OI_T3 ones by up to 2.8 cm in one file (no residual needs wrapping). The rows of this case keep the
   flag `likelihood_mismatch`. Both codes are rerun on B-real-pionier on the CPU, in one job; the first run's CPU rows of
   this case are kept as superseded.
+
+- 2026-12-30: T4, **after the measured runs**, after review; no measured number changes. A run now fails if a parameter's
+  chains are constant or have a non-finite summary, or if fouriever's local fit gives a zero or non-finite error.
+  `compare.py` leaves out rows with a populated compile cache and prints each code's R-hat, divergences, unconverged
+  fits and flags. No estimator, sampler setting or agreement limit is changed.

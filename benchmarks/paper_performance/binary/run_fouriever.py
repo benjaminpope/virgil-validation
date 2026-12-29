@@ -121,6 +121,9 @@ def local_fit(f, o, data, start):
                      method="L-BFGS-B", bounds=[(0.0, 1.0), (-np.inf, np.inf), (-np.inf, np.inf)], tol=ftol,
                      options={"maxiter": 1000})
     err = np.sqrt(max(1.0, abs(res.fun)) * ftol * np.diag(res.hess_inv.todense()))
+    if not (np.all(np.isfinite(res.x)) and np.all(np.isfinite(err) & (err > 0))):
+        # emcee's walkers start scattered by these errors: one that is zero or not finite cannot be sampled
+        raise RuntimeError(f"fouriever's local fit gave unusable values {res.x} or errors {err}")
     return res, {"model": "bin", "p": np.array(res.x, float), "dp": np.array(err, float)}
 
 
@@ -169,7 +172,8 @@ def task_t4(f, sw, case, size, **_):
         # does not take the walkers to be independent; emcee's integrated_time below does
         r["ess_min_ensemble"] = min(sh.ensemble_ess(samples[k][:, :, i].T) for i in range(len(MCMC_ORDER)))
         tau = f.emcee.autocorr.integrated_time(samples[k], quiet=True)
-        r["ess_min_emcee_tau"] = float(samples[k].shape[0] * samples[k].shape[1] / np.max(tau))
+        n_draws = samples[k].shape[0] * samples[k].shape[1]
+        r["ess_min_emcee_tau"] = float(n_draws / np.max(tau)) if np.all(np.isfinite(tau) & (tau > 0)) else None
     acc.update(likelihood_mismatch(f, o, data, files, case))
     acc["n_masked"] = masked
     return {"n_data": ndat, "n_param": 3, "iterations": its, "accuracy": acc,
