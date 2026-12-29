@@ -322,14 +322,14 @@ def rotate(task):
     """``Image.rotate`` (counterclockwise as displayed with East left, so North to East) of each image by
     its angle in ``turns`` (rad), with linear interpolation."""
     return {"results": [_image(im, 1.0).rotate(float(t), interp="linear").imvec.reshape(np.shape(im)).tolist()
-                        for im, t in zip(task["images"], task["turns"])]}
+                        for im, t in zip(task["images"], task["turns"], strict=True)]}
 
 
 def centroid(task):
     """``Image.centroid`` (East, North; rad) of each image (pixels of ``psize`` rad), first turned by its
     angle in ``turns`` (rad, as in ``rotate``) if that is not zero."""
     out = []
-    for arr, t in zip(task["images"], task["turns"]):
+    for arr, t in zip(task["images"], task["turns"], strict=True):
         im = _image(arr, task["psize"])
         out.append((im.rotate(float(t), interp="linear") if t else im).centroid().tolist())
     return {"results": out}
@@ -337,8 +337,12 @@ def centroid(task):
 
 def ncc(task):
     """Normalised cross-correlation of a square image with each of ``others`` from ``Image.find_shift``,
-    over the number of pixels: at zero shift, and at the best (circular) shift."""
+    over the number of pixels: at zero shift, and at the best (circular) shift. Other shapes are refused:
+    ``find_shift`` would resample or pad them."""
     n = len(task["image"])
+    shapes = {np.shape(a) for a in (task["image"], *task["others"])}
+    if shapes != {(n, n)}:
+        raise ValueError(f"ncc needs square images of one size, not {sorted(shapes)}")
     one = _image(task["image"], 1.0)  # any pixel size: it only has to be the target grid's
     out = []
     for other in task["others"]:

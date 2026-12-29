@@ -160,7 +160,7 @@ def test_worker_blur_and_dirty_image_are_direct_sums():
 def test_worker_rotation_centroid_and_correlation_are_direct_sums():
     """Quarter turns move pixels without interpolation: North to East is ``np.rot90`` with East in column 0.
     The centroid is sum F x / sum F, in pixels here. The correlations are Pearson's r, as the images stand
-    and the largest over every circular shift."""
+    and the largest over every circular shift; images of another size, or without a turn, are refused."""
     rng = np.random.default_rng(13)
     square = bordered((16, 16), rng)
     square[4, 5] += 4.0
@@ -181,6 +181,11 @@ def test_worker_rotation_centroid_and_correlation_are_direct_sums():
         error = np.max([error, abs(theirs[0] - r[0]), abs(theirs[1] - np.max(r))])
     record("max_abs_error", error)
     assert error < 1e-10, error
+    with pytest.raises(RuntimeError, match="one size"):
+        ehtim({"task": "ncc", "image": square.tolist(), "others": [square[1:, 1:].tolist()]})
+    for name in ("rotate", "centroid"):
+        with pytest.raises(RuntimeError, match="shorter"):
+            ehtim({"task": name, "psize": MAS, "images": [square.tolist()] * 2, "turns": turns[:1]})
 
 
 # ------------------------------------------------------------ the comparisons
