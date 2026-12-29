@@ -724,8 +724,9 @@ SAME_MODE = 1e-6  # in the chart: two symmetry images of one mode
 ONE_PEAK_LABELS = [0, 0, 0, -1, 0]  # one peak a night; night MOVED is an outlier
 N_DRAWS = 4000  # virgil's default importance draws
 N_ORACLE = 16000  # draws per key of the oracle check (see the spec for why not the default)
-ORACLE_PRECISION = 0.04  # n_is is raised until the error a pilot key predicts is below this (see the spec)
-N_ORACLE_MAX = 16 * N_ORACLE
+ORACLE_PRECISION = 0.04  # n_is is raised until the rms error of the pilot keys is below this (see the spec)
+PILOT_KEYS = (96, 97, 98, 99)  # not among the keys of the check, 100 and up
+N_ORACLE_MAX = 32 * N_ORACLE
 N_KEYS = 16
 STUDENT = 6.5  # t, 15 degrees of freedom, two-sided false-alarm rate 1e-5
 ESS_FACTOR = 2.0  # virgil's effective sample size against the test-side oracle's, medians over the keys
@@ -889,13 +890,16 @@ def check_oracle(runs, fit, expected, grid_change, basin, n_is=N_ORACLE):
     return offset, scatter
 
 
-def draws_for(error):
-    """``n_is`` for a run whose error at ``N_ORACLE`` draws is ``error``: doubled until the error expected is at most
-    ``ORACLE_PRECISION``, 2.5 times below the limit on the scatter."""
+def draws_for(fit, x_true):
+    """The smallest ``n_is``, doubled from ``N_ORACLE``, at which the rms error reported over the pilot keys is at most
+    ``ORACLE_PRECISION``, 2.5 times below the limit on the scatter. Measured at each ``n_is``: one key's error, scaled by
+    1 / sqrt(n), can be far too small when few draws carry the weight."""
     n_is = N_ORACLE
-    while error * math.sqrt(N_ORACLE / n_is) > ORACLE_PRECISION and n_is < N_ORACLE_MAX:
+    while True:
+        pilots = [orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(k), n_is=n_is) for k in PILOT_KEYS]
+        if n_is >= N_ORACLE_MAX or np.mean([r["oracle_log_z_error"] ** 2 for r in pilots]) <= ORACLE_PRECISION**2:
+            return n_is
         n_is *= 2
-    return n_is
 
 
 def mode_laplace(mode):
@@ -916,8 +920,7 @@ def test_oracle_evidence(case):
     elif modes == "wrong":
         fit = dataclasses.replace(fit, modes=[wrong_mode(fit)])
     x_true = x_of(fit, TRUTH, -2.0) if orbit == "truth" else x_of(fit, WRONG_ORBIT, WRONG_LN_F)
-    pilot = orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(99), n_is=N_ORACLE)
-    n_is = draws_for(pilot["oracle_log_z_error"])
+    n_is = draws_for(fit, x_true)
     record("oracle_n_is", n_is)
     runs = [orbit_cells.oracle_evidence(fit, x_true, jax.random.PRNGKey(100 + k), n_is=n_is) for k in range(N_KEYS)]
     expected, change = (all_outlier_log_z(), 0.0) if kind == "no peaks" else quadrature()

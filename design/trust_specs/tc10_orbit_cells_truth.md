@@ -171,10 +171,12 @@ orbit's (-64.50 given the truth), so the mixture, weighted by Laplace evidence, 
 the default seeds the scatter is 0.049. The other offsets run from 0.013 to 0.088. A fixed 64000 draws only halved the scatter
 there, to about 0.05 to 0.073, which still fails the limit of 0.1 at about 2% of seeds.
 
-**So `n_is` is set by a precision, in every case.** One pilot run of 16000 draws, with a key that is not among the 16, reports
-`oracle_log_z_error`; `n_is` is doubled from 16000 until the error expected from it is at most 0.04, up to 256000. A scatter of
-0.04 exceeds 0.1 over 16 keys with probability P(chi2_15 > 93.75), about 2e-13; an expected error understated by a factor of 1.4
-would leave it at 3e-5. The false-alarm rate of a case is then that of the two bands below, 2e-5, and `alpha` is declared as
+**So `n_is` is set by a precision, in every case.** Four pilot runs, with keys that are not among the 16,
+report `oracle_log_z_error`; `n_is` is doubled from 16000, and the pilots run again, until the root mean square of the four is at
+most 0.04, up to 512000. The error is measured at the `n_is` used, not scaled from a smaller one. A scatter of
+0.04 exceeds 0.1 over 16 keys with probability P(chi2_15 > 93.75), about 2e-13; an error understated by a factor of 1.4
+would leave it at 3e-5. (With one pilot key, scaled by 1/sqrt(n), "wrong truth" failed at 1 of 20 offsets: scatter 0.102 at offset
+18 with 128000 draws, where one of the 16 keys reported an error of 0.067. Its ln Z comparison had passed.) The false-alarm rate of a case is then that of the two bands below, 2e-5, and `alpha` is declared as
 1e-4. `alpha` is declared for the version without a fault too. The numbers above were measured with diagonal errors.
 
 **Each case, 16 keys of `n_is` draws** (as above; 16000 for the test-side versions). With mean and scatter s of `oracle_log_z`:
@@ -298,3 +300,4 @@ not saved). A mode at its star-swapped image (labelled outlier on every night by
 | this commit | section 3: `n_is` from a pilot's error in every case, `alpha` declared, "mode found" compared with the mixture of the fit's modes and the optimum, all seven columns present, `oracle_laplace` against the mode's own Gaussian integral | yes | same review; no limit changed |
 | this commit | seeds are drawn outside the caches, and the caches are freed after the module | no | same review; no check changed |
 | this commit | section 1: draws for the amplitude rules uniform in radius about the pole; section 3: the kept-modes ratio is compared with the test-side mixture, not with the optimum's share of the modes, over 16 keys instead of 4 | yes | after a seed sweep: at offsets 1 and 3 the draws' own error was 0.0052 and 0.0078, over its 0.005 limit, and at offsets 1 and 7 the ratio was 5.9 and 2.6 times the share. At offsets 1, 3 and 7 the sample sizes of virgil and of the test-side mixture agree key by key. Both faults were in the test. No limit changed; the premise on the share became one on the fall |
+| this commit | section 3: the pilot is four keys, run again at each `n_is`, up to 512000 | yes | after "wrong truth" failed the scatter limit at seed offset 18 (0.102 against 0.1; ln Z had passed): one key's error, scaled, was too small. The rule above names this remedy; no limit changed |
