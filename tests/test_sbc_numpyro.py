@@ -149,8 +149,8 @@ def test_sbc_addendum_statistics():
     assert s.holm({"a": 0.04, "b": 0.03}, 0.05) == {"a": False, "b": False}  # 0.03 > 0.05/2 stops it
     rng = np.random.default_rng(3)
     tests = ["chi2_bins", "coverage_68", "coverage_95", "mean_rank", "ecdf"]
-    null = s.rank_pvalues(rng.integers(0, 100, 3000), 99, 20, tests, sims=300)
+    null = s.rank_pvalues(rng.integers(0, 100, 3000), 99, 20, tests, sims=1500)
     assert min(null.values()) > 1e-3
     biased = rng.binomial(99, stats.norm.cdf(rng.normal(size=3000) + 0.2))
-    p = s.rank_pvalues(biased, 99, 20, tests, sims=300)
-    assert p["mean_rank"] < 1e-4 and p["chi2_bins"] < 1e-3
+    p = s.rank_pvalues(biased, 99, 20, tests, sims=1500)
+    assert p["mean_rank"] < 1e-4 and p["chi2_bins"] < 1e-3 and p["ecdf"] < 1e-3  # floor 1 / 1501

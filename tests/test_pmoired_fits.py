@@ -105,16 +105,7 @@ def test_noise_free_fits_reach_the_truth(tmp_path, maker):
     np.testing.assert_allclose(pm["best"], truth, rtol=1e-4, atol=1e-6)
 
 
-# alpha: the two packages weight the closure phases differently, so (PMOIRED - virgil) / sigma is a random variable
-# even when both are right. In linear theory it is (A_p - A_v) e / sigma, with A = (J^T W J)^-1 J^T W, J the Jacobian
-# of our V^2 and closure phases at the truth, W diagonal for PMOIRED and the pseudo-inverse of the closure-phase
-# covariance of baseline noise (T T^T / 3 per snapshot and channel) for virgil, and e the noise of the mode. It is
-# Gaussian; P(max over parameters > 0.25) is 0.17 (binary), 0.17 (resolved star) with baseline noise, 0.11 and 0.13
-# with triangle noise, and 0 for the envelope (centro-symmetric: no closure phase). alpha is the largest, 0.17.
-@pytest.mark.validates("pipeline:pmoired-identical-fits", "virgil.fitting.fit", "virgil.inference.laplace_cov", "virgil.oifits.read_oifits", roots=["pmoired"], alpha=0.17)
-@pytest.mark.parametrize("maker", SCENES, ids=lambda m: m.__name__)
-@pytest.mark.parametrize("mode", ["baseline", "triangle"])
-def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):
+def _best_fits_agree(tmp_path, maker, mode):
     scene = maker()
     path = tmp_path / "f.fits"
     _observe(path, scene, UTS, np.random.default_rng(5), mode)
@@ -124,6 +115,26 @@ def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):
     diff = (pm["best"] - vb.flat_values(scene, res.values)) / sigma
     record("max_abs_dbest_sigma", np.max(np.abs(diff)))
     assert np.all(np.abs(diff) < 0.25), diff
+
+
+# alpha: the two packages weight the closure phases differently, so (PMOIRED - virgil) / sigma is a random variable
+# even when both are right. In linear theory it is (A_p - A_v) e / sigma, with A = (J^T W J)^-1 J^T W, J the Jacobian
+# of our V^2 and closure phases at the truth, W diagonal for PMOIRED and the pseudo-inverse of the closure-phase
+# covariance of baseline noise (T T^T / 3 per snapshot and channel) for virgil, and e the noise of the mode. It is
+# Gaussian; P(max over parameters > 0.25) is 0.17 (binary), 0.17 (resolved star) with baseline noise, 0.11 and 0.13
+# with triangle noise, and 0 for the envelope (centro-symmetric: no closure phase), which therefore
+# has its own test with no alpha, so the seed sweep holds it to no failures. alpha is the largest, 0.17.
+@pytest.mark.validates("pipeline:pmoired-identical-fits", "virgil.fitting.fit", "virgil.inference.laplace_cov", "virgil.oifits.read_oifits", roots=["pmoired"], alpha=0.17)
+@pytest.mark.parametrize("maker", [vb.binary, vb.resolved_star_companion], ids=lambda m: m.__name__)
+@pytest.mark.parametrize("mode", ["baseline", "triangle"])
+def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):
+    _best_fits_agree(tmp_path, maker, mode)
+
+
+@pytest.mark.validates("pipeline:pmoired-identical-fits", "virgil.fitting.fit", "virgil.inference.laplace_cov", "virgil.oifits.read_oifits", roots=["pmoired"])
+@pytest.mark.parametrize("mode", ["baseline", "triangle"])
+def test_best_fits_agree_on_noisy_envelope_data(tmp_path, mode):
+    _best_fits_agree(tmp_path, vb.star_envelope, mode)
 
 
 @pytest.mark.slow

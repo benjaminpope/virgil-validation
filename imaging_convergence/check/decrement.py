@@ -144,15 +144,6 @@ def decrement(H, g, b, fixed_flux, parts=None):
     kappa = max(1e-3, float(np.sqrt(np.mean(gs**2))))
     start = np.maximum(scale * b, kappa)
     singular = "H is numerically singular: no decrement of it can be trusted"
-    try:
-        q = gs - Hs @ (scale * b)
-        xs, zs, nu, converged = _interior_point(Hs, q, a, total, start)
-        if not converged:
-            xs, zs, nu, converged = _interior_point(Hs, q, a, total, start, corrector=False)
-    except LinAlgError:
-        if factor_H is None:
-            raise Unconverged(singular, y=np.zeros_like(b)) from None
-        raise
 
     def feasible(x):
         x = np.maximum(x, 0.0)
@@ -162,32 +153,50 @@ def decrement(H, g, b, fixed_flux, parts=None):
             x = x * (total / x.sum())
         return x - b
 
-    best, lower = np.zeros_like(b), 0.0  # staying put is feasible
-    candidate = feasible(xs / scale)
-    value = _value(H, g, candidate, parts)
-    if value > lower:
-        best, lower = candidate, value
+    def primal(xs, zs):
+        """``(lower, best)``: feasible steps are lower bounds whether or not the dual settled."""
+        best, lower = np.zeros_like(b), 0.0  # staying put is feasible
+        candidate = feasible(xs / scale)
+        value = _value(H, g, candidate, parts)
+        if value > lower:
+            best, lower = candidate, value
 
-    # the face the interior point found, solved exactly
-    free = xs > zs
-    if free.any():
-        y_face = -b.copy()
-        rhs = -(g + H @ np.where(free, 0.0, -b))
-        try:
-            sub = cho_factor(Hs[np.ix_(free, free)], check_finite=False)
-            move, _ = _equality_solve(sub, (rhs / scale)[free], None if a is None else a[free])
-            if a is not None:  # a.y_free must cancel the pinned pixels' flux
-                w = cho_solve(sub, a[free], check_finite=False)
-                nu_face = (a[free] @ cho_solve(sub, (rhs / scale)[free]) - b[~free].sum()) / (a[free] @ w)
-                move = cho_solve(sub, (rhs / scale)[free] - nu_face * a[free])
-            y_face[free] = move / scale[free]
-            if np.min(b + y_face) >= -1e-12 * max(total, 1e-30):
-                y_face = feasible(b + y_face)
-                value = _value(H, g, y_face, parts)
-                if value >= lower:
-                    best, lower = y_face, value
-        except LinAlgError:
-            pass
+        # the face the interior point found, solved exactly
+        free = xs > zs
+        if free.any():
+            y_face = -b.copy()
+            rhs = -(g + H @ np.where(free, 0.0, -b))
+            try:
+                sub = cho_factor(Hs[np.ix_(free, free)], check_finite=False)
+                move, _ = _equality_solve(sub, (rhs / scale)[free], None if a is None else a[free])
+                if a is not None:  # a.y_free must cancel the pinned pixels' flux
+                    w = cho_solve(sub, a[free], check_finite=False)
+                    nu_face = (a[free] @ cho_solve(sub, (rhs / scale)[free]) - b[~free].sum()) / (a[free] @ w)
+                    move = cho_solve(sub, (rhs / scale)[free] - nu_face * a[free])
+                y_face[free] = move / scale[free]
+                if np.min(b + y_face) >= -1e-12 * max(total, 1e-30):
+                    y_face = feasible(b + y_face)
+                    value = _value(H, g, y_face, parts)
+                    if value >= lower:
+                        best, lower = y_face, value
+            except LinAlgError:
+                pass
+
+        return lower, best
+
+    try:
+        q = gs - Hs @ (scale * b)
+        xs, zs, nu, converged = _interior_point(Hs, q, a, total, start)
+        lower, best = primal(xs, zs)
+        if not converged:
+            xs, zs, nu, converged = _interior_point(Hs, q, a, total, start, corrector=False)
+            again = primal(xs, zs)
+            if again[0] > lower or converged:
+                lower, best = again
+    except LinAlgError:
+        if factor_H is None:
+            raise Unconverged(singular, y=np.zeros_like(b)) from None
+        raise
 
     if factor_H is None:  # without the parts, the value is only as good as H
         raise Unconverged(singular, lower if parts is not None else None, best)
