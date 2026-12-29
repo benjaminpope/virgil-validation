@@ -16,6 +16,18 @@ fixes them: the order of the vector (w_P, y_z[4], w_a, y_ζ[2], w_f, w_s[G], w_J
 ln f, ln s and σ_J. So what is checked is that `truth_chart` composes these charts correctly, not that the charts themselves are
 the only possible ones. The file also holds the evidence integral (its part R3), which sections 3 and 4 use.
 
+**Self-checks** (`kind="reference"`, no virgil), on the limits of the narrow cell and orbits of P 6.6 d, e 0.3, a 6 mas:
+
+- its imports are the standard library, NumPy and SciPy;
+- the prior in the chart is the declared one. At six vectors, the declared density of (ln P, e, M, A, B, F, G, |y|, ln f, ln s),
+  times the Jacobian of `decode` by finite differences, equals the sum of `log_prior_x` over the images that decode to the same
+  orbit, of which there are 8 of the 16 (the other 8 are the label swap). To 1e-6: rounding of the differences is about 1e-9;
+- the two rules for the integral over A, B, F, G and ln f, with correlated errors and ln f close to its bound, agree with 400 000
+  plain draws, within 5 standard errors plus 0.002 for the order of the rules. At 4 deg only the polar rule is asked: near
+  face-on the integrand is singular, `log_evidence` uses the polar rule there, and the Gauss-Hermite rule is 0.7 nats off;
+- `log_evidence` agrees with the mean of `log_integrand` over 300 000 prior draws within 5 standard errors (at most 0.04 nats
+  each), on three broad nights: diagonal errors with S = 1, correlated errors with S = 10, and correlated errors at 2 deg.
+
 **What "blind" covers.** The constants nu = 5, a prior share of 0.1 in q, the Beta(1, 9) outlier fraction, the symmetry group of
 16 and the label rule (each night's best peak where it beats b_k, else outlier) reached the reference's author through that
 specification, written by someone who had read virgil. So the reference checks that virgil computes what was specified from
@@ -114,7 +126,9 @@ against an analytic -107.60.
 ### The system
 
 Five one-frame nights at 0, 2.3, 7.1, 12.4 and 20 d. Truth: P 6.6 d, e 0.3, i 55 deg, omega 40 deg, Omega 70 deg, a 6 mas,
-tau 2 d, ln f -2. Errors 0.3 mas, 0.3 mas/d, 0.1 in ln f; Gaussian noise clipped at 2 sigma. One rescalable block per night,
+tau 2 d, ln f -2. Errors 0.3 mas, 0.3 mas/d, 0.1 in ln f, with every pair of the five correlated (coefficients from -0.30 to
+0.50, no two pairs of a row alike; eigenvalues of the correlation matrix 0.19 to 1.86), so that a term dropped or transposed in
+the 5 x 5 precision is seen. The noise has that covariance, from normal draws clipped at 2. One rescalable block per night,
 n = chi2 = 20. Night 4's peak is moved far off the orbit. b_k = -20. Limits: a 4 to 9 mas, e_max 0.6, flux floor 1e-3,
 ln s within +-ln 10, jitter 0; the cell with P from 40/7 to 8 d.
 
@@ -148,14 +162,20 @@ same ln Z as the others: a fit's own modes and the optimum are each enough. With
 truth" has no component on the planted orbit; with `x_true` replaced by a fit mode, "wrong truth" and "wrong mode only" give
 another `oracle_basin`.
 
-**"wrong truth" uses 64000 draws, not 16000, after a failure at one seed.** In the 10-offset sweep on the pin it passed at 9 offsets
+**"wrong truth" failed at one seed with 16000 draws.** In the 10-offset sweep on the pin it passed at 9 offsets
 and failed at offset 9 (scatter 0.146 against 0.1; the ln Z comparison before it passed). There the median `oracle_ess` over the
 16 keys is 119, against 2451 at offset 10, and the Laplace ln Z of the wrong optimum (-60.45) is above that of the planted
 orbit's (-64.50 given the truth), so the mixture, weighted by Laplace evidence, probably puts few draws on the planted mode. At
-the default seeds the scatter is 0.049. The other offsets run from 0.013 to 0.088. The rule
-below raises `n_is`, not the limit, so this case alone now uses 64000 draws per key; the numbers above are with 16000.
+the default seeds the scatter is 0.049. The other offsets run from 0.013 to 0.088. A fixed 64000 draws only halved the scatter
+there, to about 0.05 to 0.073, which still fails the limit of 0.1 at about 2% of seeds.
 
-**Each case, 16 keys of `n_is` = 16000 draws (64000 in "wrong truth")** (see the change below). With mean and scatter s of `oracle_log_z`:
+**So `n_is` is set by a precision, in every case.** One pilot run of 16000 draws, with a key that is not among the 16, reports
+`oracle_log_z_error`; `n_is` is doubled from 16000 until the error expected from it is at most 0.04, up to 256000. A scatter of
+0.04 exceeds 0.1 over 16 keys with probability P(chi2_15 > 93.75), about 2e-13; an expected error understated by a factor of 1.4
+would leave it at 3e-5. The false-alarm rate of a case is then that of the two bands below, 2e-5, and `alpha` is declared as
+1e-4. `alpha` is declared for the version without a fault too. The numbers above were measured with diagonal errors.
+
+**Each case, 16 keys of `n_is` draws** (as above; 16000 for the test-side versions). With mean and scatter s of `oracle_log_z`:
 
 - |mean - ln Z| < 6.5 s / sqrt(16) + the reference's grid change (none in (c)). 6.5 is Student's t with 15 degrees of
   freedom at a two-sided false-alarm rate of 1e-5.
@@ -167,8 +187,8 @@ below raises `n_is`, not the limit, so this case alone now uses 64000 draws per 
   to see an error twice too large).
 - `oracle_gap` = `oracle_log_z` - `fit.log_z` and `oracle_sd` = the two errors in quadrature, to 1e-9 (docstring).
 - 0 < `oracle_ess` <= `n_is`.
-- In (a) and (b) the mixture is the one the test-side oracle builds (below), so the median `oracle_ess` over the keys is within a
-  factor of 2 of its median. The factor was fixed before the ratio was seen; the variance band alone allows about 5 to 10.
+- In "missed mode" and "mode found" the mixture is the one the test-side oracle builds (below), from the optimum alone or from the
+  fit's modes and the optimum. So the median `oracle_ess`, as a share of the draws, is within a factor of 2 of its median. The factor was fixed before the ratio was seen; the variance band alone allows about 5 to 10.
 
 **Change after the first run of this section (`n_is` 4000 to 16000).** The first run failed one control: the test-side version
 for "the prior share missing from q" had dropped the prior's term and kept the 0.9 on the modes, which is a different fault
@@ -205,10 +225,17 @@ ln Z. No limit changed. (Corrected after the review: the figures first written h
 0.022, came from a trial script with another random stream, not from the committed control.)
 
 **Not checked.** A q that omits the prior's 10% while the prior is drawn (see above). A q that drops the prior's own term but
-keeps the factor 0.9 on the modes: near the modes it is the same q, and it moves ln Z by 0.0001. `oracle_laplace` (open: it
-is not a Laplace ln Z of the cell; seen here -58.7 against ln Z -57.3, and on the nights without peaks -60.4 against -107.6;
-not asserted). The radius within which a mode counts towards `oracle_basin`. Modes in `shared`, which the function drops.
+keeps the factor 0.9 on the modes: near the modes it is the same q, and it moves ln Z by 0.0001. That `oracle_laplace` is near ln Z
+(it is not: -58.7 against -57.3, and on the nights without peaks -60.4 against -107.6, with diagonal errors). The radius within which a mode counts towards `oracle_basin`. Modes in `shared`, which the function drops.
 Errors below about 0.06 nats.
+
+**`oracle_laplace`** is documented as "the optimum's Laplace `ln Z`". What is asserted is the literal reading for one optimum: it is
+finite, and where the optimum is the planted orbit it is h + (10/2) ln 2 pi + (1/2) ln |C| of the best found mode, to 1e-3 (two
+Newton runs to one optimum). That is not the ln Z of the cell; that disagreement is one of the findings below.
+
+**Findings kept for Ben's ruling** (each has a strict-xfail test and a ledger entry drafted, to be added here before this merges):
+`oracle_laplace` is tens of nats from ln Z on nights without peaks; without a finite optimum the function returns two of the seven
+documented columns; `persist_arrays` labels a mode at its star-swapped image as an outlier on every night.
 
 ## 4. `persist_arrays`
 
@@ -258,4 +285,8 @@ not saved). A mode at its star-swapped image (labelled outlier on every night by
 | 9f9dac38 | section 3: the premise "every found mode is an image of the best" replaced by counting the found modes that are | yes | after a 10-offset seed sweep: the premise failed at offsets 3, 6, 8, 9 and 10, where the data also give a distinct three-inlier mode; `oracle_basin` given that mode alone was 0; the expected count stays an exact integer |
 | 991ce184 | section 3: records that "wrong truth" exceeds the scatter bound at seed offset 9 | yes | after the second 10-offset sweep; text only, no check or limit changed |
 | 5e5d325f | `n_is` 16000 to 64000 in "wrong truth" only | yes | after its scatter failed at seed offset 9; the rule above names this remedy; no limit changed. With it the case passes at the default seeds at both commits, and at offset 9 |
-| this commit | section 3: `oracle_ess` against the test-side oracle, within a factor of 2; the nights are made with the blind orbit, not `KeplerOrbit` | no | review of PR #416; the factor was set before the ratio was seen |
+| 454b0683 | section 3: `oracle_ess` against the test-side oracle, within a factor of 2; the nights are made with the blind orbit, not `KeplerOrbit` | no | review of PR #416; the factor was set before the ratio was seen |
+| this commit | reference: four self-checks | yes | review of PR #416; grids and draws were chosen after trial runs of the reference |
+| this commit | sections 3 and 4: correlated peak errors | no | same review; chosen before any run of virgil on them |
+| this commit | section 3: `n_is` from a pilot's error in every case, `alpha` declared, "mode found" compared with the mixture of the fit's modes and the optimum, all seven columns present, `oracle_laplace` against the mode's own Gaussian integral | yes | same review; no limit changed |
+| this commit | seeds are drawn outside the caches, and the caches are freed after the module | no | same review; no check changed |
