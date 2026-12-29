@@ -941,36 +941,12 @@
   reason: "Seed-dependent test of VR-1: the exact dense-normal gradient replaces finite differences; no function of the suite is removed."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
   ledger: null
-- commit: 0fe018913563c09c038d4c47c39550a0992b3a03
-  file: tests/test_m87_fit.py
-  hunk_header: "@@ -197 +197,8 @@ def test_full_chi2_monotonic_to_antipode():"
-  class: code_changed
-  hunk_sha256: 6e9cedb6df965b5eef02043d7db6072c840e1ce4b2079c7a4cdcb6376ee426ae
-  reason: "Seed-dependent test of VR-1: chi2 at the antipode is checked against the largest-misfit value (pi sigma_max)^2 summed over scans, and chi2[58] / chi2[29] = 4, instead of an exact ratio of 4 to the antipode, which held only for the old random direction."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
 - commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
   file: tests/test_multipole_companions.py
   hunk_header: "@@ -436 +436,5 @@ def test_radial_gp_matches_independent_matern_cholesky_and_prior_covariance(nu):"
   class: code_changed
   hunk_sha256: 4c9ba632bce2991f3dc6cf6eab1235550d5a80307e7e715e9843d55dbb8b3f62
   reason: "Seed-dependent test of VR-1: for the RBF kernel only, 5e-12 becomes 5e-12 + eps cond(corr), about 2.9e-9, derived from double-precision Cholesky."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
-- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
-  file: tests/test_pmoired_fits.py
-  hunk_header: "@@ -108 +108,7 @@ def test_noise_free_fits_reach_the_truth(tmp_path, maker):"
-  class: validates_changed
-  hunk_sha256: 93aad68ce3a51e4521db6cfd1d424def72e1073aeb4218f0c1f43e38a5f023c2
-  reason: "Seed-dependent test of VR-1: declared statistical, alpha = 0.17 from the joint null probability of the four parameters at the unchanged 0.25 sigma cut (linear theory); a weak guard."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
-- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
-  file: tests/test_pmoired_fits.py
-  hunk_header: "@@ -132 +141 @@ def test_uncertainties_agree_without_closure_redundancy(tmp_path, maker):"
-  class: validates_changed
-  hunk_sha256: 5090abdd57d5c39ec24579021e47713d7c77f9915d6513df14c6e85ce1919d7f
-  reason: "Seed-dependent test of VR-1: noise-free data for the two cases, so the Laplace and PMOIRED uncertainties are compared at the truth; atol unchanged."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
   ledger: null
 - commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
@@ -1090,22 +1066,6 @@
   hunk_header: "@@ -136 +136,5 @@ def test_sbc_tasks_write_incrementally_and_resume(tmp_path, monkeypatch):"
   class: validates_changed
   hunk_sha256: 50746f33c3b391ff3fb836e731dea068e5955674c35d8dfea0bd08eff29d8709
-  reason: "Seed-dependent test of VR-1: 1000 to 3000 replicates and alpha = 0.005 (union of five tests at p < 1e-3)."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
-- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
-  file: tests/test_sbc_numpyro.py
-  hunk_header: "@@ -148 +152 @@ def test_sbc_addendum_statistics():"
-  class: validates_changed
-  hunk_sha256: 2014d751045447c90f916fb8b283687a76878414214778cd5807f844e2a3508a
-  reason: "Seed-dependent test of VR-1: 1000 to 3000 replicates and alpha = 0.005 (union of five tests at p < 1e-3)."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
-  ledger: null
-- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
-  file: tests/test_sbc_numpyro.py
-  hunk_header: "@@ -150 +154 @@ def test_sbc_addendum_statistics():"
-  class: validates_changed
-  hunk_sha256: 5bb7ade924cd06663610ea15102b8d4f622830628aabee608b4be5d53744d450
   reason: "Seed-dependent test of VR-1: 1000 to 3000 replicates and alpha = 0.005 (union of five tests at p < 1e-3)."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
   ledger: null
@@ -2663,4 +2623,60 @@
   hunk_sha256: "f3880ed86d971808b79a2d29bb6a5d34d56c37df9b73efed537a409f7a610864"
   reason: "Made after VR-1's first look. tests/test_imaging_convergence_check.py (imaging check, virgil-validation#395): the morozov_weight and morozov.solve tests added earlier in this branch, for a weight search that now halves a bracketing step whose solve fails. Two tests are new (a failed step is halved; the weight is refused when the halvings run out). test_a_bracketing_weight_is_refused is changed: its solves now fail below w = 99, not 20, and it expects the refusal at w = 86.6, not 10, because below w = 20 alone a shorter step now passes; its three cases are unchanged. No tolerance of an existing comparison changes. Prompted by failed pilot weight searches (seeds 101-103); no held-out seed computed and no certification of a weak cell seen."
   second_reader: "Claude Sonnet subagent, 2026-12-25, did not write the change; ran the mutations and accepted the row"
+  ledger: null
+- commit: ea4ccb12dfb06de9d7f3ba71be28e5dfb81f355a
+  file: tests/test_m87_fit.py
+  hunk_header: "@@ -197 +197,15 @@ def test_full_chi2_monotonic_to_antipode():"
+  class: code_changed
+  hunk_sha256: "0ad40e55fa218c6a0258d6aea3b2ffa2e106eb2b8e476494f514a45a76c91473"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: chi2 at the antipode is checked against the largest-misfit value (pi sigma_max)^2 summed over scans (rel 1e-10), chi2[58] / chi2[29] = 4 and chi2[-1] >= 4 chi2[30], instead of an exact ratio of 4 to the antipode, which held only for the old random direction. After the review of #427 a continuity check is added: chi2 at pi - 1e-6 toward the top right singular vector equals the antipode value to rel 1e-5."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_pmoired_fits.py
+  hunk_header: "@@ -108,4 +108 @@ def test_noise_free_fits_reach_the_truth(tmp_path, maker):"
+  class: function_removed
+  hunk_sha256: "0b0a68fba4b12808c9a181ec58d09326ae23108c23864685205daf9dc41a6384"
+  reason: "Made after VR-1's first look. tests/test_pmoired_fits.py: the body of test_best_fits_agree_on_noisy_data moves into the helper _best_fits_agree, unchanged, so that the envelope scene can have its own test (review of #427). No assertion or tolerance changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_pmoired_fits.py
+  hunk_header: "@@ -122,0 +120,20 @@ def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):"
+  class: parametrize_changed
+  hunk_sha256: "0edde033926fe95a640721382fee319924393ef32b65975bead7455a448484b7"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: test_best_fits_agree_on_noisy_data is declared statistical, which it was not before: alpha = 0.17, the linear-theory joint null probability of the four parameters at the unchanged 0.25 sigma cut; a weak guard. After the review of #427 the alpha is confined to the binary and resolved-star scenes; the envelope scene, whose failure probability is 0, has its own test with no alpha. Same data and limit."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_pmoired_fits.py
+  hunk_header: "@@ -132 +152 @@ def test_uncertainties_agree_without_closure_redundancy(tmp_path, maker):"
+  class: parametrize_changed
+  hunk_sha256: "5090abdd57d5c39ec24579021e47713d7c77f9915d6513df14c6e85ce1919d7f"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: the data of test_uncertainties_agree_without_closure_redundancy change from noisy (seed 1) to noise-free, so the Laplace and PMOIRED uncertainties are compared at the truth; atol unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_sbc_numpyro.py
+  hunk_header: "@@ -148 +152 @@ def test_sbc_addendum_statistics():"
+  class: validates_changed
+  hunk_sha256: "cb91dceaaea395ac7d4901620b9a82822b5d61b1c503ce41fe7fa27ccc6d3a86"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: the uniform ranks rise from 1000 to 3000 and the test declares alpha = 0.005 (union of five tests at p < 1e-3). After the review of #427 the Monte Carlo draws rise from 300 to 1500: the ecdf p-value cannot be below 1 / (sims + 1), so at 300 its assertion at 1e-3 could not fail. Threshold unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_sbc_numpyro.py
+  hunk_header: "@@ -150,3 +154,3 @@ def test_sbc_addendum_statistics():"
+  class: validates_changed
+  hunk_sha256: "ae4fd0a2de4eec21a494d349a90fe4f04e5ced2b0322c224440d4e3279d50ad1"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: the biased ranks rise from 1000 to 3000, which raises the power of the unchanged mean-rank and chi-squared assertions (at 1000 the chi-squared missed with probability 0.15). After the review of #427 the draws rise from 300 to 1500 and the ecdf test must also reject the bias (p < 1e-3). No threshold changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: ea4ccb12dfb06de9d7f3ba71be28e5dfb81f355a
+  file: tests/test_vr1_findings.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "c3fb452817c5717b82986a5e535900aee4c3d86c5cd56c631a743c3c091359ea"
+  reason: "Made after VR-1's first look. tests/test_vr1_findings.py is new: one strict xfail (kind finding) for each ledger finding F42-F46, stating behaviour v0.4.2 does not have, on fixed inputs (AGENTS.md, findings; review of #427). No existing test changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
   ledger: null
