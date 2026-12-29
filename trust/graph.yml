@@ -1100,7 +1100,7 @@ nodes:
   virgil.imaging.Centroid:
     layer: imaging
     source: [src/virgil/imaging.py]
-    depends: [virgil.models.Image, virgil.models.LinearImage]
+    depends: [virgil.models.Image, virgil.models.LinearImage, virgil.angles.is_angle_vector, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for]
     doc: imaging/machinery.md#synthetic-scenes-and-field-sizing
   # image-recovery metrics (imaging contests) and randomized ensembles
   virgil.metrics.ncc: {layer: imaging, source: [src/virgil/metrics.py], doc: imaging/metrics_ensembles.md#metrics}
@@ -1194,13 +1194,13 @@ nodes:
     source: [src/virgil/imaging.py]
     depends: [virgil.imaging.clean, virgil.imaging.Beam, virgil.imaging.beam, virgil.imaging.convolve_beam]
     doc: imaging/machinery.md#clean
-  virgil.imaging.TSV: {layer: imaging, source: [src/virgil/imaging.py]}
-  virgil.imaging.TV: {layer: imaging, source: [src/virgil/imaging.py]}
-  virgil.imaging.MaxEntropy: {layer: imaging, source: [src/virgil/imaging.py]}
-  virgil.imaging.Laplacian: {layer: imaging, source: [src/virgil/imaging.py]}
+  virgil.imaging.TSV: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.angles.is_angle_vector, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for]}
+  virgil.imaging.TV: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.angles.is_angle_vector, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for]}
+  virgil.imaging.MaxEntropy: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.angles.is_angle_vector, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for]}
+  virgil.imaging.Laplacian: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.angles.is_angle_vector, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for]}
   virgil.imaging.starlet: {layer: imaging, source: [src/virgil/imaging.py], doc: imaging/machinery.md#regularisers}
-  virgil.imaging.StarletL1: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.imaging.starlet]}
-  virgil.imaging.LogSum: {layer: imaging, source: [src/virgil/imaging.py]}
+  virgil.imaging.StarletL1: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.angles.is_angle_vector, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for, virgil.imaging.starlet]}
+  virgil.imaging.LogSum: {layer: imaging, source: [src/virgil/imaging.py], depends: [virgil.angles.is_angle_vector, virgil.likelihood.build_model, virgil.likelihood.is_tied, virgil.likelihood.noise_for]}
   virgil.imaging.l_curve:
     layer: imaging
     source: [src/virgil/imaging.py]
