@@ -12,7 +12,12 @@ arXiv:1208.2075, sect. 3.1 and Table 1).
 The papers supply the near side. virgil's documentation supplies what ``pa`` means (the near side is at pa + 90 deg), so
 PDS 70 is entered with its redshifted end as ``pa``. The PDS 70 checks show the code obeys that label and moves the raised
 ring away from the bright side. They do not test the label: with the code and the entered ``pa`` both reversed they would
-all still pass, so it stays a definition.
+all still pass, so it stays a definition (ledger D24). The same holds for the spiral: "positive ``pitch`` is
+counter-clockwise" is virgil's documentation, and with the code and the entered sign both reversed every check would still
+pass (ledger D26).
+
+Roots: ``mathematics``, because the published numbers enter through formulas transcribed here, except the comparison with
+the ring offset that Hashimoto et al. measured, which is ``literature``.
 
 Numbers and tolerances are fixed in ``design/trust_specs/tc23_orientation.md``.
 """
@@ -129,7 +134,7 @@ def _photocentre_from_phase(visibility):
 
 @pytest.mark.validates(
     "virgil.models.ArchimedeanSpiral",
-    roots=["literature"],
+    roots=["mathematics"],
     headline="max_distance_mas",
 )
 @pytest.mark.parametrize("paper", sorted(PUBLISHED))
@@ -144,7 +149,7 @@ def test_afgl3068_curve_follows_the_published_arm(paper):
 
 @pytest.mark.validates(
     "virgil.models.ArchimedeanSpiral",
-    roots=["literature"],
+    roots=["mathematics"],
     headline="max_radius_error_mas",
 )
 @pytest.mark.parametrize("paper", sorted(PUBLISHED))
@@ -179,7 +184,7 @@ def test_afgl3068_rendered_arm_is_where_it_was_published(paper):
 
 @pytest.mark.validates(
     "virgil.models.ArchimedeanSpiral",
-    roots=["literature"],
+    roots=["mathematics"],
     headline="photocentre_error_mas",
 )
 @pytest.mark.parametrize("paper", sorted(PUBLISHED))
@@ -202,7 +207,7 @@ def test_afgl3068_fourier_model_photocentre(paper):
 
 @pytest.mark.validates(
     "virgil.models.ArchimedeanSpiral",
-    roots=["literature"],
+    roots=["mathematics"],
     kind="control",
     headline="smallest_wrong_distance_mas",
 )
@@ -290,6 +295,17 @@ def _near_side_pa(redshifted_pa_deg, inc_deg, clockwise):
     raise AssertionError("neither tilt makes the redshifted end recede")
 
 
+def _planet_epochs():
+    """One (year, position angle, error) per epoch. The two filters of an epoch are taken at the same time and share their
+    calibration, so their errors are taken as fully correlated: averaging them does not shrink the error."""
+    epochs = []
+    for year in np.unique(PLANET_B[:, 0]):
+        _, pa, error = PLANET_B[PLANET_B[:, 0] == year].T
+        weight = error**-2 / np.sum(error**-2)
+        epochs.append((year, weight @ pa, weight @ error))
+    return np.array(epochs)
+
+
 def _ellipse_offset(cls, pa_deg, inc_deg):
     """(East, North) in mas from the star to the centre of the ellipse through the ring's brightness maxima.
 
@@ -308,7 +324,9 @@ def _ellipse_offset(cls, pa_deg, inc_deg):
     conic = np.linalg.lstsq(np.column_stack([x * x, x * y, y * y, x, y]), np.ones(x.size), rcond=None)[0]
     a, b, c, d, e = conic
     centre = np.linalg.solve([[2.0 * a, b], [b, 2.0 * c]], [-d, -e])
-    return centre * RING["radius"]
+    centre = centre * RING["radius"]
+    assert np.hypot(*centre) > RING["pixel_scale_mas"]  # a flat ring gives a tiny offset with a random direction
+    return centre
 
 
 def _forward_scattering_pa(cls, pa_deg):
@@ -324,10 +342,11 @@ def _forward_scattering_pa(cls, pa_deg):
 @pytest.fixture(scope="module")
 def near_side_pa():
     """The observed near side of PDS 70, after checking that planet b does move clockwise."""
-    year, pa, error = PLANET_B.T
+    year, pa, error = _planet_epochs().T
+    assert len(year) == 6
     (slope, _), covariance = np.polyfit(year - 2015.0, pa, 1, w=1.0 / error, cov="unscaled")
     assert -slope / np.sqrt(covariance[0, 0]) > 3.0
-    near = _near_side_pa(PA_REDSHIFTED_DEG, INC_DEG, clockwise=True)
+    near = _near_side_pa(PA_REDSHIFTED_DEG, INC_DEG, clockwise=bool(slope < 0))
     assert _angle_apart(near, 250.4) < 1e-9
     assert _angle_apart(_near_side_pa(PA_REDSHIFTED_DEG, INC_DEG, clockwise=False), 70.4) < 1e-9
     yield near
@@ -335,8 +354,8 @@ def near_side_pa():
 
 
 @pytest.mark.validates(
-    *[f"virgil.models.{c}" for c in CLASSES],
-    roots=["literature"],
+    "virgil.models.FlaredDiskHG", "virgil.models.FlaredDiskGaussian", "virgil.models.FlaredDiskPowerLaw",
+    roots=["mathematics"],
     headline="max_offset_pa_error_deg",
 )
 def test_pds70_raised_surface_shifts_the_ring_to_the_far_side(near_side_pa):
@@ -353,8 +372,8 @@ def test_pds70_raised_surface_shifts_the_ring_to_the_far_side(near_side_pa):
 
 
 @pytest.mark.validates(
-    *[f"virgil.models.{c}" for c in CLASSES],
-    roots=["literature"],
+    "virgil.models.FlaredDiskHG", "virgil.models.FlaredDiskGaussian", "virgil.models.FlaredDiskPowerLaw",
+    roots=["mathematics"],
     headline="max_photocentre_pa_error_deg",
 )
 def test_pds70_forward_scattering_brightens_the_near_side(near_side_pa):
@@ -375,8 +394,8 @@ def _on_near_side(across, along):
 
 
 @pytest.mark.validates(
-    *[f"virgil.models.{c}" for c in CLASSES],
-    roots=["literature"],
+    "virgil.models.FlaredDiskHG", "virgil.models.FlaredDiskGaussian", "virgil.models.FlaredDiskPowerLaw",
+    roots=["mathematics"],
     headline="max_visibility_across_mas",
 )
 def test_pds70_visibilities_put_the_bright_side_on_the_near_side(near_side_pa):
@@ -398,8 +417,8 @@ def test_pds70_visibilities_put_the_bright_side_on_the_near_side(near_side_pa):
 
 
 @pytest.mark.validates(
-    *[f"virgil.models.{c}" for c in CLASSES],
-    roots=["literature"],
+    "virgil.models.FlaredDiskHG", "virgil.models.FlaredDiskGaussian", "virgil.models.FlaredDiskPowerLaw",
+    roots=["mathematics"],
     kind="control",
     headline="max_mirrored_along_mas",
 )
@@ -419,23 +438,27 @@ def test_control_pds70_mirrored_visibility_signs_are_rejected(near_side_pa):
 
 
 @pytest.mark.validates(
-    *[f"virgil.models.{c}" for c in CLASSES],
+    "virgil.models.FlaredDiskHG", "virgil.models.FlaredDiskGaussian", "virgil.models.FlaredDiskPowerLaw",
     roots=["literature"],
     headline="max_angle_to_measured_offset_deg",
 )
-def test_pds70_ring_offset_is_on_the_side_hashimoto_measured():
-    """Only the side: their offset is 19 deg off the minor axis, and virgil uses sin(i) where a surface has tan(i)."""
+def test_pds70_ring_offset_is_on_the_side_hashimoto_measured(near_side_pa):
+    """Only the side: their offset is 19 deg off the minor axis, and virgil uses sin(i) where a surface has tan(i).
+
+    Their ellipse has a major axis but no direction along it; the gas and planet b give the direction."""
+    ends = [end for end in (PA_HASHIMOTO_DEG, PA_HASHIMOTO_DEG + 180.0) if _angle_apart(end + 90.0, near_side_pa) < 90.0]
+    assert len(ends) == 1
     apart = []
     for cls in CLASSES:
-        east, north = _ellipse_offset(cls, PA_HASHIMOTO_DEG, INC_HASHIMOTO_DEG)
+        east, north = _ellipse_offset(cls, ends[0], INC_HASHIMOTO_DEG)
         apart.append(_angle_apart(_position_angle(east, north), OFFSET_PA_MEASURED_DEG))
     record("max_angle_to_measured_offset_deg", max(apart))
     assert max(apart) < 90.0
 
 
 @pytest.mark.validates(
-    *[f"virgil.models.{c}" for c in CLASSES],
-    roots=["literature"],
+    "virgil.models.FlaredDiskHG", "virgil.models.FlaredDiskGaussian", "virgil.models.FlaredDiskPowerLaw",
+    roots=["mathematics"],
     kind="control",
     headline="min_control_angle_deg",
 )

@@ -5,10 +5,12 @@ read an earlier search report that had already run virgil's spiral curve against
 blind. The numbers and tolerances below come from the papers, re-read on arXiv, not from that run. All inputs are
 deterministic.
 
-Root: `literature`. `trust/roots.yml` allows it for "Numbers reproduced from the authors' own data and published values:
-orbits, diameters, images." These are published values: fitted loci, astrometry and an ellipse offset. Nothing here
-re-reduces the authors' data. The same entry says a transcribed formula is `mathematics`; the two spiral lines used here are
-fits to images of one object, not theory.
+Roots: `mathematics` for every check but one. `trust/roots.yml` says a formula transcribed from a paper is `mathematics`, and
+here the published numbers enter through our own conversions. For the spiral, A and C even cancel: with θ = φ + C/A both
+sides are the curve 1000 A θ (sin, cos)(270° − C/A + θ) for any A and C. The PDS 70 geometry checks likewise compare pa
+with pa ± 90° for any pa. The exception is the comparison with the ring offset Hashimoto et al. measured, which is
+`literature`: it sets the near side from the gas and planet b against an independent measurement in scattered light. It
+tests the side only. Nothing here re-reduces the authors' data.
 
 ## 1. `virgil.models.ArchimedeanSpiral`, `winding_sense`: AFGL 3068
 
@@ -42,6 +44,10 @@ uncertainties give less than 0.04″ at 12″. Kim states none, so the same 0.15
 from North instead of West; East and West exchanged. For the Fourier model, negative pitch. The North control only shows
 that the two readings of φ differ; it is not evidence for either.
 
+**What this does not test.** That positive `pitch` means counter-clockwise comes from virgil's documentation. With both the
+code and the entered sign reversed every check still passes, so the label stays a definition (ledger D26), as `pa` does for
+the disks (D24, below).
+
 ## 2. `FlaredDiskHG`, `FlaredDiskGaussian`, `FlaredDiskPowerLaw`, `near_side`: PDS 70
 
 **What in virgil's code is tested** (not the docstring):
@@ -71,14 +77,16 @@ Had the planet moved counter-clockwise it would be at 70.4°.
 near side is at pa + 90° (`FlaredDisk` docstring), so this disk is entered as pa = 160.4°, its redshifted end. The tests show
 that the code obeys that label and moves the raised ring away from the bright, forward-scattering side. They do not test the
 label: with both the code and the entered `pa` reversed, every check still passes (turning `pa` by 180° flips y), so the
-label stays a definition. Whether this closes ledger D24 is Ben's decision. So the tests carry no `property="near_side"`
+label stays a definition. Whether these tests close ledger D24 (`near_side`) or D26 (`winding_sense`) is Ben's decision. So the tests carry no `property="near_side"`
 or `"winding_sense"`: `scripts/trust.py` takes a passing `literature` check with that property as confirming the convention, which
-would settle it at the next evidence regeneration. If Ben accepts them, add the property and update D24 and the graph together.
+would settle it at the next evidence regeneration. If Ben accepts them, add the property and update D24, D26 and the graph
+together.
 
 **Checks.**
 
-- Rotation sense: the weighted linear fit of the six epochs' position angles (all ten rows) has a negative slope, by more
-  than 3σ. The computed near side is pa + 90°.
+- Rotation sense: the weighted linear fit of the six epochs' position angles has a negative slope, by more than 3σ. The two
+  filters of one epoch are averaged first, with their errors taken as fully correlated. The sign of the slope sets the
+  rotation from which the near side is computed; it is pa + 90°.
 - Raised surface, isotropic scattering (g = 0; σ_θ = 10⁶°; n = 0), for all three models: radius 500 mas, FWHM 150 mas,
   aspect 0.13 (see below), flaring 1.25, i = 51.7°, pa = 160.4°. Fit an ellipse to the brightness
   maxima on rays every 5°. Its centre lies within **1°** of the far side, PA 70.4°, and more than one pixel from the star.
@@ -86,7 +94,8 @@ would settle it at the next evidence regeneration. If Ben accepts them, add the 
   a fifteenth of a pixel, left for the pixels and the ellipse fit.
 - Forward scattering on a flat disk (aspect 0; g = 0.5, σ_θ = 60°, n = 3), all three models: the photocentre is within 1°
   of the near side, 250.4°.
-- Measured offset, pa = 158.6°, i = 49.7°: virgil's ellipse-centre offset and Hashimoto's are on the same side (less than
+- Measured offset, major axis 158.6°, i = 49.7°: an ellipse does not say which end is which, so `pa` is the end whose near
+  side is within 90° of the one found above. The offset is more than one pixel (8 mas), and virgil's ellipse-centre offset and Hashimoto's are on the same side (less than
   90° apart). Only the side is tested: the measured offset is 19° off the minor axis, and virgil uses sin i where an exact
   surface has tan i, so neither its direction nor its size is compared more closely. This check does not notice East and
   North exchanged in the disk (the angle becomes about 66°); the other three do.
@@ -123,8 +132,9 @@ and in the flared disk's pixel coordinates); the sign of the height flipped in `
 | 1e62a5bd | Review corrections: Table 4 to Table 5 for planet b; wording of what `pa` and the root mean, of the aspect and of the North control; a visibility check added, with its tolerance, before it first ran. No earlier tolerance changes. | yes | |
 | 02466109 | Tests: the visibility check and its two controls, as fixed in 1e62a5bd; wording. | no | |
 | the commit "TC23: leave the conventions to Ben" | `property=` removed from seven tests; angle tolerance 5° to 1°; curve distance measured to segments, not nodes. | yes | From the PR review. The angle error was known to be 0.04° when the limit was tightened. |
+| second PR review | Roots `literature` to `mathematics`, except the comparison with Hashimoto et al.'s offset. One datum per epoch in the planet fit: -2.62 +- 0.68 deg/yr, 3.9 sigma (ten rows as independent: 4.9). Every ring offset must exceed one pixel; the end of Hashimoto's axis is chosen from the near side. D26 named. | yes | The significance per epoch was already in the first row of this table. The 3 sigma limit and every virgil tolerance are unchanged. |
 
 **Order of the 3σ amendment, as git shows it.** c2ea98ed fixes the limit; 7f8edb3e holds the eight-row test that failed it
 (committed after that first run); 982fc470 changes test and spec together, after the failure. Both papers also call the motion
 clockwise in words (Keppler et al. 2018, sect. 5.1; Mueller et al. 2018, sect. 3.2), so the conclusion does not rest on
-the 4.9σ.
+the significance.
