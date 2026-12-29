@@ -15,7 +15,7 @@ from virgil.inference import laplace_cov
 from virgil.likelihood import whitened_residuals
 from virgil.oidata import OIData
 
-from crosscheck import array, nrm, simulate, sky
+from crosscheck import array, simulate, sky
 from evidence.plugin import record
 
 pytestmark = pytest.mark.x64
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.x64
 UTS = np.array([[-9.925, -20.335], [14.887, 30.502], [44.915, 66.183], [103.306, 43.999]])
 LATITUDE = -24.6276
 MIRRORED_EAST = {"disk": np.array([1, -1, 1, 1]), "binary": np.array([-1, 1, 1])}
-EXCHANGED = {"disk": np.array([1, -1, -1, 1]), "binary": np.array([-1, -1, 1])}
+ROTATED_180 = {"disk": np.array([1, -1, -1, 1]), "binary": np.array([-1, -1, 1])}
 
 
 def disk_and_companion(t, u, v, w):
@@ -106,7 +106,7 @@ def rejections(got, truth, p, nu, factor):
 
 
 def check_pipeline(run, truth, kind, predict, factor):
-    """The noisy fit of the truth must pass; mirrored East, exchanged objects and errors scaled by 2 must not.
+    """The noisy fit of the truth must pass; mirrored East, a scene rotated by 180 deg and wrong errors must not.
     ``run(data_truth, extra_error_scale)`` simulates, reads and fits. Returns the main fit, p and the controls."""
     truth = np.asarray(truth, float)
     p, nu = predict(truth)
@@ -119,24 +119,27 @@ def check_pipeline(run, truth, kind, predict, factor):
     record("chi2_over_nu", main["chi2"] / nu)
 
     controls = {}
-    for name, sign in (("mirrored East", MIRRORED_EAST[kind]), ("exchanged", EXCHANGED[kind])):
+    for name, sign in (("mirrored East", MIRRORED_EAST[kind]), ("rotated by 180 deg", ROTATED_180[kind])):
         wrong = sign * truth
         got = controls[name] = run(wrong, 1.0)
         assert "values" in rejections(got, truth, p, nu, factor), (name, got["values"])
         p_wrong, _ = predict(wrong)
         assert "values" not in rejections(got, wrong, p_wrong, nu, factor), (name, got["values"], wrong)
-    # chi-squared cannot reject errors twice too large when nu is small: its 4-sigma window then reaches down to zero
-    for scale, criteria in ((2.0, {"errors"}), (0.5, {"errors", "chi2"})):
+    # Chi-squared is not asked to reject errors twice too large: when nu is small its window reaches down to zero.
+    # Errors halved make it 4 times larger, which leaves the window for every likely draw only when nu is large.
+    for scale, criteria in ((2.0, {"errors"}), (0.5, {"errors", "chi2"} if nu >= 100 else {"errors"})):
         got = controls[scale] = run(truth, scale)
-        assert criteria <= rejections(got, truth, p, nu, factor), (scale, got["sigma"] / p, got["chi2"], nu)
+        # a NaN fails every criterion, so without this line a scale that returned NaN would count as rejected
+        assert np.all(np.isfinite(got["sigma"])) and np.isfinite(got["chi2"]), (scale, got["sigma"], got["chi2"])
+        failed = rejections(got, truth, p, nu, factor)
+        assert criteria <= failed and "values" not in failed, (scale, got["values"], got["sigma"] / p, got["chi2"], nu)
     return main, p, controls
 
 
-@pytest.mark.slow
 @pytest.mark.validates(
     "pipeline:synthetic-vlti-fit", "virgil.oifits.read_oifits", "virgil.oidata.OIData", "virgil.models.System",
     "virgil.likelihood.whitened_residuals", "virgil.fitting.fit", "virgil.inference.laplace_cov",
-    roots=["mathematics", "statistics"], tier="B",
+    roots=["mathematics"], headline="noise_free_max_err_in_sigma", alpha=0.005,
 )
 def test_synthetic_vlti_fit(tmp_path):
     truth = np.array([2.4, -7.0, 4.0, 0.15])
@@ -179,12 +182,16 @@ def test_synthetic_vlti_fit(tmp_path):
     np.testing.assert_allclose(got["values"], truth, rtol=1e-6, atol=1e-8)
 
 
-@pytest.mark.slow
 @pytest.mark.validates(
-    "pipeline:dlux-masking-fit", "virgil.oifits.read_oifits", "virgil.oidata.OIData", "virgil.models.System",
-    "virgil.fitting.fit", "virgil.inference.laplace_cov", roots=["dlux", "statistics"], tier="B",
+    "pipeline:dlux-masking-fit", "virgil.models.System", "virgil.fitting.fit",
+    roots=["dlux"], headline="noise_free_max_abs_bias_sigma", alpha=0.005,
+)
+@pytest.mark.validates(  # dLux gives the images only; the errors are compared with the closed-form Fisher matrix
+    "virgil.inference.laplace_cov", roots=["mathematics"], headline="max_abs_sigma_ratio_minus_1", alpha=0.005,
 )
 def test_dlux_masking_fit(tmp_path):
+    from crosscheck import nrm
+
     truth = np.array([60.0, -150.0, 95.0, 0.08])
     offset = np.array([-15.0, 20.0, 15.0, -0.03])
     paths = ["star.diam", "comp.dra", "comp.ddec", "comp.flux"]
@@ -225,7 +232,7 @@ def test_dlux_masking_fit(tmp_path):
 @pytest.mark.validates(
     "pipeline:pmoired-identical-fits", "virgil.oifits.read_oifits", "virgil.oidata.OIData",
     "virgil.models.BinaryModelCartesian", "virgil.fitting.fit", "virgil.inference.laplace_cov",
-    roots=["pmoired", "statistics"],
+    roots=["pmoired"], headline="max_abs_dbest_sigma", alpha=0.005,
 )
 def test_pmoired_identical_fits(tmp_path):
     from external_bridge.pmoired_models import fit as pmoired_fit

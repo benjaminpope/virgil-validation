@@ -133,6 +133,7 @@ files:
   tests/test_orbitize.py: 13.8
   tests/test_orbits_more.py: 8.0
   tests/test_orbits_page.py: 1.5
+  tests/test_pipelines_direct.py: 60.0
   tests/test_pmoired_conventions.py: 4.8
   tests/test_pmoired_fits.py: 73.7
   tests/test_pmoired_problems.py: 2.0

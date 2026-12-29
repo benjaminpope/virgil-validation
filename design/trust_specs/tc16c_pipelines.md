@@ -76,13 +76,21 @@ them with `OIData.with_error_scale`, so a broken error scale shows.
 **Controls, in each test; each must be rejected:**
 
 - data simulated with the East axis mirrored (rejected by values);
-- data simulated with companion and primary exchanged, that is both offsets negated (rejected by values);
-- the same data with errors scaled by a further 2 (rejected by errors), and by 1/2 (rejected by errors and by
-  chi-squared). Chi-squared is not asked to reject the factor 2: it divides chi-squared by 4, which the window
-  `nu +- 4 sqrt(2 nu)` still contains when `nu <= 57` (dLux, nu = 32: the window reaches zero).
+- data simulated rotated by 180 deg about the primary, that is both offsets negated (rejected by values);
+- the same data with errors scaled by a further 2 (rejected by errors), and by 1/2 (rejected by errors and, when
+  `nu >= 100`, by chi-squared). Chi-squared is not asked to reject the factor 2: it divides chi-squared by 4, which the
+  window `nu +- 4 sqrt(2 nu)` still contains when `nu <= 57` (dLux, nu = 32: the window reaches zero). Halved errors
+  multiply chi-squared by 4, so leaving the window needs the main fit's chi-squared above `(nu + 4 sqrt(2 nu)) / 4`.
+  For dLux that is 16, and a correct fit falls below it in 0.8 % of draws; at `nu = 100` the chance is below 1e-8.
+  In both cases the values must still pass and the errors and chi-squared be finite, because a NaN fails every criterion.
 
 The first two control fits must also pass "values" against their own truth, so the rejection is due to the geometry.
 They start from their own truth plus the same start offset.
+
+**False alarms.** Each test declares `alpha = 0.005`, an upper bound on the chance that a correct pipeline fails for
+some noise seed. For dLux, the largest of the three: values, 4 parameters in 3 scenes at 4 sigma, 7.6e-4; chi-squared
+in one window at nu = 32, 6.6e-4; errors, below 1e-3 (99.9 % of the draws above are within 12.6 %, and the limit is
+20 %). The sum is 2.4e-3. The seed sweep uses this figure.
 
 The noise seed is fixed per scene. The start offset is added to the truth; the model template holds other, neutral values.
 
@@ -162,3 +170,5 @@ agreement; its errors multiplied by 1.1 must fail the 4 % agreement.
 | fourth | model-variation scale corrected from "at least 50 p" to 15, 22 and 48 p; the dLux chi-squared window's reach stated | yes | The first figure was wrong (reviewer's arithmetic, recomputed here). It was one of the reasons given for the factor 1.2. |
 | fourth | `pytest.importorskip("pmoired")` to be removed from the test | yes | It counted as an added skip. |
 | PR review | dLux noise-free bias: limit 0.1 s to 0.05 p (tighter, the graph's claim); PMOIRED comparison: two controls that the earlier checks already implied replaced by a 0.5 s shift and a 10 % error | yes | The bias was known to be 0.016 s when the limit was tightened. The new controls follow from the limits, not from a result. |
+| second PR review | "exchanged" renamed "rotated by 180 deg"; chi-squared no longer required of halved errors when `nu < 100`; the error-scale controls must be finite and keep their values; `alpha` declared | yes | The control is the same scene under its correct name. The chi-squared condition follows from the chi-squared distribution (0.8 % of correct dLux draws would have failed), not from a result. No limit on virgil's fit changed. |
+| second PR review | roots: `statistics` dropped from all three; dLux is credited with the model and the fit only, mathematics with `laplace_cov`; headlines named; `slow` dropped, so the tests run on every PR | no | One noise draw is not an ensemble, and dLux only makes the images. |
