@@ -12,8 +12,10 @@ Nodes: `virgil.orbit_cells.period_domain`, `virgil.orbit_cells.choose_anchors`, 
 `tests/test_042_orbit_cells_arcs_aliases.py` already runs these on one example each; it is not repeated. `search_plan` is out of
 scope.
 
-Night summaries are built directly, not fitted: hand-chosen times, and best-peak position covariances that are anisotropic and
-correlated, so that sqrt(trace/2) differs from sqrt(trace), sqrt(det), the largest eigenvalue and either axis. virgil's simulator
+Night summaries are built directly, not fitted: hand-chosen times, and best-peak position covariances that are isotropic for the
+checks claimed under `mathematics`. One set of nights and one anchor case have anisotropic, correlated covariances, so that
+sqrt(trace/2) differs from sqrt(trace), sqrt(det), the largest eigenvalue and either axis; they are claimed under
+`self-consistency` only (see "Changed after the second review"). virgil's simulator
 is not used.
 
 ## Checks
@@ -29,7 +31,8 @@ is not used.
 4. `p_range` replaces both limits, sets `overridden` and `binding`, still reports `span` and `sigma_min`, and works with one night.
 5. `a_range`: only the upper end matters (default 30 mas). A night without a peak counts in the times but not in `sigma_min`.
 6. `n0_mass`, the prior mass of P > span: inside the domain, 0 when the domain lies below the span, 1 when it lies above it.
-7. Refused (`ValueError`): fewer than two nights with a peak; all nights within `gap_days`; an empty domain.
+7. `self-consistency`: every field for nights with anisotropic, correlated errors and a chain that ends the span.
+8. Refused (`ValueError`): fewer than two nights with a peak; all nights within `gap_days`; an empty domain.
 
 ### B. `choose_anchors` (docstring)
 1. The best night in the first quarter of the span and the best in the last, not a better night in the middle half (including
@@ -38,6 +41,8 @@ is not used.
 2. A quarter with no night that has a peak falls back to the earliest (latest) night with a peak.
 3. If both choices are one night, the earliest and latest nights with a peak.
 4. Nights without peaks are never returned. Refused: one night with a peak; two with a peak at the same time.
+5. `self-consistency`: check 1 with anisotropic, correlated errors, where sqrt(trace/2) and the determinant order the nights
+   differently.
 
 The span is that of all the nights given: with the span of the nights with a peak only, no quarter could be empty, and the
 documented fallback would never act.
@@ -60,6 +65,8 @@ peak: `None`, while without the reflection it would be flagged.
 3. Moving `k_sigma` across the reference distance, `delta_nats` across the reference gap, and `dof` so that the gap crosses
    `delta_nats`, each turns the flag on and off.
 4. The distance uses the full covariance: a case where ignoring the correlation changes the outcome.
+5. Closure phases: a night predicted at (−x, −y, f), with closure phases to 0.005 rad. Squared visibilities tie there, closure
+   phases change sign, so it is not flagged; with the closure phases left out the reference flags it (asserted as a premise).
 
 ### The surface in D
 
@@ -90,8 +97,8 @@ gap `≤ 0.7 delta_nats` or `≥ 1.3 delta_nats`. The tests assert these premise
 ## Where the documentation is silent or uneven
 
 - The position error of a night is documented as "the night's position error"; that it is sqrt(trace/2) of the best peak's 2×2
-  position covariance (the rms per axis) is in no public text. A1 pins it.
-- That `span` is taken before merging is not stated. A1 pins it.
+  position covariance (the rms per axis) is in no public text. A7 and B5 pin it, as current behaviour.
+- That `span` is taken before merging is not stated. A7 pins it, as current behaviour.
 - `gap_days`: "less than `gap_days` apart merge" (`period_domain`) and "no gap longer than `gap_days`" (`OIData.epochs`) differ at
   exact equality. No case here sits on the boundary.
 - `Cell` says cell N = 0 is `P > T`; the default edges it also documents (T/P half-integers) make it `P > 2T`, while
@@ -124,13 +131,13 @@ Fixed before any test was written. Each is put into virgil inside the test file,
 
 | # | Wrong version | Check |
 | - | - | - |
-| 1 | position error: trace/2 becomes trace | A1 |
+| 1 | position error: trace/2 becomes trace; the largest axis of the ellipse | A7 |
 | 2 | `p_cut` without the factor 2 | A1 |
 | 3 | first time of a merged night in place of the mean | A2 |
 | 4 | merging removed | A2 |
 | 5 | `p_floor` ignored | A3 |
 | 6 | `a_range[0]` for a_hi | A1, A5 |
-| 7 | span from merged nights | A1 |
+| 7 | span from merged nights | A7 |
 | 8 | largest error for `sigma_min` | A1 |
 | 9 | `n0_mass` uses 2 span | A6 |
 | 10 | anchors: overall best night, no quarters | B1 |
@@ -148,11 +155,14 @@ Fixed before any test was written. Each is put into virgil inside the test file,
 | 22 | `dof` not passed on | D3 |
 | 23 | `failed` ignores `nonfinite` | E1 |
 | 24 | `take` drops one field's selection | E2 |
+| 25 | closure phases dropped (added after review) | D5 |
+| 26 | closure phases with the wrong sign (added after review) | D5 |
 
 ## Not covered
 
 - `search_plan`, the mode search and the evidences.
 - `sidelobe_flags` with a resolved (`primary_diam`) primary, correlated closure phases, gains or extra observables.
+- Anchors at one time (T = 0): virgil's `make_cells` refuses it, the reference returns one N = 0 cell. No document says which.
 - Values exactly on a boundary (a gap equal to `gap_days`, a night exactly a quarter in, a distance equal to `k_sigma`).
 
 ## Reference specification (blind)
@@ -210,3 +220,16 @@ The `sidelobe_flags` checks are labelled `mathematics` only. They decide thresho
 and test no distribution, so `statistics` claimed too much. No check, value or limit changed.
 
 Change of labels, after the runs (no check, value or limit changed): the refusal tests of `period_domain`, `choose_anchors` and `make_cells`, the flag's default fields, `CellFit.failed` and `NightMotion.take` with their controls have the root `self-consistency`, not `mathematics`. They check documented behaviour and no calculation from outside enters. `CellFit` and `NightMotion` therefore have no strong root here.
+
+## Changed after the second review
+
+- `sqrt(trace/2)` for an anisotropic error, and the span taken before close nights merge, were read from virgil's source and given
+  to the reference. Claiming them under `mathematics` was wrong. The nights of A1 to A6 and the anchor cases now have isotropic
+  errors, and the first and last nights of A stand alone, so neither choice matters there. A7 and B5 hold the two choices, under
+  `self-consistency`, with wrong versions 1 and 7. The merging limits asserted in A2 (5.6, 1.2 and 12.6 d) are unchanged.
+- No check of D depended on the closure phases. D5 does, with wrong versions 25 and 26.
+- Every `validates` marker names its objects and roots as literals, so the scripts that read markers without importing the file see
+  them.
+- No tolerance changed. The reference is untouched.
+- Found while answering, not asserted before `vr1-results`: with two summaries at one time, `choose_anchors` can return both
+  (it compares indices, as the reference does), and the separation is then 0.

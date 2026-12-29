@@ -30,6 +30,7 @@ import itertools
 import math
 import pathlib
 
+import equinox as eqx
 import numpy as np
 import pytest
 
@@ -43,13 +44,6 @@ from virgil.oidata import OIData
 
 pytestmark = pytest.mark.x64
 
-DOMAIN = "virgil.orbit_cells.period_domain"
-ANCHORS = "virgil.orbit_cells.choose_anchors"
-CELLS = "virgil.orbit_cells.make_cells"
-FAILED = "virgil.orbit_cells.CellFit"
-FLAGS = "virgil.epochs.sidelobe_flags"
-MOTION = "virgil.arcs.NightMotion"
-ROOTS = ["mathematics"]
 
 EPS = 2.2e-16
 SAFETY = 4
@@ -76,10 +70,9 @@ def covariance(s1, s2, rho):
     return np.array([[s1**2, rho * s1 * s2], [rho * s1 * s2, s2**2]])
 
 
-def with_error(sigma, rho=0.7):
-    """An anisotropic, correlated covariance whose position error sqrt(trace/2) is ``sigma``."""
-    s1 = 1.2 * sigma
-    return covariance(s1, math.sqrt(2 * sigma**2 - s1**2), rho)
+def with_error(sigma):
+    """An isotropic covariance: every definition of the position error gives ``sigma``."""
+    return covariance(sigma, sigma, 0.0)
 
 
 def peak(position_covariance, loglike=90.0):
@@ -115,9 +108,21 @@ def summaries_of(times, covariances):
 
 # =============================================================== A. period_domain
 
-# Days after T0. The last three are a chain (gaps 0.45 and 0.3 d, ends 0.75 d apart) whose mean, median, midpoint and first
-# time all differ; the smallest error is in no merged night and the largest is the last observation.
+# Days after T0. Three are a chain (gaps 0.45 and 0.3 d, ends 0.75 d apart) whose mean, median, midpoint and first time all
+# differ; the smallest error is in no merged night and the largest is the last observation. The errors are isotropic and the
+# first and last nights stand alone, so neither the definition of a position error nor the order of merging and taking the span
+# matters.
 MAIN = [
+    (0.0, with_error(0.23)),
+    (6.3, with_error(0.035)),
+    (10.8, with_error(0.16)),
+    (13.2, with_error(0.12)),
+    (13.65, with_error(0.19)),
+    (13.95, with_error(0.30)),
+    (22.0, with_error(0.45)),
+]
+# Here both matter: unequal, correlated errors, and the chain ends the span.
+UNEVEN = [
     (0.0, covariance(0.30, 0.12, 0.7)),
     (6.3, covariance(0.045, 0.019, -0.8)),
     (10.8, covariance(0.11, 0.20, 0.6)),
@@ -125,7 +130,7 @@ MAIN = [
     (13.65, covariance(0.25, 0.09, 0.9)),
     (13.95, covariance(0.50, 0.40, 0.3)),
 ]
-PEAKLESS = [(8.0, None), (20.0, None)]  # one makes the closest pair of nights, one ends the span
+PEAKLESS = [(8.0, None), (26.0, None)]  # one makes the closest pair of nights, one ends the span
 CLOSE = [(0.0, with_error(0.1)), (0.05, with_error(0.2)), (3.0, with_error(0.3)), (9.0, with_error(0.15))]
 WIDE = [(t, with_error(300.0)) for t, _ in MAIN]  # position errors of 300 mas: P_max below the span
 
@@ -168,6 +173,14 @@ def check_a1():
     return check_domain(MAIN)
 
 
+def check_conventions():
+    """Two choices no public page states, read from virgil's source: an anisotropic night's position error is sqrt(trace/2), and
+    the span is that of the observations before close ones are merged. This pins them; it is no independent evidence."""
+    got = reference.period_limits(*shuffled(UNEVEN, 1))
+    assert abs(got["span"] - 13.95) < 1e-9  # not 13.6, the last merged night
+    return check_domain(UNEVEN)
+
+
 def check_a2():
     worst, cuts = 0.0, []
     for gap_days in (0.5, 0.35, 3.0):
@@ -204,7 +217,7 @@ def check_a4():
 def check_a5():
     nights = MAIN + PEAKLESS
     expected = reference.period_limits(*shuffled(nights, 5))
-    assert abs(expected["span"] - 20.0) < 1e-9 and abs(expected["p_cut"] - 3.4) < 1e-9  # the peakless nights count
+    assert abs(expected["span"] - 26.0) < 1e-9 and abs(expected["p_cut"] - 3.4) < 1e-9  # the peakless nights count
     worst = check_domain(nights, seed=5)
     for a_range in [(1.0, 25.0), (0.001, 25.0), (24.9, 25.0), (1.0, 40.0)]:
         worst = max(worst, check_domain(nights, seed=5, a_range=a_range))
@@ -213,7 +226,7 @@ def check_a5():
 
 def check_a6():
     worst = 0.0
-    for p_range, mass in [((6.0, 100.0), None), ((1.0, 5.0), 0.0), ((20.0, 100.0), 1.0)]:
+    for p_range, mass in [((6.0, 100.0), None), ((1.0, 5.0), 0.0), ((25.0, 100.0), 1.0)]:
         expected = reference.period_limits(*shuffled(MAIN, 6), p_range=p_range)["n0_mass"]
         assert 0 < expected < 1 if mass is None else expected == mass
         worst = max(worst, check_domain(MAIN, seed=6, p_range=p_range))
@@ -238,38 +251,43 @@ REFUSED_DOMAINS = {
 }
 
 
-@pytest.mark.validates(DOMAIN, roots=ROOTS, headline="difference_over_bound")
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["mathematics"], headline="difference_over_bound")
 def test_every_field_of_the_period_domain():
     record("difference_over_bound", check_a1())
 
 
-@pytest.mark.validates(DOMAIN, roots=ROOTS, headline="difference_over_bound")
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["self-consistency"])
+def test_the_error_of_an_uneven_night_and_the_span_before_merging():
+    check_conventions()
+
+
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["mathematics"], headline="difference_over_bound")
 def test_observations_closer_than_gap_days_are_one_night_at_their_mean_time():
     record("difference_over_bound", check_a2())
 
 
-@pytest.mark.validates(DOMAIN, roots=ROOTS)
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["mathematics"])
 def test_the_period_floor_binds_above_twice_the_closest_pair():
     check_a3()
 
 
-@pytest.mark.validates(DOMAIN, roots=ROOTS)
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["mathematics"])
 def test_p_range_replaces_both_limits():
     check_a4()
 
 
-@pytest.mark.validates(DOMAIN, roots=ROOTS)
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["mathematics"])
 def test_only_the_largest_semimajor_axis_matters_and_a_night_without_a_peak_counts_in_the_times():
     check_a5()
 
 
-@pytest.mark.validates(DOMAIN, roots=ROOTS)
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["mathematics"])
 def test_the_mass_of_the_periods_longer_than_the_span():
     check_a6()
 
 
 @pytest.mark.parametrize("case", list(REFUSED_DOMAINS))
-@pytest.mark.validates(DOMAIN, roots=["self-consistency"])
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["self-consistency"])
 def test_a_period_domain_that_cannot_be_set_is_refused(case):
     nights, options, message = REFUSED_DOMAINS[case]
     times, covariances = shuffled(nights, 7)
@@ -286,13 +304,12 @@ ANCHOR_CASES = {
     "1-quarters": (
         [
             (0.0, with_error(0.30)),
-            (5.0, covariance(0.30, 0.02, 0.9)),  # the smallest determinant of its quarter, not the smallest error
             (10.0, None),
-            (20.0, with_error(0.10, -0.6)),
+            (20.0, with_error(0.10)),
             (30.0, with_error(0.05)),  # between a quarter and a third
             (50.0, with_error(0.01)),  # the best of all
             (70.0, with_error(0.06)),  # between two thirds and three quarters
-            (80.0, with_error(0.12, -0.8)),
+            (80.0, with_error(0.12)),
             (90.0, None),
             (100.0, with_error(0.40)),
         ],
@@ -315,6 +332,18 @@ ANCHOR_CASES = {
     "3-one-night-last": ([(0.0, None), (9.0, with_error(0.05)), (10.0, with_error(0.2))], (9.0, 10.0)),
     "3-one-night-first": ([(0.0, with_error(0.2)), (1.0, with_error(0.05)), (10.0, None)], (0.0, 1.0)),
 }
+# The same rule where the undocumented sqrt(trace/2) of an anisotropic covariance decides.
+UNEVEN_ANCHORS = (
+    [
+        (0.0, with_error(0.30)),
+        (5.0, covariance(0.30, 0.02, 0.9)),  # the smallest determinant of its quarter, not the smallest error
+        (20.0, covariance(0.12, 0.075, -0.6)),
+        (50.0, with_error(0.01)),
+        (80.0, covariance(0.14, 0.096, -0.8)),
+        (100.0, with_error(0.40)),
+    ],
+    (20.0, 80.0),
+)
 REFUSED_ANCHORS = {
     "one-peak": [(0.0, with_error(0.1)), (5.0, None)],
     "one-time": [(3.0, with_error(0.1)), (3.0, with_error(0.2)), (10.0, None)],
@@ -323,7 +352,7 @@ REFUSED_ANCHORS = {
 
 
 def check_anchors(case):
-    nights, days = ANCHOR_CASES[case]
+    nights, days = UNEVEN_ANCHORS if case == "uneven-errors" else ANCHOR_CASES[case]
     for seed in (11, 12, 13):
         times, covariances = shuffled(nights, seed)
         expected = reference.anchor_indices(times, covariances)
@@ -341,13 +370,18 @@ def check_refused_anchors(case):
 
 
 @pytest.mark.parametrize("case", list(ANCHOR_CASES))
-@pytest.mark.validates(ANCHORS, roots=ROOTS)
+@pytest.mark.validates("virgil.orbit_cells.choose_anchors", roots=["mathematics"])
 def test_the_anchor_nights(case):
     check_anchors(case)
 
 
+@pytest.mark.validates("virgil.orbit_cells.choose_anchors", roots=["self-consistency"])
+def test_the_anchor_nights_with_uneven_errors():
+    check_anchors("uneven-errors")
+
+
 @pytest.mark.parametrize("case", list(REFUSED_ANCHORS))
-@pytest.mark.validates(ANCHORS, roots=["self-consistency"])
+@pytest.mark.validates("virgil.orbit_cells.choose_anchors", roots=["self-consistency"])
 def test_anchors_need_two_times_with_a_peak(case):
     check_refused_anchors(case)
 
@@ -420,23 +454,23 @@ REFUSED_EDGES = {
 }
 
 
-@pytest.mark.validates(CELLS, roots=ROOTS, headline="difference_over_bound")
+@pytest.mark.validates("virgil.orbit_cells.make_cells", roots=["mathematics"], headline="difference_over_bound")
 def test_the_cells_are_t_over_p_half_integers_cut_to_the_domain():
     record("difference_over_bound", check_c1())
 
 
-@pytest.mark.validates(CELLS, roots=ROOTS, headline="difference_over_bound")
+@pytest.mark.validates("virgil.orbit_cells.make_cells", roots=["mathematics"], headline="difference_over_bound")
 def test_each_cell_has_its_own_share_of_the_log_uniform_period_prior():
     record("difference_over_bound", check_c2())
 
 
-@pytest.mark.validates(CELLS, roots=ROOTS)
+@pytest.mark.validates("virgil.orbit_cells.make_cells", roots=["mathematics"])
 def test_given_edges_replace_the_boundaries():
     check_c3()
 
 
 @pytest.mark.parametrize("case", list(REFUSED_EDGES))
-@pytest.mark.validates(CELLS, roots=["self-consistency"])
+@pytest.mark.validates("virgil.orbit_cells.make_cells", roots=["self-consistency"])
 def test_wrong_edges_are_refused(case):
     p_cut, p_max, _ = CELL_DOMAINS["below-2t"]
     with pytest.raises(ValueError):
@@ -617,43 +651,64 @@ def check_d4():
     check_flags([item], [True], **options)
 
 
+def closure_night():
+    """The orbit predicts (-x, -y, f), as in night (ii), but the closure phases are measured: squared visibilities cannot tell
+    the two positions apart, closure phases change sign, so the surface there is much worse and nothing is flagged."""
+    x, y, f = TRUTH
+    return night((-x, -y, f), sigma_cp=0.005, seed=107)
+
+
+def check_closure_phases():
+    item = closure_night()
+    phases_dropped = dict(item, data={**item["data"], "phi": np.empty(0), "d_phi": np.empty(0)})
+    # the premises: with squared visibilities alone the two positions tie and the night is flagged
+    assert abs(reference_rule(phases_dropped)["gap"]) < 1e-9
+    assert decided(phases_dropped) is True
+    check_flags([item], [False])
+
+
 D_NIGHTS = {"i-on-the-peak": (0, False), "ii-close-surface": (1, True), "iii-worse-surface": (2, False), "iv-flux-above-one": (3, False)}
 
 
 @pytest.mark.parametrize("case", list(D_NIGHTS))
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
 def test_each_of_four_nights_in_one_call(case):
     check_d_night(*D_NIGHTS[case])
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
 def test_the_four_nights_and_what_the_flux_flip_saves_the_last_from():
     check_d1()
 
 
-@pytest.mark.validates(FLAGS, roots=["self-consistency"])
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["self-consistency"])
 def test_the_flag_is_reported_and_does_not_block():
     check_d2()
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
 def test_k_sigma_across_the_distance():
     check_d3_distance()
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
 def test_delta_nats_across_the_gap():
     check_d3_gap()
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
 def test_dof_scales_the_gap_across_delta_nats():
     check_d3_dof()
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
 def test_the_distance_uses_the_full_covariance():
     check_d4()
+
+
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
+def test_closure_phases_tell_a_position_from_its_reflection():
+    check_closure_phases()
 
 
 # =============================================================== E. CellFit.failed, NightMotion.take
@@ -718,13 +773,13 @@ def check_e2(selection):
         np.testing.assert_array_equal(getattr(motion, name), arrays[name], strict=True, err_msg=name)
 
 
-@pytest.mark.validates(FAILED, roots=["self-consistency"])
+@pytest.mark.validates("virgil.orbit_cells.CellFit", roots=["self-consistency"])
 def test_a_cell_fails_at_the_floor_or_with_a_non_finite_target_only():
     check_e1()
 
 
 @pytest.mark.parametrize("selection", list(SELECTIONS))
-@pytest.mark.validates(MOTION, roots=["self-consistency"])
+@pytest.mark.validates("virgil.arcs.NightMotion", roots=["self-consistency"])
 def test_take_selects_every_field(selection):
     check_e2(selection)
 
@@ -732,7 +787,7 @@ def test_take_selects_every_field(selection):
 # =============================================================== the reference
 
 
-@pytest.mark.validates(DOMAIN, ANCHORS, CELLS, FLAGS, roots=ROOTS, kind="reference")
+@pytest.mark.validates("virgil.orbit_cells.period_domain", "virgil.orbit_cells.choose_anchors", "virgil.orbit_cells.make_cells", "virgil.epochs.sidelobe_flags", roots=["mathematics"], kind="reference")
 def test_the_reference_passes_its_own_checks_and_uses_numpy_and_scipy_only():
     reference._self_check()
     tree = ast.parse(pathlib.Path(reference.__file__).read_text())
@@ -781,6 +836,13 @@ def _largest_error(real):
         return real(all_covariances(summaries, lambda c: worst), **options)
 
     return wrong
+
+
+def _largest_axis(real):
+    """The largest axis of the error ellipse: the same as sqrt(trace/2) for an isotropic error only."""
+    return lambda summaries, **options: real(
+        all_covariances(summaries, lambda c: np.linalg.eigvalsh(c[:2, :2])[-1] * np.eye(len(c))), **options
+    )
 
 
 def _no_factor_two(real):
@@ -841,20 +903,18 @@ def _twice_the_span(real):
 
 # wrong version: (its replacement for period_domain, the checks that must then fail)
 WRONG_DOMAIN = {
-    "1-trace": (_trace, [check_a1]),
     "2-no-factor-two": (_no_factor_two, [check_a1]),
     "3-first-time": (_first_time, [check_a2]),
     "4-no-merging": (_no_merging, [check_a2]),
     "5-floor-ignored": (_floor_ignored, [check_a3]),
     "6-lower-semimajor-axis": (_lower_axis, [check_a1, check_a5]),
-    "7-merged-span": (_merged_span, [check_a1]),
     "8-largest-error": (_largest_error, [check_a1]),
     "9-twice-the-span": (_twice_the_span, [check_a6]),
 }
 
 
 @pytest.mark.parametrize("wrong", list(WRONG_DOMAIN))
-@pytest.mark.validates(DOMAIN, roots=ROOTS, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["mathematics"], kind="control")
 def test_control_a_wrong_period_domain_is_rejected(monkeypatch, wrong):
     replace, checks = WRONG_DOMAIN[wrong]
     for check in checks:
@@ -862,6 +922,18 @@ def test_control_a_wrong_period_domain_is_rejected(monkeypatch, wrong):
     monkeypatch.setattr(voc, "period_domain", replace(voc.period_domain))
     for check in checks:
         rejects(check)
+
+
+# The two conventions of check_conventions, each changed.
+WRONG_CONVENTIONS = {"1-trace": _trace, "1-largest-axis": _largest_axis, "7-merged-span": _merged_span}
+
+
+@pytest.mark.parametrize("wrong", list(WRONG_CONVENTIONS))
+@pytest.mark.validates("virgil.orbit_cells.period_domain", roots=["self-consistency"], kind="control")
+def test_control_another_error_or_span_convention_is_rejected(monkeypatch, wrong):
+    check_conventions()
+    monkeypatch.setattr(voc, "period_domain", WRONG_CONVENTIONS[wrong](voc.period_domain))
+    rejects(check_conventions)
 
 
 def anchor_rule(summaries, window=0.25, empty="own end", distinct=True):
@@ -894,7 +966,7 @@ WRONG_ANCHORS = {
 
 
 @pytest.mark.parametrize("wrong", list(WRONG_ANCHORS))
-@pytest.mark.validates(ANCHORS, roots=ROOTS, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.choose_anchors", roots=["mathematics"], kind="control")
 def test_control_a_wrong_anchor_rule_is_rejected(monkeypatch, wrong):
     change, cases = WRONG_ANCHORS[wrong]
     for case in ANCHOR_CASES:  # unaltered, the rule written here passes every case
@@ -934,7 +1006,7 @@ WRONG_CELLS = {
 
 
 @pytest.mark.parametrize("wrong", list(WRONG_CELLS))
-@pytest.mark.validates(CELLS, roots=ROOTS, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.make_cells", roots=["mathematics"], kind="control")
 def test_control_wrong_cells_are_rejected(monkeypatch, wrong):
     replace, check = WRONG_CELLS[wrong]
     check()
@@ -981,6 +1053,17 @@ def _dof_dropped(real):
     return lambda data, positions, predicted, **options: real(data, positions, predicted, **{**options, "dof": 1.0})
 
 
+def _closure_phases_dropped(real):
+    return lambda data, positions, predicted, **options: real([d.select(observables="vis") for d in data], positions, predicted, **options)
+
+
+def _closure_phases_negated(real):
+    def wrong(data, positions, predicted, **options):
+        return real([eqx.tree_at(lambda d: d.phi, d, -d.phi) for d in data], positions, predicted, **options)
+
+    return wrong
+
+
 WRONG_FLAGS = {
     "17-no-gap-test": (_no_gap_test, [(check_d_night, 2, False)]),
     "18-no-reflection": (_no_reflection, [(check_d_night, 3, False)]),
@@ -988,11 +1071,13 @@ WRONG_FLAGS = {
     "20-diagonal-covariance": (_diagonal_covariance, [(check_d4,)]),
     "21-blocking": (_blocking, [(check_d2,)]),
     "22-dof-dropped": (_dof_dropped, [(check_d3_dof,)]),
+    "25-closure-phases-dropped": (_closure_phases_dropped, [(check_closure_phases,)]),
+    "26-closure-phases-negated": (_closure_phases_negated, [(check_closure_phases,)]),
 }
 
 
 @pytest.mark.parametrize("wrong", list(WRONG_FLAGS))
-@pytest.mark.validates(FLAGS, roots=ROOTS, kind="control")
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"], kind="control")
 def test_control_a_wrong_flag_rule_is_rejected(monkeypatch, wrong):
     replace, checks = WRONG_FLAGS[wrong]
     for check, *args in checks:
@@ -1002,7 +1087,7 @@ def test_control_a_wrong_flag_rule_is_rejected(monkeypatch, wrong):
         rejects(check, *args)
 
 
-@pytest.mark.validates(FAILED, roots=["self-consistency"], kind="control")
+@pytest.mark.validates("virgil.orbit_cells.CellFit", roots=["self-consistency"], kind="control")
 def test_control_a_failed_property_without_nonfinite_is_rejected(monkeypatch):
     check_e1()
     monkeypatch.setattr(voc.CellFit, "failed", property(lambda self: bool(self.at_floor)))  # 23
@@ -1010,7 +1095,7 @@ def test_control_a_failed_property_without_nonfinite_is_rejected(monkeypatch):
 
 
 @pytest.mark.parametrize("field", FIELDS)
-@pytest.mark.validates(MOTION, roots=["self-consistency"], kind="control")
+@pytest.mark.validates("virgil.arcs.NightMotion", roots=["self-consistency"], kind="control")
 def test_control_take_that_drops_one_selection_is_rejected(monkeypatch, field):
     for selection in SELECTIONS:
         check_e2(selection)
@@ -1063,17 +1148,17 @@ def check_full_span_anchors():
         assert tuple(int(i) for i in got) == expected, f"seed {seed}: {got}, expected {expected}"
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS)
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"])
 def test_a_flux_above_one_is_read_as_its_inverse():
     check_flux_flip()
 
 
-@pytest.mark.validates(ANCHORS, roots=ROOTS)
+@pytest.mark.validates("virgil.orbit_cells.choose_anchors", roots=["mathematics"])
 def test_the_quarters_are_of_the_span_of_all_the_nights():
     check_full_span_anchors()
 
 
-@pytest.mark.validates(FLAGS, roots=ROOTS, kind="control")
+@pytest.mark.validates("virgil.epochs.sidelobe_flags", roots=["mathematics"], kind="control")
 def test_control_a_flux_above_one_left_uninverted_is_rejected(monkeypatch):
     check_flux_flip()
     real = ve.sidelobe_flags
@@ -1087,7 +1172,7 @@ def test_control_a_flux_above_one_left_uninverted_is_rejected(monkeypatch):
     rejects(check_flux_flip)
 
 
-@pytest.mark.validates(ANCHORS, roots=ROOTS, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.choose_anchors", roots=["mathematics"], kind="control")
 def test_control_a_quarter_of_the_span_of_the_nights_with_a_peak_is_rejected(monkeypatch):
     def quarter_of_the_peak_span(summaries):
         every = [s.t_ref for s in summaries]
