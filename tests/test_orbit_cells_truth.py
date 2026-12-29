@@ -30,7 +30,6 @@ from virgil.orbits import KeplerOrbit
 
 pytestmark = pytest.mark.x64
 
-ROOT = ["mathematics"]
 S_MAX = 10.0  # ln s uniform on +-ln 10 (design/orbit_alias_cycles.md section 1.1)
 ERRORS = np.array([0.3, 0.3, 0.3, 0.3, 0.1])  # mas, mas, mas/d, mas/d, ln f
 # position, rate and ln f of a peak are correlated, as they are in real data, and no two of them alike
@@ -80,12 +79,18 @@ def teardown_module():
 
 # ------------------------------------------------------------------ the reference itself
 
-NODES = [f"virgil.orbit_cells.{name}" for name in ("truth_chart", "block_variance", "oracle_evidence", "persist_arrays")]
 CHECK_LIMITS = dict(P_lo=40 / 7, P_hi=8.0, a_lo=4.0, a_hi=9.0, e_max=0.6, f_min=1e-3)
 CHECK_T = np.array([0.0, 2.3, 7.1])
 
 
-@pytest.mark.validates(*NODES, roots=ROOT, kind="reference")
+@pytest.mark.validates(
+    "virgil.orbit_cells.truth_chart",
+    "virgil.orbit_cells.block_variance",
+    "virgil.orbit_cells.oracle_evidence",
+    "virgil.orbit_cells.persist_arrays",
+    roots=["mathematics"],
+    kind="reference",
+)
 def test_the_reference_imports_only_numpy_and_scipy():
     """It stands outside ``src/crosscheck``, which is all that ``test_independence.py`` looks at."""
     imported = set()
@@ -109,7 +114,14 @@ def difference(p, q):
     return d
 
 
-@pytest.mark.validates(*NODES, roots=ROOT, kind="reference")
+@pytest.mark.validates(
+    "virgil.orbit_cells.truth_chart",
+    "virgil.orbit_cells.block_variance",
+    "virgil.orbit_cells.oracle_evidence",
+    "virgil.orbit_cells.persist_arrays",
+    roots=["mathematics"],
+    kind="reference",
+)
 def test_the_references_prior_is_the_declared_one_in_its_chart():
     """Change of variables: the declared prior (ln P, e, M, ln f and ln s uniform, the isotropic one of A, B, F, G, a chi_4
     radius) times the Jacobian of ``decode`` is the sum of ``log_prior_x`` over the vectors that decode to one orbit."""
@@ -142,7 +154,13 @@ def check_nights(inc, errors, correlated, ln_f):
     return [reference.Night(float(t), -20.0, (reference.Peak(m, cov, 0.0, 20.0, 20.0),)) for t, m in zip(CHECK_T, means)]
 
 
-@pytest.mark.validates(*NODES[2:], roots=ROOT, kind="reference", alpha=1e-5)
+@pytest.mark.validates(
+    "virgil.orbit_cells.oracle_evidence",
+    "virgil.orbit_cells.persist_arrays",
+    roots=["mathematics"],
+    kind="reference",
+    alpha=1e-5,
+)
 @pytest.mark.parametrize("inc,rules", [(55.0, ("_E_gauss_hermite", "_E_polar")), (4.0, ("_E_polar",))])
 def test_the_references_amplitude_rules_with_correlated_peaks(inc, rules):
     """The mean of the prior over the Gaussian of (A, B, F, G, ln f) at one period, eccentricity and phase, with ln f close to
@@ -168,7 +186,13 @@ def test_the_references_amplitude_rules_with_correlated_peaks(inc, rules):
         assert abs(got - expected) < 5 * error + 0.002, (rule, got, expected, error)
 
 
-@pytest.mark.validates(*NODES[2:], roots=ROOT, kind="reference", alpha=1e-5)
+@pytest.mark.validates(
+    "virgil.orbit_cells.oracle_evidence",
+    "virgil.orbit_cells.persist_arrays",
+    roots=["mathematics"],
+    kind="reference",
+    alpha=1e-5,
+)
 @pytest.mark.parametrize("inc,correlated,s_max", [(55.0, False, 1.0), (55.0, True, S_MAX), (2.0, True, 1.0)])
 def test_the_references_evidence_against_draws_from_the_prior(inc, correlated, s_max):
     """``log_evidence`` against the mean of ``log_integrand`` over draws of the declared prior, on three broad nights."""
@@ -356,7 +380,7 @@ def check_truth_chart(chart, name, marginal, cases):
     return worst
 
 
-@pytest.mark.validates("virgil.orbit_cells.truth_chart", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.truth_chart", roots=["mathematics"])
 @pytest.mark.parametrize("marginal", [False, True], ids=["fixed jitter", "marginal jitter"])
 @pytest.mark.parametrize("name", list(RANGES))
 def test_truth_chart(name, marginal):
@@ -365,7 +389,7 @@ def test_truth_chart(name, marginal):
     record("truth_chart_error", check_truth_chart(orbit_cells.truth_chart, name, marginal, cases))
 
 
-@pytest.mark.validates("virgil.orbit_cells.truth_chart", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.truth_chart", roots=["mathematics"])
 @pytest.mark.parametrize("name", list(RANGES))
 def test_truth_chart_defaults_to_the_reference_jitter(name):
     r = RANGES[name]
@@ -426,7 +450,7 @@ CHART_FAULTS = {
 }
 
 
-@pytest.mark.validates("virgil.orbit_cells.truth_chart", roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.truth_chart", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize("fault", CHART_FAULTS)
 def test_truth_chart_check_rejects_a_faulty_chart(fault):
     name = "narrow"
@@ -569,14 +593,14 @@ def check_block_variance(diagnostic):
     return failures, worst
 
 
-@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=["mathematics"])
 def test_block_variance():
     failures, worst = check_block_variance(orbit_cells.block_variance)
     assert not failures, "; ".join(failures)
     record("block_variance_relative_error", worst)
 
 
-@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=["mathematics"])
 def test_block_variance_is_nan_without_modes_or_draws():
     fit = stand_in(block_cases()[2][1])
     for broken in (dict(modes=[]), dict(evidence=None)):
@@ -641,13 +665,13 @@ BLOCK_FAULTS = {
 }
 
 
-@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=ROOT, kind="reference")
+@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=["mathematics"], kind="reference")
 def test_block_variance_check_passes_the_version_without_a_fault():
     failures, _ = check_block_variance(own_block_variance)
     assert not failures, "; ".join(failures)
 
 
-@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.block_variance", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize("fault", BLOCK_FAULTS)
 def test_block_variance_check_rejects_a_faulty_diagnostic(fault):
     failures, _ = check_block_variance(functools.partial(own_block_variance, fault=fault))
@@ -851,7 +875,7 @@ def mode_laplace(mode):
     return mode.log_target + 5 * math.log(2 * math.pi) + 0.5 * np.linalg.slogdet(np.asarray(mode.cov, float))[1]
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, alpha=1e-4)
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=["mathematics"], alpha=1e-4)
 @pytest.mark.parametrize("case", ORACLE_CASES)
 def test_oracle_evidence(case):
     kind, modes, orbit = ORACLE_CASES[case]
@@ -884,7 +908,7 @@ def test_oracle_evidence(case):
     record("oracle_ln_z_scatter", scatter)
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=["mathematics"])
 def test_oracle_evidence_basin_leaves_out_a_wrong_mode():
     fit = live_fit("one peak")[1]
     assert fit.modes, "premise: the search finds a mode"
@@ -915,12 +939,12 @@ def check_oracle_keeps_the_modes():
     return ratio
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, headline="ess_over_expected")
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=["mathematics"], headline="ess_over_expected")
 def test_oracle_evidence_keeps_the_fit_s_own_modes_in_the_mixture():
     record("ess_over_expected", check_oracle_keeps_the_modes())
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=["mathematics"], kind="control")
 def test_control_an_oracle_that_drops_the_fit_s_modes_is_rejected(monkeypatch):
     real = orbit_cells._cell_evidence
     monkeypatch.setattr(orbit_cells, "_cell_evidence", lambda space, modes, key, n_is: real(space, modes[-1:], key, n_is))
@@ -1005,13 +1029,13 @@ def own_oracle(fault=None, with_found=False):
     return runs, dataclasses.replace(fit, modes=[])
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="reference", alpha=1e-4)
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=["mathematics"], kind="reference", alpha=1e-4)
 def test_oracle_evidence_check_passes_the_version_without_a_fault():
     runs, fit = own_oracle()
     check_oracle(runs, fit, *quadrature(), 0)
 
 
-@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.oracle_evidence", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize("fault", ORACLE_FAULTS)
 def test_oracle_evidence_check_rejects_a_faulty_oracle(fault):
     runs, fit = own_oracle(fault)
@@ -1093,7 +1117,7 @@ def check_persist(arrays, fit):
     return largest
 
 
-@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=["mathematics"])
 def test_persist_arrays(tmp_path):
     key, fit = live_fit("two peaks")
     assert fit.modes, "premise: the search finds a mode"
@@ -1103,7 +1127,7 @@ def test_persist_arrays(tmp_path):
     assert np.array_equal(np.asarray(again.evidence.x, float), arrays["is_x"]), "the stored key does not reproduce the draws"
 
 
-@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=["mathematics"])
 def test_persist_arrays_saves_each_mode_in_order(tmp_path):
     key, fit = live_fit("two peaks")
     assert fit.modes, "premise: the search finds a mode"
@@ -1118,7 +1142,7 @@ def test_persist_arrays_saves_each_mode_in_order(tmp_path):
     check_labels(arrays, nights)
 
 
-@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=["mathematics"])
 def test_persist_arrays_of_a_fit_without_modes(tmp_path):
     key, fit = live_fit("two peaks")
     arrays = saved(orbit_cells.persist_arrays(dataclasses.replace(fit, modes=[]), key), tmp_path / "cell.npz")
@@ -1143,7 +1167,7 @@ PERSIST_FAULTS = {
 }
 
 
-@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.persist_arrays", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize("fault", PERSIST_FAULTS)
 def test_persist_arrays_check_rejects_faulty_arrays(fault, tmp_path):
     key, fit = live_fit("two peaks")
