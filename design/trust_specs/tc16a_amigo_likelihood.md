@@ -30,7 +30,8 @@ modes on 20 random baselines. No virgil simulator.
    the six arrays; a zero and a negative sigma; sigmas out of order; a covariance of the wrong shape, not finite, not diagonal, or
    with a diagonal unlike sigma² (`ValueError`). A valid covariance is accepted.
 
-   *Added after review:* u and v that are matching but two-dimensional; an infinite value; a negative off-diagonal covariance.
+   *Added after review:* u and v that are matching but two-dimensional; an infinite value in each array (the sigma that is
+   infinite is the last, so it is positive and in order); a negative off-diagonal covariance.
 
 virgil's documentation says only that `validate_mixed_disco_record` raises on an incomplete or inconsistent record. The exception
 types and the message fragments that show which check fired are read from the messages themselves, so they pin current behaviour,
@@ -44,7 +45,8 @@ data of A the three added terms are refused and the two scales work (`phi_scale`
 an unknown `where` is refused.
 
 *Added after review:* `combine="max"` with a negative prediction and a relative term larger than σ, since in quadrature the sign
-of the prediction cannot show; and data with `phi_mat` alone, which is projected too.
+of the prediction cannot show; the same with all five terms, sized so that each is the largest somewhere (asserted); data with
+`phi_mat` alone and with `vis_mat` alone, which are projected too; and an unknown `combine`, refused.
 
 **C. `build_model`** (its docstring, and the 0.4 changelog for the refusal): dotted paths into a nested `System`, given in an
 order unlike the tree's and not sorted, each land on their own leaf, every other leaf unchanged and the template unaltered; a
@@ -97,22 +99,24 @@ planted in a private copy of virgil.
 | 15 | `loglike` drops its options | D1, D2 |
 | 16 | the log σ term of the normalization dropped | D1, A2 |
 
-Mistakes the review found uncaught, each caught by the cases added above and planted in a private copy of virgil only (the
-last also has a control in the file, added after the PR review, as `infinite-u` was to the control of wrong version 5):
+Mistakes the reviews found uncaught, each caught by the cases added above, planted in a private copy of virgil and with a control in
+the file:
 
 | Mistake | Check |
 | - | - |
 | `inflate_errors`: relative term without the absolute value of the reference | B2 |
-| refusal only when both `vis_mat` and `phi_mat` are present | B4 |
+| refusal only when both `vis_mat` and `phi_mat` are present; only with `phi_mat`; only with `vis_mat` | B4 |
+| `combine="max"`: scaling applied after the largest is taken | B2 |
 | off-diagonal test without the absolute value | A3 |
 | two-dimensional u accepted | A3 |
-| finite check replaced by a NaN check | A3 |
+| finite check replaced by a NaN check, for any one array | A3 |
 
 ## Not covered
 
 - Phases in `loglike` (von Mises) and correlated closure phases.
 - A record with a NaN, zero or negative `wavelength_m`: it passes validation. This is a finding, with no assertion here. Strict
-  finding tests (also for a misspelt `where` and a `wavelength_m` of shape (n_uv, 1)) and `trust/ledger.yml` entries are queued
+  finding tests (also for an infinite one, one of shape (n_uv, 1) or of the wrong length, and for an unknown `where` or `combine`
+  passed to `inflated_errors` without any term, which returns before reading them) and `trust/ledger.yml` entries are queued
   for after the tag `vr1-results`: the VR-1 freeze counts a new file with an xfail as an added skip, and excludes the ledger.
 - `uv_grid`.
 - virgil's thresholds for calling a covariance diagonal (and its diagonal equal to σ²) and sigmas ordered (undocumented): the
@@ -139,3 +143,11 @@ the scaled sigma, the absolute term and relative*|reference|, or the largest of 
 (5) `gaussian_loglike(y, m, s)`: the sum of independent Gaussian log densities, normalization included."
 
 Change of labels, after the runs (no check, value or limit changed): the refusal and acceptance tests of `validate_mixed_disco_record` with their controls, and the leaf-placement and refusal tests of `build_model`, have the root `self-consistency`, not `mathematics`. They compare virgil with its own documentation and no calculation from outside enters. `validate_mixed_disco_record` therefore has no strong root here.
+
+## Changed after the second review
+
+- No test claims `statistics` any more. The likelihood is compared with a closed form; no distribution is sampled.
+- The reference's own test names all four nodes whose expected values come from it.
+- Every `validates` marker names its objects and roots as literals. The controls of `build_model` that rest on its documentation
+  (wrong versions 13 and 14) are `self-consistency`, like the checks they belong to.
+- Cases and controls added: see "Added after review" and the table of mistakes. No tolerance changed; the reference is untouched.

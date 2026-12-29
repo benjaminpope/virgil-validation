@@ -15,7 +15,7 @@ from it or from the inputs; the tolerances are rounding bounds on the reference'
 The controls put each wrong version the spec lists into virgil, as a wrapper round the real function, and require the check
 named for it to fail.
 
-Not covered: phases in ``loglike``; a NaN, zero or negative ``wavelength_m``, which passes validation.
+Not covered: phases in ``loglike``; a ``wavelength_m`` that cannot be used (NaN, zero, negative, wrong shape), which passes validation.
 """
 
 import ast
@@ -38,13 +38,6 @@ from virgil.oidata import OIData
 
 pytestmark = pytest.mark.x64
 
-FIELDS = "virgil.amigo.mixed_disco_fields"
-VALIDATE = "virgil.amigo.validate_mixed_disco_record"
-INFLATE = "virgil.likelihood.inflated_errors"
-BUILD = "virgil.likelihood.build_model"
-LOGLIKE = "virgil.likelihood.loglike"
-ROOTS = ["mathematics"]
-DENSITY = ["mathematics", "statistics"]
 
 MAS = np.pi / 180 / 3600 / 1000
 WAVEL = 4.3e-6
@@ -155,13 +148,13 @@ def check_a2(kind):
     return worst
 
 
-@pytest.mark.validates(FIELDS, roots=ROOTS)
+@pytest.mark.validates("virgil.amigo.mixed_disco_fields", roots=["mathematics"])
 def test_the_stored_vector_and_errors_are_the_record_s_in_order():
     check_a1()
 
 
 @pytest.mark.parametrize("kind", ["binary", "disk"])
-@pytest.mark.validates(FIELDS, LOGLIKE, roots=DENSITY, headline="difference_over_bound")
+@pytest.mark.validates("virgil.amigo.mixed_disco_fields", "virgil.likelihood.loglike", roots=["mathematics"], headline="difference_over_bound")
 def test_the_log_likelihood_of_a_record_is_the_full_gaussian_density(kind):
     record("difference_over_bound", check_a2(kind))
 
@@ -237,6 +230,12 @@ REFUSALS = {
     "nan-logamp-operator": (_with("disco_logamp_model_operator", _poke((1, 2), np.nan)), ValueError, NOT_FINITE),
     "nan-phase-operator": (_with("disco_phase_model_operator", _poke((1, 2), np.nan)), ValueError, NOT_FINITE),
     "infinite-u": (_with("u", _poke(1, np.inf)), ValueError, NOT_FINITE),
+    "infinite-v": (_with("v", _poke(1, -np.inf)), ValueError, NOT_FINITE),
+    "infinite-coefficients": (_with("disco_coefficients", _poke(1, -np.inf)), ValueError, NOT_FINITE),
+    "infinite-sigma": (_with("disco_sigma", _poke(-1, np.inf)), ValueError, NOT_FINITE),  # the last: positive and in order
+    "infinite-logamp-operator": (_with("disco_logamp_model_operator", _poke((1, 2), np.inf)), ValueError, NOT_FINITE),
+    "infinite-phase-operator": (_with("disco_phase_model_operator", _poke((1, 2), -np.inf)), ValueError, NOT_FINITE),
+    "infinite-covariance": (_covariance(_poke((0, 1), np.inf)), ValueError, NOT_FINITE),
     "zero-sigma": (_with("disco_sigma", _poke(0, 0.0)), ValueError, "must be positive"),
     "negative-sigma": (_with("disco_sigma", _poke(0, -0.05)), ValueError, "must be positive"),
     "sigma-out-of-order": (_with("disco_sigma", _swapped), ValueError, UNORDERED),
@@ -258,12 +257,12 @@ def check_a3(case):
 
 
 @pytest.mark.parametrize("case", list(REFUSALS))
-@pytest.mark.validates(VALIDATE, roots=["self-consistency"])
+@pytest.mark.validates("virgil.amigo.validate_mixed_disco_record", roots=["self-consistency"])
 def test_an_inconsistent_record_is_refused(case):
     check_a3(case)
 
 
-@pytest.mark.validates(VALIDATE, roots=["self-consistency"])
+@pytest.mark.validates("virgil.amigo.validate_mixed_disco_record", roots=["self-consistency"])
 def test_a_consistent_record_is_accepted_with_or_without_its_covariance():
     rec = make_record(14)
     for good in (rec, dict(rec, disco_covariance=np.diag(rec["disco_sigma"] ** 2))):
@@ -297,13 +296,13 @@ def split_data():
     return arrays, prediction
 
 
-def expected_errors(arrays, relative_to, terms):
+def expected_errors(arrays, relative_to, terms, combine="quadrature"):
     """The reference's inflated errors, ``relative_to`` being what ``vis_error_rel`` is a fraction of."""
     n = arrays["d_vis"].size
     vis = reference.inflate(
-        arrays["d_vis"], relative_to[:n], terms.get("vis_scale"), terms.get("vis_error"), terms.get("vis_error_rel"), "quadrature"
+        arrays["d_vis"], relative_to[:n], terms.get("vis_scale"), terms.get("vis_error"), terms.get("vis_error_rel"), combine
     )
-    phi = reference.inflate(arrays["d_phi"], None, terms.get("phi_scale"), terms.get("phi_error"), None, "quadrature")
+    phi = reference.inflate(arrays["d_phi"], None, terms.get("phi_scale"), terms.get("phi_error"), None, combine)
     return np.concatenate([vis, phi])
 
 
@@ -332,6 +331,20 @@ def check_b2():
     assert np.all(largest[negative] > arrays["d_vis"][negative])  # the premise: the relative term wins there
     got = virgil.likelihood.inflated_errors(data, prediction, combine="max", **terms)
     np.testing.assert_allclose(np.asarray(got), np.concatenate([largest, arrays["d_phi"]]), rtol=ERROR_RTOL, atol=0)
+
+
+def check_b5():
+    """``combine="max"`` with all five terms, sized so that each of them is the largest somewhere."""
+    arrays, _ = split_data()
+    n = arrays["d_vis"].size
+    arrays.update(d_vis=np.linspace(0.01, 0.05, n), d_phi=np.linspace(0.01, 0.1, n))
+    prediction = np.concatenate([np.tile([0.6, -1.0, -0.6, 1.0], n // 4), np.zeros(n)])
+    terms = dict(TERMS, vis_error_rel=0.05)
+    vis_terms = [terms["vis_scale"] * arrays["d_vis"], np.full(n, terms["vis_error"]), terms["vis_error_rel"] * np.abs(prediction[:n])]
+    phi_terms = [terms["phi_scale"] * arrays["d_phi"], np.full(n, terms["phi_error"])]
+    assert set(np.argmax(vis_terms, axis=0)) == {0, 1, 2} and set(np.argmax(phi_terms, axis=0)) == {0, 1}  # the premise
+    got = virgil.likelihood.inflated_errors(OIData(arrays), prediction, combine="max", **terms)
+    np.testing.assert_allclose(np.asarray(got), expected_errors(arrays, prediction, terms, "max"), rtol=ERROR_RTOL, atol=0)
 
 
 def check_b3():
@@ -378,45 +391,61 @@ def check_b4():
     # A record has no phase block: its coefficients are all on the visibility side, and phi_scale has nothing to scale.
     unscaled = virgil.likelihood.inflated_errors(data, prediction, phi_scale=TERMS["phi_scale"])
     np.testing.assert_array_equal(np.asarray(unscaled), sigma)
-    # Either operator alone makes data projected: here phi_mat, five combinations of the twelve phases.
-    arrays, _ = split_data()
-    n = arrays["d_vis"].size
-    matrix = np.random.default_rng(25).normal(size=(5, n))
-    arrays.update(phi_mat=matrix, phi=arrays["phi"][:5], d_phi=arrays["d_phi"][:5])
-    phases_projected = OIData(arrays)
-    assert phases_projected.vis_mat is None and phases_projected.phi_mat is not None  # the premise
-    for name in ("vis_error_rel", "phi_error", "vis_error"):
-        with pytest.raises(ValueError, match="projected"):
-            virgil.likelihood.inflated_errors(phases_projected, np.zeros(n + 5), **{name: TERMS[name]})
-    scales = {name: TERMS[name] for name in ("vis_scale", "phi_scale")}
-    got = virgil.likelihood.inflated_errors(phases_projected, np.zeros(n + 5), **scales)
-    expected = np.concatenate([scales["vis_scale"] * arrays["d_vis"], scales["phi_scale"] * arrays["d_phi"]])
-    np.testing.assert_allclose(np.asarray(got), expected, rtol=ERROR_RTOL, atol=0)
     arrays, split_prediction = split_data()
     for target, vector in [(data, prediction), (OIData(arrays), split_prediction)]:
         with pytest.raises(ValueError, match="where must be"):
             virgil.likelihood.inflated_errors(target, vector, vis_scale=1.5, where="both")
+        with pytest.raises(ValueError, match="combine must be"):
+            virgil.likelihood.inflated_errors(target, vector, vis_scale=1.5, combine="median")
+
+
+def check_b6(block):
+    """Either operator alone makes data projected: five combinations of the twelve visibilities, or of the twelve phases."""
+    arrays, _ = split_data()
+    n = arrays["d_vis"].size
+    arrays.update({f"{block}_mat": np.random.default_rng(25).normal(size=(5, n))})
+    arrays.update({name: arrays[name][:5] for name in (block, f"d_{block}")})
+    data = OIData(arrays)
+    assert (data.vis_mat is not None, data.phi_mat is not None) == (block == "vis", block == "phi")  # the premise
+    for name in ("vis_error_rel", "phi_error", "vis_error"):
+        with pytest.raises(ValueError, match="projected"):
+            virgil.likelihood.inflated_errors(data, np.zeros(n + 5), **{name: TERMS[name]})
+    scales = {name: TERMS[name] for name in ("vis_scale", "phi_scale")}
+    got = virgil.likelihood.inflated_errors(data, np.zeros(n + 5), **scales)
+    expected = np.concatenate([scales["vis_scale"] * arrays["d_vis"], scales["phi_scale"] * arrays["d_phi"]])
+    np.testing.assert_allclose(np.asarray(got), expected, rtol=ERROR_RTOL, atol=0)
 
 
 @pytest.mark.parametrize("case", list(CASES))
-@pytest.mark.validates(INFLATE, roots=ROOTS)
+@pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"])
 def test_each_error_term_at_the_default_where_and_combine(case):
     check_b1(case)
 
 
-@pytest.mark.validates(INFLATE, roots=ROOTS)
+@pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"])
 def test_the_relative_term_is_of_the_model_by_default_and_of_the_data_on_request():
     check_b2()
 
 
-@pytest.mark.validates(INFLATE, roots=ROOTS)
+@pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"])
 def test_extra_observables_keep_their_errors():
     check_b3()
 
 
-@pytest.mark.validates(INFLATE, roots=ROOTS)
-def test_projected_data_take_scales_only_and_an_unknown_where_is_refused():
+@pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"])
+def test_projected_data_take_scales_only_and_an_unknown_where_or_combine_is_refused():
     check_b4()
+
+
+@pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"])
+def test_the_largest_of_the_scaled_error_and_the_added_terms():
+    check_b5()
+
+
+@pytest.mark.parametrize("block", ["vis", "phi"])
+@pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"])
+def test_one_projected_block_is_enough_to_refuse_added_terms(block):
+    check_b6(block)
 
 
 # =============================================================== C. build_model
@@ -483,17 +512,17 @@ def check_c3():
                 virgil.likelihood.build_model(model, names, given)
 
 
-@pytest.mark.validates(BUILD, roots=["self-consistency"])
+@pytest.mark.validates("virgil.likelihood.build_model", roots=["self-consistency"])
 def test_each_value_lands_on_its_own_leaf_and_the_rest_are_unchanged():
     check_c1()
 
 
-@pytest.mark.validates(BUILD, roots=ROOTS)
+@pytest.mark.validates("virgil.likelihood.build_model", roots=["mathematics"])
 def test_a_class_and_a_template_give_the_same_binary():
     check_c2()
 
 
-@pytest.mark.validates(BUILD, roots=["self-consistency"])
+@pytest.mark.validates("virgil.likelihood.build_model", roots=["self-consistency"])
 def test_unequal_numbers_of_names_and_values_are_refused():
     check_c3()
 
@@ -559,12 +588,12 @@ def check_d2():
 
 
 @pytest.mark.parametrize("options", list(OPTIONS))
-@pytest.mark.validates(LOGLIKE, roots=DENSITY, headline="difference_over_bound")
+@pytest.mark.validates("virgil.likelihood.loglike", roots=["mathematics"], headline="difference_over_bound")
 def test_the_log_likelihood_of_squared_visibilities(options):
     record("difference_over_bound", check_d1(options))
 
 
-@pytest.mark.validates(LOGLIKE, roots=DENSITY)
+@pytest.mark.validates("virgil.likelihood.loglike", roots=["mathematics"])
 def test_reject_unphysical_gives_minus_infinity_for_a_negative_flux_only():
     check_d2()
 
@@ -572,7 +601,14 @@ def test_reject_unphysical_gives_minus_infinity_for_a_negative_flux_only():
 # =============================================================== the reference
 
 
-@pytest.mark.validates(LOGLIKE, INFLATE, roots=DENSITY, kind="reference")
+@pytest.mark.validates(
+    "virgil.amigo.mixed_disco_fields",
+    "virgil.likelihood.inflated_errors",
+    "virgil.likelihood.build_model",
+    "virgil.likelihood.loglike",
+    roots=["mathematics"],
+    kind="reference",
+)
 def test_the_reference_passes_its_own_checks_and_uses_numpy_and_scipy_only():
     reference._self_check()
     tree = ast.parse(pathlib.Path(reference.__file__).read_text())
@@ -618,7 +654,7 @@ WRONG_FIELDS = {
 
 
 @pytest.mark.parametrize("wrong", list(WRONG_FIELDS))
-@pytest.mark.validates(FIELDS, roots=ROOTS, kind="control")
+@pytest.mark.validates("virgil.amigo.mixed_disco_fields", roots=["mathematics"], kind="control")
 def test_control_wrong_fields_are_rejected(monkeypatch, wrong):
     name, change, checks = WRONG_FIELDS[wrong]
     for check, *args in checks:
@@ -638,7 +674,7 @@ LOST_CHECKS = {
 
 
 @pytest.mark.parametrize("wrong", list(LOST_CHECKS))
-@pytest.mark.validates(VALIDATE, roots=["self-consistency"], kind="control")
+@pytest.mark.validates("virgil.amigo.validate_mixed_disco_record", roots=["self-consistency"], kind="control")
 def test_control_a_lost_check_is_noticed(monkeypatch, wrong):
     fragment, cases = LOST_CHECKS[wrong]
     real = virgil.amigo.validate_mixed_disco_record
@@ -659,21 +695,46 @@ def test_control_a_lost_check_is_noticed(monkeypatch, wrong):
         rejects(check_a3, case)
 
 
-@pytest.mark.validates(VALIDATE, roots=["self-consistency"], kind="control")
-def test_control_a_nan_check_in_place_of_the_finite_check_is_noticed(monkeypatch):
+def _has_no_nan(rec):
+    return not any(np.isnan(np.asarray(x, float)).any() for x in rec.values() if np.ndim(x))
+
+
+def _no_positive_off_diagonal(rec):
+    covariance = rec["disco_covariance"]
+    return np.max(covariance - np.diag(np.diag(covariance))) <= 0
+
+
+def _same_shape(rec):
+    return np.shape(rec["u"]) == np.shape(rec["v"])
+
+
+# wrong version: (fragment of the refusal, the records it then lets through, a case still refused, the cases that must fail)
+NARROWED_CHECKS = {
+    "nan-for-finite": (NOT_FINITE, _has_no_nan, "nan-u", [c for c in REFUSALS if c.startswith("infinite-")]),
+    "signed-off-diagonal": ("not diagonal", _no_positive_off_diagonal, "covariance-not-diagonal", ["covariance-negative-off-diagonal"]),
+    "matrices-for-vectors": ("u and v must be matching", _same_shape, "u-v-lengths", ["u-v-not-vectors"]),
+}
+
+
+@pytest.mark.parametrize("wrong", list(NARROWED_CHECKS))
+@pytest.mark.validates("virgil.amigo.validate_mixed_disco_record", roots=["self-consistency"], kind="control")
+def test_control_a_narrowed_check_is_noticed(monkeypatch, wrong):
+    fragment, let_through, kept, cases = NARROWED_CHECKS[wrong]
     real = virgil.amigo.validate_mixed_disco_record
 
-    def nan_only(rec):
+    def narrowed(rec):
         try:
             real(rec)
         except ValueError as error:
-            if NOT_FINITE not in str(error) or any(np.isnan(np.asarray(x, float)).any() for x in rec.values() if np.ndim(x)):
+            if fragment not in str(error) or not let_through(rec):
                 raise
 
-    check_a3("infinite-u")
-    monkeypatch.setattr(virgil.amigo, "validate_mixed_disco_record", nan_only)
-    check_a3("nan-u")
-    rejects(check_a3, "infinite-u")
+    for case in cases:
+        check_a3(case)
+    monkeypatch.setattr(virgil.amigo, "validate_mixed_disco_record", narrowed)
+    check_a3(kept)
+    for case in cases:
+        rejects(check_a3, case)
 
 
 def _extras_scaled(real):
@@ -686,14 +747,38 @@ def _extras_scaled(real):
     return wrong
 
 
-def _no_refusal(real):
-    def wrong(data, prediction, *args, **terms):
-        try:
-            return real(data, prediction, *args, **terms)
-        except ValueError as error:
-            if "projected" not in str(error):
-                raise
-            return data.flatten_data()[1]
+def _refusal_only_if(projected):
+    """The refusal of added terms for the data that ``projected`` picks only."""
+
+    def replace(real):
+        def wrong(data, prediction, *args, **terms):
+            try:
+                return real(data, prediction, *args, **terms)
+            except ValueError as error:
+                if "projected" not in str(error) or projected(data):
+                    raise
+                return data.flatten_data()[1]
+
+        return wrong
+
+    return replace
+
+
+def _relative_term_signed(real):
+    """``relative * reference`` without the absolute value: under "max", a negative term is as good as none."""
+
+    def wrong(sigma, reference=None, *args, combine="quadrature", **terms):
+        if reference is not None and combine == "max":
+            reference = jnp.maximum(reference, 0)
+        return real(sigma, reference, *args, combine=combine, **terms)
+
+    return wrong
+
+
+def _scaled_last(real):
+    def wrong(sigma, *args, scale=None, **terms):
+        out = real(sigma, *args, **terms)
+        return out if scale is None else scale * out
 
     return wrong
 
@@ -723,7 +808,16 @@ WRONG_LIKELIHOOD = {
     "9-where-data": ("inflated_errors", lambda f: functools.partial(f, where="data"), [(check_b1, "vis_error_rel"), (check_b2,)]),
     "10-combine-max": ("inflated_errors", lambda f: functools.partial(f, combine="max"), [(check_b1, "vis_error"), (check_b1, "all")]),
     "11-extras-scaled": ("inflated_errors", _extras_scaled, [(check_b3,)]),
-    "12-no-projected-refusal": ("inflated_errors", _no_refusal, [(check_b4,)]),
+    "12-no-projected-refusal": ("inflated_errors", _refusal_only_if(lambda d: False), [(check_b4,), (check_b6, "vis"), (check_b6, "phi")]),
+    "12-refusal-with-both-operators": (
+        "inflated_errors",
+        _refusal_only_if(lambda d: d.vis_mat is not None and d.phi_mat is not None),
+        [(check_b6, "vis"), (check_b6, "phi")],
+    ),
+    "12-refusal-with-phi_mat": ("inflated_errors", _refusal_only_if(lambda d: d.phi_mat is not None), [(check_b6, "vis")]),
+    "12-refusal-with-vis_mat": ("inflated_errors", _refusal_only_if(lambda d: d.vis_mat is not None), [(check_b6, "phi")]),
+    "17-relative-term-signed": ("inflate_errors", _relative_term_signed, [(check_b2,), (check_b5,)]),
+    "18-scaled-last": ("inflate_errors", _scaled_last, [(check_b1, "all"), (check_b5,)]),
     "13-sorted-names": ("build_model", _values_by_sorted_name, [(check_c1,)]),
     "14-not-strict": ("build_model", _not_strict, [(check_c3,)]),
     "15-options-dropped": ("loglike", _options_dropped, [(check_d1, "relative"), (check_d1, "scale-and-absolute"), (check_d2,)]),
@@ -733,14 +827,54 @@ WRONG_LIKELIHOOD = {
         [(check_d1, "none"), (check_a2, "binary"), (check_a2, "disk")],
     ),
 }
-NODE_OF = {"inflated_errors": INFLATE, "build_model": BUILD, "loglike": LOGLIKE, "_gaussian_loglike": LOGLIKE}
 
 
 @pytest.mark.parametrize(
     "wrong",
-    [pytest.param(k, marks=pytest.mark.validates(NODE_OF[w[0]], roots=ROOTS, kind="control")) for k, w in WRONG_LIKELIHOOD.items()],
+    [
+        pytest.param(
+            "9-where-data", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "10-combine-max", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "11-extras-scaled", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "12-no-projected-refusal", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "12-refusal-with-both-operators", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "12-refusal-with-phi_mat", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "12-refusal-with-vis_mat", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "17-relative-term-signed", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "18-scaled-last", marks=pytest.mark.validates("virgil.likelihood.inflated_errors", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "13-sorted-names", marks=pytest.mark.validates("virgil.likelihood.build_model", roots=["self-consistency"], kind="control")
+        ),
+        pytest.param(
+            "14-not-strict", marks=pytest.mark.validates("virgil.likelihood.build_model", roots=["self-consistency"], kind="control")
+        ),
+        pytest.param(
+            "15-options-dropped", marks=pytest.mark.validates("virgil.likelihood.loglike", roots=["mathematics"], kind="control")
+        ),
+        pytest.param(
+            "16-no-log-sigma", marks=pytest.mark.validates("virgil.likelihood.loglike", roots=["mathematics"], kind="control")
+        ),
+    ],
 )
 def test_control_a_wrong_likelihood_function_is_rejected(monkeypatch, wrong):
+    # The markers are written out above, one per wrong version, for the scripts that read them without importing this file.
     name, replace, checks = WRONG_LIKELIHOOD[wrong]
     for check, *args in checks:
         check(*args)
