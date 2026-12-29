@@ -3,7 +3,7 @@
 The expected values come from ``_orbit_cells_reference.py``, written by an agent given only the mathematical statement of the
 four items, and from ``crosscheck.orbit_cells_ref.sky_state`` for the orbit. Each check takes the thing under test as an
 argument, so that the controls can put a wrong version in its place and require the same check to fail. No random numbers: the
-one generator is the key of the real cell fit, and the checks on that fit hold at any key.
+one generator is the key of the real cell fit, and the check on that fit holds at any key.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ import pytest
 from scipy.special import expit, logit
 
 import _orbit_cells_reference as reference
-from crosscheck.orbit_cells_ref import sky_state
 from evidence.plugin import record
 from virgil import orbit_cells as voc
 from virgil.mode_search import Mode
@@ -30,12 +29,6 @@ from virgil.night_summaries import NightPeak, NightSummary
 from virgil.orbits import KeplerOrbit
 
 pytestmark = pytest.mark.x64
-
-ROOT = ["mathematics"]
-FIT_CHI2 = "virgil.orbit_cells.fit_chi2"
-DRAWS = "virgil.orbit_cells.jitter_draws"
-QUANTILE = "virgil.orbit_cells.jitter_quantile"
-DISTANCE = "virgil.orbit_cells.truth_distance2"
 
 JITTER_LO, JITTER_HI = 1e-3, 3.0  # mas, the documented log-uniform range
 
@@ -73,6 +66,8 @@ CELL = voc.Cell(1, 80.0, 130.0, 0.0)
 
 def true_state(k):
     """``(dra, ddec, vra, vdec)`` of night ``k``: the straight-line fit to its frames, or the state itself for one frame."""
+    from crosscheck.orbit_cells_ref import sky_state  # here, so only tests that build the orbit are linked to it
+
     args = (ORBIT["period"], ORBIT["dt_peri"], ORBIT["ecc"], ORBIT["inc"], ORBIT["omega"], ORBIT["Omega"], ORBIT["a"])
     if FRAMES[k] == 1:
         return np.array([x[0] for x in sky_state(TIMES[k], *args)])
@@ -167,6 +162,14 @@ def make_space(label=1.0, log_outlier=LOG_OUTLIER, nights=None, jitter=None):
     )  # fmt: skip
 
 
+def make_fit(space=None, modes=()):
+    """A ``CellFit`` carrying only what ``fit_chi2`` reads: a space and modes (wiring only)."""
+    return voc.CellFit(
+        cell=CELL, log_z=0.0, log_z_error=0.0, modes=list(modes), draws=None, log_w=None, x_is=None, at_floor=False,
+        undersampled=False, search_evaluations=0, is_evaluations=0, space=make_space() if space is None else space,
+    )  # fmt: skip
+
+
 @pytest.fixture(scope="module")
 def cell_fit():
     """One real ``CellFit`` of one small cell."""
@@ -184,13 +187,23 @@ def true_chart(space, jitter=SIGMA_J):
         period=o["period"], dt_peri=o["dt_peri"], ecc=o["ecc"], inc=o["inc"], omega=o["omega"], Omega=o["Omega"],
         a_mas=o["a"], t_ref=T0,
     )  # fmt: skip
-    return voc.truth_chart(space, orbit, 0.0, LN_F, ln_s=math.log(SCALE), jitter=jitter)
+    x = voc.truth_chart(space, orbit, 0.0, LN_F, ln_s=math.log(SCALE), jitter=jitter)
+    # the mode must carry a scale other than 1, or "neither chi^2 is rescaled" would go untested
+    np.testing.assert_allclose(np.asarray(space.decode(x)["ln_s"]), math.log(SCALE), rtol=1e-9)
+    return x
 
 
 # ------------------------------------------------------------------ reference
 
 
-@pytest.mark.validates(FIT_CHI2, DRAWS, QUANTILE, DISTANCE, roots=ROOT, kind="reference")
+@pytest.mark.validates(
+    "virgil.orbit_cells.fit_chi2",
+    "virgil.orbit_cells.jitter_draws",
+    "virgil.orbit_cells.jitter_quantile",
+    "virgil.orbit_cells.truth_distance2",
+    roots=["mathematics"],
+    kind="reference",
+)
 def test_the_reference_passes_its_own_checks_and_imports_only_numpy_and_fractions():
     """Its hand-worked cases, and its imports: it stands outside ``src/crosscheck``, which is all that
     ``test_independence.py`` looks at."""
@@ -246,45 +259,62 @@ def mode_at(x, log_target=0.0, cov=None):
     return Mode(x=np.asarray(x, float), log_target=log_target, cov=1e-4 * np.eye(len(x)) if cov is None else cov, n_inliers=5.0)
 
 
-@pytest.mark.validates(FIT_CHI2, roots=ROOT)
-def test_fit_chi2(cell_fit):
-    x = true_chart(cell_fit.space)
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"])
+def test_fit_chi2():
+    fit = make_fit()
+    x = true_chart(fit.space)
     assert x[-1] == pytest.approx(logit(math.log(SIGMA_J / JITTER_LO) / math.log(JITTER_HI / JITTER_LO)), rel=1e-12)
-    got = voc.fit_chi2(dataclasses.replace(cell_fit, modes=[]), mode_at(x))
+    got = voc.fit_chi2(fit, mode_at(x))
     want = expected_chi2()
     assert want["n"] == 16 and want["n_inliers"] == 5  # 4+2+4+2+4; the outlier night is left out
     record("tc9_chi2_max_rel_difference", max(abs(got[k] / want[k] - 1.0) for k in ("quoted", "total", "jitter")))
     check_chi2(got, want)
 
 
-@pytest.mark.validates(FIT_CHI2, roots=ROOT)
-def test_fit_chi2_takes_either_star_label(cell_fit):
-    fit = dataclasses.replace(cell_fit, space=make_space(label=-1.0), modes=[])
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"])
+def test_fit_chi2_takes_either_star_label():
+    fit = make_fit(make_space(label=-1.0))
     check_chi2(voc.fit_chi2(fit, mode_at(true_chart(fit.space))), expected_chi2())
 
 
-@pytest.mark.validates(FIT_CHI2, roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"])
 @pytest.mark.parametrize("fixed", [0.0, 0.15])
-def test_fit_chi2_with_a_fixed_jitter(cell_fit, fixed):
+def test_fit_chi2_with_a_fixed_jitter(fixed):
     """``position_leg``'s default mode: ``σ_J`` is a number (default 0), not a coordinate of the chart."""
     space = make_space(jitter=fixed)
-    assert space.d == cell_fit.space.d - 1
-    fit = dataclasses.replace(cell_fit, space=space, modes=[])
+    assert space.d == make_space().d - 1
+    fit = make_fit(space)
     check_chi2(voc.fit_chi2(fit, mode_at(true_chart(space))), expected_chi2(fixed))
 
 
-@pytest.mark.validates(FIT_CHI2, roots=ROOT)
-def test_fit_chi2_with_two_error_blocks(cell_fit):
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"])
+def test_fit_chi2_with_two_error_blocks():
     """The quoted covariance is that of both blocks together."""
     space = make_space(nights=two_blocks(make_summaries()))
-    assert space.d == cell_fit.space.d + 1
-    fit = dataclasses.replace(cell_fit, space=space, modes=[])
+    assert space.d == make_space().d + 1
+    fit = make_fit(space)
     check_chi2(voc.fit_chi2(fit, mode_at(true_chart(space))), expected_chi2())
 
 
-@pytest.mark.validates(FIT_CHI2, roots=ROOT)
-def test_fit_chi2_without_an_inlier_night_or_a_mode(cell_fit):
-    fit = dataclasses.replace(cell_fit, space=make_space(log_outlier=np.full(len(TIMES), 1e6)), modes=[])
+def with_a_sidelobe(nights, k=2):
+    """``nights`` with a second peak on night ``k``, listed first, exactly on the true ``(p, v)`` but 25 lower in log
+    likelihood than the night's own peak: nearer in residual, yet not the best peak."""
+    sidelobe = dataclasses.replace(make_peak(k, np.r_[true_state(k), LN_F + 0.05]), loglike=-25.0)
+    night = dataclasses.replace(nights[k], peaks=(sidelobe, *nights[k].peaks))
+    return [*nights[:k], night, *nights[k + 1 :]]
+
+
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"])
+def test_fit_chi2_takes_the_most_likely_peak_not_the_nearest():
+    res, cov, extra = chi2_parts(nights=[2])
+    assert reference.chi2_per_n(res, cov, extra=extra, s=SIGMA_J)[1] * len(res[0]) < 40.0  # half of it is below 25
+    fit = make_fit(make_space(nights=with_a_sidelobe(make_summaries())))
+    check_chi2(voc.fit_chi2(fit, mode_at(true_chart(fit.space))), expected_chi2())
+
+
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"])
+def test_fit_chi2_without_an_inlier_night_or_a_mode():
+    fit = make_fit(make_space(log_outlier=np.full(len(TIMES), 1e6)))
     got = voc.fit_chi2(fit, mode_at(true_chart(fit.space)))
     assert math.isnan(got["quoted"]) and math.isnan(got["total"])
     assert (got["n"], got["n_inliers"]) == (0, 0)
@@ -294,16 +324,17 @@ def test_fit_chi2_without_an_inlier_night_or_a_mode(cell_fit):
     assert (none["n"], none["n_inliers"]) == (0, 0)
 
 
-@pytest.mark.validates(FIT_CHI2, roots=ROOT)
-def test_fit_chi2_default_mode_is_the_one_with_the_most_evidence(cell_fit):
-    d = cell_fit.space.d
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"])
+def test_fit_chi2_default_mode_is_the_one_with_the_most_evidence():
+    space = make_space()
+    d = space.d
     # Laplace ln Z = log_target + d/2 ln 2pi + 1/2 ln|cov|: the second mode wins although its peak is lower
-    narrow = mode_at(true_chart(cell_fit.space, 0.08), 0.0, 1e-4 * np.eye(d))
-    broad = mode_at(true_chart(cell_fit.space, 0.3), -5.0, np.eye(d))
+    narrow = mode_at(true_chart(space, 0.08), 0.0, 1e-4 * np.eye(d))
+    broad = mode_at(true_chart(space, 0.3), -5.0, np.eye(d))
     lnz = [m.log_target + 0.5 * d * math.log(2 * math.pi) + 0.5 * np.linalg.slogdet(m.cov)[1] for m in (narrow, broad)]
     assert lnz[1] > lnz[0]
     assert broad.x[-1] == pytest.approx(logit(math.log(0.3 / JITTER_LO) / math.log(JITTER_HI / JITTER_LO)), rel=1e-12)
-    check_chi2(voc.fit_chi2(dataclasses.replace(cell_fit, modes=[narrow, broad])), expected_chi2(0.3))
+    check_chi2(voc.fit_chi2(make_fit(space, [narrow, broad])), expected_chi2(0.3))
 
 
 def wrong_chi2(name):
@@ -323,17 +354,32 @@ def wrong_chi2(name):
         res, cov, extra = chi2_parts(nights=range(len(TIMES)))
         quoted, total = reference.chi2_per_n(res, cov, extra=extra, s=SIGMA_J)
         return dict(want, quoted=quoted, total=total, n=sum(len(r) for r in res))
+    if name == "rescaled-by-mode-scale":
+        quoted, total = reference.chi2_per_n(res, [SCALE**2 * c for c in cov], extra=extra, s=SIGMA_J)
+        return dict(want, quoted=quoted, total=total)
+    if name == "jitter-on-velocity":
+        _, total = reference.chi2_per_n(res, cov, extra=[np.eye(len(r)) for r in res], s=SIGMA_J)
+        return dict(want, total=total)
     assert name == "correlations-ignored"
     quoted, total = reference.chi2_per_n(res, [np.diag(np.diag(c)) for c in cov], extra=extra, s=SIGMA_J)
     return dict(want, quoted=quoted, total=total)
 
 
-@pytest.mark.validates(FIT_CHI2, roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.fit_chi2", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize(
-    "name", ["not-divided-by-n", "jitter-added-to-sigma", "outlier-night-counted", "correlations-ignored"]
+    "name",
+    [
+        "not-divided-by-n",
+        "jitter-added-to-sigma",
+        "outlier-night-counted",
+        "correlations-ignored",
+        "rescaled-by-mode-scale",
+        "jitter-on-velocity",
+    ],
 )
-def test_wrong_chi2_is_rejected(cell_fit, name):
-    got = voc.fit_chi2(dataclasses.replace(cell_fit, modes=[]), mode_at(true_chart(cell_fit.space)))
+def test_wrong_chi2_is_rejected(name):
+    fit = make_fit()
+    got = voc.fit_chi2(fit, mode_at(true_chart(fit.space)))
     check_chi2(got, expected_chi2())
     with pytest.raises(AssertionError):
         check_chi2(got, wrong_chi2(name))
@@ -380,29 +426,36 @@ def stand_fits(shift=0.0):
     return [f if f.x_is is None else dataclasses.replace(f, draws=f.x_is + 1.0) for f in fits]
 
 
-def check_draws(function, shift=0.0, p=P):
-    got = function(stand_fits(shift), p)
+def expected_draws():
+    """``(sigma_J, weight)`` of the stand-in cells by the reference, in the cells' order."""
     used = [0, 1, 3]
     fits = stand_fits()
     want_w = reference.grouped_weights([fits[i].log_w for i in used], [P[i] for i in used])
-    want_w = np.concatenate(want_w)
-    want_v = np.concatenate([decoded_jitter(fits[i].x_is[:, -1]) for i in used])
+    return np.concatenate([decoded_jitter(fits[i].x_is[:, -1]) for i in used]), np.concatenate(want_w)
+
+
+def check_draws(function, shift=0.0, p=P):
+    """Returns the largest discrepancy (relative in ``sigma_J``, absolute in weight)."""
+    got = function(stand_fits(shift), p)
+    want_v, want_w = expected_draws()
     value, weight = (np.asarray(x, float) for x in got)
     assert value.shape == weight.shape == want_v.shape
     order, ref_order = np.argsort(value), np.argsort(want_v)
     np.testing.assert_allclose(value[order], want_v[ref_order], rtol=1e-12)
     np.testing.assert_allclose(weight[order], want_w[ref_order], rtol=0, atol=1e-12)
     assert weight.sum() == pytest.approx(1.0, abs=1e-12)
+    return max(np.abs(value[order] / want_v[ref_order] - 1.0).max(), np.abs(weight[order] - want_w[ref_order]).max())
 
 
-@pytest.mark.validates(DRAWS, roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.jitter_draws", roots=["mathematics"])
 @pytest.mark.parametrize("shift, scale", [(0.0, 1.0), (1000.0, 1.0), (-1000.0, 1.0), (0.0, 7.0)])
 def test_jitter_draws_weights(shift, scale):
     """A constant in one cell's ``log_w``, or in every ``p``, changes nothing."""
-    check_draws(voc.jitter_draws, shift, [scale * x for x in P])
+    worst = check_draws(voc.jitter_draws, shift, [scale * x for x in P])
+    record("tc9_jitter_draws_max_difference", worst)
 
 
-@pytest.mark.validates(DRAWS, roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.jitter_draws", roots=["mathematics"])
 def test_jitter_draws_is_none_where_undefined():
     for bad in (np.nan, np.inf):
         assert voc.jitter_draws(stand_fits(), [bad, *P[1:]]) is None
@@ -410,7 +463,7 @@ def test_jitter_draws_is_none_where_undefined():
     assert voc.jitter_draws([stand_fits()[5]], [1.0]) is None
 
 
-@pytest.mark.validates(DRAWS, roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.jitter_draws", roots=["mathematics"])
 def test_jitter_draws_of_a_real_fit_decodes_sigma_j(cell_fit):
     x, log_w = np.asarray(cell_fit.x_is, float), np.asarray(cell_fit.log_w, float)
     want_v = decoded_jitter(x[:, -1])
@@ -451,7 +504,7 @@ def draws_undecoded(fits, p):
     return voc.jitter_draws([dataclasses.replace(f, space=Raw()) for f in fits], p)
 
 
-@pytest.mark.validates(DRAWS, roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.jitter_draws", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize("wrong", [draws_normalized_over_all_cells, draws_ignoring_p, draws_undecoded])
 def test_wrong_jitter_draws_are_rejected(wrong):
     with pytest.raises(AssertionError):
@@ -460,7 +513,7 @@ def test_wrong_jitter_draws_are_rejected(wrong):
 
 # ------------------------------------------------------------------ jitter_quantile
 
-# (values, weights in fortieths, q away from every tie of cumulative weight)
+# (values, weights in fortieths, q away from every tie of cumulative weight, or 1, which the sum reaches exactly)
 QUANTILES = [
     # unsorted with a tied value; cumulative 0.25, 0.4 (value 0.1), 0.7, 0.8, 1
     ([0.5, 0.1, 0.3, 0.1, 0.9], [4, 10, 12, 6, 8], [0, 0.1, 0.3, 0.39, 0.41, 0.5, 0.69, 0.71, 0.79, 0.81, 0.99, 1]),
@@ -469,21 +522,39 @@ QUANTILES = [
     # one heavy value at the far end
     ([0.01, 0.02, 0.03, 2.5], [1, 1, 1, 37], [0, 0.02, 0.06, 0.08, 0.5, 1]),
     ([0.7], [40], [0, 0.5, 1]),
+    # zero weights below, between and above the weighted values (q > 0: at q = 0 a zero weight reaches it)
+    ([0.05, 0.3, 0.2, 0.9, 0.4, 0.5, 2.0], [0, 10, 0, 0, 0, 30, 0], [0.01, 0.24, 0.26, 0.99, 1]),
 ]
 
 
 def check_quantile(function):
+    """Returns the largest discrepancy (0: the quantile is one of the values)."""
+    worst = 0.0
     for values, weights, qs in QUANTILES:
         pairs = [(v, Fraction(w, 40)) for v, w in zip(values, weights)]
         draws = (np.array(values), np.array(weights) / 40.0)
         for q in qs:
             got, want = function(draws, q), reference.weighted_quantile(pairs, q)
             assert got == want, (values, weights, q, got, want)
+            worst = max(worst, abs(got - want))
+    return worst
 
 
-@pytest.mark.validates(QUANTILE, roots=ROOT)
+@pytest.mark.validates("virgil.orbit_cells.jitter_quantile", roots=["mathematics"])
 def test_jitter_quantile():
-    check_quantile(voc.jitter_quantile)
+    record("tc9_jitter_quantile_max_difference", check_quantile(voc.jitter_quantile))
+
+
+@pytest.mark.validates("virgil.orbit_cells.jitter_quantile", roots=["mathematics"])
+def test_jitter_quantile_of_draws_with_a_zero_weight_at_the_top():
+    values, weights = expected_draws()
+    assert weights[np.argmax(values)] == 0.0  # cell D's draw of log weight -inf is the largest sigma_J
+    draws = voc.jitter_draws(stand_fits(), P)
+    cumulative = np.cumsum(weights[np.argsort(values)])
+    for q in (0.01, 0.49, 0.51, 0.9, 1.0):  # 0.49 and 0.51: either side of the first cell's share
+        assert q == 1.0 or np.abs(cumulative - q).min() > 1e-3  # not a tie, where rounding decides
+        want = reference.weighted_quantile(list(zip(values.tolist(), weights.tolist())), q)
+        assert voc.jitter_quantile(draws, q) == pytest.approx(want, rel=1e-12), (q, want)
 
 
 def quantile_unweighted(draws, q):
@@ -497,7 +568,7 @@ def quantile_unsorted(draws, q):
     return float(val[min(np.searchsorted(cum, q * cum[-1]), len(val) - 1)])
 
 
-@pytest.mark.validates(QUANTILE, roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.jitter_quantile", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize("wrong", [quantile_unweighted, quantile_unsorted])
 def test_wrong_quantile_is_rejected(wrong):
     with pytest.raises(AssertionError):
@@ -531,10 +602,16 @@ STEP = np.array([0.11, 0.0, 0.0, 0.0, 0.0, -0.07, 0.05, 0.09, -0.12, 0.06, 0.08]
 RADII = (0.4, 1.0, 3.0)
 
 
-def mode_cov():
-    """Strongly correlated, 11 x 11."""
-    i = np.arange(11)
-    sd = np.linspace(0.08, 0.2, 11)
+def at_dimension(vector, d, extra):
+    """The 11-component ``vector`` without its ``w_J`` (``d = 10``, fixed jitter), as it is (11), or with a second error
+    scale ``extra`` (12, two error blocks)."""
+    return {10: vector[:10], 11: vector, 12: np.insert(vector, 10, extra)}[d]
+
+
+def mode_cov(d=11):
+    """Strongly correlated, ``d x d``."""
+    i = np.arange(d)
+    sd = np.linspace(0.08, 0.2, d)
     sign = np.where(i % 3 == 1, -1.0, 1.0)
     return 0.9 ** np.abs(i[:, None] - i[None, :]) * np.outer(sd * sign, sd * sign)
 
@@ -553,50 +630,61 @@ def turned(x, angle=0.15):
     return out
 
 
-def distance_cases():
+def distance_cases(d=11):
     """``(x_true, expected)``: images of the mode, known displacements and general points."""
-    cov = mode_cov()
-    maps = symmetry_maps(len(MODE_X))
+    cov = mode_cov(d)
+    maps = symmetry_maps(d)
+    mode_x, move = at_dimension(MODE_X, d, 0.25), at_dimension(STEP, d, -0.04)
 
     def quad(delta):
         return float(delta @ np.linalg.solve(cov, delta))
 
     cases = []
     for g, factor in itertools.product(maps, RADII):
-        cases.append((radius(g @ MODE_X, factor), 0.0))
-        cases.append((radius(g @ (MODE_X + STEP), factor), quad(STEP)))
-        cases.append((radius(g @ turned(MODE_X), factor), quad(turned(MODE_X) - MODE_X)))
-        cases.append((radius(g @ (MODE_X + 0.1 * STEP), factor), quad(0.1 * STEP)))  # a small distance, about 0.25
-    general = [MODE_X[::-1].copy(), MODE_X + np.linspace(-1.0, 1.0, 11), np.cos(np.arange(11.0))]
+        cases.append((radius(g @ mode_x, factor), 0.0))
+        cases.append((radius(g @ (mode_x + move), factor), quad(move)))
+        cases.append((radius(g @ turned(mode_x), factor), quad(turned(mode_x) - mode_x)))
+        cases.append((radius(g @ (mode_x + 0.1 * move), factor), quad(0.1 * move)))  # a small distance, about 0.25
+    general = [mode_x[::-1].copy(), mode_x + np.linspace(-1.0, 1.0, d), np.cos(np.arange(float(d)))]
     for x in general:
-        same = radius(x, np.linalg.norm(MODE_X[1:5]) / np.linalg.norm(x[1:5]))
-        cases.append((x, reference.min_mahalanobis_sq(same, MODE_X, cov, maps)[0]))
+        same = radius(x, np.linalg.norm(mode_x[1:5]) / np.linalg.norm(x[1:5]))
+        cases.append((x, reference.min_mahalanobis_sq(same, mode_x, cov, maps)[0]))
     return cases
 
 
 def check_distance(function, space):
-    mode = mode_at(MODE_X, cov=mode_cov())
-    for x_true, want in distance_cases():
+    """Returns the largest relative discrepancy of the nonzero distances."""
+    mode = mode_at(at_dimension(MODE_X, space.d, 0.25), cov=mode_cov(space.d))
+    worst = 0.0
+    for x_true, want in distance_cases(space.d):
         got = function(space, mode, x_true.copy())
         assert got == pytest.approx(want, rel=1e-9, abs=1e-12), (x_true, got, want)
+        if want > 0.0:
+            worst = max(worst, abs(got / want - 1.0))
+    return worst
 
 
-@pytest.mark.validates(DISTANCE, roots=ROOT)
-def test_truth_distance2(cell_fit):
-    assert cell_fit.space.d == len(MODE_X)
-    assert len(symmetry_maps(len(MODE_X))) == 16
-    cases = distance_cases()
+@pytest.mark.validates("virgil.orbit_cells.truth_distance2", roots=["mathematics"])
+@pytest.mark.parametrize("d", [10, 11, 12])
+def test_truth_distance2(d):
+    """At a fixed jitter (``position_leg``'s default), a marginalized one, and two error blocks."""
+    nights = two_blocks(make_summaries()) if d == 12 else None
+    space = make_space(nights=nights, jitter=0.0 if d == 10 else None)
+    assert space.d == d
+    assert len(symmetry_maps(d)) == 16
+    cases = distance_cases(d)
     assert max(want for _, want in cases) > 10.0 and any(0.0 < want < 10.0 for _, want in cases)
-    check_distance(voc.truth_distance2, cell_fit.space)
+    record("tc9_truth_distance2_max_rel_difference", check_distance(voc.truth_distance2, space))
 
 
-@pytest.mark.validates(DISTANCE, roots=["self-consistency"], kind="guard")
-def test_the_likelihood_has_the_documented_symmetries(cell_fit):
+@pytest.mark.validates("virgil.orbit_cells.truth_distance2", roots=["self-consistency"], kind="guard")
+def test_the_likelihood_has_the_documented_symmetries():
     """Shows only that the 16 maps this file builds are symmetries of virgil's likelihood (equal value at every image of a
     point off the truth), so the list the expected distances are minimized over holds no map that is not one. It does not
     call ``truth_distance2`` and is virgil against itself: a guard, which the trust page does not count for the node."""
-    x = true_chart(cell_fit.space) + 0.01 * np.cos(np.arange(cell_fit.space.d))
-    values = [float(cell_fit.space.loglike(jnp.asarray(g @ x))) for g in symmetry_maps(len(x))]
+    space = make_space()
+    x = true_chart(space) + 0.01 * np.cos(np.arange(space.d))
+    values = [float(space.loglike(jnp.asarray(g @ x))) for g in symmetry_maps(len(x))]
     np.testing.assert_allclose(values, values[0], rtol=1e-9)
 
 
@@ -622,7 +710,7 @@ def distance_not_squared(space, mode, x_true):
     return math.sqrt(voc.truth_distance2(space, mode, x_true))
 
 
-@pytest.mark.validates(DISTANCE, roots=ROOT, kind="control")
+@pytest.mark.validates("virgil.orbit_cells.truth_distance2", roots=["mathematics"], kind="control")
 @pytest.mark.parametrize(
     "wrong",
     [
@@ -633,6 +721,6 @@ def distance_not_squared(space, mode, x_true):
         distance_with_the_mode_rescaled_instead,
     ],
 )
-def test_wrong_distance_is_rejected(cell_fit, wrong):
+def test_wrong_distance_is_rejected(wrong):
     with pytest.raises(AssertionError):
-        check_distance(wrong, cell_fit.space)
+        check_distance(wrong, make_space())

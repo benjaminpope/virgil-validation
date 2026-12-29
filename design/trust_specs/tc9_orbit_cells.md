@@ -48,13 +48,16 @@ test makes that fit itself. A single-frame night takes the position at its time.
   mirror image of its peak, `-(p, v)`.
 - With a fixed jitter (`position_leg`'s default, `jitter=0.0`; also tried at 0.15 mas) `σ_J` is that number.
 - With two error blocks the quoted precision is the sum of the blocks' Hessians, so the expected numbers are unchanged.
+- A peak that is nearer the orbit but 25 lower in log likelihood than the night's own, listed first, is not taken.
 - The label sign: a catalogue with every `(p, v)` negated gives the same numbers.
 - No inlier night: `quoted` and `total` are `nan`, `n = n_inliers = 0`. `mode=None` takes the mode of largest Laplace
   `ln Z` (`log_target + d/2 ln 2π + ½ ln|cov|`); with no modes, all are `nan` or 0.
 
 Expected values: the blind reference's dense solves. The modes are written by the test at the chart vector of the true
-orbit (`truth_chart` does the wiring; the expected numbers do not depend on it, and a wrong chart would show as large
-residuals).
+orbit (`truth_chart` does the wiring; the expected numbers do not depend on it). A fault of `truth_chart` alone, or of
+the chart's decoding alone, would show as large residuals. A fault the two share cancels: the decoded orbit is then
+still the true one, so the expected numbers stand, but the chart itself is not checked here. The test also asserts that
+the decoded mode carries an error scale of 2, so that "neither is rescaled" is exercised.
 
 ## `truth_distance2(space, mode, x_true)`
 
@@ -66,6 +69,8 @@ blind reference's minimum over those maps. A truth equal to the mode or to any o
 small displacement `δ` that does not change `|y_z|` gives `δᵀC⁻¹δ`. As support for the list, virgil's likelihood is
 checked to be the same at all 16 images; that is virgil against itself, so it is marked a guard and is not evidence for
 the node.
+
+`truth_distance2` is checked at `d = 10` (fixed jitter), 11 (marginalized) and 12 (two error blocks).
 
 ## Tolerances
 
@@ -87,8 +92,13 @@ Each is computed in the test and must differ from virgil's value by far more tha
 The cases with a mirror-image rival, a fixed jitter, two error blocks and posterior draws that differ from the
 importance draws were added after an independent review of the first version.
 
+Added after a third review: the nearer but less likely peak; zero weights in `jitter_quantile`; `truth_distance2` at
+`d = 10` and 12; and two wrong versions of `fit_chi2`, covariances rescaled by the mode's error scale and the jitter
+added to the velocity variances too.
+
 ## Not covered
 
+- The chart parameterization itself (`truth_chart` and the decoding of `x`).
 - `rescalable=False` nights (gains or closure offsets).
 - float32.
 - Outlier nights near the floor: the inlier rule is tested only far from its threshold, so adding 10 nats to the floor
