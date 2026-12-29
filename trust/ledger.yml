@@ -213,16 +213,15 @@
   evidence:
     - tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel
     - tests/test_042_scenes_starlet_kkt.py::test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband
-  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02); fixed on main for 0.4.3.'
-  status: open
+  decision: 'Accepted for 0.4.2, not fixed (coordinator under Ben''s autonomy grant, 2026-12-02). Fixed in virgil#855 (ea86d541), in 0.4.3; closed with the pin move to 11b8d68644bc908d36a984b2af84200c0a2b27a4. Second review of the closing: pending.'
+  status: fixed
   links: [https://github.com/benjaminpope/virgil/pull/855]
   note: >-
-    fixed on main for 0.4.3, in virgil ea86d541dd6b9dab5c74e54dbaaa9123b3c44e3d (the merge of virgil#855): converged now comes from the z
-    certificate, and want_grow is reported only (it still reads 0.0 here). At virgil main 45f86708a7dde0b2c5147d4f067008f2bf023e4e the finding's
-    scene gives converged = False (z_max 1.97, dead_fraction 1/64) and the fit at the optimum True (z_max 3e-7). Open while the recorded evidence
-    is for 0.4.2, which has the bug; close it in the release evidence change, when the pin moves to 0.4.3. The test is a strict xfail on a virgil
-    without the z certificate (v0.4.2 and the VIRGIL_REF of tests.yml). The kind and numbers above are the finding as made.
-    Separately, the first evidence test fails at virgil main 45f86708, which ignores kkt_report(start=) (kkt_rel_start_diff 6.7e-7 against 1e-11).
+    fixed in virgil ea86d541dd6b9dab5c74e54dbaaa9123b3c44e3d (the merge of virgil#855): converged comes from the z certificate, and
+    want_grow is reported only. Closed with the move of the evidence pin to virgil 0.4.3, when the finding test lost its strict
+    expected failure. The kind and numbers above are the finding as made, in 0.4.2.
+    Separately, the first evidence test failed at virgil main 45f86708, which ignored kkt_report(start=) (kkt_rel_start_diff 6.7e-7
+    against 1e-11).
 
 - id: D5
   title: CANDID's and fouriever's closure-phase residual is the plain phase difference; virgil's is the chord 2 sin(delta/2) (independent closure phases), or sin(delta) plus a periodic penalty (correlated ones, since virgil#174)
@@ -805,9 +804,9 @@
   kind: 'bug (a visphi block whose line window holds no channel, with a finite prior_width or nuisance modes, is listed although chi-squared rescales exactly; measured at v0.4.2 (1ef68e71) and c24a2026.)'
   evidence:
     - tests/test_unscalable_empty_block.py::test_f39_a_block_with_no_data_is_not_listed
-  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; to be corrected in a later virgil release; the entry stays open. Accepted for 0.4.3 as a known issue, Ben, 2026-12-23: error_scale refuses data with an empty visphi block that has a prior_width or nuisance modes; leave that block out.'
-  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block. virgil#896: unscalable_nuisances skips a block with no data. The evidence test passes at virgil 34bc5de3 (which contains 896); it is a strict expected failure only on a virgil without it, such as VIRGIL_REF of tests.yml. When VIRGIL_REF contains 896, remove the expected-failure marker (and BEFORE_896) and close this entry, together.'
-  status: open
+  decision: 'Ben ruled 2026-12-22: accepted for 0.4.2; accepted for 0.4.3 as a known issue, Ben, 2026-12-23. Fixed in virgil#896 (34bc5de3), which the 0.4.3 release commit 11b8d68644bc908d36a984b2af84200c0a2b27a4 contains; closed with the pin move. Second review of the closing: pending.'
+  note: 'Found after VR-1''s first look, while writing TC6. Ruling to record it, 2026-12-22: coordinator 1 asked Ben: "Do you approve accepting the OIFITS reader bug for virgil 0.4.2 and 0.4.3, recording the empty-block fault in the ledger, and recording the wrong `epoch_positions` docstring in the ledger, with both new entries accepted for 0.4.2: yes to all three, or which ones not?" Ben answered: "Yes to all three". Consequence, measured at both versions and not pinned by a test: virgil.imaging.error_scale raises ValueError on this data; with the same empty block projected instead it returns the value it gives with no extra block. virgil#896: unscalable_nuisances skips a block with no data. The evidence test is an ordinary check since the pin moved to a virgil with 896 (0.4.3).'
+  status: fixed
   links: [https://github.com/benjaminpope/virgil/pull/896]
 
 - id: F40
