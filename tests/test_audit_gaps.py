@@ -165,21 +165,21 @@ def test_a_common_mode_is_flagged_when_no_block_has_enough_chains():
     and the same layout of white noise must not be."""
     rng = np.random.default_rng(22)
     shift = (-1.0) ** np.arange(6)[:, None]  # one common offset of +-1 per chain: rho1 = rho2 = 1/2
-    blocks = [rng.normal(size=(6, 60)) + shift for _ in range(2)]
+    blocks = [rng.normal(size=(6, 240)) + shift for _ in range(2)]
     got = tempering.estimate_factors(
         [{"vis": blocks[0].ravel(), "phi": blocks[1].ravel()}],
-        [{"vis": _chain_index(6, 60), "phi": _chain_index(6, 60)}])
+        [{"vis": _chain_index(6, 240), "phi": _chain_index(6, 240)}])
     z = np.vstack(blocks)
     rho = {k: np.sum(z[:, :-k] * z[:, k:]) / (0.5 * np.sum(z[:, :-k] ** 2 + z[:, k:] ** 2)) for k in (1, 2)}
-    assert rho[2] - rho[1] ** 2 > max(0.15, 3 / np.sqrt(12 * 58))  # the documented threshold
+    assert rho[2] - rho[1] ** 2 > max(0.15, 3 / np.sqrt(12 * 238))  # the documented threshold
     assert got.rho["pooled"] == pytest.approx(rho[1], rel=1e-12)
     assert got.rho2["pooled"] == pytest.approx(rho[2], rel=1e-12)
     assert set(got.fallback) == {"vis", "phi"}
     assert tuple(got.flat) == ("pooled",)  # no block has enough chains of its own, so all are judged together
     white = tempering.estimate_factors(
-        [{"vis": rng.normal(size=360), "phi": rng.normal(size=360)}],
-        [{"vis": _chain_index(6, 60), "phi": _chain_index(6, 60)}])
-    assert tuple(white.flat) == ()  # rho2 - rho1^2 scatters by 0.04, the threshold is 0.15
+        [{"vis": rng.normal(size=1440), "phi": rng.normal(size=1440)}],
+        [{"vis": _chain_index(6, 240), "phi": _chain_index(6, 240)}])
+    assert tuple(white.flat) == ()  # rho2 - rho1^2 scatters by 0.02, the threshold is 0.15
 
 
 # ---------------------------------------- MaxEntropy: residuals against value
