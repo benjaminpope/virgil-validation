@@ -392,12 +392,15 @@ scales and the cross-validation score. The criteria are
 `src/crosscheck/noise_*.py`, and virgil's side, through its public API, is in
 `src/virgil_bridge/noise_*.py`.
 
-**The recorded run FAILED** (2026-12-24, virgil `fdcee744`, run once;
-summary in `trust/campaigns/n6_noise.json`, ledger
-[F41](findings.md#F41)). Checks 1 to 4 hold and all 32 family tests pass.
-Check 5 fails because 3 of its 200 fits (seeds 5, 164 and 175) did not
+**The run FAILED, twice.** It was first run on 2026-12-24 at virgil `fdcee744`
+(`trust/campaigns/n6_noise_run1_fdcee744.json`). On Ben Pope's ruling of
+2026-12-24 ("Yes, repeat it") it was run once more at the 0.4.3 release commit
+`65c80a0a`, with the same criteria, harness and seeds (scored 2026-12-29;
+`trust/campaigns/n6_noise.json`, ledger [F41](findings.md#F41)). Both results
+are kept. In each, checks 1 to 4 hold and all 32 family tests pass, and
+check 5 fails because 3 of its 200 fits (seeds 5, 164 and 175) did not
 converge. The summary's `cv_by_seed: passed` leaves those three out: it
-covers the other 197 only. Nothing was re-run or re-rolled, and no threshold
+covers the other 197 only. Nothing was re-rolled, and no threshold
 or criterion was changed. The cause is in virgil's fitter: its L-BFGS keeps a
 curvature pair with negative curvature after a concave first step, and the fit
 stops at a prior bound, reporting `converged: False`.

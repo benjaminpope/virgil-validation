@@ -1,6 +1,8 @@
 """The recorded N6 noise-scale run (criteria design/n6_noise_criteria.yml, script
 scripts/n6_noise.py), which FAILED: its check 5 had three cross-validation fits
-that did not converge (ledger F41). One test reads the committed summary and
+that did not converge (ledger F41). The summary read here is the repeat at the
+0.4.3 release commit 65c80a0a; the first run, at fdcee744, is kept in
+trust/campaigns/n6_noise_run1_fdcee744.json. One test reads the committed summary and
 pins what it records; the other says the campaign passed, and is expected to
 fail."""
 
