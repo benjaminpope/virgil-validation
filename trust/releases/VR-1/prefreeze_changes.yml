@@ -1336,3 +1336,19 @@
   reason: "Made after VR-1's first look. virgil#855 measures kkt_report stationarity as z_max <= Z_TOL and ignores start=; the old assertions stay where virgil has no Z_TOL (VIRGIL_REF of tests.yml, v0.4.2). Our z is computed without virgil from the OIFITS file; the kkt_rel, pg_rel and grad_norm formulas are ours but are evaluated on gradients of virgil's log-likelihood and penalties. No existing tolerance changed. This hunk: F30: perturbed z and verdicts; record the z error."
   second_reader: "Claude Opus 5.6 subagent, 2026-12-23, did not write the change"
   ledger: null
+- commit: 7087ba9adb5e2021c98ca946ab280a04fd2bde57
+  file: src/external_bridge/ehtim_worker.py
+  hunk_header: "@@ -261,0 +262,92 @@ def p6_probe(task):"
+  class: code_changed
+  hunk_sha256: "847537e433e903884396af710e1573a3e380e6fc9852688e356e18ef96b28cd0"
+  reason: "Made after VR-1's first look. The comparisons with eht-imaging in PR #422 (held until vr1-results) run through this worker so that they record the eht-imaging root. Existing tasks and their callers are unchanged, and no tolerance changed. This hunk: the new tasks beam, blur, dirty, rotate, centroid and ncc with two helpers, after p6_probe, none of which an existing test calls."
+  second_reader: "Claude Sonnet 5.6 subagent, 2026-12-29, did not write the change"
+  ledger: null
+- commit: 70147db34ae5b09a0319f9bc3f09e3ea21c9a45c
+  file: src/external_bridge/ehtim_worker.py
+  hunk_header: "@@ -264 +356,2 @@ TASKS = {\"regularisers\": regularisers, \"ft\": ft, \"chisq_cphase\": chisq_cphase, \""
+  class: code_changed
+  hunk_sha256: "f182c59047c229a85949cc687f3b1308647f6380aa7c61936f6581e368fe9cc2"
+  reason: "Made after VR-1's first look. The comparisons with eht-imaging in PR #422 (held until vr1-results) run through this worker so that they record the eht-imaging root. Existing tasks and their callers are unchanged, and no tolerance changed. This hunk: the TASKS table gains the new names; the existing entries are the same."
+  second_reader: "Claude Sonnet 5.6 subagent, 2026-12-29, did not write the change"
+  ledger: null
