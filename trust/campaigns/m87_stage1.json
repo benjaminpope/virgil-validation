@@ -289,8 +289,8 @@
    }
   }
  },
- "virgil_version": "0.2.0",
- "virgil_commit": "96631b925f53287cf818fa0a2d065136aa97fdf9",
+ "virgil_version": "0.4.3",
+ "virgil_commit": "65c80a0a4cdc3bc7c48c237a1624a74835c4dea3",
  "virgil_dirty": false,
- "vv_commit": "03aa78d42be6b0d4bd8137bb83876d28563f3623"
+ "vv_commit": "a40093308b45c9450e56335f451ef871b0572538"
 }
