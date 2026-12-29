@@ -11,10 +11,9 @@ import numpyro.distributions as dist
 import pytest
 from astropy import units
 from astropy.io import fits
-from numpyro.infer.util import log_density, unconstrain_fn
+from numpyro.infer.util import constrain_fn, log_density, potential_energy, unconstrain_fn
 from scipy import special
 
-from crosscheck import simulate, sky
 from evidence.plugin import record
 from virgil import fitting as vfit
 from virgil import likelihood as vlike
@@ -25,6 +24,9 @@ from virgil.oidata import OIData
 
 pytestmark = pytest.mark.x64
 
+# crosscheck is imported inside the two functions that use it: evidence.plugin stamps every module-level import onto every
+# check in the file (tests/test_via_references.py).
+
 UTS = np.array([[-9.925, -20.335], [14.887, 30.502], [103.306, 43.999]])
 
 
@@ -32,11 +34,15 @@ UTS = np.array([[-9.925, -20.335], [14.887, 30.502], [103.306, 43.999]])
 
 
 def binary_vis(u, v, wl, dra, ddec, flux):
+    from crosscheck import sky
+
     return (sky.vis_point(u, v, wl) + flux * sky.vis_point(u, v, wl, dra, ddec)) / (1 + flux)
 
 
 def simulated_file(path, seed, hour_angles, sigma_v2, sigma_cp_deg):
     """A noisy OIFITS file of a binary with dra 3, ddec 2 mas and flux ratio 0.2, and its contents read with astropy."""
+    from crosscheck import simulate
+
     simulate.observe(
         path,
         lambda u, v, w: binary_vis(u, v, w, 3.0, 2.0, 0.2),
@@ -524,12 +530,12 @@ def test_gp_priors_forms_and_bounds():
     rng = np.random.default_rng(3)
     for key in LATENTS:
         shape = np.shape(scene.get(key))
-        assert priors[key].shape() == shape, key
+        assert priors[key].batch_shape == () and priors[key].event_shape == shape, key  # one draw of the whole array
         for z in (np.zeros(shape), rng.normal(size=shape), np.full(shape, 30.0)):
             want = np.sum(-0.5 * z**2 - 0.5 * math.log(2 * math.pi))
-            assert float(np.sum(priors[key].log_prob(z))) == pytest.approx(
-                want, rel=0, abs=1e-9 * max(1.0, abs(want))
-            ), key
+            got = priors[key].log_prob(z)
+            assert np.shape(got) == (), key
+            assert float(got) == pytest.approx(want, rel=0, abs=1e-9 * max(1.0, abs(want))), key
 
 
 @pytest.mark.validates("virgil.models.gp_priors", roots=["self-consistency"])
@@ -704,7 +710,7 @@ def test_resample_move_makes_one_move_when_asked_for_one():
     assert abs(moved - acceptance) <= 5.0 * sd, (moved, acceptance, sd)
 
 
-@pytest.mark.validates("virgil.mode_search.Move", roots=["mathematics"])
+@pytest.mark.validates("virgil.mode_search.Move", roots=["self-consistency"])
 def test_move_stuck_threshold_is_one_accepted_move():
     cases = [  # acceptance, n_moves, stuck: fewer than one accepted move per particle
         (0.19, 5, True),
@@ -793,15 +799,29 @@ def logit(t):
     return math.log(t / (1.0 - t))
 
 
+NOISE_AND_FLUX_BOUNDS = {"flux": (0.05, 0.6), "noise.vis_scale": (0.3, 3.0), "noise.phi_error": (1e-3, 0.3)}
+
+
 def unconstrained(params, flat):
     """The coordinates NUTS moves in: numpyro's bijection of each support, or with ``flat`` the logit of ln x on
     [ln a, ln b] for a LogUniform (docs/common_arguments.md, "flat_coordinates")."""
-    bounds = {"flux": (0.05, 0.6), "noise.vis_scale": (0.3, 3.0), "noise.phi_error": (1e-3, 0.3)}
     out = {"dra": params["dra"], "ddec": logit(params["ddec"] / 4.0)}
-    for key, (a, b) in bounds.items():
+    for key, (a, b) in NOISE_AND_FLUX_BOUNDS.items():
         x = params[key]
         out[key] = logit(math.log(x / a) / math.log(b / a)) if flat else logit((x - a) / (b - a))
     return out
+
+
+def log_jacobian(params, flat):
+    """Sum of ln |dx/dz| over the coordinates of ``unconstrained``. With x = a + (b - a) t and t = sigmoid(z),
+    dx/dz = (b - a) t (1 - t); with ln x = ln a + ln(b/a) t, dx/dz = x ln(b/a) t (1 - t). dra is its own coordinate."""
+    t = params["ddec"] / 4.0
+    total = math.log(4.0 * t * (1.0 - t))
+    for key, (a, b) in NOISE_AND_FLUX_BOUNDS.items():
+        x = params[key]
+        t = math.log(x / a) / math.log(b / a) if flat else (x - a) / (b - a)
+        total += math.log((x * math.log(b / a) if flat else b - a) * t * (1.0 - t))
+    return total
 
 
 @pytest.mark.validates("virgil.likelihood.numpyro_model", roots=["mathematics"], headline="max_log_density_error")
@@ -829,7 +849,7 @@ def test_numpyro_model_log_density(tmp_path):
     }
 
     rng = np.random.default_rng(11)
-    worst = 0.0
+    worst = worst_z = 0.0
     for _ in range(5):
         scene = {
             "dra": 3.0 + 0.03 * rng.standard_normal(),
@@ -892,7 +912,18 @@ def test_numpyro_model_log_density(tmp_path):
             z = unconstrain_fn(models[name], (), {}, {k: jnp.asarray(v) for k, v in shared_params.items()})
             for key, want in unconstrained(shared_params, flat).items():
                 assert float(z[key]) == pytest.approx(want, rel=0, abs=1e-9), (name, key)
+            back = constrain_fn(models[name], (), {}, z)
+            for key, x in shared_params.items():
+                assert float(back[key]) == pytest.approx(x, rel=0, abs=1e-9), (name, key)
+            # N7: what NUTS samples is the density in z, the density in x times |dx/dz|
+            want_z = want_shared + log_jacobian(shared_params, flat)
+            got_z = -float(potential_energy(models[name], (), {}, z))
+            worst_z = max(worst_z, abs(got_z - want_z))
+            assert abs(got_z - want_z) <= 1e-8, (name, got_z, want_z)
+        # control: without the factor x of dx/d(ln x), N2 would sample priors flat in x, and the check would see it
+        assert abs(sum(math.log(shared_params[key]) for key in NOISE_AND_FLUX_BOUNDS)) > 1.0
     record("max_log_density_error", worst)
+    record("max_unconstrained_density_error", worst_z)
 
     with pytest.raises(ValueError):  # N5: a penalty is not a prior density
         vlike.numpyro_model(template, priors, data, regularizers=[Pull("dra", 0.0, 1.0, probabilistic=False)])
