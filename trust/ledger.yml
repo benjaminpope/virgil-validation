@@ -950,14 +950,14 @@
   status: documented
 
 - id: K3
-  title: "tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil is red at TAG: the node virgil.newton_cg names src/virgil/newton_cg.py, which v0.4.2 does not have (TAG run 47889085500; green at PIN)"
+  title: "virgil.newton_cg's source is absent at v0.4.2: the graph records it in source_absent_at, so tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil passes at TAG"
   objects: [virgil.newton_cg]
   ruling: crosscheck
-  kind: "the graph is ours and N12 allows a node that exists at PIN only; the test does not know that. Left red, not edited: whether to exempt a PIN-only node (a criterion change) or to state per node where it exists is the graph work of V10, which owns the edge from virgil_bridge.alma_optim to virgil.newton_cg. Until then the TAG run shows this one red and the PIN run shows green"
-  referee: "the test's own failure message (missing: [('virgil.newton_cg', 'src/virgil/newton_cg.py')]) and the v0.4.2 file list"
+  kind: "the graph is ours and N12 allows a node that exists at PIN only; the test did not know that, and was red at TAG (TAG run 47889085500) until the node virgil.newton_cg named the TAG commit in source_absent_at. The test still fails for any other missing path, and for a node declared absent that is present"
+  referee: "the test's failure message before the change (missing: [('virgil.newton_cg', 'src/virgil/newton_cg.py')]) and the v0.4.2 file list"
   evidence: [tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil]
   decision: "newton_cg.py is recorded as absent at the tag, Ben, 2026-12-28: the node virgil.newton_cg names the TAG commit in source_absent_at (trust/graph.yml), and the test fails for any other missing path and for a node declared absent that is present. Before that it was red by the V01 worker's choice"
-  status: open
+  status: fixed
 
 - id: F41
   title: 'virgil''s L-BFGS keeps a curvature pair with y.s <= 0, so a fit with a concave first step can stall and stop at a prior bound: 3 of 200 cross-validation fits of the N6 check did'
@@ -977,7 +977,7 @@
   ruling: virgil
   kind: 'bug (silent: no warning. At v0.4.2 (imaging.py:1903) a sweep of eight weights gives corner 0.186, where the three-point second difference on the same curve gives 36. virgil main (30fadad) has a rewritten corner and gives 36)'
   referee: mathematics (three-point second differences on the uniform ln-weight grid, crosscheck.starlet_kkt_ref)
-  evidence: [tests/test_042_lcurve_ensemble_radio.py::test_lcurve_corner_discrepancy_and_classic_maxent]
+  evidence: [tests/test_vr1_findings.py::test_f42_the_l_curve_corner_is_the_point_of_largest_three_point_curvature, tests/test_042_lcurve_ensemble_radio.py::test_lcurve_corner_discrepancy_and_classic_maxent]
   decision: 'Accepted as a known issue for virgil 0.4.2 and VR-1, Ben, 2026-12-28.'
   status: open
 
@@ -987,7 +987,7 @@
   ruling: virgil
   kind: 'bug (at v0.4.2 fitting._nudge_inside (fitting.py:131) keeps a value that is above the floor although its logarithm equals that of the floor, so the unconstrained coordinate is infinite and fit raises "Non-finite starting coordinates"; checked for floors 1e-4, 1e-3, 1e-2 and 0.1. A fit that ends on the floor can return such a value. virgil main (30fadad) accepts all four)'
   referee: 'mathematics (exp(log(low)) lies in the support of the prior, so it is a valid start)'
-  evidence: [tests/test_alma_maxent_run.py::test_c8_loop_goes_further_than_fits_own_loose_test]
+  evidence: [tests/test_vr1_findings.py::test_f43_fit_accepts_a_start_of_exp_log_low, tests/test_alma_maxent_run.py::test_c8_loop_goes_further_than_fits_own_loose_test]
   decision: 'Accepted as a known issue for virgil 0.4.2 and VR-1, Ben, 2026-12-28.'
   status: open
 
@@ -997,7 +997,7 @@
   ruling: virgil
   kind: 'bug (at v0.4.2 converged also requires band_limit < BAND_TOL = 2; a MaxEntropy fit with kkt_w 2.4e-6 has band_limit 9.02 and is reported unconverged. virgil main (30fadad) gates converged on it only when band_tol is passed; there the same fit is reported converged, and the test still fails on its own next line, which asserts band_limit < 2)'
   referee: 'mathematics (the stationarity residuals of the same report, which pass)'
-  evidence: [tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel]
+  evidence: [tests/test_vr1_findings.py::test_f44_a_stationary_square_root_image_is_reported_converged, tests/test_042_scenes_starlet_kkt.py::test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel]
   decision: 'Accepted as a known issue for virgil 0.4.2 and VR-1, Ben, 2026-12-28.'
   status: open
 
@@ -1007,7 +1007,7 @@
   ruling: virgil
   kind: 'bug (at v0.4.2 (ensemble.py:1061) a member must be within chi2_ratio times the best on every dataset, where each best may come from a different member; with under-quoted errors no member survives and combine raises "No member has chi2/N within chi2_ratio=2.0 times the best on every dataset". The same error on virgil main (30fadad))'
   referee: 'mathematics (a cut relative to the best members can be empty when the bests belong to different members)'
-  evidence: [tests/test_042_pipelines.py::test_imaging_pipeline_underquoted_errors_check_control]
+  evidence: [tests/test_vr1_findings.py::test_f45_members_that_are_each_best_on_one_dataset_are_not_all_rejected, tests/test_042_pipelines.py::test_imaging_pipeline_underquoted_errors_check_control]
   decision: 'Accepted as a known issue for virgil 0.4.2 and VR-1, Ben, 2026-12-28. Open for virgil main.'
   status: open
 
@@ -1017,6 +1017,6 @@
   ruling: virgil
   kind: 'bug (at v0.4.2 (pipeline/orbit.py:845) delta.min() raises "zero-size array to reduction operation minimum which has no identity" when every band is left without an evidence, as for a companion-free data set. The same on virgil main (30fadad, pipeline/orbit.py:841))'
   referee: 'mathematics (with a bounded prior and a finite likelihood the data set has an answer to report: no companion)'
-  evidence: [tests/test_042_pipelines.py::test_orbit_pipeline_companion_free_noise_control]
+  evidence: [tests/test_vr1_findings.py::test_f46_the_orbit_search_reports_when_no_period_band_has_an_evidence, tests/test_042_pipelines.py::test_orbit_pipeline_companion_free_noise_control]
   decision: 'Accepted as a known issue for virgil 0.4.2 and VR-1, Ben, 2026-12-28. Open for virgil main.'
   status: open
