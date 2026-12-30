@@ -224,17 +224,23 @@ def inflated(tmp_path_factory):
 
 
 MODELS_WEAK = [(0.3, 6.0, -4.0), (0.3, 6.5, -4.3), (0.3, -6.0, 4.0)]  # truth, offset, mirror image
-# (data, s_max, tolerance on the mirror's m difference): the limits in ln s are
-# about one posterior width (1/sqrt(2 nu) ~ 0.16) from the peak, so the bound
-# changes the answer (``upper``: s ≈ 1.1 against s_max 1.2; ``lower``: s ≈ 0.5
-# against 1/1.2).
-BOUND_CASES = {"upper": ("weak", 1.2), "lower": ("inflated", 1.2)}
+# (data, s_max): the limits in ln s are about one posterior width
+# (1/sqrt(2 nu) ~ 0.16) from the peak, so the bound changes the answer.
+# ``lower``: s ≈ 0.5 against 1/1.2. ``upper`` (None): s ≈ 1, and how far the
+# mirror's closure phases peak above it depends on the noise, so s_max is set
+# at that peak, s_hat = sqrt(chi2 / n) of the mirror's chords (at least 1.05,
+# which keeps [1/s_max, s_max] an interval): the bound then removes about half
+# of the mirror's posterior and less of the truth's.
+BOUND_CASES = {"upper": ("weak", None), "lower": ("inflated", 1.2)}
 BOUND_TOL = 1e-6  # measured 2e-14 at virgil 206bbcb (F18 fixed in virgil#295); quad's own accuracy is about 1e-12
 
 
 def bound_case(request_data, case):
     name, s_max = BOUND_CASES[case]
     data, d = request_data[name][:2]
+    if s_max is None:
+        chords = blocks(d, *MODELS_WEAK[2])[1]
+        s_max = max(1.05, float(np.sqrt(np.mean(chords**2))))
     return data, d, s_max
 
 
@@ -492,7 +498,8 @@ def trial_orbits():
     rng = np.random.default_rng(3)
     el = np.array(ELEMENTS)
     trials = [ELEMENTS, (*ELEMENTS[:4], ELEMENTS[4] + 180.0, ELEMENTS[5] + 180.0, ELEMENTS[6])]
-    trials += [tuple(el * (1 + 0.05 * rng.standard_normal(7))) for _ in range(6)]
+    # thirty of them, so that some pair orders differently between the two rankings on any noise draw
+    trials += [tuple(el * (1 + 0.05 * rng.standard_normal(7))) for _ in range(30)]
     return trials
 
 

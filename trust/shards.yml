@@ -201,3 +201,4 @@ files:
   tests/test_via_references.py: 36.4
   tests/test_visibilities.py: 12.0
   tests/test_vlti.py: 101.2
+  tests/test_vr1_findings.py: 60.0

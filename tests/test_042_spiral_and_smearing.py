@@ -485,10 +485,9 @@ def test_archimedean_spiral_render_and_one_pixel_width_floor():
     sp_mod = vm.ArchimedeanSpiral(**kw_res, nodes=2048)
     img_dft = np.asarray(sp_mod.render(npix=npix_dft, fov_mas=fov_dft))
 
-    rng = np.random.default_rng(77)
-    u_dft = rng.uniform(-35.0, 35.0, 24)
-    v_dft = rng.uniform(-35.0, 35.0, 24)
-    w_dft = np.full(24, 2.2e-6)
+    # Fixed uv coverage (an 11 x 11 grid): the transpose and Dec-flip control gaps must not depend on a random draw.
+    u_dft, v_dft = (a.ravel() for a in np.meshgrid(np.linspace(-35.0, 35.0, 11), np.linspace(-35.0, 35.0, 11)))
+    w_dft = np.full(u_dft.size, 2.2e-6)
     cvis_mod = np.asarray(sp_mod.model(u_dft, v_dft, w_dft))
     cvis_img = sky.visibility(sky.pixel_image(img_dft, fov_dft / npix_dft), u_dft, v_dft, w_dft)
     cvis_img_t = sky.visibility(sky.pixel_image(img_dft.T, fov_dft / npix_dft), u_dft, v_dft, w_dft)

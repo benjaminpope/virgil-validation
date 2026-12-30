@@ -69,7 +69,11 @@ def test_importance_sampling_recovers_the_exact_tail_of_a_maximum_of_scores():
     assert ess > 1000
 
 
-@pytest.mark.validates("crosscheck.tails", roots=["statistics"], kind="reference")
+# alpha: the null distribution, simulated with the test's own statistic and thresholds on 2000 independent samples
+# (numpy seeds [20261228, i], i < 2000): 335 fail, 0.17 (95% 0.15-0.18), nearly all because the 90% percentile-bootstrap
+# interval of 60 resamples misses the truth (it covers less often than nominal); |ln p| >= 0.25 alone 0.014, the width
+# clause never. A weak guard: at 20 seeds the sweep flags it only from 9 failures.
+@pytest.mark.validates("crosscheck.tails", roots=["statistics"], kind="reference", alpha=0.17)
 def test_gpd_fit_recovers_a_chi_squared_tail():
     x = stats.chi2.rvs(1, size=500_000, random_state=np.random.default_rng(4))
     t = stats.chi2.isf(1e-4, 1)

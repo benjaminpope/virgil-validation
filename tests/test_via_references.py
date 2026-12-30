@@ -1523,10 +1523,19 @@ def test_ehtim_worker_ft_and_cphase_chisq_match_analytic_pixel_sum_and_chord_for
     want_chisq = float(np.mean(2.0 * (1.0 - np.cos(delta_rad)) / np.deg2rad(sigma_deg) ** 2))
     cp_rel_err = abs(res_cp["chisq"] / want_chisq - 1.0)
 
+    # eht-imaging's degree-to-radian constant is 3.141592653589 / 180 (ehtim/const_def.py), short by a relative
+    # eps = 2.5e-13. It scales the data's closure phase and sigma, so to first order chi2 moves by 2 eps through
+    # sigma and by eps sum|sin(Delta) cp / sigma^2| / sum((1 - cos Delta) / sigma^2) through the phase; 1e-12 for round-off
+    eps = abs(3.141592653589 / np.pi - 1.0)
+    inv_var = np.deg2rad(sigma_deg) ** -2
+    from_phase = np.sum(np.abs(np.sin(delta_rad) * np.deg2rad(cp_deg)) * inv_var)
+    from_phase /= np.sum((1.0 - np.cos(delta_rad)) * inv_var)
+    tol = 1e-12 + eps * (2.0 + from_phase)
+
     record("max_ft_abs_err", ft_err)
     record("cphase_chisq_rel_err", cp_rel_err)
     assert ft_err < 1e-13
-    assert cp_rel_err < 1e-12
+    assert cp_rel_err < tol
 
 
 @pytest.mark.skipif(

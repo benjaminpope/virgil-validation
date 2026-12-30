@@ -104,10 +104,12 @@ def test_an_offset_disc_is_profiled_about_its_own_centre_with_the_right_sign():
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_the_stage_is_built_from_the_clean_profile_edge_envelope_and_offset():
     dra, ddec = -60.0, 120.0
-    img, _ = _toy_disc(dra=dra, ddec=ddec)
+    # 1025 px: disc_edge takes its noise from the outer quarter of the radii, which starts near 1400 mas, well beyond the
+    # edge at 1000 mas (on 801 px it started near 1100 mas, within a few steps of where the profile reaches the threshold)
+    img, _ = _toy_disc(n=1025, dra=dra, ddec=ddec)
     from crosscheck.alma_maxent import phase_centre_cell
 
-    st = dgs.build_stage("imlup", img, 5.0, phase_centre_cell(801), TOY_BEAM, geometry=(TOY_INC, TOY_PA), source="toy")
+    st = dgs.build_stage("imlup", img, 5.0, phase_centre_cell(1025), TOY_BEAM, geometry=(TOY_INC, TOY_PA), source="toy")
     assert st["edge_mas"] == pytest.approx(1000.0, abs=100.0) and st["r_max_mas"] == pytest.approx(1.2 * st["edge_mas"])
     assert st["dra_mas"] == pytest.approx(dra, abs=30.0) and st["ddec_mas"] == pytest.approx(ddec, abs=30.0)
     assert st["envelope"]["fit_r_max_mas"] == st["r_max_mas"] and "flux_jy" not in st and st["clean_flux_jy"] > 0
@@ -356,9 +358,12 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_
     """The new path end to end on CPU: a CLEAN-like toy image -> ``build_stage`` -> ``stage.json`` -> a pilot on the toy data, through ``image.fits``."""
     from crosscheck.alma_maxent import phase_centre_cell
 
-    r, _ = dg.disc_frame(129, 5.0, 47.5, 144.5, 20.0, -10.0)
-    img = np.exp(-r / 40.0) * 0.5 * (1 + np.tanh((110.0 - r) / 12.0)) + 2e-4 + np.random.default_rng(1).normal(0.0, 2e-3, r.shape)
-    st = dgs.build_stage("imlup", img, 5.0, phase_centre_cell(129), (44.0, 43.5))
+    # 769 px, a sharp cliff and pixel noise growing as sqrt(r), so that an annulus mean has the same rms at every radius: disc_edge then measures its threshold
+    # where it applies and no noisy inner annulus passes for disc (100 noise seeds give edge 120 mas every time, against about 1 in 4 other values before)
+    r, _ = dg.disc_frame(769, 5.0, 47.5, 144.5, 20.0, -10.0)
+    noise = 2e-3 * np.sqrt(np.clip(r, 100.0, 1000.0) / 1000.0) * np.random.default_rng(1).normal(0.0, 1.0, r.shape)
+    img = np.exp(-r / 40.0) * 0.5 * (1 + np.tanh((110.0 - r) / 5.0)) + 2e-4 + noise
+    st = dgs.build_stage("imlup", img, 5.0, phase_centre_cell(769), (44.0, 43.5))
     (toy / "stage_clean.json").write_text(json.dumps(st))
     assert st["dra_mas"] > 5.0 and st["ddec_mas"] < -2.0 and st["edge_mas"] < 190.0  # the toy's centre is East and South of the phase centre
     out = toy / "pilot_clean"
@@ -458,10 +463,10 @@ def test_a_fit_that_fails_the_certificate_still_writes_its_image_marked_not_cert
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_the_stage_floor_defaults_to_the_image_noise_and_can_be_overridden():
     """``build_stage(floor=)`` replaces the envelope fit's 0.1 x pixel-rms floor and records it; ``parse_floors`` reads ``DISC=VALUE`` and refuses an unknown disc, a non-number and a non-positive floor."""
-    img, _ = _toy_disc(dra=-60.0, ddec=120.0)
+    img, _ = _toy_disc(n=1025, dra=-60.0, ddec=120.0)  # the noise region well beyond the edge (see the stage test above)
     from crosscheck.alma_maxent import phase_centre_cell
 
-    args = ("imlup", img, 5.0, phase_centre_cell(801), TOY_BEAM)
+    args = ("imlup", img, 5.0, phase_centre_cell(1025), TOY_BEAM)
     base = dgs.build_stage(*args, geometry=(TOY_INC, TOY_PA), source="toy")
     assert base["envelope"]["fit_floor_source"] == "0.1 x pixel rms" and base["envelope"]["fit_floor"] > 0
     big = dgs.build_stage(*args, geometry=(TOY_INC, TOY_PA), source="toy", floor=20.0 * base["envelope"]["fit_floor"])
