@@ -922,6 +922,19 @@
     - tests/test_tails.py::test_the_version_2_excess_is_a_fluctuation_of_its_sample
   status: open
 
+# Found by TC12 (design/trust_specs/tc12_ring_extraction.md).
+- id: C5
+  title: "crosscheck.ring_extraction misses its 1° position-angle limit on a faint ring at the published 64 x 64 pixels, 225 μas M87* grid"
+  objects: [crosscheck.ring_extraction]
+  ruling: crosscheck
+  kind: "accuracy of our own extractor, not of virgil (ring of radius 20 μas, sigma 3 μas, a = 0.3, centre (-6, 4) μas: 1.65° off on 64 pixels, under 1° on 128 pixels of the same field; four rings with a >= 0.4 and sigma >= 4 μas are under 1° on both). Criterion 1d of design/m87_replication.md allows 1° on a rendered analytic ring, and the 2° limits of 1b and 1c are compared on this grid"
+  referee: "mathematics (the analytic ring, averaged over each pixel)"
+  evidence:
+    - tests/test_ring_extraction_direct.py::test_ring_features_recover_all_but_the_angle_of_ring_1_on_64_pixels
+    - tests/test_ring_extraction_direct.py::test_ring_features_recover_the_ring_on_128_pixels
+  decision: "ruling proposed by the coordinator; Ben accepts by merging. Still to do before the merge, after the tag vr1-results: a strict expected-failure test of the 1° limit on this ring. Whether to repair the extractor or to limit 1d is Ben's"
+  status: open
+
 # VR-1 package V01 (known reds of the first look, vv main 0c4ce1d6 / 0179079). K-ids are new; no entry here is a virgil ruling, so no issue goes to the 0.4.3 coordinator.
 - id: K1
   title: "The Toeplitz-against-direct guard tests asserted the engine label 'direct' for a request that vv's own bridge has named 'auto' since d1d3b1b6 (reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s; the loss and gradient comparison itself passes)"
