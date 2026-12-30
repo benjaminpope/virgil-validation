@@ -107,7 +107,7 @@ def test_nsigma_matches_fouriever():
 def virgil_limits(path, method):
     data = OIData(str(path))
     fn = lim.absil_limits if method == "absil" else lim.injection_limits
-    out = np.asarray(fn(data, vm.BinaryModelCartesian, {"dra": XS, "ddec": YS, "flux": [1e-3]}, sigma=3.0))
+    out = np.asarray(fn(vm.BinaryModelCartesian, data, {"dra": XS, "ddec": YS, "flux": [1e-3]}, sigma=3.0))
     return np.array([out[i, j] for i in range(XS.size) for j in range(YS.size)])
 
 
