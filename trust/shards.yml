@@ -129,6 +129,7 @@ files:
   tests/test_oidb_fits.py: 512.4
   tests/test_oidb_manifest.py: 1.7
   tests/test_oifits_leg_matching.py: 2.7
+  tests/test_orbit_cells_truth.py: 600.0
   tests/test_orbit_comparison.py: 1.5
   tests/test_orbit_gallery.py: 5.7
   tests/test_orbit_population.py: 2.6
