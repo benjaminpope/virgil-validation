@@ -10,7 +10,9 @@ fetched with `scripts/fetch_ci_evidence.sh --commit` as in docs/method/index.md.
 
 `scripts/check_evidence_pin.py --release --expect 65c80a0a4cdc3bc7c48c237a1624a74835c4dea3` passes.
 
-Later commits on this branch change the ledger (F43), the generated pages and these files only.
+Later commits on this branch change the ledger (F48), the generated pages and these files, and renumber the SVI finding: F42 in this evidence
+and in the virgil v0.4.3 release notes is now F47 (its test keeps the name `test_f42_...`; only its comment,
+docstring and xfail reason changed).
 
 ## Not in the evidence
 

@@ -1481,7 +1481,7 @@ def test_svi_laplace_and_mvn_match_gauss_newton_covariance(tmp_path):
         key=jax.random.PRNGKey(12),
     )
     assert isinstance(vi_lap, vsvi.VariationalResult)
-    # F42: virgil may flag this converged fit False, by round-off. A False flag passes only if the loss has in fact stopped
+    # F47: virgil may flag this converged fit False, by round-off. A False flag passes only if the loss has in fact stopped
     # falling (under 1e-3 nat between the last two windows) and ends at its minimum; the answer is checked below either way.
     lap_loss = np.asarray(vi_lap.losses)
     lap_drop = float(lap_loss[-600:-300].mean() - lap_loss[-300:].mean())
@@ -1780,10 +1780,10 @@ def test_svi_underdispersed_unconverged_guide_flags_khat_control(tmp_path):
     record("underdispersed_khat", khat)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="F42: _loss_settled calls a converged loss with rare spikes unsettled")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="F47: _loss_settled calls a converged loss with rare spikes unsettled")
 @pytest.mark.validates("virgil.svi.variational", roots=["mathematics"], kind="finding", tier="B")
 def test_f42_a_loss_at_its_minimum_with_rare_spikes_is_settled():
-    """F42: a loss that sits at its minimum, with nine spikes of 2e-3 nat (Adam's) in the last-but-one window, has a mean fall
+    """F47: a loss that sits at its minimum, with nine spikes of 2e-3 nat (Adam's) in the last-but-one window, has a mean fall
     of 6e-5 nat between windows against a tolerance of 1 nat, but three standard errors, so ``converged`` is False."""
     losses = np.full(3000, -86.4692111)
     losses[2400:2700:34] += 2e-3

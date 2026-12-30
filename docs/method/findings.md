@@ -44,8 +44,8 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="F34">F34</span> | `imaging.log_evidence` | imaging.log_evidence takes only OIData; on ComplexVisData it crashes (AttributeError n_residuals) instead of refusing | open |
 | <span id="F38">F38</span> | `imaging.log_evidence` | Weights built on imaging.log_evidence disagree with joint NUTS on one simulated AMI scene: 0.59 of their mass is at the shortest correlation length of the box (16.4 mas, below the 20.9 mas pixel), where NUTS has almost none; which is right there is not established | open [virgil-validation#383](https://github.com/benjaminpope/virgil-validation/pull/383) |
 | <span id="F41">F41</span> | `fitting.fit`, `crossval.cv_task`, `crossval.aggregate` | virgil's L-BFGS keeps a curvature pair with y.s <= 0, so a fit with a concave first step can stall and stop at a prior bound: 3 of 200 cross-validation fits of the N6 check did | open [virgil#902](https://github.com/benjaminpope/virgil/pull/902) |
-| <span id="F42">F42</span> | `svi.variational`, `svi.VariationalResult` | virgil.svi.variational can report converged=False, and warn that the loss had not settled, on a converged fit | open |
-| <span id="F43">F43</span> | `imaging.MaxEntropy` | virgil's MaxEntropy fails on exactly zero pixels of a sqrt LinearImage: the gradient of value is NaN and residuals leaves out their w q | open |
+| <span id="F47">F47</span> | `svi.variational`, `svi.VariationalResult` | virgil.svi.variational can report converged=False, and warn that the loss had not settled, on a converged fit (this was F42 in the virgil v0.4.3 release notes and in the evidence at 2a6b7723) | open |
+| <span id="F48">F48</span> | `imaging.MaxEntropy` | virgil's MaxEntropy fails on exactly zero pixels of a sqrt LinearImage: the gradient of value is NaN and residuals leaves out their w q | open |
 
 ## Where codes define things differently
 

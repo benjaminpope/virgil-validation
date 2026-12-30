@@ -971,19 +971,19 @@
   status: open
   links: [https://github.com/benjaminpope/virgil/pull/902]
 
-- id: F42
-  title: 'virgil.svi.variational can report converged=False, and warn that the loss had not settled, on a converged fit'
+- id: F47
+  title: 'virgil.svi.variational can report converged=False, and warn that the loss had not settled, on a converged fit (this was F42 in the virgil v0.4.3 release notes and in the evidence at 2a6b7723)'
   objects: [virgil.svi.variational, virgil.svi.VariationalResult]
   ruling: virgil
   referee: 'mathematics (the losses end at their minimum to 1e-14 and fall by 1.4e-4 nat between the last two windows; every other assertion on the answer passes)'
   kind: 'bug (svi._loss_settled requires drop <= 2 se as well as drop + 2 se <= 1 nat: rare Adam spikes make a fall of 1e-4 nat three standard errors. Seen at virgil 1ef68e71 and 65c80a0 on x86 Linux; the same fit reports True on an Apple-silicon Mac)'
   evidence:
     - tests/test_042_svi_cv_likelihood.py::test_f42_a_loss_at_its_minimum_with_rare_spikes_is_settled
-  note: 'False alarm: the answer is right; the user is told to raise steps. steps=6000, learning_rate=1e-3 or window=600 each give True.'
+  note: 'Numbered F42 in the virgil v0.4.3 release notes and in the evidence at validation commit 2a6b7723; renumbered to F47 because another branch holds F42-F46. The test keeps its name, test_f42_..., which that record cites. False alarm: the answer is right; the user is told to raise steps. steps=6000, learning_rate=1e-3 or window=600 each give True.'
   decision: 'Ben, 2026-12-29, relayed by the 0.4.3 coordinating session, which asked him "Do you accept both validation-test changes: the tiny rounding allowance in the self-comparison test, and accepting the false SVI warning only when the fit has clearly settled, with the warning itself fixed in 0.4.4?" He answered "Yes to both". So: 1e-12 relative in test_r4_compare_self_comparison_gives_zero_differences only (the gate code and the virgil/MPoL criteria unchanged); a False flag in test_svi_laplace_and_mvn_match_gauss_newton_covariance passes only if the loss changed by under 1e-3 between windows and ends within 1e-3 of its minimum, with every answer check kept; fix in 0.4.4; the entry stays open.'
   status: open
 
-- id: F43
+- id: F48
   title: 'virgil''s MaxEntropy fails on exactly zero pixels of a sqrt LinearImage: the gradient of value is NaN and residuals leaves out their w q'
   objects: [virgil.imaging.MaxEntropy]
   ruling: virgil
