@@ -48,10 +48,11 @@ def _window(rng, ddid, obsid, s=2.0, n_ant=6, n_t=40, freq=2.3e11, noise_of_q=No
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_pair_scatter_recovers_the_error_scale():
-    z = _window(np.random.default_rng(1), 0, 0, s=2.0)
+    # z2 is s^2 chi^2_2 / 2, so the mean of N pairs has sd s^2 / sqrt(N): 0.058 for 4800 pairs, the limit 0.3 is 5 sd
+    z = _window(np.random.default_rng(1), 0, 0, s=2.0, n_t=640)
     q, z2, scan = fit.pair_scatter(z)
     assert abs(z2.mean() - 4.0) < 0.3  # s^2 = 4; no sky variation inside a pair
-    assert len(q) == len(z2) == len(scan) and len(z2) == 15 * 20
+    assert len(q) == len(z2) == len(scan) and len(z2) == 15 * 320
 
 
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
@@ -64,8 +65,9 @@ def test_pair_scatter_needs_the_time_and_antenna_columns():
 @pytest.mark.validates("crosscheck.dsharp", roots=["self-consistency"], kind="guard")
 def test_weights_are_rescaled_so_that_s_is_one_and_binned_when_the_scatter_depends_on_baseline():
     rng = np.random.default_rng(2)
-    flat = _window(rng, 0, 0, s=3.0)
-    tilt = _window(rng, 1, 0, s=3.0, noise_of_q=lambda q: 1.0 + 1.5 * q / 4e5)  # noise grows with baseline length
+    # 1200 pairs a baseline bin (sd of a bin's s^2 is 2.9%): the four flat bins stay well inside BIN_VARIATION = 20%
+    flat = _window(rng, 0, 0, s=3.0, n_t=640)
+    tilt = _window(rng, 1, 0, s=3.0, n_t=640, noise_of_q=lambda q: 1.0 + 1.5 * q / 4e5)  # noise grows with baseline length
     plan = fit.weight_plan([flat, tilt])
     assert not plan[0]["per_bin"] and plan[1]["per_bin"] and plan[1]["bin_spread"] > fit.BIN_VARIATION
     assert plan[0]["s2"] == pytest.approx(9.0, rel=0.1)
@@ -258,10 +260,11 @@ def test_the_run_modes_exist_and_a_run_mode_needs_the_probe(mode, tmp_path):
 def test_a_resolved_achromatic_source_gives_no_spectral_slope():
     # baselines are fixed in metres, so q in wavelengths grows with frequency; V(q) falls with q. A per-window shortest-1% cut would read that as a slope.
     rng = np.random.default_rng(5)
-    zs = []
+    zs, metres = [], None
     for d, nu in enumerate((2.0e11, 2.2e11, 2.4e11, 2.6e11)):
-        z = _window(rng, d, 0, s=1.0, freq=nu, w0=1e8, n_ant=40, n_t=2)
-        z["u"], z["v"] = z["u"] * nu / 2.3e11, z["v"] * nu / 2.3e11
+        z = _window(rng, d, 0, s=1.0, freq=nu, w0=1e8, n_ant=200, n_t=2)  # ~200 baselines below the cut: scatter in alpha well under the limit
+        metres = metres or (z["u"].copy(), z["v"].copy())  # one array: every window has the first one's baselines
+        z["u"], z["v"] = metres[0] * nu / 2.0e11, metres[1] * nu / 2.0e11
         z["vis"] = np.exp(-(np.hypot(z["u"], z["v"]) / 1.2e5) ** 2) * np.ones(len(z["u"]), complex)
         zs.append(z)
     a = fit.spectral_index(zs)

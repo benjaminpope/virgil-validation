@@ -5,6 +5,1134 @@
 # hunks, graph nodes and depends entries added) need no row.
 # A row matches a hunk by (file, class, hunk_sha256): the sha256 of the hunk's normalised - and + lines. An edited hunk needs
 # a new row; hunk_header and commit are for the reader. Reason and second_reader are required (CI runs with --strict).
+- commit: da848d05899c94df4573967061fc9b41236d5967
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -7,0 +8 @@ each caught."
+  class: function_removed
+  hunk_sha256: "e8095a3a87201c6ae8ca335bbb6aad9338032b7fbebc6e37db42eb4f35f42ae0"
+  reason: "adds 'import importlib', used to reach the decrement module for the new HO-2 non-convergence test; nothing is removed"
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: da848d05899c94df4573967061fc9b41236d5967
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -29,0 +31 @@ from imaging_convergence.check.penalties import Penalty  # noqa: E402"
+  class: function_removed
+  hunk_sha256: "1218a88a831ddf655c55ba2632f7d1dc1dc6955c32cdfd4d99c8d5bbcd759b93"
+  reason: "binds decrement_module for the test that forces the interior point to stop unconverged; nothing is removed and no assertion changes"
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/informed_starts.py
+  hunk_header: "@@ -121,0 +126 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
+  class: code_changed
+  hunk_sha256: 75a8bd6e40f7113b288c185a52f9212fa8bef315cdd5f9afb05592d4f5999ad0
+  reason: "Seed-dependent test of VR-1: defect in vv's moment fit. With fit_amplitude it fitted A in [0.5, 2.5] although V^2 fixes only sqrt(A) fp and sqrt(A) fg; it now fits those two and reports A = max(1, (fp + fg)^2), so the amplitude is never below one and above one there is no over-resolved flux. scripts/contest_informed.py reads this amplitude; its frozen records are not rerun."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/informed_starts.py
+  hunk_header: "@@ -131,2 +136,2 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
+  class: code_changed
+  hunk_sha256: 83208a7b9d293b5fc8b8ba9ab45831cf9e00b7b7fce3ff42233a8a1ccad23991
+  reason: "Seed-dependent test of VR-1: defect in vv's moment fit. With fit_amplitude it fitted A in [0.5, 2.5] although V^2 fixes only sqrt(A) fp and sqrt(A) fg; it now fits those two and reports A = max(1, (fp + fg)^2), so the amplitude is never below one and above one there is no over-resolved flux. scripts/contest_informed.py reads this amplitude; its frozen records are not rerun."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/informed_starts.py
+  hunk_header: "@@ -137,2 +142,2 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
+  class: code_changed
+  hunk_sha256: 24ae0b4660b34903724f286a8c55aa8957c2aa5aa7016e69f163162bf3b2ba31
+  reason: "Seed-dependent test of VR-1: defect in vv's moment fit. With fit_amplitude it fitted A in [0.5, 2.5] although V^2 fixes only sqrt(A) fp and sqrt(A) fg; it now fits those two and reports A = max(1, (fp + fg)^2), so the amplitude is never below one and above one there is no over-resolved flux. scripts/contest_informed.py reads this amplitude; its frozen records are not rerun."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/informed_starts.py
+  hunk_header: "@@ -144,2 +149,2 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
+  class: code_changed
+  hunk_sha256: c2d432327dfd3afdcadf585ecafc051322f81d1691c2d68473f5f8a6703bf2b2
+  reason: "Seed-dependent test of VR-1: defect in vv's moment fit. With fit_amplitude it fitted A in [0.5, 2.5] although V^2 fixes only sqrt(A) fp and sqrt(A) fg; it now fits those two and reports A = max(1, (fp + fg)^2), so the amplitude is never below one and above one there is no over-resolved flux. scripts/contest_informed.py reads this amplitude; its frozen records are not rerun."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/informed_starts.py
+  hunk_header: "@@ -151,3 +156,2 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
+  class: code_changed
+  hunk_sha256: abd0960a50efcf98f76f70bc9e6d52740ddb171184522987b69cdf7469ecc682
+  reason: "Seed-dependent test of VR-1: defect in vv's moment fit. With fit_amplitude it fitted A in [0.5, 2.5] although V^2 fixes only sqrt(A) fp and sqrt(A) fg; it now fits those two and reports A = max(1, (fp + fg)^2), so the amplitude is never below one and above one there is no over-resolved flux. scripts/contest_informed.py reads this amplitude; its frozen records are not rerun."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/informed_starts.py
+  hunk_header: "@@ -165 +168,0 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
+  class: code_changed
+  hunk_sha256: af0d30426f3d6ebcc0c0ea69227ea6b8de733ee80766f4407df624c8d177f5d9
+  reason: "Seed-dependent test of VR-1: defect in vv's moment fit. With fit_amplitude it fitted A in [0.5, 2.5] although V^2 fixes only sqrt(A) fp and sqrt(A) fg; it now fits those two and reports A = max(1, (fp + fg)^2), so the amplitude is never below one and above one there is no over-resolved flux. scripts/contest_informed.py reads this amplitude; its frozen records are not rerun."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/informed_starts.py
+  hunk_header: "@@ -166,0 +170 @@ def moment_fit(u, v, v2, err, theta_range, fit_amplitude=False, floor=SYSTEMATIC"
+  class: code_changed
+  hunk_sha256: 7f3be13b78ea8c96cb51e1298fe5a2d000a30db8e9ec44e3d0050af3243cfedb
+  reason: "Seed-dependent test of VR-1: defect in vv's moment fit. With fit_amplitude it fitted A in [0.5, 2.5] although V^2 fixes only sqrt(A) fp and sqrt(A) fg; it now fits those two and reports A = max(1, (fp + fg)^2), so the amplitude is never below one and above one there is no over-resolved flux. scripts/contest_informed.py reads this amplitude; its frozen records are not rerun."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/crosscheck/orbit_cells_ref.py
+  hunk_header: "@@ -526 +526 @@ def broad_disc_marginal_loglike("
+  class: code_changed
+  hunk_sha256: 9d086beb868df3c0b8bf66c098ecd4c9d2d000ac3bb5bafe82c957c807ddaa15
+  reason: "Seed-dependent test of VR-1: the reference quadrature was not converged in azimuth at 60 points on some noise draws; default n_theta 60 to 120."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: src/virgil_bridge/m87_fit.py
+  hunk_header: "@@ -423,6 +424,7 @@ class CIFit:"
+  class: code_changed
+  hunk_sha256: f26ece15145e1d73ad5d836f5ceb7ca097f31066785f0fba109cb6003b9c8924
+  reason: "Seed-dependent test of VR-1: defect in vv's closure-phase residual. Exactly at the antipode it used a random tangent direction (default_rng(0)); it now takes, per scan, the direction W stretches most, so no other point is a worse fit. Only points exactly at the antipode are affected."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_data_gains_angles.py
+  hunk_header: "@@ -369 +369 @@ def test_radial_gp_function_and_gp_priors_across_scene():"
+  class: validates_changed
+  hunk_sha256: aa6d5adf18b99a4fc2c60d83179b742a365630e8b6261691d788c2707160e1cf
+  reason: "Seed-dependent test of VR-1: fixed spectral-index latents for the wavelength control (threshold unchanged); the fixed GP tolerance 2e-12 is replaced, per nu, by sigma ||z|| ||L|| cond(K) eps (floor 1e-14), derived from Cholesky rounding: tighter for Matern, looser for the RBF kernel."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_data_gains_angles.py
+  hunk_header: "@@ -379 +379,7 @@ def test_radial_gp_function_and_gp_priors_across_scene():"
+  class: validates_changed
+  hunk_sha256: 4d1516960c5b86c2adb701ac085f6aad4c00cfea26919050bd3e2a65bd1ede71
+  reason: "Seed-dependent test of VR-1: fixed spectral-index latents for the wavelength control (threshold unchanged); the fixed GP tolerance 2e-12 is replaced, per nu, by sigma ||z|| ||L|| cond(K) eps (floor 1e-14), derived from Cholesky rounding: tighter for Matern, looser for the RBF kernel."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_data_gains_angles.py
+  hunk_header: "@@ -394 +400,5 @@ def test_radial_gp_function_and_gp_priors_across_scene():"
+  class: validates_changed
+  hunk_sha256: 09f3dac08497a4458deb487a4647283ca852b4195c56b0a6a55b00fb26b2ea1b
+  reason: "Seed-dependent test of VR-1: fixed spectral-index latents for the wavelength control (threshold unchanged); the fixed GP tolerance 2e-12 is replaced, per nu, by sigma ||z|| ||L|| cond(K) eps (floor 1e-14), derived from Cholesky rounding: tighter for Matern, looser for the RBF kernel."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_data_gains_angles.py
+  hunk_header: "@@ -486 +496 @@ def test_radial_gp_function_and_gp_priors_across_scene():"
+  class: validates_changed
+  hunk_sha256: d47632bfa93a97b5bdde1bc597fed12cd2aecb77feb0be9b681007a0ad1352b1
+  reason: "Seed-dependent test of VR-1: fixed spectral-index latents for the wavelength control (threshold unchanged); the fixed GP tolerance 2e-12 is replaced, per nu, by sigma ||z|| ||L|| cond(K) eps (floor 1e-14), derived from Cholesky rounding: tighter for Matern, looser for the RBF kernel."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_data_gains_angles.py
+  hunk_header: "@@ -535,3 +545,3 @@ def test_polar_interpolate_nodes_periodicity_edge_taper_and_second_order():"
+  class: validates_changed
+  hunk_sha256: 7c58d9a61342eaa087f8b8108d2cc25e4d34ccd62c794c0507b82a78f01e76b7
+  reason: "Seed-dependent test of VR-1: a fixed dense probe grid replaces 200 random probes, so the second-order ratio no longer depends on where they fall; its window is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_data_gains_angles.py
+  hunk_header: "@@ -591,0 +602,4 @@ def test_multipole_field_priors_bounds_and_log_uniform_scaling():"
+  class: validates_changed
+  hunk_sha256: 017b58bc1ff5d2ac3aa59e1d74e074d6c8b543b29903c0dfa1a2b08952f9156b
+  reason: "Seed-dependent test of VR-1: declared statistical, alpha = 0.01 from a Bonferroni bound over the 15 rings (0.0076); threshold unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -54,0 +55 @@ def _vlti_like_oidata("
+  class: validates_changed
+  hunk_sha256: eb624017d3303298d899acdcc165209638b704108a8ed339485e5b2b27fea97b
+  reason: "Seed-dependent test of VR-1: the helper can return noise-free data for the tests whose claims are identities."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -68 +72 @@ def _vlti_like_oidata("
+  class: validates_changed
+  hunk_sha256: f567d7ba84fee8e241a668de35eabff00704c179147e59e050bee8523f7c25ee
+  reason: "Seed-dependent test of VR-1: the helper can return noise-free data for the tests whose claims are identities."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -96 +100,3 @@ def test_lcurve_dof_discrepancy_matches_closed_form_tsv_ridge_trace_and_se():"
+  class: validates_changed
+  hunk_sha256: 5421253bab9683824fc7c4c113715a8f53143642ee0892f409843da315470296
+  reason: "Seed-dependent test of VR-1: noise-free data; the weight-band check 1e-12 absolute becomes 5e-14 relative (derivation in the comment)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -141,2 +149,2 @@ def test_lcurve_dof_discrepancy_matches_closed_form_tsv_ridge_trace_and_se():"
+  class: validates_changed
+  hunk_sha256: d9a2b321ab29096a74066e56b1e5c75027a99656e1e6648fdc4526267f7e4cc3
+  reason: "Seed-dependent test of VR-1: noise-free data; the weight-band check 1e-12 absolute becomes 5e-14 relative (derivation in the comment)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -144 +152 @@ def test_lcurve_dof_discrepancy_matches_closed_form_tsv_ridge_trace_and_se():"
+  class: validates_changed
+  hunk_sha256: 8c6856401e268764b52a57dce63048f4ae96d45581d69b7541f030d091101936
+  reason: "Seed-dependent test of VR-1: noise-free data; the weight-band check 1e-12 absolute becomes 5e-14 relative (derivation in the comment)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -207 +215,2 @@ def test_lcurve_dof_discrepancy_maxent_h_diagnostic_and_custom_curvature():"
+  class: validates_changed
+  hunk_sha256: a4e142d329cb63ff6e34612833c5bfb70f798a0f956a5f81aad5160c1f1bdde8
+  reason: "Seed-dependent test of VR-1: noise-free data, so the set-up does not depend on the draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -999 +1008,2 @@ def test_ensemble_gp_evidence_grid_and_gp_members():"
+  class: validates_changed
+  hunk_sha256: 56fd8fcb3d3e509fec1514810614cae194301392341989c2c5f09d14a47dd02b
+  reason: "Seed-dependent test of VR-1: noise-free data, so the set-up does not depend on the draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1136,0 +1147,4 @@ def test_ensemble_combine_rejects_corrupted_member_from_running_mean_control():"
+  class: validates_changed
+  hunk_sha256: 251e090ebc57185876272366a0205c699ea0af6304254298fc4dbf2b416a2204
+  reason: "Seed-dependent test of VR-1: more time samples (13 to 101) and alpha = 0.01 declared for the three 3 sigma cuts (0.0081)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1149 +1163 @@ def test_radio_sigma_scale_unbiased_on_white_noise_and_grouping():"
+  class: validates_changed
+  hunk_sha256: 78250a4ecdd1b40083835f4cbefe295f32fd140bc582649f4b309bb978907a1b
+  reason: "Seed-dependent test of VR-1: more time samples (13 to 101) and alpha = 0.01 declared for the three 3 sigma cuts (0.0081)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1218 +1232 @@ def test_radio_sigma_scale_unbiased_on_white_noise_and_grouping():"
+  class: validates_changed
+  hunk_sha256: b62b1461c7d69da6607c156626ee73249c46cc545b96c47457751cad903a3ef3
+  reason: "Seed-dependent test of VR-1: more time samples (13 to 101) and alpha = 0.01 declared for the three 3 sigma cuts (0.0081)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1223 +1237 @@ def test_radio_sigma_scale_unbiased_on_white_noise_and_grouping():"
+  class: validates_changed
+  hunk_sha256: 8aeb98fc70c52d266f2fd9b3236ac0ccf7cb5c0dc160e515ab653248baba4245
+  reason: "Seed-dependent test of VR-1: more time samples (13 to 101) and alpha = 0.01 declared for the three 3 sigma cuts (0.0081)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1228 +1242 @@ def test_radio_sigma_scale_unbiased_on_white_noise_and_grouping():"
+  class: validates_changed
+  hunk_sha256: 56a13af2b900539cf836bc9a4ad7df1433b638a8cfbc1c734fbae6c8ae037c23
+  reason: "Seed-dependent test of VR-1: more time samples (13 to 101) and alpha = 0.01 declared for the three 3 sigma cuts (0.0081)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1294 +1308,4 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():"
+  class: validates_changed
+  hunk_sha256: 8bd04a0c42a2c5ccd061ddc45490573d3e9dc7deb3a29e75550970ee3a457b46
+  reason: "Seed-dependent test of VR-1: data four times more precise (weights, regularizer weights, KKT weight and gtol scaled together), so the 0.02 gain bound is about four standard errors; thresholds unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1312 +1329 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():"
+  class: validates_changed
+  hunk_sha256: 64a1b3aee97e6ca8947656ecff0516484e1b2cd6a579c27ff6c82bc5f3ec0d5a
+  reason: "Seed-dependent test of VR-1: data four times more precise (weights, regularizer weights, KKT weight and gtol scaled together), so the 0.02 gain bound is about four standard errors; thresholds unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1316 +1333 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():"
+  class: validates_changed
+  hunk_sha256: eb4c77e4bff0296338b9895ed20f425bc51ba272021d081b1b609065ed091da8
+  reason: "Seed-dependent test of VR-1: data four times more precise (weights, regularizer weights, KKT weight and gtol scaled together), so the 0.02 gain bound is about four standard errors; thresholds unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1318 +1335 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():"
+  class: validates_changed
+  hunk_sha256: 9374255dbd96adc033bdf1893f14b896e56a261e73c0f4206c8cf72566fb6131
+  reason: "Seed-dependent test of VR-1: data four times more precise (weights, regularizer weights, KKT weight and gtol scaled together), so the 0.02 gain bound is about four standard errors; thresholds unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_lcurve_ensemble_radio.py
+  hunk_header: "@@ -1324 +1341 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():"
+  class: validates_changed
+  hunk_sha256: ed05557c22219823232817e50acab7682e2942b039e465eac5f01b1b0c9ace7d
+  reason: "Seed-dependent test of VR-1: data four times more precise (weights, regularizer weights, KKT weight and gtol scaled together), so the 0.02 gain bound is about four standard errors; thresholds unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -384,2 +384,3 @@ def test_orbit_cells_ref_polar_disc_mc_kde_and_rescalable_quad(tmp_path):"
+  class: code_changed
+  hunk_sha256: 4575ba178dfbfe167b2120af62d11aa8984134f4e8f1f7aa94cbb8a5abed4c3c
+  reason: "Seed-dependent test of VR-1: finer reference azimuth (n_theta 56 to 120 and 80 to 160); the 5e-4 tolerance is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1461 +1464 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):"
+  class: code_changed
+  hunk_sha256: 72ce7025ea6c1de4074392b06ddfc6705336440093065b9cdead4bea4e4f0594
+  reason: "Seed-dependent test of VR-1: finer reference azimuth and finer virgil position step (0.25 to 0.125 mas) for the point-primary pair; data and the 0.025 tolerance unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1479 +1482 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):"
+  class: code_changed
+  hunk_sha256: 7edccb3b1f14216fdfdeac6dfe9b568fff02d5f12a4d690898e29f5245b08d04
+  reason: "Seed-dependent test of VR-1: finer reference azimuth and finer virgil position step (0.25 to 0.125 mas) for the point-primary pair; data and the 0.025 tolerance unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1507 +1510 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):"
+  class: code_changed
+  hunk_sha256: 0716e4563471b8d94f108595a18bbcdda2d48cbe5ae714c356d68dbea38a2006
+  reason: "Seed-dependent test of VR-1: finer reference azimuth and finer virgil position step (0.25 to 0.125 mas) for the point-primary pair; data and the 0.025 tolerance unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1718 +1721,6 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: 7cf0e0dbac9919087684f5d9ebc946b47bc7249c407bb6ba4ce73c0ec4de67b4
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1725 +1733 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: bb87266bac386e156f2e122e001d394dc2cdc2d7f34d315971c81a8ed549d637
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1728 +1736 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: 0227f9587fe81dee0afcdb5b9d4bb2729ae4f0556c026004dd936255685c7a7c
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1730,2 +1738,2 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: e6c826aebb5990e758e04535476fd6629be951600f70a8e3b9439e1e6d55bdd9
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1749 +1757 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: 6c1d84052560830e5ad27f9db23ca2933ecceadcce560cc867d99aeddd21bc2a
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1759 +1767 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: 7797c84d7e495b26c5a200e15bc96e37aa03b405356a22d24a6377875afb0aae
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1771 +1779 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: f3cde0257db7e0f1164b337aec9a1ae53eb13d11a5fe4301de03ec12d2fa7f5c
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1788 +1796 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():"
+  class: code_changed
+  hunk_sha256: 19ead29e7774d806d46c90c808c0ea5faeb62f9f209d85ce91f8e210f2cf898f
+  reason: "Seed-dependent test of VR-1: the pointwise comparisons of two Monte Carlo densities use 2^20 draws on both sides (virgil's default) instead of 8192; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -2032,2 +2040,10 @@ def test_reference_jitter_recovers_extra_astrometric_scatter():"
+  class: code_changed
+  hunk_sha256: bd34b997c33e2b7db3e43500678e9ce8448d10f26501064ec3dc69703dcb71bf
+  reason: "Seed-dependent test of VR-1: 3000 nights instead of 7, so the cuts follow from the estimator's sampling spread (derivation in the docstring); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -2078 +2094,3 @@ def test_position_cells_marginal_jitter_recovers_extra_astrometric_scatter():"
+  class: code_changed
+  hunk_sha256: 9b4e97af56f0ef5ca81b6e3127165dd6a0c320a0d01fb16e596942ee165c9f98
+  reason: "Seed-dependent test of VR-1: n_is 400 to 4000, virgil's default."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -2112 +2130 @@ def test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit():"
+  class: code_changed
+  hunk_sha256: 0afea51535b1cd909d8a8bd8a2a1e3ac9d162b8363caff9f3a4d5b4901ba5d66
+  reason: "Seed-dependent test of VR-1: n_is 400 to 4000, virgil's default."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_pipelines.py
+  hunk_header: "@@ -388 +389,4 @@ def test_star_pipeline_recovers_uniform_disk_angular_diameter(tmp_path):"
+  class: code_changed
+  hunk_sha256: 03cb4bcd2c5e4f101c091587ad236390f3e218b77e5ff8accb13e05fa25e95cd
+  reason: "Seed-dependent test of VR-1: 20 hour-angle snapshots instead of 5: the limb-darkening bias on uniform-disc data is one-sided; cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -18 +19 @@ import pytest"
+  class: skip_added
+  hunk_sha256: 7aa99cd835ca71031b5e1b3750462c6940bbca5481b93e6fd3c202755ca3f330
+  reason: "Seed-dependent test of VR-1: import of scipy.linalg for the exact box reference below; the class skip_added is the classifier's, no skip is added."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -126 +127,3 @@ def test_ref_scenes_beams_fwhm_and_regularizer_hessians():"
+  class: skip_added
+  hunk_sha256: dfb7917c03c3eb206fd8546d2d953c68d964d6b61399bb68a9e69a4d5d200f53
+  reason: "Seed-dependent test of VR-1: finite-difference step 1e-3 to 5e-4 (truncation error derivation in the comment); tolerance unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -279,2 +354,16 @@ def test_ref_hutchinson_variance_and_kkt_simplex_and_box_identities():"
+  class: skip_added
+  hunk_sha256: 04786f16a6c2377577509360540d1f29bb1164cc25b261a86bf558af6cecf3f6
+  reason: "Seed-dependent test of VR-1: the reference optimizers stopped short on some random matrices: SLSQP is polished by a stationarity root solve and L-BFGS-B replaced by exact NNLS, so the two success asserts give way to stationarity and objective checks; tolerances unchanged; no skip is added."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -283,3 +372,3 @@ def test_ref_hutchinson_variance_and_kkt_simplex_and_box_identities():"
+  class: skip_added
+  hunk_sha256: 4e7462d44af63378c1fe59f36d648b9534bdf7499c9cfadf00a40227f14d2ed2
+  reason: "Seed-dependent test of VR-1: the reference optimizers stopped short on some random matrices: SLSQP is polished by a stationarity root solve and L-BFGS-B replaced by exact NNLS, so the two success asserts give way to stationarity and objective checks; tolerances unchanged; no skip is added."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -320,9 +409,5 @@ def test_ref_hutchinson_variance_and_kkt_simplex_and_box_identities():"
+  class: skip_added
+  hunk_sha256: 31402e49e9829494da599eb6a42459e2df486e7621a9f30c30007d16bf1b8743
+  reason: "Seed-dependent test of VR-1: the reference optimizers stopped short on some random matrices: SLSQP is polished by a stationarity root solve and L-BFGS-B replaced by exact NNLS, so the two success asserts give way to stationarity and objective checks; tolerances unchanged; no skip is added."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -330 +415 @@ def test_ref_hutchinson_variance_and_kkt_simplex_and_box_identities():"
+  class: skip_added
+  hunk_sha256: fa1701bc858b4800ec8b93eaca3f140b59fa87bb0de186c42e1eef7cf1b0fa60
+  reason: "Seed-dependent test of VR-1: the reference optimizers stopped short on some random matrices: SLSQP is polished by a stationarity root solve and L-BFGS-B replaced by exact NNLS, so the two success asserts give way to stationarity and objective checks; tolerances unchanged; no skip is added."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -332 +417 @@ def test_ref_hutchinson_variance_and_kkt_simplex_and_box_identities():"
+  class: skip_added
+  hunk_sha256: b4c6551eae46a0488d5dce94c474401d537f6851fc9b423d9592bf8f7bdc98e8
+  reason: "Seed-dependent test of VR-1: the reference optimizers stopped short on some random matrices: SLSQP is polished by a stationarity root solve and L-BFGS-B replaced by exact NNLS, so the two success asserts give way to stationarity and objective checks; tolerances unchanged; no skip is added."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_scenes_starlet_kkt.py
+  hunk_header: "@@ -1625 +1760,3 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp"
+  class: skip_added
+  hunk_sha256: b596de588c84829c2a8910af141d478da34a79c6103e13495d9e825995182106
+  reason: "Seed-dependent test of VR-1: lower starting brightness, so the data want flux at the zeroed pixel on any draw; no skip is added."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -517 +517,3 @@ def test_tempered_smc_conjugate_gaussian_evidence_se_and_flags():"
+  class: code_changed
+  hunk_sha256: 0cc33a1bd9422d20a7863dd0dfd56075169cf969a9ce0ed521441b7f52debbe3
+  reason: "Seed-dependent test of VR-1: 512 to 4096 particles (sampling spread in the comment); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -606 +608,4 @@ def test_tempered_smc_bimodal_gaussian_mixture_posterior():"
+  class: code_changed
+  hunk_sha256: 1bd67329acad064cfae77feaf0c21a2bcf3f8875aef622e804e26d9e70934028
+  reason: "Seed-dependent test of VR-1: 1024 to 16384 particles (sampling spread in the comment); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -663,0 +669,4 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: fe4143da338783e34d4970c08c92e93be8b64af40948fb64d2ca4de9a8574189
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -666 +675 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: 43bd1e1710596b7d9ae23a5a8c62a93e8227d564ab0157f4685280f382955ca6
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -669 +678 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: 1b784c0df45f11370aafb37f91c0e52bb5d9a8f379f90c30cfca9fb81d012474
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -673 +682 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: 6e67ab5fe153481b24e0c79ec79de0cf46be38681229b9b40e10560a595addca
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -676 +685 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: 0faa773c8cb18a830d1888bf2caf05de88c68e6441953c8a82ee3e3bc50ea824
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -687 +696,2 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: e95dbd918b21655cc081ee38e54f29900dd7e41486424d3e4f009b187ae1e5be
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -702 +712 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: 7fb606b443cacd62b61a20332aab6c6f03b0fd1b71da6e4c080fa3a583dedc41
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -704 +714 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():"
+  class: code_changed
+  hunk_sha256: 55275db99defc18883993450de0950600c092a2bac50044a665a7be4edc8ba21
+  reason: "Seed-dependent test of VR-1: larger particle clouds and more bridge steps (sampling spread in the comments); cuts unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_smc_modes_tempering.py
+  hunk_header: "@@ -1434 +1444,3 @@ def test_tempering_rejects_asymptotic_bartlett_formula_on_short_chains():"
+  class: code_changed
+  hunk_sha256: f8f5dc52f821b666701409bf72df762214e0ca5c715aee4d2d7de9ecf02834f8
+  reason: "Seed-dependent test of VR-1: 800 to 20000 chains, since the expected gap is close to the threshold; threshold unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_spiral_and_smearing.py
+  hunk_header: "@@ -488,4 +488,3 @@ def test_archimedean_spiral_render_and_one_pixel_width_floor():"
+  class: code_changed
+  hunk_sha256: 0f8cd5931ddfd69655836a4c5b4c0e9dea759c8444525dc81d3501f8712e31df
+  reason: "Seed-dependent test of VR-1: a fixed 11 x 11 uv grid replaces random baselines; thresholds unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -204,10 +204,5 @@ def test_smc_tempering_ref_outlier_flux_and_ridge_identities():"
+  class: function_removed
+  hunk_sha256: 2339bf5018c5e6fe80857a62e0d53262ef5870e6e1a4cc9c15be0b5d44079edc
+  reason: "Seed-dependent test of VR-1: the BFGS ridge reference stopped up to 3e-8 from the minimum; augmented least squares replaces it; 1e-10 unchanged; no function is removed."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -220 +215 @@ def test_smc_tempering_ref_outlier_flux_and_ridge_identities():"
+  class: function_removed
+  hunk_sha256: 1d346345386b66fe533468b6835aad6757ddc169c20f637a72a2f17bf51ca05c
+  reason: "Seed-dependent test of VR-1: the BFGS ridge reference stopped up to 3e-8 from the minimum; augmented least squares replaces it; 1e-10 unchanged; no function is removed."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -696 +694,5 @@ def test_optimized_likelihood_grid_matches_independent_brent_profile(tmp_path):"
+  class: function_removed
+  hunk_sha256: 68390a48092f85be86442721df483bec827aff99c9bf83c76710798f3b54cd6a
+  reason: "Seed-dependent test of VR-1: one faint companion of each sign is injected, so both signs exist on any draw (the data are no longer companion-free); Brent xatol 1e-10; tolerances unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -751,2 +753,2 @@ def test_optimized_likelihood_grid_matches_independent_brent_profile(tmp_path):"
+  class: function_removed
+  hunk_sha256: b4a51e573353ac0f29b4cff2cdc3069f02617ea5d612fcbb4c0bd3d4b1eb57c3
+  reason: "Seed-dependent test of VR-1: one faint companion of each sign is injected, so both signs exist on any draw (the data are no longer companion-free); Brent xatol 1e-10; tolerances unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -980,0 +983,4 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():"
+  class: function_removed
+  hunk_sha256: 7f09aca502664e0f563d4b6877d2597535e51bd4418266ab45a171095e737ccc
+  reason: "Seed-dependent test of VR-1: virgil's fit is run with gtol 1e-10, since the closed form compared at 1e-5 is the exact optimum."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -990,0 +997 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():"
+  class: function_removed
+  hunk_sha256: 368f54bd549cbf16a7f51e02a748a719fe5e5911eb1e65b5e827edc16c31c9aa
+  reason: "Seed-dependent test of VR-1: virgil's fit is run with gtol 1e-10, since the closed form compared at 1e-5 is the exact optimum."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1745 +1775,3 @@ def test_svi_underdispersed_unconverged_guide_flags_khat_control(tmp_path):"
+  class: function_removed
+  hunk_sha256: b5b13e27c7069c681b1633752744ddf85adf11387b19285df97a8587516aaad7
+  reason: "Seed-dependent test of VR-1: 1000 to 100000 draws to steady the khat estimate; the 0.7 cut is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_clean.py
+  hunk_header: "@@ -134 +134,2 @@ import alma_imlup_clean as script  # noqa: E402"
+  class: code_changed
+  hunk_sha256: 0a2aefc1f7a6cd1516c8a12eaf13e531b25929ff21f94029e7fc87f06ffa43b7
+  reason: "Seed-dependent test of VR-1: fixed isotropic uv coverage for the taper test, so the recovered Gaussian does not depend on random baselines."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_clean.py
+  hunk_header: "@@ -137,0 +139,3 @@ def _data(n=3000, seed=2, npix=65, pixel_mas=20.0, truth=None):"
+  class: code_changed
+  hunk_sha256: f41d5fba4d274d63dd63ec101901d9cc95bfe0c10fc3002c41e30a783b34a051
+  reason: "Seed-dependent test of VR-1: fixed isotropic uv coverage for the taper test, so the recovered Gaussian does not depend on random baselines."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_clean.py
+  hunk_header: "@@ -191 +195,2 @@ def test_cotton_schwab_recovers_a_gaussian_with_the_taper():"
+  class: code_changed
+  hunk_sha256: cf57b651d0391960d1d44088416e7ac5d1cd801fb8035402f74aec06b8b4044d
+  reason: "Seed-dependent test of VR-1: fixed isotropic uv coverage for the taper test, so the recovered Gaussian does not depend on random baselines."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 0fe018913563c09c038d4c47c39550a0992b3a03
+  file: tests/test_alma_maxent.py
+  hunk_header: "@@ -508 +508,5 @@ def test_r4_compare_self_comparison_gives_zero_differences(syn, r_fit, tmp_path)"
+  class: code_changed
+  hunk_sha256: 3863ce8097e0bcb5fdff13d61664d76d754bebb505bb32343deaaa64b032ce44
+  reason: "Seed-dependent test of VR-1: in a self-comparison items (a) and (b) are zero to round-off, so their PASS or FAIL follows the sign of round-off; the test now bounds both values (1e-9 of the objective, and 1e-9) and checks that each status follows its value, instead of requiring two PASSes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_mpol.py
+  hunk_header: "@@ -368,0 +369,2 @@ def test_control_the_map_s_equal_s_mpol_does_not_match(tmp_path):"
+  class: code_changed
+  hunk_sha256: 0db0f0a1a39344e498ca90b9eae6dc57572090ba96e97a4ec282272211236f63
+  reason: "Seed-dependent test of VR-1: fixed gains for the control, so the miss it must show does not depend on the draw; threshold 1e-3 unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -781 +810,2 @@ def test_the_tier_b_polish_runs_until_the_evaluator_certifies_it(monkeypatch, ga"
+  class: code_changed
+  hunk_sha256: 0a9c7cb4ea6debea9c6ca058fae6cbcfbf4a4c575fead23fa67a0794acb86bf5
+  reason: "Seed-dependent test of VR-1: the 8 s wall-clock budget becomes a fixed amount of work (a clock that ticks 1 ms per reading); the 5% comparison is unchanged. The test is skipped at the v0.4.2 tag (needs virgil.newton_cg, K2)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -793,0 +824,9 @@ def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_"
+  class: code_changed
+  hunk_sha256: b117b19e7f4e56e13df3368e7ff9ebd38a2fe08f4e82d2404da6a8d7d29660c7
+  reason: "Seed-dependent test of VR-1: the 8 s wall-clock budget becomes a fixed amount of work (a clock that ticks 1 ms per reading); the 5% comparison is unchanged. The test is skipped at the v0.4.2 tag (needs virgil.newton_cg, K2)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_optim_certify.py
+  hunk_header: "@@ -796 +835 @@ def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_"
+  class: code_changed
+  hunk_sha256: f730c3b2008faba4f34a73559f3a08c0c7f66674c0fc78f795b39f8dd09922f8
+  reason: "Seed-dependent test of VR-1: the 8 s wall-clock budget becomes a fixed amount of work (a clock that ticks 1 ms per reading); the 5% comparison is unchanged. The test is skipped at the v0.4.2 tag (needs virgil.newton_cg, K2)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 862950014f3276d6f1870e827c7ed2868b3b8094
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -26 +26,2 @@ radio = pytest.importorskip(\"virgil.radio\")"
+  class: validates_changed
+  hunk_sha256: 792277ac28499768b7c6ff4175be23f7e449fda87f82ee1f9af290e46fdb4f96
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. test_alma_radio.py now imports tests/_casa_site.py, which sets CASASITECONFIG as the bridge does; no assertion, tolerance, marker or parametrization changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2fdf6f0620252ff1797839e326175337f8fc0bd5
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -599,0 +601,2 @@ def test_sigma_fit_on_casa_noise_is_one_and_matches_the_successive_difference_es"
+  class: validates_changed
+  hunk_sha256: 4ea02f400d8465feea2bb92b76ece6fd31a68a7e76080b505b33d1901a434e51
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. Local import of the bridge in the sigma-fit test, which calls load_npz and point_scene, so it still records the bridge."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2fdf6f0620252ff1797839e326175337f8fc0bd5
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -722,0 +726,2 @@ def _free_image_fit(data, nuis, nu0, brightness, truth, sigma, init):"
+  class: validates_changed
+  hunk_sha256: 861706e9b56a4711b458cd96d59e9f1be4b7155984339ac0262ad216aef18b6f
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. Local import of the bridge in the helper _free_image_fit, which calls image_scene."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -741 +746,3 @@ def _free_image_fit(data, nuis, nu0, brightness, truth, sigma, init):"
+  class: validates_changed
+  hunk_sha256: d954ef078eb3851320c0ea5bafee466c9a98558232ef77f12cd84815708a4e3e
+  reason: "Seed-dependent test of VR-1: declared statistical, alpha = 0.12: Sidak bound for 46 standard-normal pulls under the 3 sigma cut; threshold unchanged, so this is a weak guard."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2fdf6f0620252ff1797839e326175337f8fc0bd5
+  file: tests/test_alma_radio.py
+  hunk_header: "@@ -752,0 +760,2 @@ def test_nuisances_are_recovered_within_three_sigma_on_im_lups_uv_coverage():"
+  class: validates_changed
+  hunk_sha256: cd9b2613abd85d2247129285b2d803a41c8603e42399428e516a2740775a7d33
+  reason: "TC5 (trust completion plan): the file-level import of virgil_bridge.alma made every test in the file rest on the bridge in the trust scanner, and the bridge drives virgil. Local import of the bridge in the IM Lup recovery test, which calls ring_and_blob and fixed_image_scene, so it still records the bridge."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_amigo_records.py
+  hunk_header: "@@ -113 +113,3 @@ def test_stored_uv_sign_is_not_the_physical_one(product):"
+  class: code_changed
+  hunk_sha256: 1eddf4f2b8e2b6a0f297191632b627052251c2177038e8e7d8757de2b1fa06f5
+  reason: "Seed-dependent test of VR-1: max |d| / sigma > 10 becomes the root sum of squares > 10 (delta chi^2 > 100), which does not depend on which single point is largest; it is a weaker cut than the maximum."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_candid.py
+  hunk_header: "@@ -336,0 +360,2 @@ def test_fit_matches_candid_fitmap(files):"
+  class: code_changed
+  hunk_sha256: c36ef85b08a8f6fc8ca173c3cfdaab4b615539f71999426f7085f61b2fe24df9
+  reason: "Seed-dependent test of VR-1: CANDID's errors come from J^T J and Laplace errors from the full Hessian; CANDID's are multiplied by the ratio of the two, computed with our own chi^2 at CANDID's best fit (not from virgil), before the unchanged 3% cut."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_candid.py
+  hunk_header: "@@ -338 +363 @@ def test_fit_matches_candid_fitmap(files):"
+  class: code_changed
+  hunk_sha256: 1189671c3a0cabe6401852a67c7480d7b646ab4095f4489edcfd786277c0c95c
+  reason: "Seed-dependent test of VR-1: CANDID's errors come from J^T J and Laplace errors from the full Hessian; CANDID's are multiplied by the ratio of the two, computed with our own chi^2 at CANDID's best fit (not from virgil), before the unchanged 3% cut."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_candid.py
+  hunk_header: "@@ -341 +366 @@ def test_fit_matches_candid_fitmap(files):"
+  class: code_changed
+  hunk_sha256: 02e3c3f9ee2c5c712fe2ce6a795e541653588b962d1fd2ff6323cbaff192711e
+  reason: "Seed-dependent test of VR-1: CANDID's errors come from J^T J and Laplace errors from the full Hessian; CANDID's are multiplied by the ratio of the two, computed with our own chi^2 at CANDID's best fit (not from virgil), before the unchanged 3% cut."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_cv_folds.py
+  hunk_header: "@@ -67,2 +67,5 @@ def test_profiled_score_is_the_minimum_over_a_global_error_scale():"
+  class: code_changed
+  hunk_sha256: 995ac46f634dbac12c66af991aaa6dceda379ceec9f98c5e6df1a8c5f0d0fb76
+  reason: "Seed-dependent test of VR-1: a wider error-scale grid with an assert that the minimum is inside it."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_detection.py
+  hunk_header: "@@ -118,0 +119,2 @@ def test_detection_statistics_rebuilt_on_the_grid(dataset):"
+  class: code_changed
+  hunk_sha256: a32076111d9f564b5c1a0ba1a944b2b4523170be06bcf1add5ae0685c8feb5b1
+  reason: "Seed-dependent test of VR-1: defect in the test: no signal-to-noise is rebuilt at the (0, 0) node, where it is undefined."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -31,0 +32 @@ import itertools"
+  class: code_changed
+  hunk_sha256: b43f8d19ad61806245605430862f06fd10cb5173ee623369e4e83963bf62285f
+  reason: "Seed-dependent test of VR-1: import used to write the fixed-residual data below."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -208,8 +240,3 @@ def test_detection_mc_threshold_order_statistic_and_guards():"
+  class: code_changed
+  hunk_sha256: 08490206daee48e7b967c394c35defd649fb991c6a17ec2e822760f89ea154e7
+  reason: "Seed-dependent test of VR-1: the 25% bound on the bootstrap standard error becomes agreement with the exact bootstrap sd within four sampling sd of 400 resamples (about 13 to 23%, tighter)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -349,0 +377,6 @@ def test_detection_mc_gaussian_shift_roc_completeness_and_contrast_curve():"
+  class: code_changed
+  hunk_sha256: 4acd12cca3101249d57ba33e367432fe5967559b3d6bc0c11aacaf47293e8e30
+  reason: "Seed-dependent test of VR-1: completeness must equal the fraction above threshold exactly, and lie in an exact binomial interval at level 1e-4 over 24 cells, replacing max error < 0.05 (wider in mid-completeness)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -352,2 +385,7 @@ def test_detection_mc_gaussian_shift_roc_completeness_and_contrast_curve():"
+  class: code_changed
+  hunk_sha256: 342cac004c591e90ced2b8e0f6f8f6187ca228f8d77f3801f9b2a633436e5ad2
+  reason: "Seed-dependent test of VR-1: completeness must equal the fraction above threshold exactly, and lie in an exact binomial interval at level 1e-4 over 24 cells, replacing max error < 0.05 (wider in mid-completeness)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -447 +484,0 @@ def test_detection_mc_gaussian_shift_roc_completeness_and_contrast_curve():"
+  class: code_changed
+  hunk_sha256: 30460f724261afe3e6bdee3c6ce0d29c18b1be2938813756ad46cbdda3618ba9
+  reason: "Seed-dependent test of VR-1: completeness must equal the fraction above threshold exactly, and lie in an exact binomial interval at level 1e-4 over 24 cells, replacing max error < 0.05 (wider in mid-completeness)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -632,4 +669 @@ def test_injection_recovery_matches_independent_crosscheck_grid_search(tmp_path)"
+  class: code_changed
+  hunk_sha256: c99d29b081a01334cebea268c5353d9e3ba394048ead9d1d20c714153993b15e
+  reason: "Seed-dependent test of VR-1: fixed injected residuals in sigma units, so the case tested does not depend on the draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -50 +51,2 @@ def test_pair_scatter_recovers_the_error_scale():"
+  class: code_changed
+  hunk_sha256: 7130f3020ab01548348c91bedecd5a3c5443b0795f7f18b42b9f38ad02d44303
+  reason: "Seed-dependent test of VR-1: 640 time samples, so the unchanged 0.3 limit is five standard deviations."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -53 +55 @@ def test_pair_scatter_recovers_the_error_scale():"
+  class: code_changed
+  hunk_sha256: e096c672702c79d941121c9add06e28186dba7cf2aba8e9a687598dbba4e84f5
+  reason: "Seed-dependent test of VR-1: 640 time samples, so the unchanged 0.3 limit is five standard deviations."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -66,2 +68,3 @@ def test_weights_are_rescaled_so_that_s_is_one_and_binned_when_the_scatter_depen"
+  class: code_changed
+  hunk_sha256: ef08fb018b8c97fede1974ffe60230dfc0c18088c84c66a7a169dab40abccbd1
+  reason: "Seed-dependent test of VR-1: 640 time samples; limits unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -260 +263 @@ def test_a_resolved_achromatic_source_gives_no_spectral_slope():"
+  class: code_changed
+  hunk_sha256: 1aa1fd4bff6269a171b42bf02aafc839f5f68d0223a9e5bb041ce53427581ba6
+  reason: "Seed-dependent test of VR-1: all windows share one set of baselines and there are 200 antennas; limit unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_fit.py
+  hunk_header: "@@ -262,2 +265,3 @@ def test_a_resolved_achromatic_source_gives_no_spectral_slope():"
+  class: code_changed
+  hunk_sha256: 76e543bf462bd954d119b7ebb3bba4a66f7ccdb65f4bd5e64f7a112cbff55c1a
+  reason: "Seed-dependent test of VR-1: all windows share one set of baselines and there are 200 antennas; limit unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -107 +107,3 @@ def test_the_stage_is_built_from_the_clean_profile_edge_envelope_and_offset():"
+  class: validates_changed
+  hunk_sha256: 0d797e16c8f94226de5d2475b563feaa96020e8689f175e665c0463aa652c9ea
+  reason: "Seed-dependent test of VR-1: since BASE the hunks add the cells-scaled-gradient, uncertified-image and stage-floor tests (earlier commits); this change uses larger toy images (and, end to end, a sharper edge with noise growing as sqrt r), so the measured disc edge does not depend on the draw; limits unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -110 +112 @@ def test_the_stage_is_built_from_the_clean_profile_edge_envelope_and_offset():"
+  class: validates_changed
+  hunk_sha256: a28adddc0ee6f46e896fa4ac3021329c35bb6b69b4649eb380431c25de7b0c99
+  reason: "Seed-dependent test of VR-1: since BASE the hunks add the cells-scaled-gradient, uncertified-image and stage-floor tests (earlier commits); this change uses larger toy images (and, end to end, a sharper edge with noise growing as sqrt r), so the measured disc edge does not depend on the draw; limits unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -355,3 +361,6 @@ def test_tiny_end_to_end_from_a_clean_stage_with_an_offset_writes_the_image_and_"
+  class: validates_changed
+  hunk_sha256: 992eff73e99efb67dd1bdaef4967a344f6808623817cc5e664f13590e94bbbe6
+  reason: "Seed-dependent test of VR-1: since BASE the hunks add the cells-scaled-gradient, uncertified-image and stage-floor tests (earlier commits); this change uses larger toy images (and, end to end, a sharper edge with noise growing as sqrt r), so the measured disc edge does not depend on the draw; limits unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -415,0 +424,59 @@ def test_a_pick_outside_a_custom_grid_is_at_its_edge():"
+  class: validates_changed
+  hunk_sha256: 28eceded31e6338b8b1677abf9f72009ba07469795879a665972f395650fd9d2
+  reason: "Seed-dependent test of VR-1: since BASE the hunks add the cells-scaled-gradient, uncertified-image and stage-floor tests (earlier commits); this change uses larger toy images (and, end to end, a sharper edge with noise growing as sqrt r), so the measured disc edge does not depend on the draw; limits unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_epochs.py
+  hunk_header: "@@ -227,5 +227,8 @@ MODELS_WEAK = [(0.3, 6.0, -4.0), (0.3, 6.5, -4.3), (0.3, -6.0, 4.0)]  # truth, o"
+  class: code_changed
+  hunk_sha256: b7c2bee8acc2c3f94c080f1ffce291f9cf65fc59478d23bafd995dc71d668e93
+  reason: "Seed-dependent test of VR-1: the upper-bound case takes s_max at the mirror's peak (at least 1.05), so that the bound binds on any draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_epochs.py
+  hunk_header: "@@ -237,0 +241,3 @@ def bound_case(request_data, case):"
+  class: code_changed
+  hunk_sha256: be891c4174d356669da4954ed36fc47a92355200f286acc33340b93c093717a9
+  reason: "Seed-dependent test of VR-1: the upper-bound case takes s_max at the mirror's peak (at least 1.05), so that the bound binds on any draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_epochs.py
+  hunk_header: "@@ -495 +501,2 @@ def trial_orbits():"
+  class: code_changed
+  hunk_sha256: 3b3335ac08de6646f69e2d5bd829d0032f117e6220b1b1f4e7c17f64dd07357f
+  reason: "Seed-dependent test of VR-1: 30 trial orbits instead of 6, so some pair orders differently on any draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_imaging_convergence_check.py
+  hunk_header: "@@ -261 +261,3 @@ def test_the_decrement_is_the_best_face(fixed_flux):"
+  class: function_removed
+  hunk_sha256: 938b48220e31404e3e48d49079974f18584e6ad3b8551b1f5bd243eb32f208c8
+  reason: "Seed-dependent test of VR-1: tolerance 1e-6 scale becomes 1e-11 + 1e-6 scale: the solver's stop is absolute (x.z < 1e-11), which bounds upper - exact however small exact is. The checker is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_linear_root.py
+  hunk_header: "@@ -189,3 +187,0 @@ def test_rank_one_gradients_are_smooth_at_degenerate_columns_and_zero_width():"
+  class: function_removed
+  hunk_sha256: 970929e4dc9995fe5f27b4cb7ba347ad2b221d200fe7db12cc245e4b47572c7f
+  reason: "Seed-dependent test of VR-1: the exact dense-normal gradient replaces finite differences; no function of the suite is removed."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_linear_root.py
+  hunk_header: "@@ -195,13 +191,8 @@ def test_rank_one_gradients_are_smooth_at_degenerate_columns_and_zero_width():"
+  class: function_removed
+  hunk_sha256: e52785adbcf4d257b342065c1e969c19faa189842212c7df961372dc6eb4cfe5
+  reason: "Seed-dependent test of VR-1: the exact dense-normal gradient replaces finite differences; no function of the suite is removed."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_multipole_companions.py
+  hunk_header: "@@ -436 +436,5 @@ def test_radial_gp_matches_independent_matern_cholesky_and_prior_covariance(nu):"
+  class: code_changed
+  hunk_sha256: 4c9ba632bce2991f3dc6cf6eab1235550d5a80307e7e715e9843d55dbb8b3f62
+  reason: "Seed-dependent test of VR-1: for the RBF kernel only, 5e-12 becomes 5e-12 + eps cond(corr), about 2.9e-9, derived from double-precision Cholesky."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_position_calibration.py
+  hunk_header: "@@ -63 +63 @@ ELEMENTS = (400.0, 35.0, 0.25, 52.0, 65.0, 115.0, 9.5)"
+  class: code_changed
+  hunk_sha256: f75a6cc21074ebcc3c7b28c4c5388ddf9b21dae550e8fdc67224ffb7af3dfa9d
+  reason: "Seed-dependent test of VR-1: noise and orbit perturbation a quarter the size; the orbit-difference error is divided by the sum of the two delta chi^2 (more lenient than by their difference); the diagonal-covariance control now uses probes along the major axis and no longer exercises the MLE and orbit-difference errors; the 5e-3 threshold is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_position_calibration.py
+  hunk_header: "@@ -92,2 +92,5 @@ def noisy_binary_oifits(tmp_path_factory):"
+  class: code_changed
+  hunk_sha256: a4dbe18b2ab0622565ab03f1f3ea52ab17f4508d00eebf549171cc11f4ad8bc3
+  reason: "Seed-dependent test of VR-1: noise and orbit perturbation a quarter the size; the orbit-difference error is divided by the sum of the two delta chi^2 (more lenient than by their difference); the diagonal-covariance control now uses probes along the major axis and no longer exercises the MLE and orbit-difference errors; the 5e-3 threshold is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_position_calibration.py
+  hunk_header: "@@ -283,0 +290,2 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin"
+  class: code_changed
+  hunk_sha256: 3f9fbcfd9f50d92920609bacfbe2922e9d8f6fcd1aa652a102df929fc1afe22a
+  reason: "Seed-dependent test of VR-1: noise and orbit perturbation a quarter the size; the orbit-difference error is divided by the sum of the two delta chi^2 (more lenient than by their difference); the diagonal-covariance control now uses probes along the major axis and no longer exercises the MLE and orbit-difference errors; the 5e-3 threshold is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_position_calibration.py
+  hunk_header: "@@ -332,0 +341,14 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin"
+  class: code_changed
+  hunk_sha256: 951cac18680d15a5c3a2ddb5c61bd83aeb6b742cec48b970f04d9c9782f4c630
+  reason: "Seed-dependent test of VR-1: noise and orbit perturbation a quarter the size; the orbit-difference error is divided by the sum of the two delta chi^2 (more lenient than by their difference); the diagonal-covariance control now uses probes along the major axis and no longer exercises the MLE and orbit-difference errors; the 5e-3 threshold is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_position_calibration.py
+  hunk_header: "@@ -376 +398,3 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin"
+  class: code_changed
+  hunk_sha256: e0469785f6dd87b88ce50a66db447a32ef268b649ad929194484a2375b09724b
+  reason: "Seed-dependent test of VR-1: noise and orbit perturbation a quarter the size; the orbit-difference error is divided by the sum of the two delta chi^2 (more lenient than by their difference); the diagonal-covariance control now uses probes along the major axis and no longer exercises the MLE and orbit-difference errors; the 5e-3 threshold is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_position_calibration.py
+  hunk_header: "@@ -380,9 +406,11 @@ def test_position_data_likelihood_matches_pmoired_profiled_oifits_chi2(noisy_bin"
+  class: code_changed
+  hunk_sha256: 228ec0fd4611b29ddeaeb828a19db7dff6421251dc4616875605ec6fea8c6019
+  reason: "Seed-dependent test of VR-1: noise and orbit perturbation a quarter the size; the orbit-difference error is divided by the sum of the two delta chi^2 (more lenient than by their difference); the diagonal-covariance control now uses probes along the major axis and no longer exercises the MLE and orbit-difference errors; the 5e-3 threshold is unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_postagb_simulate.py
+  hunk_header: "@@ -61 +61,2 @@ def test_white_and_night_truth_chi2_per_independent_observable_is_one():"
+  class: code_changed
+  hunk_sha256: 93f1ac5716b0a21d761fd9c3e2c1eaa35b7e1480de9b9a3eb98f29ec76afcf3a
+  reason: "Seed-dependent test of VR-1: more frames, so the unchanged limits are several standard errors."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_postagb_simulate.py
+  hunk_header: "@@ -100 +101,2 @@ def test_mackay_round_trip_of_a_white_simulation():"
+  class: code_changed
+  hunk_sha256: 9357acb78723d3a500de3218c98d742da5b47c26bb0ed695c2e9b402185036b8
+  reason: "Seed-dependent test of VR-1: more frames, so the unchanged limits are several standard errors."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_postagb_simulate.py
+  hunk_header: "@@ -148 +150,2 @@ def test_night_width_about_a_pilot_recovers_a_known_gain():"
+  class: code_changed
+  hunk_sha256: cab5e377416acbc9ad104bcb263117aaba85b3b0f968ead3e3d6a3d08c153a22
+  reason: "Seed-dependent test of VR-1: more frames, so the unchanged limits are several standard errors."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 97aab1a8b69b3a67707095f09820583cd4c0fae6
+  file: tests/test_pull_precision.py
+  hunk_header: "@@ -157 +157,4 @@ def test_a_miscalibrated_campaign_is_different_and_fails_the_rule(tmp_path, monk"
+  class: validates_changed
+  hunk_sha256: db152cf42f42cd898ba34353cad2ad629efbb6a502208c5cd004fa32227c6ca7
+  reason: "Seed-dependent test of VR-1: declared statistical with alpha from the null distribution (0.004 small bias, 0.04 too few draws). The small-bias test draws the same pulls with and without the shift (difference 0.05 to 1e-12) and keeps an absolute mean-bias check, widened from 0.01 to 0.025 (4 sd)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 0fe018913563c09c038d4c47c39550a0992b3a03
+  file: tests/test_pull_precision.py
+  hunk_header: "@@ -161,5 +164,14 @@ def test_a_small_bias_inside_the_margin_is_equivalent_and_visible(tmp_path, monk"
+  class: validates_changed
+  hunk_sha256: 190135d073cac7348d29a3c38f2caf94e66e4b6d6baa31434d25420aebb0ed06
+  reason: "Seed-dependent test of VR-1: declared statistical with alpha from the null distribution (0.004 small bias, 0.04 too few draws). The small-bias test draws the same pulls with and without the shift (difference 0.05 to 1e-12) and keeps an absolute mean-bias check, widened from 0.01 to 0.025 (4 sd)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_radio_innovations.py
+  hunk_header: "@@ -94 +94 @@ def test_probe_estimate_is_within_its_stated_stochastic_error_of_the_exact_diago"
+  class: code_changed
+  hunk_sha256: 89f88191e9b95057199a20d415ca6a61daea8fb4086dba64a6728250ae415958
+  reason: "Seed-dependent test of VR-1: 1024 to 16384 probes; the mean bound stays 0.022."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_radio_innovations.py
+  hunk_header: "@@ -104 +104,4 @@ def test_probe_estimate_is_within_its_stated_stochastic_error_of_the_exact_diago"
+  class: code_changed
+  hunk_sha256: 6b3323c66e00c101ab5f292f98ca4f3a016ad33d1f492f74ccc27300bed6bd60
+  reason: "Seed-dependent test of VR-1: 1024 to 16384 probes; the mean bound stays 0.022."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_radio_innovations.py
+  hunk_header: "@@ -152,0 +156,3 @@ def _toeplitz_case(fraction, offsets_mas, seed=0, n=600):"
+  class: code_changed
+  hunk_sha256: 4cff8dbb64a2b53b8aafd6f01babac88f96961e737f3dd08c02046aeae196282
+  reason: "Seed-dependent test of VR-1: the longest baseline is put on the u axis, so virgil's per-axis nyquist_fraction equals the requested fraction on any draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_sbc_numpyro.py
+  hunk_header: "@@ -136 +136,5 @@ def test_sbc_tasks_write_incrementally_and_resume(tmp_path, monkeypatch):"
+  class: validates_changed
+  hunk_sha256: 50746f33c3b391ff3fb836e731dea068e5955674c35d8dfea0bd08eff29d8709
+  reason: "Seed-dependent test of VR-1: 1000 to 3000 replicates and alpha = 0.005 (union of five tests at p < 1e-3)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 57637f7378cfbcaac7efb0672d77507673204614
+  file: tests/test_sbc_v2.py
+  hunk_header: "@@ -106 +106 @@ def _write(path, regime, task, reps, commit=\"a\" * 40, **over):"
+  class: validates_changed
+  hunk_sha256: e8d03f265bb1f95dbe46b28d9179849e57f695d364c27d7ba2a32dc76bed4eeb
+  reason: "VR-1 V12 (vv PR #370) adds requirements-vr1.txt, so sbc_v2's LOCK_FILES hashing now gives the aggregating checkout a lock_file_hash and the aggregate refuses fixture records that lack it (CI shard validate (7): test_sbc_v2_aggregate_refuses_mixed_runs, assert 1 == 0 at the first, valid aggregate). The _write fixture now writes the real hash, s.lock_file_hash(). Test fixture only; the guard in scripts/sbc_v2.py is unchanged and still refuses a record whose hash differs."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_sbc_v2.py
+  hunk_header: "@@ -120 +120,4 @@ def _run(*dirs):"
+  class: validates_changed
+  hunk_sha256: 9783c42b1a08f88df746843b4f72b3539c0c365c875292e2699419637f20fca7
+  reason: "Seed-dependent test of VR-1: alpha = 0.03 declared: three datasets, each with Holm family-wise error at most 0.01 (design/sbc_v2.yml); thresholds unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_tails.py
+  hunk_header: "@@ -72 +72,5 @@ def test_importance_sampling_recovers_the_exact_tail_of_a_maximum_of_scores():"
+  class: validates_changed
+  hunk_sha256: 59d00db649a6f887d99b021dde813718a29b6391aeaf288e3a87c412e943b18b
+  reason: "Seed-dependent test of VR-1: alpha = 0.17 from a 2000-sample simulation of the null (mostly the coverage of the percentile bootstrap); thresholds unchanged; a weak guard."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_trust_graph.py
+  hunk_header: "@@ -8,0 +9,2 @@ import yaml"
+  class: validates_changed
+  hunk_sha256: dc898a4f3488ada7fe2fc671b7d4c9e25e5d69bc4701fcf4aed1d8ca06668fc8
+  reason: "K3 (Ben, 2026-12-28): a graph node may name the virgil commit at which its source file is absent; the path check excuses only that commit and only a missing file, and a new test checks both limits."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: "K3"
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_trust_graph.py
+  hunk_header: "@@ -139,8 +158,19 @@ def test_every_graph_source_path_exists_in_virgil():"
+  class: validates_changed
+  hunk_sha256: 74b52d71aa6b526cde2022b7ea93052fff6ccf293dd0611ab112bf7fc3106e7c
+  reason: "K3 (Ben, 2026-12-28): a graph node may name the virgil commit at which its source file is absent; the path check excuses only that commit and only a missing file, and a new test checks both limits."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: "K3"
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_via_references.py
+  hunk_header: "@@ -1525,0 +1526,9 @@ def test_ehtim_worker_ft_and_cphase_chisq_match_analytic_pixel_sum_and_chord_for"
+  class: code_changed
+  hunk_sha256: 1115377704c1dc83b151733b88914d8c02f5c43ade0ffa0ec9fc24dfcec42656
+  reason: "Seed-dependent test of VR-1: 1e-12 plus the first-order effect of eht-imaging's truncated DEGREE constant."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_via_references.py
+  hunk_header: "@@ -1529 +1538 @@ def test_ehtim_worker_ft_and_cphase_chisq_match_analytic_pixel_sum_and_chord_for"
+  class: code_changed
+  hunk_sha256: 4e60cc4d7e464dc9dd90a475e891481264bc5471366da2be4a6c1b94ffdb62ff
+  reason: "Seed-dependent test of VR-1: 1e-12 plus the first-order effect of eht-imaging's truncated DEGREE constant."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: trust/graph.yml
+  hunk_header: "@@ -248,2 +250,2 @@ nodes:"
+  class: graph_changed
+  hunk_sha256: 73123f36b7672cd30f67e3a09656b86d71d6d3c75612a91bdb3a5823b34aa342
+  reason: "K3 (Ben, 2026-12-28): virgil.newton_cg is absent at the v0.4.2 tag, recorded as source_absent_at. The hunk also carries the earlier added depends entries of gauss_newton_diag."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: "K3"
 - commit: 1a6155e402ae7edfb6f26a3e4a4af49ecab1ecc2
   file: src/virgil_bridge/alma_certify.py
   hunk_header: "@@ -55,0 +60,7 @@ def nuisance_decrement(obj, f):"
@@ -1511,4 +2639,60 @@
   hunk_sha256: "f182c59047c229a85949cc687f3b1308647f6380aa7c61936f6581e368fe9cc2"
   reason: "Made after VR-1's first look. The comparisons with eht-imaging in PR #422 (held until vr1-results) run through this worker so that they record the eht-imaging root. Existing tasks and their callers are unchanged, and no tolerance changed. This hunk: the TASKS table gains the new names; the existing entries are the same."
   second_reader: "Claude Sonnet 5.6 subagent, 2026-12-29, did not write the change"
+  ledger: null
+- commit: ea4ccb12dfb06de9d7f3ba71be28e5dfb81f355a
+  file: tests/test_m87_fit.py
+  hunk_header: "@@ -197 +197,15 @@ def test_full_chi2_monotonic_to_antipode():"
+  class: code_changed
+  hunk_sha256: "0ad40e55fa218c6a0258d6aea3b2ffa2e106eb2b8e476494f514a45a76c91473"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: chi2 at the antipode is checked against the largest-misfit value (pi sigma_max)^2 summed over scans (rel 1e-10), chi2[58] / chi2[29] = 4 and chi2[-1] >= 4 chi2[30], instead of an exact ratio of 4 to the antipode, which held only for the old random direction. After the review of #427 a continuity check is added: chi2 at pi - 1e-6 toward the top right singular vector equals the antipode value to rel 1e-5."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_pmoired_fits.py
+  hunk_header: "@@ -108,4 +108 @@ def test_noise_free_fits_reach_the_truth(tmp_path, maker):"
+  class: function_removed
+  hunk_sha256: "0b0a68fba4b12808c9a181ec58d09326ae23108c23864685205daf9dc41a6384"
+  reason: "Made after VR-1's first look. tests/test_pmoired_fits.py: the body of test_best_fits_agree_on_noisy_data moves into the helper _best_fits_agree, unchanged, so that the envelope scene can have its own test (review of #427). No assertion or tolerance changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_pmoired_fits.py
+  hunk_header: "@@ -122,0 +120,20 @@ def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):"
+  class: parametrize_changed
+  hunk_sha256: "0edde033926fe95a640721382fee319924393ef32b65975bead7455a448484b7"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: test_best_fits_agree_on_noisy_data is declared statistical, which it was not before: alpha = 0.17, the linear-theory joint null probability of the four parameters at the unchanged 0.25 sigma cut; a weak guard. After the review of #427 the alpha is confined to the binary and resolved-star scenes; the envelope scene, whose failure probability is 0, has its own test with no alpha. Same data and limit."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: a5f0ec6ba742a2e417b01c70817b538267ee3873
+  file: tests/test_pmoired_fits.py
+  hunk_header: "@@ -132 +152 @@ def test_uncertainties_agree_without_closure_redundancy(tmp_path, maker):"
+  class: parametrize_changed
+  hunk_sha256: "5090abdd57d5c39ec24579021e47713d7c77f9915d6513df14c6e85ce1919d7f"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: the data of test_uncertainties_agree_without_closure_redundancy change from noisy (seed 1) to noise-free, so the Laplace and PMOIRED uncertainties are compared at the truth; atol unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_sbc_numpyro.py
+  hunk_header: "@@ -148 +152 @@ def test_sbc_addendum_statistics():"
+  class: validates_changed
+  hunk_sha256: "cb91dceaaea395ac7d4901620b9a82822b5d61b1c503ce41fe7fa27ccc6d3a86"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: the uniform ranks rise from 1000 to 3000 and the test declares alpha = 0.005 (union of five tests at p < 1e-3). After the review of #427 the Monte Carlo draws rise from 300 to 1500: the ecdf p-value cannot be below 1 / (sims + 1), so at 300 its assertion at 1e-3 could not fail. Threshold unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: 2cee8422622f2432611c0e5e3b4ee7f4aead8457
+  file: tests/test_sbc_numpyro.py
+  hunk_header: "@@ -150,3 +154,3 @@ def test_sbc_addendum_statistics():"
+  class: validates_changed
+  hunk_sha256: "ae4fd0a2de4eec21a494d349a90fe4f04e5ced2b0322c224440d4e3279d50ad1"
+  reason: "Made after VR-1's first look. Seed-dependent test of VR-1: the biased ranks rise from 1000 to 3000, which raises the power of the unchanged mean-rank and chi-squared assertions (at 1000 the chi-squared missed with probability 0.15). After the review of #427 the draws rise from 300 to 1500 and the ecdf test must also reject the bias (p < 1e-3). No threshold changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
+  ledger: null
+- commit: ea4ccb12dfb06de9d7f3ba71be28e5dfb81f355a
+  file: tests/test_vr1_findings.py
+  hunk_header: "(file added)"
+  class: skip_added
+  hunk_sha256: "c3fb452817c5717b82986a5e535900aee4c3d86c5cd56c631a743c3c091359ea"
+  reason: "Made after VR-1's first look. tests/test_vr1_findings.py is new: one strict xfail (kind finding) for each ledger finding F42-F46, stating behaviour v0.4.2 does not have, on fixed inputs (AGENTS.md, findings; review of #427). No existing test changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
   ledger: null

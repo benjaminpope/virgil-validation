@@ -5,6 +5,7 @@ zeroed pixels, a displacement along the softest mode, a wrong reported verdict a
 each caught.
 """
 
+import importlib
 import pathlib
 import sys
 from itertools import combinations
@@ -27,6 +28,7 @@ from imaging_convergence.check.decrement import Solution, Unconverged, decrement
 from imaging_convergence.check.penalties import Penalty  # noqa: E402
 
 
+decrement_module = importlib.import_module("imaging_convergence.check.decrement")
 NPIX = 8
 SOFTEST_FIXTURE = ("mem", 200.0, (-2.0, 0.0, 2.0))  # a cell whose softest mode is eligible
 STATIONS = np.array([[0.0, 0.0], [35.0, 4.0], [-11.0, 62.0], [58.0, -47.0], [-72.0, -23.0]])
@@ -258,12 +260,48 @@ def test_the_decrement_is_the_best_face(fixed_flux):
         exact = by_enumeration(H, g, b, fixed_flux)
         scale = max(exact, 1e-9)
         assert d.lower == pytest.approx(exact, abs=1e-7 * scale), trial
-        assert d.upper >= exact - 1e-9 * scale and d.upper == pytest.approx(exact, abs=1e-6 * scale), trial
+        # the solver's stop is absolute, x.z < 1e-11 (check/decrement.py), which bounds upper - exact however small exact is;
+        # 1e-6 * scale is for round-off
+        assert d.upper >= exact - 1e-9 * scale and d.upper == pytest.approx(exact, abs=1e-11 + 1e-6 * scale), trial
         assert np.all(b + d.y >= -1e-15)
         if fixed_flux:
             assert abs(d.y.sum()) <= 1e-12 * b.sum()
         bound += np.any(b + d.y < 1e-12)
     assert bound > 10  # the box mattered
+
+
+def cycling_problem():
+    """Trial 5 of ``test_the_decrement_is_the_best_face[False]`` at seed-sweep offset 0, on which Mehrotra's corrector cycles.
+
+    ``PCG64`` is named so that the sweep does not replace the seed.
+    """
+    rng = np.random.Generator(np.random.PCG64(1521655755))
+    for _ in range(6):
+        A = rng.normal(size=(6, 6)) * 10.0 ** rng.uniform(-1, 1, 6)
+        b = rng.gamma(1.0, size=6) * 0.3
+        b[rng.random(6) < 0.3] = 0.0
+        g = rng.normal(size=6) * 10.0 ** rng.uniform(-2, 1)
+    return A.T @ A + 0.05 * np.eye(6), g, b
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_a_solve_on_which_the_corrector_cycles_still_closes_its_bracket():
+    H, g, b = cycling_problem()
+    exact = by_enumeration(H, g, b, False)
+    d = decrement(H, g, b, False)
+    assert exact == pytest.approx(0.0297352, rel=1e-5)
+    assert d.lower == pytest.approx(exact, rel=1e-7)
+    assert d.upper >= exact * (1 - 1e-9) and d.upper == pytest.approx(exact, abs=1e-11 + 1e-6 * exact)
+
+
+@pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")
+def test_an_interior_point_that_does_not_converge_gives_no_decrement(monkeypatch):
+    H, g, b = cycling_problem()
+    solve = decrement_module._interior_point
+    monkeypatch.setattr(decrement_module, "_interior_point", lambda *a, **k: solve(*a, **{**k, "max_iter": 2}))
+    with pytest.raises(Unconverged, match="did not converge") as err:
+        decrement(H, g, b, False)
+    assert err.value.y is not None and 0.0 <= err.value.lower <= by_enumeration(H, g, b, False)
 
 
 @pytest.mark.validates("imaging_convergence.check", roots=["mathematics"], kind="reference")

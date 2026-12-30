@@ -64,8 +64,11 @@ def test_profiled_score_is_the_minimum_over_a_global_error_scale():
     n = 500
     w = np.exp(rng.normal(3, 0.5, n))
     r2 = w * rng.exponential(1.0, n) * 3.0
-    s_grid = np.linspace(0.5, 6, 200001)
-    ll = np.array([np.sum(0.5 * r2 / s**2 + 2 * np.log(s) + cv_folds.LN2PI - np.log(w)) for s in s_grid[::200]])
+    # the draws put s_hat near sqrt(1.5 E[w]) = 5.8 (sd about 0.2), so the grid runs well past it; its spacing
+    # 0.0046 leaves the grid minimum about (4 n / s_hat^2) (spacing / 2)^2 / 2 ~ 2e-4 above the true one, 1e-7 of it
+    s_grid = np.linspace(0.5, 12, 2501)
+    ll = np.array([np.sum(0.5 * r2 / s**2 + 2 * np.log(s) + cv_folds.LN2PI - np.log(w)) for s in s_grid])
+    assert 0 < np.argmin(ll) < s_grid.size - 1  # the grid brackets the minimum
     nll_s1 = np.sum(0.5 * r2 + cv_folds.LN2PI - np.log(w))
     prof, s_hat = cv_folds.profiled(n, nll_s1, r2.sum())
     assert prof == pytest.approx(ll.min(), rel=1e-6) and prof <= ll.min() + 1e-9

@@ -117,7 +117,10 @@ def _run(*dirs):
                           capture_output=True, text=True)
 
 
-@pytest.mark.validates("evidence", roots=["statistics"], kind="guard")
+# alpha: three independent sets of uniform ranks are asserted free of Holm rejections (``good``, the bright regime of
+# ``biased``, and ``ill``), each with family-wise error at most family_alpha = 0.01 (design/sbc_v2.yml), so the chance
+# that a correct aggregate fails is at most 3 x 0.01 (union bound)
+@pytest.mark.validates("evidence", roots=["statistics"], kind="guard", alpha=0.03)
 def test_sbc_v2_aggregate_passes_uniform_ranks_and_fails_bias_and_ill_health(tmp_path, monkeypatch):
     """Uniform ranks in both regimes pass; a biased flux rank in the low
     regime is rejected under Holm; a regime with 10% unhealthy replicates

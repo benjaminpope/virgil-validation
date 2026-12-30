@@ -110,4 +110,6 @@ def test_stored_uv_sign_is_not_the_physical_one(product):
     rec = dict(records["F430M"], u=-records["F430M"]["u"], v=-records["F430M"]["v"])
     wrong = disco(rec, *TRUTH)
     got = model_vector(data, vm.BinaryModelCartesian(*TRUTH))
-    assert np.max(np.abs(got - wrong) / rec["disco_sigma"]) > 10
+    # all modes together, delta chi^2 = sum (difference / sigma)^2 > 10^2: the largest single mode depends on which
+    # random operator row and sigma happen to coincide, the sum over the 60 independent modes does not
+    assert np.sqrt(np.sum(((got - wrong) / rec["disco_sigma"]) ** 2)) > 10

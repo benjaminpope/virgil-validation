@@ -44,6 +44,11 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="F34">F34</span> | `imaging.log_evidence` | imaging.log_evidence takes only OIData; on ComplexVisData it crashes (AttributeError n_residuals) instead of refusing | open |
 | <span id="F38">F38</span> | `imaging.log_evidence` | Weights built on imaging.log_evidence disagree with joint NUTS on one simulated AMI scene: 0.59 of their mass is at the shortest correlation length of the box (16.4 mas, below the 20.9 mas pixel), where NUTS has almost none; which is right there is not established | open [virgil-validation#383](https://github.com/benjaminpope/virgil-validation/pull/383) |
 | <span id="F41">F41</span> | `fitting.fit`, `crossval.cv_task`, `crossval.aggregate` | virgil's L-BFGS keeps a curvature pair with y.s <= 0, so a fit with a concave first step can stall and stop at a prior bound: 3 of 200 cross-validation fits of the N6 check did | open [virgil#902](https://github.com/benjaminpope/virgil/pull/902) |
+| <span id="F42">F42</span> | `imaging.LCurve` | LCurve.corner can pick far too small a weight: it takes np.gradient twice, so the curvature next to the ends comes from one-sided differences | open |
+| <span id="F43">F43</span> | `fitting.fit` | fit refuses a start one rounding step above a LogUniform floor, such as exp(log(low)) | open |
+| <span id="F44">F44</span> | `fitting.kkt_report` | kkt_report calls a stationary square-root image unconverged because its converged flag is gated on band_limit | open |
+| <span id="F45">F45</span> | `ensemble.combine`, `pipeline.ImagingPipeline` | the ensemble chi2_ratio cut takes the best chi2 per dataset and can reject every member, so ImagingPipeline raises instead of reporting failed checks | open |
+| <span id="F46">F46</span> | `pipeline.OrbitPipeline` | OrbitPipeline crashes on companion-free data: its evidence plot takes the minimum of an empty array when no period band has a finite log Z | open |
 
 ## Where codes define things differently
 
@@ -109,7 +114,7 @@ Every disagreement the checks have found, how it was ruled, and where it stands.
 | <span id="C4">C4</span> | `detection.gaussian_null`, `detection.detection_statistics` | Version 2 of the detection campaign reported a tail excess (288 exceedances of virgil's 1e-2 threshold against 240, rate ratio 1.20, CI [1.05, 1.37], Fisher p = 0.006) that is not a difference between our simulator and virgil's gaussian_null; the campaign design could not tell | open |
 | <span id="K1">K1</span> | `virgil_bridge.alma` | The Toeplitz-against-direct guard tests asserted the engine label 'direct' for a request that vv's own bridge has named 'auto' since d1d3b1b6 (reproduced at PIN c24a2026: 3 failed, 3 passed in 30.14 s; the loss and gradient comparison itself passes) | fixed |
 | <span id="K2">K2</span> | `virgil_bridge.alma_optim`, `newton_cg` | 32 guarded tests or params (the 39 failed ids at TAG, with their parameters) of alma_optim, the device CG and the DSHARP driver need virgil.newton_cg, which is not in virgil v0.4.2 (TAG 1ef68e71): ModuleNotFoundError at TAG, pass at PIN | documented |
-| <span id="K3">K3</span> | `newton_cg` | tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil is red at TAG: the node virgil.newton_cg names src/virgil/newton_cg.py, which v0.4.2 does not have (TAG run 47889085500; green at PIN) | open |
+| <span id="K3">K3</span> | `newton_cg` | virgil.newton_cg's source is absent at v0.4.2: the graph records it in source_absent_at, so tests/test_trust_graph.py::test_every_graph_source_path_exists_in_virgil passes at TAG | fixed |
 
 ## Definition changes in virgil
 
