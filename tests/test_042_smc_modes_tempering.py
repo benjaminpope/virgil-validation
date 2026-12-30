@@ -514,7 +514,9 @@ def test_tempered_smc_conjugate_gaussian_evidence_se_and_flags():
         - 0.5 * ((1.5 - (jnp.where(p["k"] == 1, 1.4, -1.2) + p["x"][0])) / 0.25) ** 2,
         init_dict,
         key=jax.random.PRNGKey(277),
-        n_particles=512,
+        # Over 40 to 60 fresh keys the error of log Z has sd 0.057 at 512 particles (the cut below is 2.6 sd)
+        # and 0.025 at 4096 (6 sd); P(k = 1) has sd 0.016 and 0.004.
+        n_particles=4096,
         steps=3,
         moves=(gibbs_k_move,),
     )
@@ -603,7 +605,10 @@ def test_tempered_smc_bimodal_gaussian_mixture_posterior():
         loglike,
         sample_prior,
         key=jax.random.PRNGKey(401),
-        n_particles=1024,
+        # Sampling sd of (log Z error, mode-2 weight error, |mean error|) over 40 to 60 fresh keys: (0.062, 0.044,
+        # 0.14) at 1024 particles, where the cuts below are about 1 sd; (0.017, 0.011, 0.039) at 16384, where
+        # even the worst of the three, log Z, is 4.7 sd inside its cut.
+        n_particles=16384,
         steps=5,
     )
     lz_err = abs(res.log_z - float(exact["log_z"]))
@@ -661,19 +666,23 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():
         r = y_j - d2_j @ th
         return cy - 0.5 * (r @ prec_y @ r)
 
+    # Sampling sd over 30 to 60 fresh keys, of (forward log BF error, forward + reverse): (0.035, 0.063) with
+    # 1024 input draws and 4 steps, so that the cuts of 0.06 below were 1 to 2 sd; (0.011, 0.017) with 16384 and
+    # 8 steps, falling as 1 / sqrt(N) to (0.008, 0.012) with the 32768 used here: at least 4.9 sd.
+    n_init = 32768
     rng = np.random.default_rng(512)
     init_1 = jnp.asarray(
-        rng.multivariate_normal(np.asarray(r1["mean"]), np.asarray(r1["cov"]), size=1024)
+        rng.multivariate_normal(np.asarray(r1["mean"]), np.asarray(r1["cov"]), size=n_init)
     )
     init_2 = jnp.asarray(
-        rng.multivariate_normal(np.asarray(r2["mean"]), np.asarray(r2["cov"]), size=1024)
+        rng.multivariate_normal(np.asarray(r2["mean"]), np.asarray(r2["cov"]), size=n_init)
     )
 
     fwd = vsmc.bridge_smc(
-        logprior, loglike_1, loglike_2, init_1, key=jax.random.PRNGKey(51), steps=4
+        logprior, loglike_1, loglike_2, init_1, key=jax.random.PRNGKey(51), steps=8
     )
     rev = vsmc.bridge_smc(
-        logprior, loglike_2, loglike_1, init_2, key=jax.random.PRNGKey(52), steps=4
+        logprior, loglike_2, loglike_1, init_2, key=jax.random.PRNGKey(52), steps=8
     )
     bf_err = abs(fwd.log_z - want_log_bf)
     cycle_err = abs(fwd.log_z + rev.log_z)
@@ -684,7 +693,8 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():
 
     # Importance-weighted input cloud from an overdispersed proposal q(theta) = N(mean_1, 1.5 * cov_1)
     prop_cov = 1.5 * np.asarray(r1["cov"])
-    prop_draws = rng.multivariate_normal(np.asarray(r1["mean"]), prop_cov, size=4096)
+    # The weighted error has sd 0.034 with 4096 draws (cut 0.08) and 0.012 with the 32768 used here.
+    prop_draws = rng.multivariate_normal(np.asarray(r1["mean"]), prop_cov, size=32768)
     log_q = stats.multivariate_normal.logpdf(
         prop_draws, mean=np.asarray(r1["mean"]), cov=prop_cov
     )
@@ -699,9 +709,9 @@ def test_bridge_smc_exact_linear_gaussian_bayes_factor():
         loglike_2,
         jnp.asarray(prop_draws),
         weights=jnp.asarray(w_imp),
-        n_particles=1536,
+        n_particles=12288,
         key=jax.random.PRNGKey(53),
-        steps=6,
+        steps=8,
     )
     weighted_bf_err = abs(float(fwd_weighted.log_z) - want_log_bf)
     assert not fwd_weighted.stopped
@@ -1431,7 +1441,9 @@ def test_tempering_rejects_asymptotic_bartlett_formula_on_short_chains():
     infinite-chain Bartlett formula (1 + rho)/(1 - rho) = 5.667 overpredicts
     estimate_factors by > 2.2."""
     rng = np.random.default_rng(999)
-    n_len, rho, n_chains = 6, 0.70, 800
+    # The finite-chain factor is 3.38, so the expected gap is 2.29, 0.09 above the threshold. Its sampling sd over
+    # 30 to 40 fresh draws is 0.088 with 800 chains (1 sd) and 0.013 with 20000 (6.6 sd).
+    n_len, rho, n_chains = 6, 0.70, 20000
     idx = np.arange(n_len)
     chol = linalg.cholesky(rho ** np.abs(idx[:, None] - idx[None, :]), lower=True)
     z_mat = rng.normal(size=(n_chains, n_len)) @ chol.T

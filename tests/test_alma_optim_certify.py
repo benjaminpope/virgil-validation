@@ -808,7 +808,7 @@ def test_the_tier_b_polish_runs_until_the_evaluator_certifies_it(monkeypatch, ga
 
 
 @needs_newton_cg
-def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_faster_than_the_plain_step():
+def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_faster_than_the_plain_step(monkeypatch):
     """Tier B's runs crawled identically for every image method (job 22109278: J - J* 12576 -> 4660 over 10 slices, no run certified): the alternation of an image slice and a Newton nuisance step has a
     ratio near 1 along the gain-flux degeneracy. On the toy with a gain mismatch, the same 8 s run is at least 20x closer to the certified joint optimum in J with ``NuisanceAccel``, and the plain
     step's distance does not depend on the method (the crawl is the alternation's)."""
@@ -821,9 +821,18 @@ def test_the_accelerated_joint_run_contracts_along_the_gain_flux_degeneracy_far_
 
     ths = np.array(obj.theta, float)
 
+    # a fake clock that ticks 1 ms a reading (as in the slice test above), so the budget is a fixed amount of work on any machine
+    now = [0.0]
+
+    def clock():
+        now[0] += 1e-3
+        return now[0]
+
+    monkeypatch.setattr(time, "perf_counter", clock)  # virgil's Newton-CG reads time.perf_counter itself
+
     def gap(method, accel):
         o, _ = toy(seed=3, gain=1.0, gain_true=1.15)
-        res = ao.run(method, o, o.flat(), budget_s=8.0, joint_rounds=20, accel=accel)
+        res = ao.run(method, o, o.flat(), budget_s=8.0, joint_rounds=20, accel=accel, clock=clock)
         o.set_theta(res.theta)
         return abs(o.value_grad(res.f)[0] - Js), float(np.max(np.abs(res.theta - ths)))
 

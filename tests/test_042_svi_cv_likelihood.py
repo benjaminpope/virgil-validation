@@ -201,23 +201,18 @@ def test_smc_tempering_ref_outlier_flux_and_ridge_identities():
         k_id = rec["fold"]
         tr_m = fold != k_id
         te_m = fold == k_id
-        opt = optimize.minimize(
-            lambda th, tm=tr_m, lv=lam_v: 0.5 * np.sum(((y[tm] - x_mat[tm] @ th) / sig[tm]) ** 2)
-            + 0.5 * lv * np.sum(th**2),
-            np.zeros(3),
-            jac=lambda th, tm=tr_m, lv=lam_v: -(x_mat[tm].T @ ((y[tm] - x_mat[tm] @ th) / (sig[tm] ** 2)))
-            + lv * th,
-            method="BFGS",
-            options={"gtol": 1e-13},
-        )
-        r_te = (y[te_m] - x_mat[te_m] @ opt.x) / sig[te_m]
+        # The same objective as an augmented least-squares problem, solved by SVD (lstsq), not the normal
+        # equations of the reference. BFGS stopped on its line search up to 3e-8 from the minimum.
+        a_aug = np.vstack([x_mat[tr_m] / sig[tr_m, None], math.sqrt(lam_v) * np.eye(3)])
+        th_opt = linalg.lstsq(a_aug, np.concatenate([y[tr_m] / sig[tr_m], np.zeros(3)]))[0]
+        r_te = (y[te_m] - x_mat[te_m] @ th_opt) / sig[te_m]
         c2_want = float(np.sum(r_te**2))
         sc_want = 0.5 * c2_want + float(np.sum(np.log(sig[te_m])))
         g0_m = grps[te_m] == 0
         g0_sc = 0.5 * float(np.sum(r_te[g0_m] ** 2)) + float(np.sum(np.log(sig[te_m][g0_m])))
         err_ridge = max(
             err_ridge,
-            float(linalg.norm(rec["theta_hat"] - opt.x)),
+            float(linalg.norm(rec["theta_hat"] - th_opt)),
             abs(rec["chi2"] - c2_want),
             abs(rec["score"] - sc_want),
             abs(rec["group_score"][0] - g0_sc),
@@ -685,15 +680,22 @@ def test_optimized_likelihood_grid_matches_independent_brent_profile(tmp_path):
     assert np.all(got_ll >= fixed_ll - 1e-9)
     assert float(got_ll[0, 0] - fixed_ll[0, 0]) > 25.0
 
-    # 4-UT V^2 + correlated closure-phase dataset on noisy companion-free data,
+    # 4-UT V^2 + correlated closure-phase dataset on noisy data,
     # exercising chord closure-phase residuals and unconstrained negative-flux noise troughs
     uts4 = np.array(
         [[-9.925, -20.335], [14.887, 30.502], [44.915, 66.183], [103.306, 43.999]]
     )
     fits_cp = tmp_path / "null_v2_cp_4ut.fits"
+    # A point source with a faint signal of each sign injected at two grid positions (about 0.02, far above the
+    # noise), so that both a positive peak and a negative-flux trough exist for every noise draw. In companion-free
+    # data the V^2 noise moves every cell's best flux the same way, and often all had one sign.
     xsim.observe(
         fits_cp,
-        lambda u, v, wl: xsky.visibility(_binary_cloud(0.0, 0.0, 0.0), u, v, wl),
+        lambda u, v, wl: (
+            xsky.visibility(_binary_cloud(0.02, 5.5, 6.5), u, v, wl)
+            + xsky.visibility(_binary_cloud(-0.02, 11.0, -7.0), u, v, wl)
+            - 1.0
+        ),
         uts4,
         hour_angles_h=[-1.0, 0.0, 1.0],
         wavelengths=np.array([2.0e-6, 2.2e-6]),
@@ -748,8 +750,8 @@ def test_optimized_likelihood_grid_matches_independent_brent_profile(tmp_path):
                     )
                 )
 
-            r_pos = optimize.minimize_scalar(half_cp_chi2, bounds=(0.0, 0.25), method="bounded")
-            r_neg = optimize.minimize_scalar(half_cp_chi2, bounds=(-0.25, 0.0), method="bounded")
+            r_pos = optimize.minimize_scalar(half_cp_chi2, bounds=(0.0, 0.25), method="bounded", options={"xatol": 1e-10})
+            r_neg = optimize.minimize_scalar(half_cp_chi2, bounds=(-0.25, 0.0), method="bounded", options={"xatol": 1e-10})
             best_res = r_neg if r_neg.fun < r_pos.fun else r_pos
             best_fluxes.append(float(best_res.x))
             want_cp_ll[i, j] = cp_const - float(best_res.fun)
@@ -978,6 +980,10 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():
             "data": (),
         }
 
+    # The closed form is the exact optimum, so the fit has to be run to it: fit's default gtol = 1e-4 (relative
+    # to the starting gradient) left held-out scores up to 2e-5 away on some designs, above the 1e-5 compared here.
+    fit_options = {"gtol": 1e-10}
+
     # Single task check
     rec0 = vcv.cv_task(
         settings[2],
@@ -988,6 +994,7 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():
         init={"theta": jnp.zeros(p_dim)},
         groups=groups,
         unit_scale=lambda v: v,
+        fit_options=fit_options,
     )
     assert rec0["converged"] is True
 
@@ -1001,6 +1008,7 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():
         init={"theta": jnp.zeros(p_dim)},
         groups=groups,
         unit_scale=lambda v: v,
+        fit_options=fit_options,
     )
     want_recs = ref.ridge_kfold_cv_ref(
         design, y, sigma, fold, settings, groups=groups, include_log_norm=True
@@ -1040,6 +1048,7 @@ def test_cv_task_and_cross_validate_match_closed_form_ridge_regression():
         init={"theta": jnp.zeros(p_dim)},
         groups=groups,
         unit_scale=None,
+        fit_options=fit_options,
     )
     tr = fold != 0
     te = fold == 0
@@ -1768,7 +1777,9 @@ def test_svi_underdispersed_unconverged_guide_flags_khat_control(tmp_path):
             steps=10,
             window=10,
             learning_rate=1e-8,
-            num_samples=1000,
+            # The guide is far narrower than the posterior, so the true khat is near 1, but its estimate from the
+            # largest 3 sqrt(S) weights scatters by about (1 + k) / sqrt(3 sqrt(S)): 0.2 at S = 1000, 0.07 here.
+            num_samples=100_000,
             key=jax.random.PRNGKey(99),
         )
     msgs = [str(w.message) for w in caught if issubclass(w.category, RuntimeWarning)]

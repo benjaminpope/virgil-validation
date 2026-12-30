@@ -133,7 +133,11 @@ def test_sbc_tasks_write_incrementally_and_resume(tmp_path, monkeypatch):
         s.run(args, replicate_fn=stub)
 
 
-@pytest.mark.validates("evidence", roots=["mathematics"], kind="guard")
+# alpha: the uniform-rank assertion rejects when any of five tests has p < 1e-3, at most 5 x 1e-3 = 0.005 (union
+# bound). The biased assertions miss with probability below 1e-7 at N = 3000: the 20-bin chi-squared has noncentrality
+# N sum (p_k - 0.05)^2 / 0.05 = 117 on 19 dof for ranks Binomial(99, Phi(z + 0.2)), z ~ N(0, 1), against a critical
+# value of 43.8 (at N = 1000 it was 39, a miss probability of 0.15).
+@pytest.mark.validates("evidence", roots=["mathematics"], kind="guard", alpha=0.005)
 def test_sbc_addendum_statistics():
     """Holm's step-down procedure and the addendum's rank tests: no
     rejection on uniform ranks, and a 0.2-sigma bias is caught."""
@@ -145,8 +149,8 @@ def test_sbc_addendum_statistics():
     assert s.holm({"a": 0.04, "b": 0.03}, 0.05) == {"a": False, "b": False}  # 0.03 > 0.05/2 stops it
     rng = np.random.default_rng(3)
     tests = ["chi2_bins", "coverage_68", "coverage_95", "mean_rank", "ecdf"]
-    null = s.rank_pvalues(rng.integers(0, 100, 1000), 99, 20, tests, sims=300)
+    null = s.rank_pvalues(rng.integers(0, 100, 3000), 99, 20, tests, sims=1500)
     assert min(null.values()) > 1e-3
-    biased = rng.binomial(99, stats.norm.cdf(rng.normal(size=1000) + 0.2))
-    p = s.rank_pvalues(biased, 99, 20, tests, sims=300)
-    assert p["mean_rank"] < 1e-4 and p["chi2_bins"] < 1e-3
+    biased = rng.binomial(99, stats.norm.cdf(rng.normal(size=3000) + 0.2))
+    p = s.rank_pvalues(biased, 99, 20, tests, sims=1500)
+    assert p["mean_rank"] < 1e-4 and p["chi2_bins"] < 1e-3 and p["ecdf"] < 1e-3  # floor 1 / 1501

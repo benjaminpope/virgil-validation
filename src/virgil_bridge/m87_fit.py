@@ -400,8 +400,9 @@ class CIFit:
 
         Per scan, with x the data and m the model on the unit sphere, the residual is the log map of m at x,
         ``theta (m - c x) / |m - c x|`` with ``c = x.m`` and ``theta = arctan2(|m - c x|, c)`` in [0, pi], whitened
-        by ``L^-1 Q^T``. It equals ``W (m - x)`` to first order and grows monotonically with the angle, so the
-        antipode is the worst fit, not a zero-misfit point. Differentiable at ``m = x`` (``theta / sin theta`` is
+        by ``L^-1 Q^T``. It equals ``W (m - x)`` to first order and grows monotonically with the angle; at the
+        antipode, where the log map has no direction, it takes the direction of largest misfit, so the antipode is
+        the worst fit, not a zero-misfit point. Differentiable at ``m = x`` (``theta / sin theta`` is
         set to its limit 1 there) and finite at the antipode.
         """
         import jax
@@ -420,12 +421,13 @@ class CIFit:
         f = jnp.where(big, theta / s, 1.0)
         rscan = onp.concatenate([onp.full(len(ii) - 1, k) for k, ii in enumerate(_scan_index(self.tri))])
         W = jnp.asarray(self.W)
-        # exactly at the antipode the direction is undefined: use a fixed tangent direction t0 at angle pi
-        t0 = onp.random.default_rng(0).normal(size=len(self.ci))
-        xs = onp.asarray(self.ci)
-        t0 -= onp.bincount(cscan, t0 * xs, n)[cscan] * xs
-        t0 /= onp.sqrt(onp.bincount(cscan, t0**2, n))[cscan]
-        anti = jnp.pi * (W @ jnp.asarray(t0))
+        # exactly at the antipode the direction is undefined: take, per scan, the tangent direction that W stretches
+        # most (residual of norm pi sigma_max(W_scan)), so that no other point of the sphere is a worse fit
+        blocks = []
+        for k, ii in enumerate(_scan_index(self.tri)):
+            left, sing, _ = onp.linalg.svd(self.W[onp.ix_(rscan == k, ii)], full_matrices=False)
+            blocks.append(sing[0] * left[:, 0])
+        anti = jnp.pi * jnp.asarray(onp.concatenate(blocks))
         return jnp.where(big[rscan] | (c[rscan] > 0), f[rscan] * (W @ m), anti)
 
     def loglike_full(self, system):

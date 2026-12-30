@@ -105,10 +105,7 @@ def test_noise_free_fits_reach_the_truth(tmp_path, maker):
     np.testing.assert_allclose(pm["best"], truth, rtol=1e-4, atol=1e-6)
 
 
-@pytest.mark.validates("pipeline:pmoired-identical-fits", "virgil.fitting.fit", "virgil.inference.laplace_cov", "virgil.oifits.read_oifits", roots=["pmoired"])
-@pytest.mark.parametrize("maker", SCENES, ids=lambda m: m.__name__)
-@pytest.mark.parametrize("mode", ["baseline", "triangle"])
-def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):
+def _best_fits_agree(tmp_path, maker, mode):
     scene = maker()
     path = tmp_path / "f.fits"
     _observe(path, scene, UTS, np.random.default_rng(5), mode)
@@ -120,16 +117,39 @@ def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):
     assert np.all(np.abs(diff) < 0.25), diff
 
 
+# alpha: the two packages weight the closure phases differently, so (PMOIRED - virgil) / sigma is a random variable
+# even when both are right. In linear theory it is (A_p - A_v) e / sigma, with A = (J^T W J)^-1 J^T W, J the Jacobian
+# of our V^2 and closure phases at the truth, W diagonal for PMOIRED and the pseudo-inverse of the closure-phase
+# covariance of baseline noise (T T^T / 3 per snapshot and channel) for virgil, and e the noise of the mode. It is
+# Gaussian; P(max over parameters > 0.25) is 0.17 (binary), 0.17 (resolved star) with baseline noise, 0.11 and 0.13
+# with triangle noise, and 0 for the envelope (centro-symmetric: no closure phase), which therefore
+# has its own test with no alpha, so the seed sweep holds it to no failures. alpha is the largest, 0.17.
+@pytest.mark.validates("pipeline:pmoired-identical-fits", "virgil.fitting.fit", "virgil.inference.laplace_cov", "virgil.oifits.read_oifits", roots=["pmoired"], alpha=0.17)
+@pytest.mark.parametrize("maker", [vb.binary, vb.resolved_star_companion], ids=lambda m: m.__name__)
+@pytest.mark.parametrize("mode", ["baseline", "triangle"])
+def test_best_fits_agree_on_noisy_data(tmp_path, maker, mode):
+    _best_fits_agree(tmp_path, maker, mode)
+
+
+@pytest.mark.validates("pipeline:pmoired-identical-fits", "virgil.fitting.fit", "virgil.inference.laplace_cov", "virgil.oifits.read_oifits", roots=["pmoired"])
+@pytest.mark.parametrize("mode", ["baseline", "triangle"])
+def test_best_fits_agree_on_noisy_envelope_data(tmp_path, mode):
+    _best_fits_agree(tmp_path, vb.star_envelope, mode)
+
+
 @pytest.mark.slow
 @pytest.mark.validates("virgil.inference.laplace_cov", roots=["pmoired"], headline="max_abs_sigma_ratio_minus_1", tier="B")
 @pytest.mark.parametrize("maker", SCENES, ids=lambda m: m.__name__)
 def test_uncertainties_agree_without_closure_redundancy(tmp_path, maker):
     """Three telescopes: one closure phase per snapshot, nothing to
     correlate, so the two packages' curvature errors and parameter
-    correlations must agree."""
+    correlations must agree. The data are noise-free: virgil's Laplace
+    covariance is the full Hessian and PMOIRED's the least-squares J^T J,
+    which differ by a residual-curvature term that depends on the noise and
+    vanishes at zero residual."""
     scene = maker()
     path = tmp_path / "f.fits"
-    _observe(path, scene, UTS[:3], np.random.default_rng(1))
+    _observe(path, scene, UTS[:3])
     pm, _ = _pmoired(scene, maker, path)
     _, cov = vb.fit_scene(scene, vb.load(path))
     # the bridge's covariance is consistent with its sigmas, in order
