@@ -15,7 +15,7 @@ import jax.numpy as jnp
 import numpy as np
 import numpyro.distributions as dist
 import pytest
-from scipy import optimize
+from scipy import linalg, optimize
 
 from crosscheck import simulate, starlet_kkt_ref as ref
 from evidence.plugin import record
@@ -124,7 +124,9 @@ def test_ref_scenes_beams_fwhm_and_regularizer_hessians():
         p = f_vec / f0
         return w * float(np.sum(p * np.log(p / m_me) - (p - m_me)))
 
-    eps = 1e-3
+    # The 5-point stencil's truncation error is eps^4 f^(6)/90, with f^(6) = 24 w / (f0 f^5): at the lower edge
+    # f = 0.05 that is 2.4e-6 for eps = 1e-3, above the bound below, and 1.5e-7 for eps = 5e-4 (rounding 1e-9).
+    eps = 5e-4
     fd_diag = np.array(
         [
             (
@@ -349,13 +351,27 @@ def test_ref_hutchinson_variance_and_kkt_simplex_and_box_identities():
         constraints=[{"type": "eq", "fun": lambda b: np.sum(b) - 1.0}],
         options={"ftol": 1e-14, "maxiter": 500},
     )
-    assert sol.success
-    kkt = ref.kkt_simplex_metrics_ref(sol.x, gd_fn(sol.x), gp_fn(sol.x), flux=0.4, weight=w_ent)
+    # SLSQP stops on the objective value, so how close it gets to stationarity depends on the random matrix
+    # (and it sometimes reports failure). Polish in z = ln b, solving grad = multiplier with sum b = 1; the
+    # objective is strictly convex, so the root is its minimum, and it must not be higher than SLSQP's point.
+    def obj(b):
+        return 0.5 * float(np.sum((a_mat @ b - y_vec) ** 2)) + w_ent * float(np.sum(b * np.log(np.clip(b, 1e-30, None))))
+
+    def stationarity(zm):
+        b = np.exp(zm[:6])
+        return np.append(gd_fn(b) + w_ent * (zm[:6] + 1.0) - zm[6], np.sum(b) - 1.0)
+
+    z0 = np.log(np.clip(sol.x, 1e-12, None))
+    root = optimize.root(stationarity, np.append(z0, np.mean(gd_fn(sol.x) + gp_fn(sol.x))), tol=1e-14)
+    b_opt = np.exp(root.x[:6])
+    assert np.max(np.abs(stationarity(root.x))) < 1e-10
+    assert obj(b_opt) <= obj(sol.x / np.sum(sol.x)) + 1e-12
+    kkt = ref.kkt_simplex_metrics_ref(b_opt, gd_fn(b_opt), gp_fn(b_opt), flux=0.4, weight=w_ent)
     b0_s = np.full(6, 1.0 / 6.0)
     kkt_with_start = ref.kkt_simplex_metrics_ref(
-        sol.x,
-        gd_fn(sol.x),
-        gp_fn(sol.x),
+        b_opt,
+        gd_fn(b_opt),
+        gp_fn(b_opt),
         flux=0.4,
         weight=w_ent,
         start_brightness=b0_s,
@@ -390,19 +406,15 @@ def test_ref_hutchinson_variance_and_kkt_simplex_and_box_identities():
     #    incorporate start_grad_total when supplied, and flag zero_violation > 0 on clamped peak
     q_mat = a_mat.T @ a_mat + 0.5 * np.eye(6)
     c_vec = np.array([-1.2, 0.8, -0.5, 1.5, 2.0, -0.9])
-    sol_box = optimize.minimize(
-        lambda f: 0.5 * float(f @ q_mat @ f) + float(c_vec @ f),
-        np.full(6, 0.2),
-        jac=lambda f: q_mat @ f + c_vec,
-        method="L-BFGS-B",
-        bounds=[(0.0, None)] * 6,
-        options={"ftol": 0.0, "gtol": 1e-14, "maxiter": 1000},
-    )
-    assert sol_box.success and int(np.sum(sol_box.x == 0.0)) >= 2
+    # f'Qf/2 + c'f = |L'f + L^-1 c|^2 / 2 + const for Q = L L', so scipy's active-set NNLS solves the box problem
+    # exactly (L-BFGS-B with ftol=0 and gtol=1e-14 fails its line search on some random matrices).
+    chol_q = linalg.cholesky(q_mat, lower=True)
+    x_box = optimize.nnls(chol_q.T, -linalg.solve_triangular(chol_q, c_vec, lower=True))[0]
+    assert int(np.sum(x_box == 0.0)) >= 2
     box_ok = ref.kkt_nonneg_linear_metrics_ref(
-        sol_box.x, q_mat @ sol_box.x, c_vec, weight=0.5
+        x_box, q_mat @ x_box, c_vec, weight=0.5
     )
-    clamped = sol_box.x.copy()
+    clamped = x_box.copy()
     clamped[int(np.argmax(clamped))] = 0.0
     box_bad = ref.kkt_nonneg_linear_metrics_ref(
         clamped, q_mat @ clamped, c_vec, weight=0.5
@@ -1745,7 +1757,9 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp
 
     # 1. Non-stationary LinearImage("linear") with active zeros (both g >= 0 feasible zeros and g < -KKT_TOL*top violations)
     rng_ns = np.random.default_rng(83)
-    f_ns = np.abs(rng_ns.normal(scale=0.015, size=(n, n))) + 5e-4
+    # Under-filled on purpose (total about 0.2, the truth's is 0.25), so that the data want flux at the zeroed peak
+    # whatever the draw; an over-filled image (scale 0.015, total 0.8) pushed that pixel down for some noise draws.
+    f_ns = np.abs(rng_ns.normal(scale=0.003, size=(n, n))) + 5e-4
     f_ns[:2, :] = 0.0
     peak_rc = np.unravel_index(int(np.argmax(shape)), shape.shape)
     f_ns[peak_rc] = 0.0  # clamping true peak pixel to zero forces g < -KKT_TOL*top -> zero_violation > 0

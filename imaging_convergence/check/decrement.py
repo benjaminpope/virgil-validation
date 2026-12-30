@@ -7,7 +7,9 @@ only the decrease at the best feasible point found.
 Given ``H``'s parts, ``H = J^T J + P``, ``y.H.y`` is taken as ``|J y|^2 + y.P.y``, which cannot lose its
 sign to cancellation in the assembled matrix.
 A dense primal-dual interior-point solve (Mehrotra 1992), Jacobi scaled, then an active-set
-solve on the face it found. The answer comes with a bracket: the value at a feasible point,
+solve on the face it found. Mehrotra's corrector has no convergence proof and can cycle; a solve that
+does not meet its stop is repeated as a plain centred Newton iteration, and where that does not meet it
+either there is no decrement (``Unconverged``). The answer comes with a bracket: the value at a feasible point,
 and the dual bound ``r.H^-1.r / 2 + z.b``.
 """
 
@@ -68,17 +70,27 @@ def _equality_solve(factor, rhs, a):
     return x - nu * w, float(nu)
 
 
-def _interior_point(H, q, a, total, x, max_iter=200):
-    """``min x.H.x/2 + q.x`` over ``x >= 0`` (and ``a.x = total``); returns ``x, z, nu``."""
+def _interior_point(H, q, a, total, x, max_iter=200, corrector=True):
+    """``min x.H.x/2 + q.x`` over ``x >= 0`` (and ``a.x = total``); returns ``x, z, nu, converged``.
+
+    ``corrector=False``: no predictor or second-order term, a centring parameter of 0.1 throughout.
+    """
     n = len(q)
     nu = 0.0
     z = np.maximum(np.abs(H @ x + q), np.mean(x))
     size = 1.0 + np.max(np.abs(q))
-    for _ in range(max_iter):
+
+    def residuals():
         rd = H @ x + q - z + (0.0 if a is None else nu * a)
         rp = 0.0 if a is None else a @ x - total
-        mu = x @ z / n
-        if mu * n < 1e-11 and np.max(np.abs(rd)) < 1e-9 * size and abs(rp) <= 1e-12 * max(1.0, abs(total)):
+        return rd, rp, x @ z / n
+
+    def solved(rd, rp, mu):
+        return bool(mu * n < 1e-11 and np.max(np.abs(rd)) < 1e-9 * size and abs(rp) <= 1e-12 * max(1.0, abs(total)))
+
+    for _ in range(max_iter):
+        rd, rp, mu = residuals()
+        if solved(rd, rp, mu):
             break
         M = H + np.diag(z / x)
         try:
@@ -99,15 +111,18 @@ def _interior_point(H, q, a, total, x, max_iter=200):
             shrink = dv < 0
             return min(1.0, float(np.min(-v[shrink] / dv[shrink]))) if shrink.any() else 1.0
 
-        dx, dz, _ = newton(x * z)
-        alpha = min(longest(x, dx), longest(z, dz))
-        centre = ((x + alpha * dx) @ (z + alpha * dz) / n / mu) ** 3
-        dx, dz, dnu = newton(x * z + dx * dz - centre * mu)
+        if corrector:
+            dx, dz, _ = newton(x * z)
+            alpha = min(longest(x, dx), longest(z, dz))
+            centre = ((x + alpha * dx) @ (z + alpha * dz) / n / mu) ** 3
+            dx, dz, dnu = newton(x * z + dx * dz - centre * mu)
+        else:
+            dx, dz, dnu = newton(x * z - 0.1 * mu)
         alpha = 0.99 * min(longest(x, dx), longest(z, dz))
         x, z, nu = x + alpha * dx, z + alpha * dz, nu + alpha * dnu
         if alpha < 1e-13:
             break
-    return x, z, nu
+    return x, z, nu, solved(*residuals())
 
 
 def decrement(H, g, b, fixed_flux, parts=None):
@@ -129,12 +144,6 @@ def decrement(H, g, b, fixed_flux, parts=None):
     kappa = max(1e-3, float(np.sqrt(np.mean(gs**2))))
     start = np.maximum(scale * b, kappa)
     singular = "H is numerically singular: no decrement of it can be trusted"
-    try:
-        xs, zs, nu = _interior_point(Hs, gs - Hs @ (scale * b), a, total, start)
-    except LinAlgError:
-        if factor_H is None:
-            raise Unconverged(singular, y=np.zeros_like(b)) from None
-        raise
 
     def feasible(x):
         x = np.maximum(x, 0.0)
@@ -144,35 +153,55 @@ def decrement(H, g, b, fixed_flux, parts=None):
             x = x * (total / x.sum())
         return x - b
 
-    best, lower = np.zeros_like(b), 0.0  # staying put is feasible
-    candidate = feasible(xs / scale)
-    value = _value(H, g, candidate, parts)
-    if value > lower:
-        best, lower = candidate, value
+    def primal(xs, zs):
+        """``(lower, best)``: feasible steps are lower bounds whether or not the dual settled."""
+        best, lower = np.zeros_like(b), 0.0  # staying put is feasible
+        candidate = feasible(xs / scale)
+        value = _value(H, g, candidate, parts)
+        if value > lower:
+            best, lower = candidate, value
 
-    # the face the interior point found, solved exactly
-    free = xs > zs
-    if free.any():
-        y_face = -b.copy()
-        rhs = -(g + H @ np.where(free, 0.0, -b))
-        try:
-            sub = cho_factor(Hs[np.ix_(free, free)], check_finite=False)
-            move, _ = _equality_solve(sub, (rhs / scale)[free], None if a is None else a[free])
-            if a is not None:  # a.y_free must cancel the pinned pixels' flux
-                w = cho_solve(sub, a[free], check_finite=False)
-                nu_face = (a[free] @ cho_solve(sub, (rhs / scale)[free]) - b[~free].sum()) / (a[free] @ w)
-                move = cho_solve(sub, (rhs / scale)[free] - nu_face * a[free])
-            y_face[free] = move / scale[free]
-            if np.min(b + y_face) >= -1e-12 * max(total, 1e-30):
-                y_face = feasible(b + y_face)
-                value = _value(H, g, y_face, parts)
-                if value >= lower:
-                    best, lower = y_face, value
-        except LinAlgError:
-            pass
+        # the face the interior point found, solved exactly
+        free = xs > zs
+        if free.any():
+            y_face = -b.copy()
+            rhs = -(g + H @ np.where(free, 0.0, -b))
+            try:
+                sub = cho_factor(Hs[np.ix_(free, free)], check_finite=False)
+                move, _ = _equality_solve(sub, (rhs / scale)[free], None if a is None else a[free])
+                if a is not None:  # a.y_free must cancel the pinned pixels' flux
+                    w = cho_solve(sub, a[free], check_finite=False)
+                    nu_face = (a[free] @ cho_solve(sub, (rhs / scale)[free]) - b[~free].sum()) / (a[free] @ w)
+                    move = cho_solve(sub, (rhs / scale)[free] - nu_face * a[free])
+                y_face[free] = move / scale[free]
+                if np.min(b + y_face) >= -1e-12 * max(total, 1e-30):
+                    y_face = feasible(b + y_face)
+                    value = _value(H, g, y_face, parts)
+                    if value >= lower:
+                        best, lower = y_face, value
+            except LinAlgError:
+                pass
+
+        return lower, best
+
+    try:
+        q = gs - Hs @ (scale * b)
+        xs, zs, nu, converged = _interior_point(Hs, q, a, total, start)
+        lower, best = primal(xs, zs)
+        if not converged:
+            xs, zs, nu, converged = _interior_point(Hs, q, a, total, start, corrector=False)
+            again = primal(xs, zs)
+            if again[0] > lower or converged:
+                lower, best = again
+    except LinAlgError:
+        if factor_H is None:
+            raise Unconverged(singular, y=np.zeros_like(b)) from None
+        raise
 
     if factor_H is None:  # without the parts, the value is only as good as H
         raise Unconverged(singular, lower if parts is not None else None, best)
+    if not converged:  # its dual point bounds nothing tightly
+        raise Unconverged("the interior point did not converge: the decrement is not settled", lower, best)
 
     # dual bound: H y = -(g - z + nu 1), in scaled variables
     r = gs - zs + (0.0 if a is None else nu * a)

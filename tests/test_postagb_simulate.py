@@ -58,7 +58,8 @@ def truth():
 def test_white_and_night_truth_chi2_per_independent_observable_is_one():
     """Self-consistency only: virgil draws and virgil whitens, so a mistake common to both would pass. The statistical check of the
     closure covariance is the test below, against an independent numpy construction."""
-    d = toy4()
+    # 1620 independent data a draw, 20 draws: the mean ratio has sd sqrt(2 / (20 x 1620)) = 0.8%, so 3% is 3.8 sd
+    d = toy4(n_frames=90)
     for noise in ("white", "night"):
         chi = [N.simulate(CFG, truth(), noise=noise, seed=s, data0=d).truth_chi2 for s in range(20)]
         ratio = np.mean([c["total"] / c["n_independent"] for c in chi])
@@ -97,7 +98,8 @@ def test_same_seed_same_data_different_seed_different_data():
 
 
 def test_mackay_round_trip_of_a_white_simulation():
-    d = toy4()
+    # the fitted scale is scale x sqrt(chi^2_N / N), sd 1 / sqrt(2 N): 1.1% for N = 4320 independent data, so 5% is 4.6 sd
+    d = toy4(n_frames=240)
     sim = N.simulate(CFG, truth(), noise="white", scale=1.3, seed=1, data0=d)
     assert sim.meta["scale_drawn"] == 1.3
     assert sim.meta["scale_fitted"] == pytest.approx(1.3, rel=0.05)
@@ -145,7 +147,8 @@ def test_groups_with_fewer_than_four_channels_are_skipped_and_counted():
 
 def test_night_width_about_a_pilot_recovers_a_known_gain():
     rng = np.random.default_rng(2)
-    d = toy4(n_frames=60, n_ch=3)
+    # 360 night x baseline cells: a width from n cells has sd about 1 / sqrt(2 n) = 3.7%, so 20% is 5 sd
+    d = toy4(n_frames=600, n_ch=3)
     lab = N.night_labels(d)
     for tau in (0.03, 0.10):
         g = rng.normal(0.0, tau, lab["u_cell"].max() + 1)[lab["u_cell"]]

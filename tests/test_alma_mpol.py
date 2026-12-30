@@ -366,6 +366,8 @@ def test_control_the_map_s_equal_s_mpol_does_not_match(tmp_path):
     """The wrong map (virgil s = s_M, forgetting that MPoL also divides the weights by g^2) misses MPoL's
     log likelihood by 2 sum ln g plus a change of chi-squared: far more than rounding, so the 1e-12 test above pins s = g s_M."""
     p = _normalisation_problem(np.random.default_rng(4))
+    # gains fixed well above 1, all on the same side: with g scattered about 1, 2 sum ln g and the chi^2 change can cancel
+    p["gain"] = 10.0 ** np.array([0.0, 0.08, 0.10, 0.09, 0.07, 0.10, 0.08])
     v = _virgil_nll(p, p["s_m"])
     m = _mpol_loglike(p, tmp_path)
     miss = abs(m["log_likelihood"] + v["nll"]) / abs(m["log_likelihood"])

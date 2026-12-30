@@ -53,8 +53,12 @@ def _vlti_like_oidata(
     vis_err: float = 0.015,
     cp_err_deg: float = 0.8,
     error_inflation: float = 1.0,
+    noise: bool = True,
 ):
-    """Compact synthetic 3- or 4-telescope V^2 + closure-phase ``OIData`` via OIFITS."""
+    """Compact synthetic 3- or 4-telescope V^2 + closure-phase ``OIData`` via OIFITS.
+
+    ``noise=False`` writes the noise-free data with the same quoted errors, for tests of identities that need chi^2 to
+    bracket a target whatever the noise draw."""
     with tempfile.TemporaryDirectory() as tmpdir:
         path = Path(tmpdir) / "sim.fits"
         simulate.observe(
@@ -66,7 +70,7 @@ def _vlti_like_oidata(
             dec_deg=-30.0,
             sigma_v2=vis_err,
             sigma_cp_deg=cp_err_deg,
-            rng=np.random.default_rng(seed),
+            rng=np.random.default_rng(seed) if noise else None,
         )
         if error_inflation != 1.0:
             with fits.open(path, mode="update") as hdul:
@@ -94,7 +98,9 @@ def test_lcurve_dof_discrepancy_matches_closed_form_tsv_ridge_trace_and_se():
         star=vm.PointSource(),
         env=vm.LinearImage(shape, scale, parametrization="linear", reference_flux=flux),
     )
-    data = _vlti_like_oidata(truth, seed=19, n_telescopes=3, vis_err=0.015, cp_err_deg=0.8)
+    # Noise-free data: chi^2 -> 0 at weak weights and is large at strong ones, so m(w) = chi^2/s^2 - (n - G) always
+    # changes sign, at s^2 and at s^2 +- 2 sigma (with 24 noisy data it often did not). The checks are identities.
+    data = _vlti_like_oidata(truth, n_telescopes=3, vis_err=0.015, cp_err_deg=0.8, noise=False)
 
     # LinearImage("linear") fitted with bounded L-BFGS-B per LinearImage / image_priors docs
     start = vm.System(
@@ -138,11 +144,13 @@ def test_lcurve_dof_discrepancy_matches_closed_form_tsv_ridge_trace_and_se():
     assert w_hi is not None and w_lo is not None
     assert want_w_hi is not None and want_w_lo is not None
     assert len(choice.roots) >= 1 and float(w_lo) < float(choice.roots[0]) < float(w_hi)
+    # Relative error: w = exp(ln w_i + frac * d ln w) carries a few eps * |ln w| (|ln w| <= 10.8 here, so 2.4e-15 per
+    # operation); 5e-14 allows about 20 of them. An absolute bound would depend on where the root falls (w ~ 1e3).
     weight_band_err = max(
-        abs(float(w_hi) - float(want_w_hi)),
-        abs(float(w_lo) - float(want_w_lo)),
+        abs(float(w_hi) / float(want_w_hi) - 1.0),
+        abs(float(w_lo) / float(want_w_lo) - 1.0),
     )
-    assert weight_band_err < 1e-12
+    assert weight_band_err < 5e-14
 
     # Refit at choice.weight to check exact dense Tr[K (K + H_R)^{-1}] and Rademacher SE over free pixels
     chosen_fit = vfit.fit(
@@ -205,7 +213,8 @@ def test_lcurve_dof_discrepancy_maxent_h_diagnostic_and_custom_curvature():
         star=vm.PointSource(),
         env=vm.LinearImage(np.sqrt(shape), scale, parametrization="sqrt", reference_flux=flux),
     )
-    data = _vlti_like_oidata(truth, seed=5, n_telescopes=3, vis_err=0.015, cp_err_deg=0.8)
+    # Noise-free data, so m(w) changes sign over the sweep whatever the seed; the checks are identities.
+    data = _vlti_like_oidata(truth, n_telescopes=3, vis_err=0.015, cp_err_deg=0.8, noise=False)
 
     start = vm.System(
         star=vm.PointSource(),
@@ -997,7 +1006,8 @@ def test_ensemble_gp_evidence_grid_and_gp_members():
             ref.gaussian_blob_ref(8, 1.6, sigma_mas=2.2, dra=1.0), 1.6, flux=0.35
         ),
     )
-    data_int = _vlti_like_oidata(blob_truth, seed=77, n_telescopes=4, vis_err=0.01, cp_err_deg=0.5)
+    # Noise-free data: where the evidence peaks on this coarse 3x3 grid must not depend on one noise draw.
+    data_int = _vlti_like_oidata(blob_truth, n_telescopes=4, vis_err=0.01, cp_err_deg=0.5, noise=False)
     draw_int = ve.Draw(0, family="gp", npix=6, pixel_scale_mas=2.0, start="flat", weights=())
     spec_int = ve.EnsembleSpec(
         gp_sigmas=(0.05, 0.6, 4.0),
@@ -1135,6 +1145,10 @@ def test_ensemble_combine_rejects_corrupted_member_from_running_mean_control():
     "virgil.radio.ComplexVisData.sigma_scale",
     roots=["mathematics", "statistics"],
     headline="max_sigma_ref_diff",
+    # Under the null (white noise, known s) each of the 3 group cuts |s - s_true| < 3 s_se is a two-sided 3-sigma test
+    # (600 pairs, so s_se is accurate): P = 0.0027 each, 0.0081 in all. The lag_ratio window 0.65..1.45 is then more
+    # than 6 of its sampling sd (sqrt(4 / 1200) = 0.058) from 1, negligible. Hence alpha = 0.01.
+    alpha=0.01,
 )
 def test_radio_sigma_scale_unbiased_on_white_noise_and_grouping():
     rng = np.random.default_rng(104)
@@ -1147,7 +1161,7 @@ def test_radio_sigma_scale_unbiased_on_white_noise_and_grouping():
         for scan_id in (1, 2):
             for (a1, a2) in ((0, 1), (0, 2), (1, 2)):
                 for ch in (0, 1):
-                    n_t = 13
+                    n_t = 101  # 50 adjacent pairs per stream, 600 per ddid group
                     times = 60000.0 + scan_id * 100.0 + np.arange(n_t) * 6.0
                     perm = rng.permutation(n_t)
                     w_stream = rng.uniform(2.0e5, 8.0e5, size=n_t)
@@ -1216,17 +1230,17 @@ def test_radio_sigma_scale_unbiased_on_white_noise_and_grouping():
     max_diff = 0.0
     for g_idx, true_s in enumerate(true_scales):
         mask = np.asarray(data.ddid) == g_idx
-        assert int(by_ddid.n_pairs[g_idx]) == 72
+        assert int(by_ddid.n_pairs[g_idx]) == 600
         max_diff = max(max_diff, _compare_group(by_ddid, g_idx, mask))
         assert abs(float(by_ddid.s[g_idx]) - true_s) < 3.0 * float(by_ddid.s_se[g_idx])
         assert 0.65 < float(by_ddid.lag_ratio[g_idx]) < 1.45
 
-    for o_idx, want_np in ((0, 144), (1, 72)):
+    for o_idx, want_np in ((0, 1200), (1, 600)):
         mask_obs = np.asarray(data.obs) == o_idx
         assert int(by_obs.n_pairs[o_idx]) == want_np
         max_diff = max(max_diff, _compare_group(by_obs, o_idx, mask_obs))
 
-    assert int(pooled.n_pairs[0]) == 216
+    assert int(pooled.n_pairs[0]) == 1800
     max_diff = max(max_diff, _compare_group(pooled, 0, np.ones(np.asarray(data.vis).shape, dtype=bool)))
 
     no_meta = vr.ComplexVisData.from_arrays(
@@ -1292,7 +1306,10 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
     ang = rng.uniform(0.0, 2.0 * np.pi, npts)
     u, v = radius * np.cos(ang), radius * np.sin(ang)
     obs = np.repeat(np.arange(3), 60)
-    weight = np.repeat([300.0, 4000.0, 1200.0], 60)
+    # Weights set so that the gain standard error (~ 1 / sqrt(sum w |m|^2), about 0.005 for the noisiest block) puts
+    # the 0.02 bound on the recovered gains at about four standard errors. The regularizer weight, the KKT weight and
+    # gtol (an absolute gradient norm) are scaled by the same factor of four, so the optimization problem is unchanged.
+    weight = np.repeat([1200.0, 16000.0, 4800.0], 60)
     nominal = vr.ComplexVisData.from_arrays(u, v, np.ones(npts, dtype=complex), weight, np.full(npts, 230e9), obs=obs)
     fixed_nuis = vr.CalibrationNuisance(nominal, gains=False, offsets=False, alpha=False, sigmas=False, fit_flux=False)
 
@@ -1310,19 +1327,19 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
         radio,
         scene,
         {"pixels": box_lin},
-        [vi.TSV(50.0, beam_mas=scale)],
+        [vi.TSV(200.0, beam_mas=scale)],
         init={"pixels": jnp.full((n, n), 1.0 / (n * n))},
         nuisance=dict(offsets=False, sigmas=False, alpha=False, fit_flux=False),
         bounds={"gain": (0.7, 1.3)},
-        weight=50.0,
+        weight=200.0,
         max_steps=1500,
-        gtol=8e-7,
+        gtol=3.2e-6,
     )
     assert isinstance(staged, vr.StagedFit)
     assert len(staged.stages) == 3
     assert all(s.info["stop"] is None for s in staged.stages)
     assert staged.ref_obs == 1
-    assert np.allclose(staged.sum_weights, [1.8e4, 2.4e5, 7.2e4])
+    assert np.allclose(staged.sum_weights, [7.2e4, 9.6e5, 2.88e5])
     assert staged.failed is False
     assert not np.any(staged.edge["cal.gain"])
 

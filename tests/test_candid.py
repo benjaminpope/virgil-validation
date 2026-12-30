@@ -320,12 +320,35 @@ def test_p4_candid_public_limits_solve_its_criterion(files):
 # -------------------------------------------------------------------- fits
 
 
+def full_over_gauss_newton(path, best):
+    """Our errors from the full Hessian of chi2 / 2 over those from J^T J alone, J the Jacobian of our whitened
+    residuals (central differences), at ``best`` = (diameter, dra, ddec, flux ratio)."""
+    d = ours.load(path)
+    best = np.asarray(best, float)
+    steps = np.diag([1e-4, 1e-4, 1e-4, 1e-6])  # mas, mas, mas, flux ratio
+
+    def res(p):
+        return ours.residuals(d, scene_vis(p[3], p[0], p[1], p[2]))
+
+    def half_chi2(p):
+        return 0.5 * np.sum(res(p) ** 2)
+
+    jac = np.stack([(res(best + a) - res(best - a)) / (2 * a.sum()) for a in steps], axis=1)
+    hess = np.array([[(half_chi2(best + a + b) - half_chi2(best + a - b) - half_chi2(best - a + b)
+                       + half_chi2(best - a - b)) / (4 * a.sum() * b.sum()) for b in steps] for a in steps])
+    return np.sqrt(np.diag(np.linalg.inv(hess)) / np.diag(np.linalg.inv(jac.T @ jac)))
+
+
 @pytest.mark.validates("virgil.fitting.fit", "virgil.inference.laplace_cov", roots=["candid"], headline="max_abs_dbest_over_sigma")
 def test_fit_matches_candid_fitmap(files):
     """CANDID's fitMap (fits started on a grid, best kept) against virgil's
     MAP fit and Laplace errors. CANDID scales its errors by sqrt(chi2r)
     with chi2r = chi2 / (N - n_fit + 1) (like PMOIRED, ledger D4); that is
-    undone here."""
+    undone here. CANDID's errors come from a least-squares fit, that is from
+    J^T J, and Laplace errors from the full Hessian, which adds the residuals
+    times the model's second derivatives: up to a few per cent here,
+    depending on the noise. CANDID's are brought to the full Hessian by that
+    ratio, computed with our own chi-squared."""
     path = files[True, True]
     r = cb.run({"task": "fitmap", "path": path, "step": 3.0, "rmin": RMIN, "rmax": RMAX})
     scene = vb.resolved_star_companion(diam=DIAM, dra=DRA, ddec=DDEC, flux=FLUX)
@@ -334,11 +357,13 @@ def test_fit_matches_candid_fitmap(files):
     sigma = np.sqrt(np.diag(cov))
     key = {"star.diam": ("diam*", 1.0), "comp.dra": ("x", 1.0), "comp.ddec": ("y", 1.0), "comp.flux": ("f", 0.01)}
     scale = np.sqrt(r["chi2r"])
+    best = r["best"]
+    curvature = full_over_gauss_newton(path, [best["diam*"], best["x"], best["y"], 0.01 * best["f"]])
     pulls, ratios = [], []
-    for name, value, s in zip(scene.truth, values, sigma):
+    for name, value, s, c in zip(scene.truth, values, sigma, curvature):
         k, unit = key[name]
         pulls.append((value - r["best"][k] * unit) / s)
-        ratios.append(r["uncer"][k] * unit / scale / s)
+        ratios.append(r["uncer"][k] * unit * c / scale / s)
     record("max_abs_dbest_over_sigma", np.max(np.abs(pulls)))
     record("max_abs_sigma_ratio_minus_1", np.max(np.abs(np.array(ratios) - 1)))
     assert np.max(np.abs(pulls)) < 0.01

@@ -386,7 +386,10 @@ def test_star_pipeline_recovers_uniform_disk_angular_diameter(tmp_path):
         star_path,
         lambda u, v, w: sky.vis_uniform_disk(u, v, w, true_diam),
         UTS4,
-        hour_angles_h=np.linspace(-2.5, 2.5, 5),
+        # 20 snapshots: on uniform-disc data the limb darkening is one-sided (q1 >= 0), so noise can
+        # only push the limb-darkened diameter up, along its degeneracy with q1 and q2; with 5 snapshots it
+        # reached 0.21 mas on one noise draw.
+        hour_angles_h=np.linspace(-2.5, 2.5, 20),
         wavelengths=WAVELENGTHS,
         sigma_v2=0.006,
         sigma_cp_deg=0.4,

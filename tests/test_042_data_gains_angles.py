@@ -366,7 +366,7 @@ def test_radial_gp_function_and_gp_priors_across_scene():
     rng = np.random.default_rng(44)
     z = rng.normal(size=n)
 
-    max_gp_err = 0.0
+    max_gp_err = max_gp_err_over_bound = 0.0
     for nu in (0.5, 1.5, 2.5, np.inf):
         gp_fn = vm.RadialGPFunction(r_in=r_in, r_out=r_out, sigma=sigma, ell=ell, mu=mu, z=z, nu=nu)
         nodes = np.linspace(r_in, r_out, n)
@@ -376,7 +376,13 @@ def test_radial_gp_function_and_gp_priors_across_scene():
         r_probe = np.array([0.3, 1.5, 2.9, 6.8, 11.2, 13.5, 18.0])
         g_probe = np.asarray(gp_fn(r_probe))
         g_ref = np.interp(r_probe, nodes, g_nodes_ref, left=g_nodes_ref[0], right=g_nodes_ref[-1])
-        max_gp_err = max(max_gp_err, float(np.max(np.abs(g_probe - g_ref))))
+        err_nu = float(np.max(np.abs(g_probe - g_ref)))
+        max_gp_err = max(max_gp_err, err_nu)
+        # g = mu + sigma L z with L the Cholesky factor of K, whose relative error from rounding is at most about
+        # cond(K) eps (Sun 1991, perturbation of the Cholesky factor), so |dg| <= sigma ||z|| ||L|| cond(K) eps. cond(K)
+        # runs from tens (nu = 0.5) to ~1/jitter (nu = inf); the floor 1e-14 covers the interpolation's own rounding.
+        bound_nu = sigma * np.linalg.norm(z) * np.linalg.norm(L, 2) * np.linalg.cond(L @ L.T) * np.finfo(float).eps
+        max_gp_err_over_bound = max(max_gp_err_over_bound, err_nu / max(float(bound_nu), 1e-14))
 
     draws_signed = np.asarray(
         vm.RadialGPFunction(r_in, r_out, sigma=1.2, ell=2.0, mu=-1.0, n=8).draws(jax.random.PRNGKey(7), n=32)
@@ -391,7 +397,11 @@ def test_radial_gp_function_and_gp_priors_across_scene():
     assert np.all(draws_pos > 0.0)
 
     z_prof = rng.normal(size=24)
-    z_alpha = rng.normal(size=8)
+    # Fixed latents giving a known spectral-index slope: alpha runs linearly from -2.3 to 1.3 over the 8 nodes, so the
+    # wavelength control below does not depend on a random draw of a possibly flat alpha(r). With this slope the two
+    # wavelengths differ by at least 1.18e-2 over 1e5 draws of z_prof (computed from the reference alone).
+    alpha_chol = cholesky(_matern_corr(np.linspace(1.0, 12.0, 8), ell=4.0, nu=1.5), lower=True)
+    z_alpha = np.linalg.solve(alpha_chol, np.linspace(-3.0, 3.0, 8))
     disk_chrom = vm.MultipoleDisk(
         profile=vm.RadialGP(1.0, 12.0, sigma=0.8, ell=3.0, z=z_prof),
         spectral_index=vm.RadialGPFunction(sigma=0.6, ell=4.0, mu=-0.5, z=z_alpha),
@@ -483,7 +493,7 @@ def test_radial_gp_function_and_gp_priors_across_scene():
 
     record("radial_gp_function_max_err", max(max_gp_err, chrom_err, lp_err))
     assert chrom_err < 5e-14
-    assert max_gp_err < 2e-12  # nu=inf RBF Cholesky has condition ~1/jitter = 1e6
+    assert max_gp_err_over_bound < 1.0
     assert lp_err < 1e-14
 
 
@@ -532,9 +542,9 @@ def test_polar_interpolate_nodes_periodicity_edge_taper_and_second_order():
     def analytic_fn(r, th):
         return np.exp(-0.02 * r**2) * (1.0 + 0.4 * np.cos(2.0 * th + 0.3) * np.sin(0.25 * r))
 
-    rng = np.random.default_rng(55)
-    rp = rng.uniform(3.0, 11.0, 200)
-    tp = rng.uniform(-np.pi, np.pi, 200)
+    # A fixed dense probe grid (about 30 points per fine cell each way), so the max errors are close to the sup errors,
+    # whose ratio tends to 4 for a second-order interpolant; random probes made the ratio depend on where they fell.
+    rp, tp = (a.ravel() for a in np.meshgrid(np.linspace(3.0, 11.0, 811), np.linspace(-np.pi, np.pi, 1931)))
     truth = analytic_fn(rp, tp)
 
     errors = []
@@ -589,6 +599,10 @@ def test_multipole_field_priors_bounds_and_log_uniform_scaling():
     "virgil.fields.MultipoleField",
     roots=["mathematics", "statistics"],
     headline="origin_non_m0_std",
+    # The only random assertion is max |z| < 3.5 over the 15 rings r > 0, each z a mean of 512 independent draws over
+    # its estimated SE (Student t, 511 dof: P(|t| > 3.5) = 5.1e-4). Bonferroni, whatever the rings' correlation:
+    # 15 * 5.1e-4 = 0.0076; alpha = 0.01 leaves room for the small skew of the mean ring variance.
+    alpha=0.01,
 )
 def test_multipole_field_042_origin_taper_analytical_variance_and_nr_invariance():
     """In 0.4.2, MultipoleField(r_min_mas=0) multiplies azimuthal order m by
