@@ -60,6 +60,7 @@ files:
   tests/test_contest_informed.py: 48.9
   tests/test_contest_informed_starts.py: 3.6
   tests/test_contest_members.py: 1.4
+  tests/test_coverage_orbit_external.py: 25.0
   tests/test_criteria_history.py: 1.8
   tests/test_crosscheck_references.py: 1.4
   tests/test_cv_compare.py: 1.5
@@ -85,6 +86,7 @@ files:
   tests/test_evidence_vlti_source.py: 3.1
   tests/test_fetch_ci_evidence.py: 2.6
   tests/test_flared_disk_nearside.py: 4.2
+  tests/test_flux_grid_candid.py: 60.0
   tests/test_flux_visphi.py: 15.6
   tests/test_fouriever.py: 17.3
   tests/test_fouriever_limits.py: 18.3

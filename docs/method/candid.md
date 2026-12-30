@@ -72,3 +72,13 @@ float32 precision of the file.
 | # | CANDID | Problem | Evidence | Severity |
 | --- | --- | --- | --- | --- |
 | P4 | c255e90 | `detectionLimit` (Absil method) gives limits that sit below the exact solution of CANDID's own criterion (Brent's method on its χ² and `_nSigmas`): 1.0 % low on average and 1.3 % at most, i.e. slightly optimistic, by ~0.01 mag. We read this as an interpolation error (as we understand the algorithm, it brackets the 3σ flux by factors of 1.4 and interpolates linearly in nσ), not an error in CANDID's model; the comparison measures the size of the difference, not its cause. | `test_candid_public_limits_are_within_their_interpolation`; `test_p4_candid_public_limits_solve_its_criterion` (strict xfail) | low: precision |
+
+## Companion-flux grids
+
+`tests/test_flux_grid_candid.py` compares `optimized_flux_grid`,
+`optimized_likelihood_grid` and `laplace_flux_uncertainty_grid` with CANDID's
+χ² at the same positions. CANDID has no flux-only fit at a fixed position, so
+the minimum over the flux and the curvature there are taken in the test from
+CANDID's χ² alone. CANDID takes the absolute value of the flux, so negative
+best-fit fluxes are not covered. `fitMap`'s own errors are joint and scaled by
+√χ²ᵣ, a different quantity, and are not used.
