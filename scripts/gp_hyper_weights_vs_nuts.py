@@ -54,8 +54,8 @@ def criteria():
     return yaml.safe_load(CRITERIA.read_text())
 
 
-def build(small=False):
-    """Data, start image and a scene factory, as in the tutorial."""
+def build(small=False, noise_seed=1):
+    """Data, start image and a scene factory, as in the tutorial (whose noise seed is 1)."""
     import numpyro.distributions as dist
 
     from virgil.coverage import ami_grid_record
@@ -78,7 +78,7 @@ def build(small=False):
         star=PointSource(),
         dust=Image.from_brightness(truth_image, pixel_scale, flux=0.05),
     )
-    data = template.with_model(truth, key=jax.random.PRNGKey(1))
+    data = template.with_model(truth, key=jax.random.PRNGKey(noise_seed))
     resolution = beam(data)
     start = starting_image(
         data, largest_mas=fov, hole_mas=0.5 * resolution.minor_mas, rotation_deg="grid"

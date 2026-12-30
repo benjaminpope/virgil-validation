@@ -1,0 +1,90 @@
+# Is the spatial spectrum that maximizes virgil's Laplace evidence close to the one that maximizes the exact
+# evidence, for images? This is about the best value only: Laplace weights as uncertainties have already failed
+# (design/gp_hyper_weights_vs_nuts.yml) and are not retested.
+#
+# Ben approved starting on the draft of this file on 2026-12-24. The control variate and its agreement check were added
+# after that, before any run; no threshold changed. Thresholds were set after small pilots (12 x 12 and 24 x 24 pixels,
+# seeds 1 to 4), which are not part of this test.
+
+method:
+  # For a field with whitened coefficients z, d ln Z / d ln S_k = (E[z_k^2] - 1) / 2 exactly, at fixed
+  # hyperparameters and for any likelihood. The expectation comes from NUTS over z; the gradient along each scan is
+  # integrated with a cubic spline (a trapezoid rule was wrong by up to 1.8 nats in a pilot).
+  # Variance reduction: a second-order Stein control variate built on the Laplace posterior, which leaves the
+  # expectation unchanged. Report the plain estimate beside it; the two must agree within 4 combined standard errors.
+  # First check, before any case runs: on a linear Gaussian problem the identity matches the closed form.
+  identity_tol: 1.0e-6
+
+toy_cases:
+  npix: 24
+  scenes: [core_halo, ring, matern]
+  data:                                    # baselines in cycles per pixel
+    complex_vis: {n_uv: 150, max_baseline: 0.4, error: 0.01}
+    v2_closure: {snapshots: 10, telescopes: 6, half_width: 0.2, star_fraction: 0.5, v2_error: 0.01, closure_error_deg: 1.0}
+  seeds: [101, 102, 103, 104, 105]
+
+bright_star_case:
+  # The scene of design/gp_hyper_weights_vs_nuts.yml (JWST AMI coverage, 62 x 62 field, star plus faint ring), where
+  # Laplace draws did not fit the data. Its own noise seed and two new ones (101, 102).
+  scans: [sigma, length]
+  noise_seeds: 3
+  min_length: beam_minor_axis              # 131 mas; shorter lengths are already known to fail
+
+scans:
+  # Through the Laplace optimum of (sigma, length, order), one direction at a time, the others fixed there.
+  offsets: [-2, -1, 0, 1, 2]
+  step: {sigma: ln sqrt 2, length: ln sqrt 2, order: ln 1.25, departure_1: 1, departure_2: 1}
+  # A departure u(ln k) multiplies the Matern spectrum by exp(u), at fixed total variance. u is piecewise linear on 10
+  # nodes in ln k with no constant or linear part. The two used are the smoothest such shapes (leading singular
+  # vectors of the pseudo-inverse of the second-difference matrix), scaled to a largest change of 0.5 in u per step.
+  bounds: {length_min_pixels: 1, order: [1, 6]}
+  extend: one further point per side, once, if the exact maximum is at the end of a scan
+
+nuts:
+  chains: 4
+  warmup: 1000
+  draws: 1000                              # doubled once if the requirements are not met
+  target_accept: 0.9
+  mass: Gauss-Newton matrix at the MAP, valid because the hyperparameters are fixed
+  require: {rhat_max: 1.01, divergences: 0, loss_mcse_max: 0.1}
+
+pass:
+  # loss = (exact ln Z at the exact maximum of the scan) - (exact ln Z at the Laplace optimum), in nats.
+  toy: {loss: 0.5, fraction: 0.9, worst: 2.0}              # 150 scans: 3 scenes x 2 data x 5 seeds x 5 directions
+  bright_star: {loss: 0.5, at_least: 5, of: 6, worst: 2.0}
+  # A scan whose NUTS misses the requirements is "not tested". More than 10% not tested in either group means no
+  # verdict, not a pass.
+  max_not_tested: 0.1
+
+report:
+  - loss per scan, and the Laplace and exact best values
+  - the error of the Laplace ln Z along each scan
+  - raw chi^2/N of the MAP, the NUTS draws and the Laplace draws
+  - mean z^2 per band of spatial frequency, NUTS against Laplace
+
+# Change log
+# | commit | what changed | changed after seeing a result | note |
+# |---|---|---|---|
+# | (this commit) | first version | no | |
+# | d066f64d | readings of points the first version leaves open (R1-R6 below); no threshold changed | no | before any run of this test; the pilots named above had been seen |
+# | 08ff71f6 | R1: the Laplace maximum is searched with virgil's log_evidence, not read off a spline of its values | yes (the seed-1 smoke run; no registered seed had been run) | a spline through three points at the 1-pixel length bound put a maximum where virgil has none, and a loss of 9.5 nats with it |
+#
+# Readings, each the stricter or more conservative one:
+# R1. The exact ln Z along a scan is the integral of a cubic spline through the NUTS gradient, and "the exact maximum"
+#     is its maximum over the scanned range. "The Laplace optimum" is the offset in that range that maximizes virgil's
+#     log_evidence itself (a one-dimensional search with a fresh MAP at every point, never a spline of Laplace values).
+#     loss = exact(exact max) - exact(Laplace optimum). The one extra point per side is added if either maximum is at
+#     the end of a scan.
+# R2. Requirements, per scan, over every point in it: split R-hat <= 1.01 for every sampled coordinate and for both
+#     estimator series of the scan's direction; no divergence in any draw kept (the first half of a doubled run stays);
+#     the loss MCSE is the standard deviation of the loss when each point's gradient is perturbed by its own MCSE; the
+#     plain and control-variate gradients (fitted coefficient; the latter is the one used) agree within 4 combined
+#     standard errors at every point; virgil's MAP converged at every point. Otherwise the scan is not tested.
+# R3. The pass fraction and "at_least" are counted over all scans of a group, so a scan not tested does not pass.
+#     "worst" is over the tested scans.
+# R4. A scan point outside the bounds (length, order) is dropped, not moved. The bright-star length bound (the beam's
+#     minor axis) applies to the optimum as well as the scans. Its optimum is over (sigma, length, order), and its flux
+#     is free in both arms (LogUniform(1e-4, 1e3), as in design/gp_hyper_weights_vs_nuts.yml).
+# R5. Toy data are drawn under the likelihood that both arms use (virgil's). Closure phases are therefore correlated as
+#     virgil models them. Complex visibilities have independent Gaussian errors on the real and imaginary parts.
+# R6. A doubled run is the same chains continued: its first 1000 draws per chain are the original ones.

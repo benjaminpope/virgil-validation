@@ -34,6 +34,7 @@ GATES = {
     "orbit_population": "design/orbit_gate_042.md",
     "toeplitz_reexam": "design/toeplitz_reexam_042.yml",
     "contest_informed": "design/contest_informed_criteria.md",
+    "spectrum_laplace_vs_nuts": "design/spectrum_laplace_vs_nuts.yml",
 }
 # criteria files that no script enforces yet (the script is not written): the file is still tracked and has its change log
 UNENFORCED = ["design/oidb_binaries_criteria.md"]
@@ -66,7 +67,7 @@ def test_every_gate_script_records_the_criteria_commit_and_has_no_override_flag(
         assert "--allow" not in text
 
 
-@pytest.mark.parametrize("aggregating", ["detection_campaign", "pull_campaign", "sbc_v2", "sbc_numpyro", "orbit_population", "alma_imlup_toeplitz_check", "trackb_summary", "toeplitz_reexam"])
+@pytest.mark.parametrize("aggregating", ["detection_campaign", "pull_campaign", "sbc_v2", "sbc_numpyro", "orbit_population", "alma_imlup_toeplitz_check", "trackb_summary", "toeplitz_reexam", "spectrum_laplace_vs_nuts"])
 def test_every_aggregate_refuses_mixed_commits(aggregating):
     src = (ROOT / "scripts" / f"{aggregating}.py").read_text()
     assert "require_same_commit(" in src

@@ -185,6 +185,7 @@ files:
   tests/test_skyplane.py: 1.7
   tests/test_sole_checks_hardened.py: 9.8
   tests/test_spectra_more.py: 4.5
+  tests/test_spectrum_laplace_vs_nuts.py: 5.0
   tests/test_standalone_nodes.py: 17.5
   tests/test_tails.py: 753.9
   tests/test_tails_strength.py: 1013.8
