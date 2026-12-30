@@ -156,3 +156,11 @@ check), so the limb-darkened fit puts it elsewhere (1.066 mas at `1ef68e71`) whi
 `LobeFit`. An omission in the spec, not a fault in virgil; no tolerance changes. `VISAMP`-alone data are written with every
 `vis` sample flagged, the documented way to drop them (`docs/conventions.md`, Flags) and what the OIFITS reader does: an
 empty `vis` array is accepted by `OIData` but the likelihood then fails on a shape mismatch, with or without a noise spec.
+
+## Change after the Carbon review: the ring's angles
+
+Written before the new angles first ran. At 45° the inclination `i` and `90° − i` coincide, so the simulated ring could not
+show a convention that swaps face-on for edge-on, one of the faults sought above. The ring is now at inclination 60° and PA
+25°, which keeps that swap (30°), an exchange of the two angles (35°), a mirrored PA (50°) and a PA measured from east
+(40°) far outside the 5° bound. Bounds unchanged. A planted copy that models inclination `90° − i` in the ring scene must
+fail. The `LobeFit` check also names its headline metric, `rel_dchi2`.
