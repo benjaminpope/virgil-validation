@@ -243,7 +243,7 @@ def lobes_of(lobes):
     return lobes
 
 
-@pytest.mark.validates(LOBE, roots=MATHS)
+@pytest.mark.validates(LOBE, roots=MATHS, headline="rel_dchi2")
 def test_lobe_fit_scores_are_recomputed(star_data, lobes):
     for lobe in lobes_of(lobes):
         check_lobe(star_data, lobe)
@@ -319,7 +319,7 @@ def parts(model, kind):
     return found
 
 
-RADIUS, INC, PA, RATIO = 4.0, 45.0, 60.0, 0.5  # the simulated thin ring (mas, degrees, flux over the star's)
+RADIUS, INC, PA, RATIO = 4.0, 60.0, 25.0, 0.5  # the simulated thin ring (mas, degrees, flux over the star's)
 
 
 @pytest.fixture(scope="module")

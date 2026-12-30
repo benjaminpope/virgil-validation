@@ -244,7 +244,7 @@ def every_observable():
     wl = np.tile(waves, 3)
     n = u.size
     index = np.arange(n).reshape(3, 5)
-    ramp = lambda lo, hi, size: np.linspace(lo, hi, size)  # noqa: E731
+    ramp = np.linspace
     stations = np.repeat(np.array([[1, 2], [2, 3], [1, 3]]), 5, axis=0)
     sample = np.arange(n)
     flux = {"wavel": waves, "value": ramp(1.0, 2.0, 5), "error": ramp(0.01, 0.05, 5), "flag": np.zeros(5, bool)}
