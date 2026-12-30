@@ -1,4 +1,4 @@
-# Binary fitting: virgil against PMOIRED (WP-B)
+# Binary fitting: virgil against PMOIRED (WP-B) and, for MCMC, against fouriever
 
 Speed, memory and accuracy of virgil and PMOIRED 26.10.1 on the same simulated and real interferometric binary data, on
 one Apple-silicon laptop CPU (1 thread primary, 2 at most; no GPU; float64). Plan: `reports/benchmarks-plan.md`
@@ -12,13 +12,14 @@ directory: the smoke timings below only show that every task runs.
 | --- | --- |
 | `cases.yml` | cases, tasks, settings, gate thresholds, documentation sources |
 | `make_data.py`, `manifest.json` | deterministic simulated data (`crosscheck.simulate.observe`) under `~/.cache/virgil-bench/data/binary/`; the committed manifest holds the sha256 of every simulated file and of the two real NN Del files |
-| `run_virgil.py`, `run_pmoired.py` | one fresh process per (task, case, config, threads); each writes one row (harness schema); `--worker` is the inner process |
-| `compare.py` | `--gate` (both codes against the neutral reference), `--rows DIR` (paired table) |
+| `run_virgil.py`, `run_pmoired.py`, `run_fouriever.py` | one fresh process per (task, case, config, threads); each writes one row (harness schema); `--worker` is the inner process |
+| `compare.py` | `--gate` (both codes against the neutral reference), `--rows DIR` (paired table; T4: time per effective sample and posterior agreement) |
 | `_shared.py` | case and start-value definitions, neutral scoring on the OIFITS files, row plumbing (imports neither code) |
 | `test_binary.py` | tests of the scaffolding (`pytest tests binary` from `benchmarks/paper_performance`) |
 
 Independence (vv AGENTS.md): the simulated data and truth come from `crosscheck`; `run_pmoired.py` never imports virgil and
-`run_virgil.py` never imports PMOIRED; both score their optimum with `neutral.chi2_v2_cp` (NumPy and astropy only).
+`run_virgil.py` never imports PMOIRED;
+`run_fouriever.py` never imports virgil; both score their optimum with `neutral.chi2_v2_cp` (NumPy and astropy only).
 
 ## Commands (from the repository root, after `source ~/.cache/virgil-bench/activate.sh`)
 
@@ -48,6 +49,57 @@ Both codes use V2 and closure phases only, no bandwidth smearing, no uncertainty
 `auto=False` (its default `auto=True` gives NaNs on these files, vv ledger P1) and its default `autoPrior` (>= 0 on flux
 and size parameters); virgil uses `Uniform(-60, 60)` mas on the offsets, `Uniform(0, 1)` on the flux ratio and
 `Uniform(0, 5)` mas on the uniform-disk diameter (as `virgil_bridge`).
+
+## T4: MCMC, virgil against fouriever
+
+PMOIRED's comparison above is a local fit and its covariance. T4 compares posterior sampling of (dra, ddec, flux) on
+B-sim-6, B-sim-60, B-sim-600 and B-real-pionier, by time per effective sample. CANDID has no MCMC; the comparison code is
+[fouriever](https://github.com/kammerje/fouriever) (commit `0aaffe09`), in its own environment:
+
+```
+~/.claude/bin/pyslot benchmarks/paper_performance/env/setup_fouriever.sh
+~/.claude/bin/pyquick $BENCH_PYTHON benchmarks/paper_performance/binary/run_virgil.py --task T4 --case B-sim-6 --config native --size tiny --out /tmp/rows
+~/.claude/bin/pyquick ~/.cache/virgil-bench/venv-fouriever/bin/python benchmarks/paper_performance/binary/run_fouriever.py --task T4 --case B-sim-6 --config native --size tiny --out /tmp/rows
+$BENCH_PYTHON benchmarks/paper_performance/binary/compare.py --rows /tmp/rows
+```
+
+The settings, fixed before any measured run, are `tasks.T4` of `cases.yml`. Both codes start at the same point (the
+reference offset by +0.3, -0.3 mas and x 1.3 in flux).
+
+| | virgil | fouriever |
+| --- | --- | --- |
+| before sampling | `fit` (LM), then `fitting.gauss_newton_mass` | one local fit as one `chi2map` cell (L-BFGS-B) |
+| sampler | numpyro NUTS, 4 chains, 250 warm-up + 1000 draws each | `uvfit.data.mcmc` defaults: emcee, 8 walkers, 250 burn-in + 5000 steps |
+| likelihood | correlated closure phases whitened as a group | independent closure phases (`cov=False`) |
+| priors | flat, offsets in [-60, 60] mas, flux in [0, 1] | flat, flux >= 0, offsets within 10000 mas |
+
+**virgil's result depends on `gauss_newton_mass`**, its documented route, which gives NUTS a dense mass matrix from the
+curvature at the fit. Without it (numpyro's own adaptation) virgil is much slower, and in a pilot with other settings was
+slower than fouriever. That route is not part of T4.
+
+* **Time per effective sample** is the whole procedure from loaded data to the chain (fit, mass matrix and warm-up, or
+  local fit and burn-in, then the draws), divided by the smallest effective sample size over the three parameters. CPU
+  and wall time, cold (first run of a fresh process, compilation included) and warm (later runs in the process, which
+  reuse virgil's compiled sampler). Import and data load are in `t_import` and `t_load`.
+* **One estimator for both codes**: arviz's bulk effective sample size on (chain, draw) arrays. fouriever's 8 walkers are
+  counted as chains although an ensemble's walkers depend on each other; each fouriever run therefore also records
+  two more: `ess_min_ensemble`, from the mean over walkers at each step, which does not take walkers to be independent,
+  and emcee's integrated-autocorrelation estimate (`ess_min_emcee_tau`), which does. `compare.py` prints the ratio with
+  the headline estimator and again with the ensemble-mean one for fouriever.
+* **Chain lengths** are fouriever's defaults and, for virgil, 1000 draws per chain. The fixed costs (compilation, fit,
+  warm-up) are spread over the draws, so shorter virgil chains give it a larger time per effective sample. Runs with a
+  smallest effective sample size below 400 are marked (`iterations.ess_min_below_wanted`).
+* **Agreement**: posterior means within 0.5 pooled sd, and per parameter the ratio virgil sd / fouriever sd within
+  [1.0, 1.2] on the simulated cases and [0.8, 1.25] on B-real-pionier, from the cold runs; `compare.py` reports it
+  beside each ratio. The simulated closure phases have independent noise, which is what fouriever assumes, while virgil
+  counts 4 per snapshot as 3, so virgil is expected to be wider: its errors were 1.08-1.10 times PMOIRED's (also
+  independent) for dra, ddec and flux in the T2 rows. Anything outside the band is a finding.
+* fouriever's source is not edited: the runner sets `np.infty` (removed in NumPy 2), keeps the `EnsembleSampler` object
+  to read the chain, and replaces the chain and corner plots with no-ops, which is in fouriever's favour. Its repository holds about 1.7 GB of data
+  files, so `env/fetch_fouriever.sh` fetches only the source at the pinned commit.
+* **Flagged samples**: at that commit fouriever does not read the OIFITS FLAG column, so the runner gives the rejected
+  samples (28 flagged V2 with zero error on B-real-pionier; none in the simulated files) value 0 and error infinity, which
+  adds nothing to its chi2 (CHANGES.md, 2026-12-23).
 
 ## Gate (before any timing)
 

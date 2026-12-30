@@ -5,7 +5,7 @@
 The default (outer) mode launches a fresh worker process under ``/usr/bin/time -l`` (``common.timed_process``) and writes
 one row. ``--worker`` runs the task in the current process and prints one ``BENCH_INNER`` line. Tasks: ``gate``,
 ``T1`` forward model, ``T2`` local fit + Laplace covariance, ``T3`` blind grid search then the T2 fit, ``pulls`` (the
-200-seed loop, timed once as a whole), ``import`` (import-only baseline). Settings are those of ``cases.yml``.
+200-seed loop, timed once as a whole), ``T4`` MCMC (fit, Gauss-Newton mass, NUTS), ``import`` (import-only baseline). Settings are those of ``cases.yml``.
 """
 
 from __future__ import annotations
@@ -257,6 +257,51 @@ def task_t3(v, sw, case, config, size, **_):
                                                                                     float(grid["flux"][-1])]}}
 
 
+def task_t4(v, sw, case, size, **_):
+    with sw("t_init"):  # the sampler's modules, outside the timed runs like the other imports
+        from numpyro.infer import MCMC, NUTS, init_to_value
+        from virgil.fitting import gauss_newton_mass
+        from virgil.likelihood import numpyro_model
+    files = sh.case_files(case)
+    with sw("t_load"):
+        data = load(v, files)
+    prob = Problem(v, case, sh.reference(case))
+    start = sh.start_values(case)
+    tol = sh.T2_TOL["native"]["gtol"]
+    chain = sh.T4_VIRGIL[size]
+    sampler = {}   # the MCMC object of the cold run, reused so that warm runs use the compiled sampler
+
+    def run(k):
+        t0 = time.perf_counter()
+        res = v.fit(prob.start_template(start), prob.priors, data, method="lm", gtol=tol)
+        common.block(res.values)
+        t1 = time.perf_counter()
+        mass = gauss_newton_mass(prob.start_template(start), prob.priors, data, res.values)
+        t2 = time.perf_counter()
+        if "mcmc" not in sampler:
+            kernel = NUTS(numpyro_model(res.model, prob.priors, data),
+                          init_strategy=init_to_value(values=res.values), **mass)
+            sampler["mcmc"] = MCMC(kernel, chain_method="vectorized", progress_bar=False, **chain)
+        mcmc = sampler["mcmc"]
+        mcmc.run(v.jax.random.PRNGKey(1 + k), extra_fields=("num_steps", "diverging"))
+        samples = mcmc.get_samples(group_by_chain=True)
+        chains = {n: np.asarray(samples[p]) for n, p in zip(prob.names, prob.paths)}
+        fields = mcmc.get_extra_fields()
+        t3 = time.perf_counter()
+        return chains, {"t_fit": t1 - t0, "t_mass": t2 - t1, "t_sample": t3 - t2,
+                        "fit_converged": bool(res.info["converged"]), "mass_condition": float(mass.condition),
+                        "leapfrog_steps_mean": float(np.mean(np.asarray(fields["num_steps"]))),
+                        "divergences": int(np.sum(np.asarray(fields["diverging"])))}
+
+    runs = sh.mcmc_repeats(sw, run, size)
+    its, acc, ndat = sh.mcmc_payload(case, files, runs)
+    acc.update(likelihood_mismatch(v, prob, data, files, case))
+    return {"n_data": ndat, "n_param": len(prob.names), "iterations": its, "accuracy": acc,
+            "settings": {"sampler": "numpyro NUTS, virgil.fitting.gauss_newton_mass, chain_method=vectorized",
+                         "gtol": tol, "start": start, "seeds": "PRNGKey(1 + repeat)", **chain,
+                         "priors": "flat: dra, ddec in [-60, 60] mas; flux in [0, 1]"}}
+
+
 def task_pulls(v, sw, case, config, size, **_):
     files = sh.pull_files(case, size)
     ref = sh.reference(case)
@@ -292,7 +337,7 @@ def task_import(v, sw, **_):
             "baseline_mb": common.rusage_peak_mb()}
 
 
-TASK = {"T1": task_t1, "T2": task_t2, "T3": task_t3, "pulls": task_pulls, "import": task_import}
+TASK = {"T1": task_t1, "T2": task_t2, "T3": task_t3, "T4": task_t4, "pulls": task_pulls, "import": task_import}
 
 
 def worker(args):
