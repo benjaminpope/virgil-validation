@@ -209,7 +209,7 @@ def settings_for(system):
         return {}
     return dict(period_range=tuple(system["p_range"]), a_range=tuple(system["a_range"]),
                 flux_range=tuple(system["flux_range"]), ecc_max=system["ecc_max"], primary_diam=None,
-                temper=False, outlier_eps=0.0, drop_outlier_night=False, no_orbit_nats=sys.float_info.min,
+                temper=False, no_orbit_nats=sys.float_info.min,
                 posterior_p_min=0.01, max_modes=UNLIMITED)
 
 

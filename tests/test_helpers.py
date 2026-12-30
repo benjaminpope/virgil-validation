@@ -73,7 +73,7 @@ def test_build_model_and_loglike_against_our_chi2(dataset):
         y = likelihood.build_model(template, PARAMS, v)
         assert all(float(getattr(x, p)) == float(getattr(y, p)) == v[n] for n, p in enumerate(PARAMS))
     for model in (vm.BinaryModelCartesian, template):
-        got = float(likelihood.loglike(a, PARAMS, data, model) - likelihood.loglike(b, PARAMS, data, model))
+        got = float(likelihood.loglike(a, PARAMS, model, data) - likelihood.loglike(b, PARAMS, model, data))
         want = -0.5 * (ours.chi2(d, binary_vis(*a)) - ours.chi2(d, binary_vis(*b)))
         record("abs_dloglike", abs(got - want))
         assert abs(got - want) < 1e-8 * max(1.0, abs(want))
@@ -101,7 +101,7 @@ def test_inflated_errors(dataset, where, combine):
 def test_fisher_is_the_hessian_of_half_our_chi2(dataset):
     data, d = dataset
     x0 = np.array([5.8, -4.1, 0.028])
-    got = np.asarray(inference.fisher(x0, PARAMS, data, vm.BinaryModelCartesian))
+    got = np.asarray(inference.observed_information(x0, PARAMS, vm.BinaryModelCartesian, data))
     h = np.array([1e-3, 1e-3, 1e-5])
 
     def half(x):

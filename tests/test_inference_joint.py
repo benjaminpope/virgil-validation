@@ -6,11 +6,11 @@ crosscheck.chi2) on two simulated three-telescope files.
 * hessian_matrix: the analytic Hessian of a polynomial-and-sine objective.
 * regularized_inverse: numpy.linalg.inv(M + ridge I); a RuntimeWarning for
   an indefinite matrix.
-* laplace_covariance: for a model linear in its parameters, the inverse
+* objective_laplace_covariance: for a model linear in its parameters, the inverse
   Hessian of the negative log-likelihood is exactly (J^T C^-1 J)^-1.
   Control: the unweighted (J^T J)^-1 and the wrongly weighted (J^T C J)^-1
   must not match.
-* gaussian_fisher: J^T Sigma^-1 J with J the central-difference Jacobian of
+* expected_fisher: J^T Sigma^-1 J with J the central-difference Jacobian of
   our own V^2 and closure phases; and exactly on a linear model. Control:
   the unweighted J^T J must not match.
 * fisher_projection: P P^T = F^-1 and P^T F P = I; flat directions floored
@@ -201,9 +201,9 @@ def test_laplace_covariance_is_exact_for_a_linear_model():
 
     worst = 0.0
     for x in (xhat, xhat + 0.5):  # exact anywhere: the Hessian is constant
-        got = np.asarray(inference.laplace_covariance(nll, jnp.asarray(x), ridge=0.0))
+        got = np.asarray(inference.objective_laplace_covariance(nll, jnp.asarray(x), ridge=0.0))
         worst = max(worst, np.max(np.abs(got - want) / np.sqrt(np.outer(np.diag(want), np.diag(want)))))
-    got = np.asarray(inference.laplace_covariance(nll, jnp.asarray(xhat)))  # default ridge 1e-10
+    got = np.asarray(inference.objective_laplace_covariance(nll, jnp.asarray(xhat)))  # default ridge 1e-10
     default = np.max(np.abs(got - want) / np.sqrt(np.outer(np.diag(want), np.diag(want))))
     record("max_rel_dcov", worst)
     record("max_rel_dcov_default_ridge", default)
@@ -219,7 +219,7 @@ def test_laplace_covariance_is_not_unweighted():
         r = (jnp.asarray(y) - jnp.asarray(J) @ x) / jnp.asarray(sigma)
         return 0.5 * jnp.sum(r**2)
 
-    got = np.asarray(inference.laplace_covariance(nll, jnp.zeros(3), ridge=0.0))
+    got = np.asarray(inference.objective_laplace_covariance(nll, jnp.zeros(3), ridge=0.0))
     for wrong in (np.linalg.inv(J.T @ J), np.linalg.inv(J.T @ np.diag(sigma**2) @ J)):
         assert np.max(np.abs(got - wrong) / np.sqrt(np.outer(np.diag(got), np.diag(got)))) > 0.05
 
@@ -232,15 +232,25 @@ def test_gaussian_fisher_is_exact_for_a_linear_model():
     def pred(p):
         return jnp.asarray(J) @ jnp.concatenate([p["a"][None], p["b"]])
 
-    F, unravel = inference.gaussian_fisher(pred, params, jnp.asarray(sigma))
+    F, unravel = inference.expected_fisher(pred, params, jnp.asarray(sigma))
     restored = unravel(jnp.array([1.0, 2.0, 3.0]))
     assert float(restored["a"]) == 1.0 and np.array_equal(np.asarray(restored["b"]), [2.0, 3.0])
     want = J.T @ np.diag(1 / sigma**2) @ J
     rel = np.max(np.abs(np.asarray(F) - want)) / np.max(np.abs(want))
     record("max_rel_dF", rel)
     assert rel < 1e-12
-    F2, _ = inference.gaussian_fisher(pred, params, jnp.asarray(sigma), ridge=0.25)
+    F2, _ = inference.expected_fisher(pred, params, jnp.asarray(sigma), ridge=0.25)
     assert np.allclose(np.asarray(F2), want + 0.25 * np.eye(3), rtol=1e-12, atol=0)
+
+
+def prediction_by_hand(params, model, data):
+    """Each dataset's model observables, one after the other."""
+    return jnp.concatenate([d.model(model(params, i)) for i, d in enumerate(data)])
+
+
+def errors_by_hand(data):
+    """Each dataset's errors, in the order of ``prediction_by_hand``."""
+    return jnp.concatenate([d.flatten_data()[1] for d in data])
 
 
 def our_fisher(loaded, p, unravel, flat, h=1e-6):
@@ -265,10 +275,14 @@ def our_fisher(loaded, p, unravel, flat, h=1e-6):
 def test_gaussian_fisher_of_the_joint_prediction(pair):
     obs, loaded = pair
 
-    def pred(p):
-        return likelihood.joint_prediction(p, obs, model_fn)
+    # virgil 0.5 removes joint_prediction and joint_errors
+    joint_prediction = getattr(likelihood, "joint_prediction", prediction_by_hand)
+    joint_errors = getattr(likelihood, "joint_errors", errors_by_hand)
 
-    F, unravel = inference.gaussian_fisher(pred, PARAMS, likelihood.joint_errors(obs))
+    def pred(p):
+        return joint_prediction(p, model_fn, obs)
+
+    F, unravel = inference.expected_fisher(pred, PARAMS, joint_errors(obs))
     flat = jax.flatten_util.ravel_pytree(PARAMS)[0]
     want = our_fisher(loaded, PARAMS, unravel, np.asarray(flat))
     rel = np.max(np.abs(np.asarray(F) - want) / np.sqrt(np.outer(np.diag(want), np.diag(want))))
@@ -281,9 +295,9 @@ def test_gaussian_fisher_is_not_unweighted(pair):
     obs, _ = pair
 
     def pred(p):
-        return likelihood.joint_prediction(p, obs, model_fn)
+        return prediction_by_hand(p, model_fn, obs)
 
-    F, _ = inference.gaussian_fisher(pred, PARAMS, likelihood.joint_errors(obs))
+    F, _ = inference.expected_fisher(pred, PARAMS, errors_by_hand(obs))
     J = np.asarray(jax.jacfwd(lambda x: pred(jax.flatten_util.ravel_pytree(PARAMS)[1](x)))(
         jax.flatten_util.ravel_pytree(PARAMS)[0]))
     wrong = J.T @ J
@@ -316,8 +330,8 @@ def test_laplace_parameter_uncertainty_is_the_curvature_of_our_chi2(pair):
     x0 = np.array([5.9, -4.05, 0.029])
     worst = 0.0
     for k, target in enumerate(names):
-        got = float(inference.laplace_parameter_uncertainty(jnp.asarray(x0), names, data,
-                                                            vm.BinaryModelCartesian, target))
+        got = float(inference.laplace_parameter_uncertainty(jnp.asarray(x0), names, vm.BinaryModelCartesian,
+                                                            data, target))
         h = np.array([1e-3, 1e-3, 1e-5])[k]
         e = np.eye(3)[k] * h
 
@@ -346,7 +360,7 @@ def test_joint_loglike_is_the_sum_of_independent_gaussians(pair):
             want_norm = (np.sum(-np.log(sv) - 0.5 * np.log(2 * np.pi))
                          + np.sum(-np.log(2 * np.pi) - np.log(special.i0e(1 / sp**2))))
             assert abs(norm - want_norm) < 1e-8 * abs(want_norm)
-        got = float(likelihood.joint_loglike(p, obs, model_fn))
+        got = float(likelihood.joint_loglike(p, model_fn, obs))
         worst = max(worst, abs(got - sum(terms)))
     record("max_abs_dloglike", worst)
     assert worst < 1e-8
@@ -355,7 +369,7 @@ def test_joint_loglike_is_the_sum_of_independent_gaussians(pair):
 @pytest.mark.validates("virgil.likelihood.joint_loglike", roots=["mathematics"])
 def test_joint_loglike_with_inflated_errors(pair):
     obs, loaded = pair
-    got = float(likelihood.joint_loglike(PARAMS, obs, model_fn, vis_scale=1.7, phi_scale=1.3))
+    got = float(likelihood.joint_loglike(PARAMS, model_fn, obs, vis_scale=1.7, phi_scale=1.3))
     want = sum(our_loglike(d, our_vis(PARAMS, i), 1.7, 1.3) for i, d in enumerate(loaded))
     record("abs_dloglike", abs(got - want))
     assert abs(got - want) < 1e-8
@@ -364,7 +378,7 @@ def test_joint_loglike_with_inflated_errors(pair):
 @pytest.mark.validates("virgil.likelihood.joint_loglike", roots=["mathematics"], kind="control")
 def test_joint_loglike_keeps_each_dataset_its_own_parameters(pair):
     obs, loaded = pair
-    got = float(likelihood.joint_loglike(PARAMS, obs, model_fn))
+    got = float(likelihood.joint_loglike(PARAMS, model_fn, obs))
     swapped = dict(PARAMS, flux=PARAMS["flux"][::-1])
     wrong = sum(our_loglike(d, our_vis(swapped, i)) for i, d in enumerate(loaded))
     assert abs(got - wrong) > 1.0
@@ -375,7 +389,7 @@ def test_joint_loglike_keeps_each_dataset_its_own_parameters(pair):
 def test_joint_vectors_match_our_files_and_observables(pair):
     obs, loaded = pair
     y, e = np.asarray(likelihood.joint_data(obs)), np.asarray(likelihood.joint_errors(obs))
-    m = np.asarray(likelihood.joint_prediction(PARAMS, obs, model_fn))
+    m = np.asarray(likelihood.joint_prediction(PARAMS, model_fn, obs))
     assert y.shape == e.shape == m.shape
     start, worst, chi2 = 0, 0.0, 0.0
     for i, d in enumerate(loaded):
@@ -459,7 +473,7 @@ def test_rescale_errors_sets_each_block_to_unit_reduced_chi2(pair):
     chi_v = np.sum(((v2 - d["v2"].ravel()) / d["dv2"].ravel()) ** 2)
     chi_c = np.sum((2 * np.sin((cp - d["cp"].ravel()) / 2) / d["dcp"].ravel()) ** 2)
     s_v, s_c = np.sqrt(chi_v / v2.size), np.sqrt(chi_c / cp.size)
-    new, factors = detection.rescale_errors(data, null)
+    new, factors = detection.rescale_errors(null, data)
     rel = max(abs(factors["vis"] / s_v - 1), abs(factors["phi"] / s_c - 1))
     record("max_rel_dfactor", rel)
     assert rel < 1e-10
@@ -508,7 +522,7 @@ def test_bootstrap_null_sign_flip_keeps_our_whitened_residuals(pair):
     v2, cp = our_observables(d, binary_vis(6.0, -4.0, 0.025))
     r_v = (d["v2"].ravel() - v2)[iv] / d["dv2"].ravel()[iv]
     r_c = wrap(d["cp"].ravel() - cp)[ic] / d["dcp"].ravel()[ic]
-    simulate = detection.bootstrap_null(data, null)
+    simulate = detection.bootstrap_null(null, data)
     signs, worst = [], 0.0
     for k in range(20):
         draw = simulate(jax.random.key(k))
@@ -543,7 +557,7 @@ def test_bootstrap_null_resample_draws_within_each_block(pair):
     v2, cp = our_observables(d, binary_vis(6.0, -4.0, 0.025))
     r_v = (d["v2"].ravel() - v2)[iv] / d["dv2"].ravel()[iv]
     r_c = wrap(d["cp"].ravel() - cp)[ic] / d["dcp"].ravel()[ic]
-    simulate = detection.bootstrap_null(data, null, method="resample")
+    simulate = detection.bootstrap_null(null, data, method="resample")
     moved, repeated = 0, 0
     for k in range(5):
         yd = np.asarray(simulate(jax.random.key(k)).flatten_data()[0])

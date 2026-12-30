@@ -30,6 +30,7 @@ vl = pytest.importorskip("virgil.likelihood")
 vm = pytest.importorskip("virgil.models")
 vo = pytest.importorskip("virgil.oidata")
 vr = pytest.importorskip("virgil.radio")
+vkkt = vi if hasattr(vi, "kkt_report") else vfit  # kkt_report and its tolerances moved to imaging in 0.4.3
 
 pytestmark = pytest.mark.x64
 
@@ -1330,9 +1331,9 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
     # (The Stage-3 start= bug that inflates staged.kkt['nuisances']['cal.gain']['grad_rel'] was F29, fixed; see the check below.)
     img_kkt = staged.kkt["images"]["."]
     assert img_kkt["kind"] == "linear"
-    assert float(img_kkt["pg_rel"]) < float(vfit.KKT_TOL)
+    assert float(img_kkt["pg_rel"]) < float(vkkt.KKT_TOL)
     assert float(img_kkt["zero_violation"]) == 0.0
-    assert float(img_kkt["kkt_w"]) < float(vfit.KKT_W_TOL)
+    assert float(img_kkt["kkt_w"]) < float(vkkt.KKT_W_TOL)
     nuis_kkt = staged.kkt["nuisances"]["cal.gain"]
     assert float(nuis_kkt["grad_norm"]) < 5e-3
 
@@ -1364,7 +1365,7 @@ def test_radio_fit_staged_nuisances_recovers_gains_ref_obs_and_box_edge_guard():
         upper=1.3,
     )
     assert abs(float(nuis_kkt["grad_norm"]) - nom_nuis_ref["grad_norm"]) < 1e-11
-    assert nom_nuis_ref["grad_rel"] < float(vfit.NUISANCE_TOL)
+    assert nom_nuis_ref["grad_rel"] < float(vkkt.NUISANCE_TOL)
     # virgil's own grad_rel is the independent value, not merely below its tolerance (F29, fixed in virgil#793)
     assert abs(float(nuis_kkt["grad_rel"]) - nom_nuis_ref["grad_rel"]) < 1e-9
 
@@ -1451,7 +1452,7 @@ def test_f29_fit_staged_nuisances_stage3_kkt_converged_at_joint_optimum():
     )
     nuis_grad_rel = float(staged.kkt["nuisances"]["cal.gain"]["grad_rel"])
     record("nuisance_grad_rel", nuis_grad_rel)
-    assert 0.0 < nuis_grad_rel < float(vfit.NUISANCE_TOL)
+    assert 0.0 < nuis_grad_rel < float(vkkt.NUISANCE_TOL)
     assert staged.kkt["converged"] is True
 
 

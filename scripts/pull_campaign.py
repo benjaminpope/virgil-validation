@@ -234,8 +234,8 @@ def draw(cell, seed, tmp):
                          sigma_cp_deg=0.5, rng=rng)
         data = OIData(str(path))
         samples = {"dra": [dra], "ddec": [ddec], "flux": [0.0, flux, 0.06]}
-        best = np.asarray(optimized_flux_grid(data, vm.BinaryModelCartesian, samples))[0, 0]
-        sig = np.asarray(laplace_flux_uncertainty_grid(data, vm.BinaryModelCartesian, samples, flux=[[best]]))[0, 0]
+        best = np.asarray(optimized_flux_grid(vm.BinaryModelCartesian, data, samples))[0, 0]
+        sig = np.asarray(laplace_flux_uncertainty_grid(vm.BinaryModelCartesian, data, samples, flux=[[best]]))[0, 0]
         return [float((best - flux) / sig)]
     if c["scene"] == "uniform_disk":
         simulate.observe(path, lambda u, v, w: sky.vis_uniform_disk(u, v, w, DISK_DIAM), UTS4, hour_angles_h=HA4,
@@ -244,7 +244,7 @@ def draw(cell, seed, tmp):
         data = OIData(str(path))
         result = fit(vm.UniformDisk(1.5), {"diam": dist.Uniform(0.1, 10.0)}, data)
         d = float(result.values["diam"])
-        cov = np.asarray(laplace_cov(np.array([d]), ["diam"], data, result.model))
+        cov = np.asarray(laplace_cov(np.array([d]), ["diam"], result.model, data))
         return [float((d - DISK_DIAM) / np.sqrt(cov[0, 0]))]
     scene = scene_of(c["scene"])
     simulate.observe(path, scene.vis, UTS4, hour_angles_h=HA4, wavelengths=WL, dec_deg=-50.0, sigma_v2=0.02,

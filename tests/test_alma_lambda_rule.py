@@ -13,7 +13,10 @@ pytest.importorskip("virgil.radio_toeplitz")
 pytest.importorskip("virgil.fitting")
 
 import virgil_bridge.alma_lambda as vl  # noqa: E402
-from virgil.fitting import kkt_report  # noqa: E402,F401  (the registered convergence test needs it)
+try:  # virgil 0.4.3 moved kkt_report to imaging
+    from virgil.imaging import kkt_report  # noqa: E402,F401  (the registered convergence test needs it)
+except ImportError:  # the older pins
+    from virgil.fitting import kkt_report  # noqa: E402,F401
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

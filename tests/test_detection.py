@@ -64,7 +64,7 @@ def test_injection_limits_by_root_finding(dataset):
     if kind != 0.0:
         pytest.skip("limits are for companion-free data")
     xs, ys = np.array([-8.0, 5.0]), np.array([-7.0, 6.0])
-    got = np.asarray(lim.injection_limits(data, vm.BinaryModelCartesian, {"dra": xs, "ddec": ys, "flux": [1e-3]}, sigma=3.0))
+    got = np.asarray(lim.injection_limits(vm.BinaryModelCartesian, data, {"dra": xs, "ddec": ys, "flux": [1e-3]}, sigma=3.0))
     ndof = ours.n_data(d)
     null = binary_vis(0.0, 0.0, 0.0)
     base = ours.chi2(d, null)
@@ -101,7 +101,7 @@ def trapezoid_log_weights(n):
 def test_detection_statistics_rebuilt_on_the_grid(dataset):
     kind, data, d = dataset
     with np.errstate(all="ignore"):
-        got = det.detection_statistics(data, vm.BinaryModelCartesian, GRID)
+        got = det.detection_statistics(vm.BinaryModelCartesian, data, GRID)
     null = ours.chi2(d, binary_vis(0.0, 0.0, 0.0))
     xs, ys, fs = GRID["dra"], GRID["ddec"], GRID["flux"]
     best, snr, terms = 0.0, -np.inf, []
@@ -144,7 +144,7 @@ def test_log_uniform_evidence_by_quadrature(dataset, bounds):
     _, data, _ = dataset
     lo, hi = bounds
     grid = {"dra": np.array([6.0, -3.0]), "ddec": np.array([-4.0, 7.0]), "flux": [1e-3]}
-    res = linear_flux_grid(data, vm.BinaryModelCartesian, grid, prior=LogUniform(lo, hi))
+    res = linear_flux_grid(vm.BinaryModelCartesian, data, grid, prior=LogUniform(lo, hi))
     worst = 0.0
     for i in range(2):
         for j in range(2):
@@ -181,7 +181,7 @@ def test_log_uniform_evidence_by_quadrature(dataset, bounds):
 def test_gaussian_null_noise_is_standard_normal(dataset, scale):
     _, data, _ = dataset
     scene = vm.BinaryModelCartesian(0.0, 0.0, 0.0)
-    simulate_ = det.gaussian_null(data, scene, error_scale=scale)
+    simulate_ = det.gaussian_null(scene, data, error_scale=scale)
     pred = np.asarray(data.model(scene))
     n_vis = np.asarray(data.vis).size
     draws = np.concatenate([(np.asarray(simulate_(jax.random.key(k)).vis) - pred[:n_vis]) / np.asarray(data.d_vis)

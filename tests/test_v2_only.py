@@ -40,7 +40,7 @@ def _virgil_fit(path):
     data = OIData(str(path))
     result = fit(vm.UniformDisk(1.5), {"diam": dist.Uniform(0.1, 10.0)}, data)
     d = float(result.values["diam"])
-    cov = np.asarray(laplace_cov(np.array([d]), ["diam"], data, result.model))
+    cov = np.asarray(laplace_cov(np.array([d]), ["diam"], result.model, data))
     return data, d, float(np.sqrt(cov[0, 0]))
 
 

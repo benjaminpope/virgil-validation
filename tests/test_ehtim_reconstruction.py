@@ -115,7 +115,7 @@ def ehtim(rows, start, n_amp, n_cp, score=()):
 
 def virgil_fit(start, data):
     template = vm.Image(np.log(np.maximum(start, 1e-300)), PIXEL)
-    result = fit(template, vi.image_priors(template), data, regularisers=(tsv(WEIGHT),))
+    result = fit(template, vi.image_priors(template), data, regularizers=(tsv(WEIGHT),))
     return np.asarray(result.model.brightness)
 
 

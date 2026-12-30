@@ -788,7 +788,10 @@ def test_grid_fit_priors_and_unoptimized_flux_controls(tmp_path):
     )
     oid = OIData(read_oifits(str(fits_path)))
     grid = {"dra": np.array([7.5]), "ddec": np.array([-4.5]), "flux": np.array([0.002])}
-    opt_ll = float(vgf.optimized_likelihood_grid(BinaryModelCartesian, oid, grid)[0, 0])
+    if hasattr(vgf, "optimized_grid"):  # 0.4.3 on; 0.5 removes optimized_likelihood_grid
+        opt_ll = float(vgf.optimized_grid(BinaryModelCartesian, oid, grid)[1][0, 0])
+    else:
+        opt_ll = float(vgf.optimized_likelihood_grid(BinaryModelCartesian, oid, grid)[0, 0])
     fixed_ll = float(vgf.likelihood_grid(BinaryModelCartesian, data=oid, grid=grid)[0, 0, 0])
     shortfall = opt_ll - fixed_ll
     assert shortfall > 25.0
