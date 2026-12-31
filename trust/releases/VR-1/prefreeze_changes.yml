@@ -2680,3 +2680,203 @@
   reason: "Made after VR-1's first look. tests/test_vr1_findings.py is new: one strict xfail (kind finding) for each ledger finding F42-F46, stating behaviour v0.4.2 does not have, on fixed inputs (AGENTS.md, findings; review of #427). No existing test changes."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
   ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -16,0 +17 @@ import jax"
+  class: code_changed
+  hunk_sha256: "7f08d22d4165a117bd3ec71ee51a8a67734183166829adcd51553e8fe081f3bf"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. Import for the raw PRNG key words in the F36 test (see that row)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 28e7d7ba7a527dfc7b2589bc81fa26c127812291
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -1501 +1508 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):"
+  class: code_changed
+  hunk_sha256: "b53bbe6b62cf20cbd24562b88d83b4234f40129f1194018d8abaa6ae4ea2ae8a"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The test's UD grid was too coarse for its 0.025 nat bound (0.037 nats from the reference on a failing draw): step 0.18 to 0.15 mas and n_flux 41 to 61 (0.018 on that draw). Reference and bound unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -2147 +2169,4 @@ def test_f36_position_cells_zero_scatter_jitter_is_readable():"
+  class: code_changed
+  hunk_sha256: "13f7b68b0672f6975e09cb735e25ebb03c2ce7003332d61ae992a1b48a8beb9a"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. A finding recorded for one prior draw and one sampler key: the prior seed passes through a dict and the key is given as the raw words of PRNGKey(3), so the sweep does not vary them. The outlier prior from _jitter_sims() is discarded and rebuilt with the same arguments, its seed passed through a dict. No change with no offset; assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_042_orbit_cells_arcs_aliases.py
+  hunk_header: "@@ -2152 +2177 @@ def test_f36_position_cells_zero_scatter_jitter_is_readable():"
+  class: code_changed
+  hunk_sha256: "6b10144e24bc9cf9f29a00616acb8301516e4e188720ddbf930c53fd3bd8056b"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. A finding recorded for one prior draw and one sampler key: the prior seed passes through a dict and the key is given as the raw words of PRNGKey(3), so the sweep does not vary them. The outlier prior from _jitter_sims() is discarded and rebuilt with the same arguments, its seed passed through a dict. No change with no offset; assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 769ccd7e27d09d5ad7f23f7dd17a58e6adff8756
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1474,0 +1489 @@ def test_svi_laplace_mvn_and_normalizing_flows_against_quadrature(tmp_path):"
+  class: function_removed
+  hunk_sha256: "4526540b2efb4d488c1c1b95aac2d849dacb0bf90dde00ff169150542589dbb6"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. 64 particles for both MVN fits (the warm covariance missed its cut for one key). For some keys the cold start settled on a fringe alias (khat above 0.7) with 4 mas position priors: they are now 1 mas, so the test covers a cold start within one mode only. This is easier to pass, and the MAP and Gauss-Newton reference of that part are computed under the same narrower priors. 2500 steps had also not reached the mode (now 10000). An assertion is added that the cold start stays over 15 posterior SD from the MAP. No tolerance changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: f6c0eead1df813f015c375ebe268348cdabda6ec
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1508,2 +1526,2 @@ def test_svi_laplace_mvn_and_normalizing_flows_against_quadrature(tmp_path):"
+  class: function_removed
+  hunk_sha256: "4ee701b519df363175b3e05723493659f3e099ef6a22f462793beb41d9dbccc7"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. 64 particles for both MVN fits (the warm covariance missed its cut for one key). For some keys the cold start settled on a fringe alias (khat above 0.7) with 4 mas position priors: they are now 1 mas, so the test covers a cold start within one mode only. This is easier to pass, and the MAP and Gauss-Newton reference of that part are computed under the same narrower priors. 2500 steps had also not reached the mode (now 10000). An assertion is added that the cold start stays over 15 posterior SD from the MAP. No tolerance changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: f6c0eead1df813f015c375ebe268348cdabda6ec
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1530 +1548 @@ def test_svi_laplace_mvn_and_normalizing_flows_against_quadrature(tmp_path):"
+  class: function_removed
+  hunk_sha256: "6b41581617a847ccb7f54d96c757be9cd472f9e781fc36ebe38414fd3a030849"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. 64 particles for both MVN fits (the warm covariance missed its cut for one key). For some keys the cold start settled on a fringe alias (khat above 0.7) with 4 mas position priors: they are now 1 mas, so the test covers a cold start within one mode only. This is easier to pass, and the MAP and Gauss-Newton reference of that part are computed under the same narrower priors. 2500 steps had also not reached the mode (now 10000). An assertion is added that the cold start stays over 15 posterior SD from the MAP. No tolerance changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: f6c0eead1df813f015c375ebe268348cdabda6ec
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1531,0 +1550 @@ def test_svi_laplace_mvn_and_normalizing_flows_against_quadrature(tmp_path):"
+  class: function_removed
+  hunk_sha256: "098ddbf351728152c31047edfd9219b0451caf35743f84a295abd00fae08fdcb"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. 64 particles for both MVN fits (the warm covariance missed its cut for one key). For some keys the cold start settled on a fringe alias (khat above 0.7) with 4 mas position priors: they are now 1 mas, so the test covers a cold start within one mode only. This is easier to pass, and the MAP and Gauss-Newton reference of that part are computed under the same narrower priors. 2500 steps had also not reached the mode (now 10000). An assertion is added that the cold start stays over 15 posterior SD from the MAP. No tolerance changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: f6c0eead1df813f015c375ebe268348cdabda6ec
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1534,0 +1554 @@ def test_svi_laplace_mvn_and_normalizing_flows_against_quadrature(tmp_path):"
+  class: function_removed
+  hunk_sha256: "8b67901d5f9abbf621e56e20b998030e13dfa5688934dc89ee9d551c485511b7"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. 64 particles for both MVN fits (the warm covariance missed its cut for one key). For some keys the cold start settled on a fringe alias (khat above 0.7) with 4 mas position priors: they are now 1 mas, so the test covers a cold start within one mode only. This is easier to pass, and the MAP and Gauss-Newton reference of that part are computed under the same narrower priors. 2500 steps had also not reached the mode (now 10000). An assertion is added that the cold start stays over 15 posterior SD from the MAP. No tolerance changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: b1d3930968e46a1da5dec06e7a98d5e54b329d68
+  file: tests/test_alma_lambda_rule.py
+  hunk_header: "@@ -67,2 +67,2 @@ def data(cols, tmp_path_factory):"
+  class: function_removed
+  hunk_sha256: "9da4827697b61af8b3ef4a9f8a53e986a65f111f510aee3c85b835d367fb895e"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. On a few thousand toy rows whether m(w) has a root depends on the noise draw: the fixture's s2 is raised by three standard deviations of the toy's noise (derived in with_headroom) before the sweep stage, in the fixture and in the command test. The raised s2 reaches every test that uses the sigma fixture. The sigma stage's own assertions and the no-root control read the unraised record, so that control is still 20% below the measured s2. No bound changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: b1d3930968e46a1da5dec06e7a98d5e54b329d68
+  file: tests/test_alma_lambda_rule.py
+  hunk_header: "@@ -76,0 +77,15 @@ def sigma(data):"
+  class: code_changed
+  hunk_sha256: "e488cf368d3e073b0d359cb8eda09d1759af1fe9051a334e582e32dca2e47ba6"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. On a few thousand toy rows whether m(w) has a root depends on the noise draw: the fixture's s2 is raised by three standard deviations of the toy's noise (derived in with_headroom) before the sweep stage, in the fixture and in the command test. The raised s2 reaches every test that uses the sigma fixture. The sigma stage's own assertions and the no-root control read the unraised record, so that control is still 20% below the measured s2. No bound changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: b1d3930968e46a1da5dec06e7a98d5e54b329d68
+  file: tests/test_alma_lambda_rule.py
+  hunk_header: "@@ -112 +127,2 @@ def test_the_fast_loop_runs_on_the_full_data_with_no_way_to_thin_it(data, sigma)"
+  class: code_changed
+  hunk_sha256: "137e6133abdf6aef156833dbeee267cae1bfa5f156fdac482f144ab3dbab444c"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. On a few thousand toy rows whether m(w) has a root depends on the noise draw: the fixture's s2 is raised by three standard deviations of the toy's noise (derived in with_headroom) before the sweep stage, in the fixture and in the command test. The raised s2 reaches every test that uses the sigma fixture. The sigma stage's own assertions and the no-root control read the unraised record, so that control is still 20% below the measured s2. No bound changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: b1d3930968e46a1da5dec06e7a98d5e54b329d68
+  file: tests/test_alma_lambda_rule.py
+  hunk_header: "@@ -288,0 +305,2 @@ def test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4(c"
+  class: code_changed
+  hunk_sha256: "0d7e283a1cec05195957e754dd840b894920638f99061e8a089b2a849fe4020c"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. On a few thousand toy rows whether m(w) has a root depends on the noise draw: the fixture's s2 is raised by three standard deviations of the toy's noise (derived in with_headroom) before the sweep stage, in the fixture and in the command test. The raised s2 reaches every test that uses the sigma fixture. The sigma stage's own assertions and the no-root control read the unraised record, so that control is still 20% below the measured s2. No bound changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_alma_track_a.py
+  hunk_header: "@@ -619 +619,2 @@ def test_replica_batch_loss_is_mpols_per_batch_normalisation(syn):"
+  class: code_changed
+  hunk_sha256: "9b6252be76ed0f22037a98798b0a889decd72b491a4b707af7848a38aba77a5e"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed the run and its replay must share is one variable passed by keyword in every call, so the sweep cannot rewrite one and not the other. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_alma_track_a.py
+  hunk_header: "@@ -630,2 +631,2 @@ def test_replica_batch_loss_is_mpols_per_batch_normalisation(syn):"
+  class: code_changed
+  hunk_sha256: "34cd9846bc8b4b9e3337e4bd88bf3829616b30463d3a3271a94617c4912c88d3"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed the run and its replay must share is one variable passed by keyword in every call, so the sweep cannot rewrite one and not the other. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_alma_track_a.py
+  hunk_header: "@@ -653 +654,2 @@ def test_replica_minibatch_stage_takes_the_extra_step_per_epoch(syn):"
+  class: code_changed
+  hunk_sha256: "b8c0e40ab44972a12226830186103daa3517083f886404e96067592c71887dd4"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed the run and its replay must share is one variable passed by keyword in every call, so the sweep cannot rewrite one and not the other. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_alma_track_a.py
+  hunk_header: "@@ -662 +664 @@ def test_replica_minibatch_stage_takes_the_extra_step_per_epoch(syn):"
+  class: code_changed
+  hunk_sha256: "47e6e5cfd612e609ccfa46744d9a247d8c54787a3d329e76c280fe3b502b730b"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed the run and its replay must share is one variable passed by keyword in every call, so the sweep cannot rewrite one and not the other. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -468 +505 @@ def test_detection_mc_concatenate_and_npz_roundtrip(tmp_path):"
+  class: code_changed
+  hunk_sha256: "2208a444d70c8228909d903531a15ce0b8bf50922ac99838197135443dfd8bb1"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed is a label stored in meta and asserted, not a generator seed: passed through a dict so the sweep leaves it. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_detection_tier_a.py
+  hunk_header: "@@ -477 +514 @@ def test_detection_mc_concatenate_and_npz_roundtrip(tmp_path):"
+  class: code_changed
+  hunk_sha256: "649b55c33ec761882334db8d682c15b564ad4f44710e459c9488f13a2d148856"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed is a label stored in meta and asserted, not a generator seed: passed through a dict so the sweep leaves it. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_dsharp_gp.py
+  hunk_header: "@@ -177,2 +179,3 @@ def test_edges_cells_gate_gd_and_exit_codes():"
+  class: validates_changed
+  hunk_sha256: "d51bce81a80e5d442f45d5e648e8ac671929817780adb676af8cd0992fa4d2c4"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed labels a record that the test matches: the record is a dict display, not dict(seed=...), so the sweep leaves it. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_postagb_rerun_cli.py
+  hunk_header: "@@ -153 +153,2 @@ def test_option_names_are_empty_by_default_and_tag_every_new_option():"
+  class: code_changed
+  hunk_sha256: "e1e17f7b2fcbb8285ac07cf09c04b1cc6959892300efa8e9aadc27e5415ef3ac"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed only names the output option that is asserted: passed through a dict so the sweep leaves it. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 42e4af6b65c4c029327217513c439c62888cba67
+  file: tests/test_postagb_rerun_cli.py
+  hunk_header: "@@ -156 +157 @@ def test_option_names_are_empty_by_default_and_tag_every_new_option():"
+  class: code_changed
+  hunk_sha256: "ab479da977a50dfa78380077b7b5419e106c61c66f3d92fa0ca5e9672e474a02"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The seed only names the output option that is asserted: passed through a dict so the sweep leaves it. Assertions unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: 88022ca76734ceff2ff380ca7d432a4139985000
+  file: tests/test_sbc_v2.py
+  hunk_header: "@@ -258 +261,3 @@ def test_sbc_v2_start_is_finite_when_the_grid_peaks_on_a_prior_bound(tmp_path):"
+  class: validates_changed
+  hunk_sha256: "eadb8a09f0154d313b0f3d51f09a604fae1f9b05789e52c49099d9e30b44e0f1"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. A regression about one recorded replicate: its bit stream is named (PCG64 with the same integer, which is what default_rng gives) so the sweep does not swap in another replicate. No change with no offset; the sweep no longer varies this draw."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: a7cec2d94d13df66a38c089919b78776030c8930
+  file: tests/test_alma_lambda_rule.py
+  hunk_header: "@@ -167 +183 @@ def test_sweep_fails_when_m_is_not_positive_at_the_first_point(data, sigma):"
+  class: code_changed
+  hunk_sha256: "4f861d13b32fb98141924047cf5c4ad3ce0f49a961533c956201b1fce6447e90"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The no-root control takes the sigma record as measured, so its s2 stays 20% below the measured value instead of below the raised fixture's. No threshold changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: a7cec2d94d13df66a38c089919b78776030c8930
+  file: tests/test_alma_lambda_rule.py
+  hunk_header: "@@ -169 +185 @@ def test_sweep_fails_without_a_sign_change_and_never_extends_the_grid(data, sigm"
+  class: code_changed
+  hunk_sha256: "22edd380059f6e2ef13013d28a9c16a94a348ae8f9e15b7f32625d782859b7fc"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The no-root control takes the sigma record as measured, so its s2 stays 20% below the measured value instead of below the raised fixture's. No threshold changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
