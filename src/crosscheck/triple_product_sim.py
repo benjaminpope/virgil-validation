@@ -11,7 +11,8 @@ frames of V_ab V_bc V*_ac, divided by the known coherence loss exp(-3 s^2 / 2). 
 Each averaged bispectrum may then be rotated by a random calibration phase, and T3AMP of each exposure is multiplied by a
 calibration factor.
 
-Quoted errors are the true scatter, measured on separate draws (``reference_errors``): a perfect error estimate.
+Quoted errors are the true scatter, measured on separate draws (``reference_errors``): a perfect error estimate. Or, as in
+real files, they are estimated from the short frames that are averaged (``estimated_errors``).
 
 Geometry: ``crosscheck.array``; stations: ``crosscheck.orbit_population``; sources: ``crosscheck.sky``.
 """
@@ -69,15 +70,29 @@ def triple(vis, legs):
     return vis[..., legs[0]] * vis[..., legs[1]] * np.conj(vis[..., legs[2]])
 
 
-def bispectra(rng, vis, geo, cell):
-    """One averaged, calibrated complex bispectrum per triangle, frame and channel."""
+def short_frames(rng, vis, geo, cell):
+    """Calibrated complex bispectra (short frame, triangle), the rotation of their average included."""
     r, s, n_average = (cell["noise"][k] for k in ("additive", "jitter_rad", "n_average"))
     shape = (n_average, vis.size)
     noise = r * weights(geo, cell["noisy_station"]) * np.sqrt(np.mean(np.abs(vis) ** 2))
     observed = vis * np.exp(1j * s * rng.standard_normal(shape)) if s else vis
     observed = observed + noise * (rng.standard_normal(shape) + 1j * rng.standard_normal(shape))
-    b = triple(observed, geo["legs"]).mean(axis=0) * np.exp(1.5 * s**2)
-    return b * np.exp(1j * cell["rotation_rad"] * rng.standard_normal(b.shape)) if cell["rotation_rad"] else b
+    b = triple(observed, geo["legs"]) * np.exp(1.5 * s**2)
+    return b * np.exp(1j * cell["rotation_rad"] * rng.standard_normal(b.shape[1])) if cell["rotation_rad"] else b
+
+
+def bispectra(rng, vis, geo, cell):
+    """One averaged, calibrated complex bispectrum per triangle, frame and channel."""
+    return short_frames(rng, vis, geo, cell).mean(axis=0)
+
+
+def estimated_errors(b):
+    """T3AMPERR and T3PHIERR (rad) as a pipeline gets them from the short frames it averages: the standard errors of the mean along
+    and across its own phase, the second over its own modulus. They follow the noise of the data."""
+    mean = b.mean(axis=0)
+    turned = b * np.exp(-1j * np.angle(mean))
+    along, across = (x.std(axis=0, ddof=1) / np.sqrt(len(b)) for x in (turned.real, turned.imag))
+    return along, across / np.abs(mean)
 
 
 def reference_errors(rng, vis, geo, cell, draws):
@@ -93,8 +108,12 @@ def reference_errors(rng, vis, geo, cell, draws):
 
 
 def draw(rng, vis, geo, cell, errors):
-    """One dataset: T3AMP and T3PHI (rad), and the errors a file would quote, too small by ``error_factor``."""
-    b = bispectra(rng, vis, geo, cell)
+    """One dataset: T3AMP and T3PHI (rad), and the errors a file would quote: ``errors``, or estimates from the same short frames;
+    too small by ``error_factor``."""
+    frames = short_frames(rng, vis, geo, cell)
+    b = frames.mean(axis=0)
+    if cell["errors_from"] == "same_frames":
+        errors = estimated_errors(frames)
     exposure = geo["frame"][geo["legs"][0]]
     factor = (1.0 + cell["scale_error"] * rng.standard_normal(exposure.max() + 1))[exposure]
     return {

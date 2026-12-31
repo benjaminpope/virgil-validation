@@ -1,7 +1,8 @@
 # A likelihood for the bispectrum in virgil
 
 Status: design for Ben's decision, 2026-12-31. Prototype only, on throwaway seeds; nothing in virgil has changed and no held-out draw has been made.
-Code: [prototype](bispectrum_likelihood_prototype.py) (likelihoods and simulator) and [checks](bispectrum_likelihood_checks.py) (zeros and images).
+Code: [prototype](bispectrum_likelihood_prototype.py) (likelihoods and simulator), [checks](bispectrum_likelihood_checks.py) (zeros and images) and
+[error estimates](bispectrum_error_estimates.py). **Two changes were recommended after the design was accepted**: see [Errors estimated from the same frames](#errors-estimated-from-the-same-frames).
 
 ## Recommendation
 
@@ -234,6 +235,51 @@ The earlier failure was mostly the test, not the likelihood. The old probe fitte
 So: pixels fine enough for the longest baseline, several starts, L-BFGS on the full likelihood (C depends on the model, so least squares is not the likelihood), and a loss-based stopping rule.
 A warning when χ² per datum stays far above 1 would have caught the probe. These were small prototype fits, with C following the model; virgil's own imaging was not rerun. With C constant, take it from the previous stage of the fit.
 
+## Errors estimated from the same frames
+
+Everything above gives the fit the true errors. Files have errors estimated from the scatter of the frames that were averaged, and **both routes are then biased**. Found by the
+worker building the block (virgil PR 935, commit 232655ef). The prototype gives the same bias, and virgil's code at that commit gives it on the same draws
+(100 fits: +0.53 ± 0.13 with free scales, +2.34 ± 0.12 with the scale fixed at 1), so it is not a fault of the build.
+
+**Cause.** Products of noises make the triple product skewed along B, so the mean of the frames and their variance move together (correlation +0.51 in pure additive noise, −0.32 in
+jitter). Low amplitudes get small errors and too much weight. Errors from *other* frames, just as noisy, give no bias, only error bars that are too small. T3PHIERR
+adds no bias either; its noise costs coverage. The bias in quoted errors falls about as 1/√frames when each frame's noise stays the same: from 2.36 to 0.85 (scale 1) and from 0.51 to 0.23
+(free) between 50 and 500 frames, less the bias with known errors. It is therefore not constant, as the worker's first numbers suggested. Adding channels makes it worse.
+
+Bias of the flux ratio in quoted errors, then 68 % coverage. Free scales, prior width 0.5; 4 telescopes; 800 to 1500 fits, so ±0.02 to 0.06 and ±0.011 to 0.018:
+
+| Case (short frames; exposures × channels) | Lowest S/N | Known errors | Same frames | Other frames | Same, smoothed | T3AMP route: known | same | smoothed |
+|---|---|---|---|---|---|---|---|---|
+| Additive (50; 4 × 20) | 3.2 | +0.07, 0.70 | **+0.58, 0.53** | +0.04, 0.58 | +0.13, 0.68 | +0.05, 0.67 | **+0.82, 0.51** | +0.01, 0.67 |
+| the same, scale fixed at 1 | 3.2 | +0.05, 0.71 | **+2.41, 0.10** | +0.03, 0.62 | +0.27, 0.67 | | | |
+| Additive (500; 4 × 20) | 10 | +0.06, 0.71 | +0.29, 0.69 | +0.06, 0.69 | +0.08, 0.69 | +0.05, 0.67 | +0.31, 0.64 | +0.04, 0.66 |
+| the same, scale fixed at 1 | 10 | +0.03, 0.73 | **+0.88, 0.54** | +0.04, 0.72 | +0.11, 0.72 | | | |
+| Additive (10; 4 × 20) | 3.3 | +0.07, 0.66 | **+1.02, 0.39** | +0.07, 0.44 | +0.17, 0.66 | +0.06, 0.64 | **+1.40, 0.34** | +0.17, 0.64 |
+| Jitter 0.5 rad (50; 4 × 20) | 8.6 | +0.01, 0.69 | +0.24, 0.63 | +0.01, 0.64 | +0.05, 0.69 | +0.01, 0.65 | +0.31, 0.60 | +0.19, 0.66 |
+| Flux ratio 0.9 (50; 4 × 20) | 0.4 | +0.00, 0.68 | **+0.47, 0.53** | +0.00, 0.57 | +0.02, 0.67 | −0.19, 0.64 | +0.17, 0.59 | −0.15, 0.63 |
+| One channel (50; 24 × 1) | 3.3 | **+0.60, 0.61** | **+0.72, 0.48** | +0.52, 0.54 | **+0.66, 0.59** | **+0.59, 0.59** | **+1.02, 0.45** | **+0.60, 0.59** |
+
+**Change 1: smooth the errors, for both routes.** For each triangle take σ_along² = T3AMPERR² and σ_across² = (|T3AMP|·T3PHIERR)², separately:
+
+1. divide by the size of additive noise at the reference visibilities, Σ|V_b V_c|² + p Σ|V_b|² + p², which J already uses;
+2. replace the ratio by (mean of its exposure) × (mean of its channel) × (mean of its triangle) / (overall mean)²;
+3. multiply by the size again, and use |T3AMP|·T3PHIERR here in place of |B_ref|·T3PHIERR, because the noise of |T3AMP| then cancels.
+
+The factors need no setting. They keep noise that differs between exposures, channels or telescopes, and follow the reference near a null. With true errors nothing is lost (coverage and error bars
+unchanged; error bars 7 % larger at flux ratio 0.9). Simpler choices were tried and are worse: a mean over channels gives error bars 50 % too large at flux ratio 0.9, and one level
+per exposure gives error bars 1.8 to 2.6 times too large when the band edges or one telescope are noisier. For `T3AMP` beside closure phases, the
+reference is a first fit with the quoted errors, and T3PHIERR is the smoothed σ_across over the reference |B|.
+
+**What stays a limit.** Smoothing needs several exposures or channels. The bias left is up to 0.17 with free scales and 4 × 20 data (0.19 for T3AMP), 0.47 with 10 frames and the scale fixed, and 0.48
+with one channel and the scale fixed. Errors common to all channels (piston rather than independent jitter) give error bars too small
+whatever is done here (coverage 0.45 with known errors): the model has no correlation between channels.
+
+**Change 2: drop the log-determinant of the marginalized scale.** The one-channel row is biased with *known* errors too. Integrating each scale over N(1, 0.5²) leaves a factor of about 1/|model| per exposure,
+which favours faint models, once per exposure. Leaving out −½ ln(1 + scale_sd² c), with c the whitened model squared, amounts to a prior flat in ln(scale). Bias then goes from +0.60 ± 0.02 to −0.00 ± 0.02 with known
+errors and from +0.66 ± 0.03 to +0.04 ± 0.03 with smoothed ones (coverage 0.70), and nothing else changes in the other cases. A prior as narrow as 0.05 makes the bias small (+0.09), so the coverage
+study, which tells virgil the true 0.05, would not show it; virgil's default of 0.5 does. Evidences then lack one constant per scale, the same for all models of the same data.
+`T3AMP` with scales under the same prior has the same bias (+0.59); how virgil's `with_gains` treats it was not checked.
+
 ## V² from the same frames
 
 **Refuse by default, as now.** To first order |B|² is the product of three V², so bright T3AMP adds nothing to V² from the same frames. Counting both as independent makes the error of an
@@ -246,4 +292,4 @@ but V² and T3AMP are debiased and calibrated separately, so leave that for late
 2. A free amplitude scale per exposure, on by default.
 3. One held-out study covering this block and the corrected `t3amp`: 4 and 6 telescopes, near-zero bispectra, averaged jitter, phase calibration errors with free scales, q wrong by a factor of 2, fitted error scales.
 
-**Not tested:** noise in the reported errors themselves (MIRC-X uses 20 bootstrap samples), correlated channels, fitted error scales, free phases, real data, and virgil's own optimizer and sampler.
+**Not tested:** bootstrap errors (MIRC-X uses 20 samples; [estimates from the same frames](#errors-estimated-from-the-same-frames) were), a likelihood with correlated channels, fitted error scales, free phases, real data, and virgil's own optimizer and sampler.

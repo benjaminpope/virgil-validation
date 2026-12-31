@@ -28,6 +28,8 @@ calibrated for it, which biases every route; phase jitter in a single frame, whi
 - **Quoted errors are the true scatter**, measured on 4000 separate draws (1.1 % per triangle), so a failure is the likelihood's and not an error estimate's. Files disagree
   on what `T3AMPERR` is: here it is the scatter of |B| (as in GRAVITY and MIRC-X files), or, in `nulls_along`, the scatter along the mean phase (PIONIER). The
   two differ only near a zero, where the first is 0.655 of the second.
+- **In the `same_frames` cells they are estimates**, as in real files: the standard errors along and across the mean of the very frames that are averaged. They follow the
+  noise of the data, which [biases both routes](bispectrum_likelihood.md#errors-estimated-from-the-same-frames) unless virgil smooths them.
 
 **Noise.** S/N is |B| / `T3AMPERR` of the median triangle of the source without nulls.
 
@@ -43,7 +45,7 @@ calibrated for it, which biases every route; phase jitter in a single frame, whi
 
 ## Cells
 
-48 cells; `scripts/triple_amplitude_coverage.py cells` lists them. Each row is run with 4 telescopes (VLTI, 24 triangles in 6 exposures, 40 channels) and 6 (CHARA, 80
+60 cells; `scripts/triple_amplitude_coverage.py cells` lists them. Each row is run with 4 telescopes (VLTI, 24 triangles in 6 exposures, 40 channels) and 6 (CHARA, 80
 in 4, 20 channels).
 
 | Cells | Block | Sources | Noise | What it asks |
@@ -56,6 +58,9 @@ in 4, 20 channels).
 | 32–35 | `error_scale` | `wide`, 0.9 | `averaged` | quoted errors 1.5 times too small, scale fitted by virgil |
 | 36–43 | `one_channel` | `wide`, 0.9 | `additive_10`, `averaged` | one channel instead of many |
 | 44–47 | `unequal` | `wide` | `additive_10`, `averaged` | the first telescope's baselines four times noisier |
+| 48–51 | `same_frames` | `wide` | `averaged`, `faint` | errors estimated from the averaged frames |
+| 52–55 | `same_frames_null` | 0.9 | `averaged`, `faint` | the same near a zero |
+| 56–59 | `same_frames_one_channel` | `wide` | `averaged`, `faint` | the same with one channel, where little can be averaged |
 
 - **Many channels** by default: a bias left on each triangle does not average down while the error bars shrink.
 - **q** is the noise power of a baseline over the mean |V|². `T3AMP` has no such setting, so cells 22, 24, 25 and 27 run the bispectrum only.
@@ -64,7 +69,7 @@ in 4, 20 channels).
 
 **Control.** Closure phases alone are fitted to the same draws. Where `t3amp` fails and they fail too, the cell is `untestable` for `t3amp`: it is not blamed, but not
 validated either. The bispectrum replaces the closure-phase likelihood, so it has no such excuse. The closure phases of a centred disk do not fix its
-diameter, so the disk has no control.
+diameter, so the disk has no control. There is no excuse in the `same_frames` cells either: such errors can spoil both fits, and they are what is tested.
 
 ## Pass limits
 
@@ -90,7 +95,7 @@ Decided for each route on its own, by the script. A condition is everything a us
 validated down to the smallest |B| / `T3AMPERR` of any triangle at which its cell, and every cell with a larger one, passes.
 
 - **Validated**: every cell passes.
-- **Recommend repair to Ben**: a `fail` in `base`, the case each route is made for.
+- **Recommend repair to Ben**: a `fail` in `base`, the case each route is made for, or in `same_frames`, the same with errors as files have them.
 - **Narrow**: a failure anywhere else. **The limits stay and the documented range shrinks.** Because the range was then chosen on held-out draws, the passing cells of the
   narrowed conditions are run again on the confirmation seeds and must all pass.
 
@@ -104,6 +109,8 @@ validated down to the smallest |B| / `T3AMPERR` of any triangle at which its cel
 | `error_scale` | a fitted error scale is not validated with this route; quoted errors must be right |
 | `one_channel` | the validated range starts at many channels |
 | `unequal` | not checked when one telescope is much noisier |
+| `same_frames_null` | checked near zeros only if the errors do not come from the averaged frames |
+| `same_frames_one_channel` | the validated range starts at many channels when the errors come from the averaged frames |
 
 If one route passes where the other fails, the documentation names the one that passed. Bias, scatter and the quoted errors of both are reported, but do not decide.
 
@@ -120,7 +127,10 @@ that a failure is not explained afterwards.
   (57 to 64 %). So its range should end where no triangle comes near a zero.
 - **`t3amp` in `averaged` noise with 4 telescopes (cell 2): could fail.** The prototype's scatter was up to 1.16 times the quoted error and its coverage down to 61 %. This
   is a `base` cell, so a `fail` would go to Ben as a repair, and not be narrowed away.
-- **Unequal noise (44–47): could go either way.** Both correlations assume equal noise. Baselines unequal by 0.4 to 1.6 made no difference in the prototype, but here one telescope is four times noisier.
+- **Unequal noise (44–47): expected to fail.** Both correlations assume equal noise. The bispectrum prototype covered 60 % with one telescope four times noisier and errors known (seen after these cells were registered).
+- **Errors from the same frames (48–59): expected to fail in both routes if virgil uses them as they are.** With 50 frames the prototypes covered 53 to 63 % (bispectrum) and 51 to 60 % (`t3amp`) with free scales, and 10 %
+  with the scale fixed; the prior of 0.05 used here lies in between. If virgil smooths them as recommended, `same_frames` should pass for the bispectrum (68 to 69 %) and could go either way for `t3amp`
+  (66 to 67 %). `same_frames_null` should pass for the bispectrum (67 %) and fail for `t3amp`. One channel could fail: with 24 exposures smoothing left a bias of 0.48 with the scale fixed.
 - **No expectation**: the disk, fitted error scales, one channel. None was tried.
 
 ## Seeds
@@ -150,7 +160,7 @@ definition of the triple product and shares no code or noise formula with virgil
 
 ## Cost
 
-**About 6.5 core-hours for the first look, and about 15 for everything:** 1.6 for the practice run, and at most 13 when every cell runs a second set of 2000, either to
+**About 7.7 core-hours for the first look, and about 17 for everything:** 1.9 for the practice run, and at most 15.4 when every cell runs a second set of 2000, either to
 settle it or to confirm it. A cell that passes only on its second look and is then confirmed adds up to 0.24 (0.93 with a fitted error scale). **If the practice run
 predicts more than 20 in all, the held-out run waits for a new decision.**
 
@@ -159,12 +169,12 @@ Measured on this Mac with virgil f7ab9311, whose old bispectrum block stood in f
 
 | Cells | Seconds per data set, all routes | First look, wall hours |
 |---|---|---|
-| 32 with many channels, all routes | 0.13 | 2.3 |
+| 40 with many channels, all routes | 0.13 | 2.9 |
 | 4 with many channels, bispectrum only | 0.07 | 0.2 |
 | 4 with a fitted error scale | 0.49 | 1.1 |
-| 8 with one channel | 0.06 | 0.3 |
+| 12 with one channel | 0.06 | 0.4 |
 
-That is 3.8 hours of wall time at an assumed 1.7 cores, the ratio of the earlier pilot. Memory peaked at 0.7 GB. It can run on this Mac or the Pro without OzSTAR: one `pyslot` job works through the
+That is 4.6 hours of wall time at an assumed 1.7 cores, the ratio of the earlier pilot. Memory peaked at 0.7 GB. It can run on this Mac or the Pro without OzSTAR: one `pyslot` job works through the
 cells, each a file of 2 to 16 minutes, or smaller with `--replicates`, so it can be stopped and started again at any cell.
 
 ## Why the method changed: the pilot (practice seeds, not evidence)

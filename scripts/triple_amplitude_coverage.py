@@ -39,7 +39,7 @@ def cells(crit):
         names = list(axes)
         for n_tel, *values in itertools.product((4, 6), *axes.values()):
             cell = {"channels": "many", "errors": "equal", "t3amperr": "abs", "q": crit["default_q"], "rotation_rad": 0.0,
-                    "error_factor": 1.0, "block": block, "n_tel": n_tel, **dict(zip(names, values))}  # fmt: skip
+                    "error_factor": 1.0, "errors_from": "separate_draws", "block": block, "n_tel": n_tel, **dict(zip(names, values))}  # fmt: skip
             cell["noise_name"], cell["noise"] = cell["noise"], crit["noise"][cell["noise"]]
             cell["n_channels"] = crit["geometry"]["n_channels"][cell["channels"]][n_tel]
             cell["noisy_station"] = crit["noisy_station"][cell["errors"]]
@@ -151,12 +151,13 @@ def score_arm(records, arm, truth, crit):
     return {**out, "pass": bool(ok)}
 
 
-def verdicts(records, truth, crit):
+def verdicts(records, truth, crit, excuse=True):
     """({route: score}, {route: ``pass``, ``fail`` or ``untestable``}).
 
     A route that passes on the first look keeps that result; otherwise it is scored on every draw there is. ``t3amp`` is
     ``untestable`` if closure phases alone fail on the same draws. The bispectrum replaces the closure-phase likelihood, so
     a failure of that is no excuse for it.
+    Nor is there one (``excuse``) for errors estimated from the averaged frames, which can spoil both fits and are what is tested.
     """
     scores, out = {}, {}
     for route in ("bispectrum", "t3amp"):
@@ -169,7 +170,7 @@ def verdicts(records, truth, crit):
         scores[route], out[route] = score, "pass" if score["pass"] else "fail"
         if route == "t3amp" and control:
             scores["closure"] = control
-            if not score["pass"] and not control["pass"]:
+            if excuse and not score["pass"] and not control["pass"]:
                 out[route] = "untestable"
     return scores, out
 
@@ -186,7 +187,8 @@ def outstanding(rows, wanted, crit):
 def condition(cell):
     """What a user knows about the data besides how close the bispectrum comes to zero."""
     return (f"{cell['n_tel']} telescopes, {cell['noise_name']}, {cell['channels']} channels, {cell['errors']} noise, "
-            f"T3AMPERR {cell['t3amperr']}, q {cell['q']}, rotation {cell['rotation_rad']}, error factor {cell['error_factor']}")
+            f"T3AMPERR {cell['t3amperr']}, q {cell['q']}, rotation {cell['rotation_rad']}, error factor {cell['error_factor']}, "
+            f"errors from {cell['errors_from'].replace('_', ' ')}")
 
 
 def decide(rows, route, crit):
@@ -232,7 +234,7 @@ def aggregate(args):
         if args.seeds != "practice" and covered not in [list(range(n)) for n in looks]:
             raise SystemExit(f"cell {number}: a look has 0:{looks[0]} or 0:{looks[1]}, without gaps")
         records = [r for f in parts for r in f["records"]]
-        scores, verdict = verdicts(records, parts[0]["truth"], crit)
+        scores, verdict = verdicts(records, parts[0]["truth"], crit, excuse=cell["errors_from"] == "separate_draws")
         rows.append({"number": number, "cell": cell, "lowest_snr": parts[0]["lowest_snr"], "n": len(records),
                      "scores": scores, "verdicts": verdict})
     if args.seeds != "practice":

@@ -72,6 +72,22 @@ def test_the_amplitude_carries_the_noise_bias_a_likelihood_must_correct():
 
 
 @simulator
+def test_errors_estimated_from_the_averaged_frames():
+    """Right on average, and larger where the noise has made the amplitude larger: products of noises are skewed along B."""
+    cell, geo, vis, true = setup(noise={"additive": 0.387, "n_average": 60}, t3amperr="along", errors_from="same_frames", scale_error=0.0)
+    rng = np.random.default_rng(6)
+    along, phase = sim.reference_errors(rng, vis, geo, cell, 4000)
+    draws = [sim.draw(rng, vis, geo, cell, None) for _ in range(6000)]
+    amplitude, d_amplitude, d_phase = (np.array([d[k] for d in draws]) for k in ("t3amp", "d_t3amp", "d_t3phi"))
+    np.testing.assert_allclose(np.sqrt(np.mean(d_amplitude**2, axis=0)), along, rtol=0.05)
+    np.testing.assert_allclose(np.median(d_phase, axis=0), phase, rtol=0.08)
+    correlation = [np.corrcoef(a, d**2)[0, 1] for a, d in zip(amplitude.T, d_amplitude.T)]
+    assert min(correlation) > 0.2
+    known = [sim.draw(rng, vis, geo, {**cell, "errors_from": "separate_draws"}, (along, phase))["d_t3amp"] for _ in range(2)]
+    np.testing.assert_array_equal(known[0], known[1])
+
+
+@simulator
 def test_the_scatter_of_the_modulus_is_too_small_at_a_zero():
     """At B = 0 the modulus is Rayleigh: its scatter is sqrt(2 - pi/2) = 0.655 of that along a fixed direction."""
     cell, geo, vis, _ = setup(scene="disk_null", noise={"n_average": 400, "additive": 0.2})
@@ -141,6 +157,8 @@ def test_verdicts():
 
     assert verdicts(bispectrum=1.0, t3amp=1.0, closure=0.8)[1] == {"bispectrum": "pass", "t3amp": "pass"}
     assert verdicts(bispectrum=0.8, t3amp=0.8, closure=0.8)[1] == {"bispectrum": "fail", "t3amp": "untestable"}
+    both = [{**a, **b} for a, b in zip(records(0.8), records(0.8, route="closure"))]
+    assert study.verdicts(both, {"diam": 1.0}, CRIT, excuse=False)[1] == {"t3amp": "fail"}
     assert verdicts(bispectrum=0.8, t3amp=0.8, closure=1.0)[1] == {"bispectrum": "fail", "t3amp": "fail"}
     assert verdicts(bispectrum=1.0)[1] == {"bispectrum": "pass"}
     scores, out = study.verdicts(records()[:2000] + records(0.5)[:2000], {"diam": 1.0}, CRIT)
@@ -191,6 +209,6 @@ def test_a_bridge_that_is_not_connected_gives_no_result(monkeypatch):
 @guard
 def test_the_cells_are_the_documented_ones():
     todo = study.cells(CRIT)
-    assert len(todo) == 48 and {(c["n_tel"], c["n_channels"]) for c in todo} == {(4, 40), (6, 20), (4, 1), (6, 1)}
+    assert len(todo) == 60 and {(c["n_tel"], c["n_channels"]) for c in todo} == {(4, 40), (6, 20), (4, 1), (6, 1)}
     assert all(c["routes"] == ["bispectrum"] for c in todo if c["q"] != 0.3)  # T3AMP has no q
     assert not any("closure" in c["routes"] for c in todo if c["scene"] == "disk_null")
