@@ -4,6 +4,7 @@
     bispectrum_coverage.py cells
     bispectrum_coverage.py run --seeds practice --virgil-commit SHA --out DIR [--cells 0,5] [--replicates 0:4]
     bispectrum_coverage.py aggregate DIR [DIR ...] --seeds heldout --out FILE    (also lists the cells still to run)
+    bispectrum_coverage.py pilot-table DIR [DIR ...]
     bispectrum_coverage.py image-data --seeds practice --out DIR
     bispectrum_coverage.py image-score --truth FILE --virgil FILE --bsmem FILE --out FILE
 
@@ -63,7 +64,7 @@ def require_allowed(crit, seeds):
     return commit
 
 
-def one_replicate(rng, cell, geo, vis, truth, crit, untrimmed):
+def one_replicate(rng, cell, geo, vis, truth, crit, untrimmed, pilot_arms=()):
     """The arms of one dataset. A crash or a refusal is recorded as a failed fit, never skipped."""
     import virgil_bridge.bispectrum as bridge
 
@@ -76,6 +77,8 @@ def one_replicate(rng, cell, geo, vis, truth, crit, untrimmed):
         arms["closure"] = ("closure", keep, None)
     if untrimmed:
         arms["untrimmed"] = ("bispectrum", np.ones_like(keep), 0.0)
+    if pilot_arms:
+        arms = {name: (name, keep, crit["noise"]["min_snr"]) for name in pilot_arms}
     for name, (kind, rows, min_snr) in arms.items():
         try:
             fitted, converged = bridge.intervals(bridge.load(geo, data, rows, kind, v2, min_snr), truth)
@@ -89,6 +92,9 @@ def run(args):
     crit = criteria()
     commit = require_allowed(crit, args.seeds)
     seeds, todo = crit["seeds"][args.seeds], cells(crit)
+    pilot_arms = tuple(crit["pilot"]["separate_arms"]) if args.pilot_arms else ()
+    if pilot_arms and args.seeds != "practice":
+        raise SystemExit("the separate arms belong to the pilot: practice seeds only")
     first, last = (int(x) for x in args.replicates.split(":")) if args.replicates else (0, seeds["replicates"])
     if not 0 <= first < last <= seeds["replicates"]:
         raise SystemExit(f"replicates must lie in 0:{seeds['replicates']}")
@@ -106,7 +112,7 @@ def run(args):
         for replicate in range(first, last):
             start = time.time()
             rng = np.random.default_rng([seeds["root"], number, replicate])
-            records.append(one_replicate(rng, cell, geo, vis, truth, crit, replicate < crit["untrimmed_replicates"]))
+            records.append(one_replicate(rng, cell, geo, vis, truth, crit, replicate < crit["untrimmed_replicates"], pilot_arms))
             seconds.append(round(time.time() - start, 4))
         target.write_text(json.dumps({
             "criteria_commit": commit, "virgil_commit": args.virgil_commit, "seeds": args.seeds, "number": number, "cell": cell,
@@ -248,6 +254,34 @@ def aggregate(args):
     print(json.dumps(result))
 
 
+def pilot_table(args):
+    """Every arm of the pilot on the same draws: mean error in quoted errors, coverage, and errors relative to the bispectrum's."""
+    crit, merged = criteria(), {}
+    for path in sorted(p for d in args.dirs for p in pathlib.Path(d).glob("cell*.json")):
+        part = json.loads(path.read_text())
+        if part["seeds"] != "practice" or part["first"] != 0:
+            raise SystemExit("the pilot is on the practice seeds, from replicate 0")
+        whole = merged.setdefault(part["number"], part)
+        for record, new in zip(whole["records"], part["records"], strict=True):
+            if record["Q"] != new["Q"]:
+                raise SystemExit("the arms were not fitted to the same draws")
+            record.update(new)
+    print("cell Q channels shape level quantity arm | bias 68% 95% | quoted error, scatter relative to bispectrum | failed")
+    for number, part in merged.items():
+        cell, records = part["cell"], part["records"]
+        label = [number, f"{np.median([r['Q'] for r in records]):.2f}", cell["n_channels"], cell["shape"], cell["phase_error"]]
+        for name in records[0]["bispectrum"]["fit"]:
+            def column(arm, k):
+                return np.array([r[arm]["fit"][name][k] if r[arm]["converged"] else np.nan for r in records])
+            for arm in [a for a, v in records[0].items() if isinstance(v, dict) and a != "untrimmed"]:
+                score = score_arm(records, arm, part["truth"], crit)
+                entry = score["quantities"][name]
+                quoted = np.nanmedian(column(arm, 1) / column("bispectrum", 1))
+                scatter = np.nanstd(column(arm, 0)) / np.nanstd(column("bispectrum", 0))
+                print(*label, name, arm, "|", f"{entry['bias']:+.2f} {100 * entry['68']['coverage']:.1f} {100 * entry['95']['coverage']:.1f}",
+                      "|", f"{quoted:.2f} {scatter:.2f}", "|", score["failed_fits"])
+
+
 # ---------------------------------------------------------------- image
 
 
@@ -359,12 +393,16 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--cells")
     p.add_argument("--replicates")
+    p.add_argument("--pilot-arms", action="store_true", help="the separate amplitude and phase arms instead of the study's")
     p.set_defaults(call=run)
     p = sub.add_parser("aggregate")
     p.add_argument("dirs", nargs="+")
     p.add_argument("--seeds", **seeds)
     p.add_argument("--out", required=True)
     p.set_defaults(call=aggregate)
+    p = sub.add_parser("pilot-table")
+    p.add_argument("dirs", nargs="+")
+    p.set_defaults(call=pilot_table)
     p = sub.add_parser("image-data")
     p.add_argument("--seeds", **seeds)
     p.add_argument("--out", required=True)

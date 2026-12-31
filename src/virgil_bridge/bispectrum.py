@@ -1,5 +1,6 @@
 """virgil's side of the bispectrum check: public API only, on the arrays of ``crosscheck.bispectrum_sim``."""
 
+import equinox as eqx
 import jax
 import numpy as np
 import numpyro.distributions as dist
@@ -8,6 +9,7 @@ import virgil.imaging as vi
 import virgil.models as vm
 from virgil.fitting import fit
 from virgil.inference import laplace_cov
+from virgil.observables import TripleAmplitude
 from virgil.oidata import OIData
 
 from . import noise_scale  # the binary's fit and Laplace errors (N6), and float64
@@ -15,8 +17,21 @@ from . import noise_scale  # the binary's fit and Laplace errors (N6), and float
 jax.config.update("jax_enable_x64", True)
 
 
+class CorrelatedAmplitude(TripleAmplitude):
+    """virgil's T3AMP block with the correlation |T||T|^T / 3 of triangles that share baselines, which virgil's own block leaves out."""
+
+    noise: eqx.Module = None
+
+    def whiten(self, prediction, data, errors):
+        return self.noise.whiten(prediction - data, errors)
+
+
 def load(geo, data, keep, arm, v2, min_snr=3.0):
-    """OIData of one ``arm`` (``bispectrum`` or ``closure``) on the triangles ``keep``, with or without V^2."""
+    """OIData of one ``arm`` on the triangles ``keep``, with or without V^2 (the ``separate`` arms never have it).
+
+    ``bispectrum``; ``closure``; ``separate``: closure phases beside virgil's T3AMP block; ``separate_debiased``: the same with
+    the noise bias T3AMPERR^2 / (2 T3AMP) subtracted from T3AMP; ``separate_correlated``: that with ``CorrelatedAmplitude``.
+    """
     legs = geo["legs"][:, keep]
     record = {
         "u": geo["u"], "v": geo["v"], "wavel": geo["wavel"],
@@ -25,9 +40,19 @@ def load(geo, data, keep, arm, v2, min_snr=3.0):
         "i_cps1": legs[0], "i_cps2": legs[1], "i_cps3": legs[2],
         "stations": geo["pairs"] + 1, "frame": geo["frame"], "mjd": 60000.0 + geo["frame"] / 24.0,
     }  # fmt: skip
+    amp, error = data["t3amp"][keep], data["d_t3amp"][keep]
     if arm == "bispectrum":
-        record["t3amp"] = {"value": data["t3amp"][keep], "error": data["d_t3amp"][keep]}
+        record["t3amp"] = {"value": amp, "error": error}
         return OIData(record).with_bispectrum(vis="independent" if v2 else "drop", min_snr=min_snr)
+    if arm.startswith("separate"):
+        value = amp if arm == "separate" else amp - error**2 / (2.0 * amp)
+        whole = OIData({**record, "t3amp": {"value": value, "error": error}})
+        out = whole.select(observables=("phi", "t3amp"))
+        if arm != "separate_correlated":
+            return out
+        (old,), (joint,) = out.extras, whole.with_bispectrum(vis="drop", min_snr=min_snr).extras
+        block = CorrelatedAmplitude(old.values, old.errors, old.i1, old.i2, old.i3, noise=joint.radial)
+        return eqx.tree_at(lambda d: d.extras, out, (block,))
     out = OIData(record)
     return out if v2 else out.select(observables="phi")
 

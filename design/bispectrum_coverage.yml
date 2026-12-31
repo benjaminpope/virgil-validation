@@ -6,6 +6,7 @@
 # | second version, 2026-12-31 | practice seeds: 4 -> 500 replicates, so that memory and time of one full task can be measured | no | no limit, held-out or confirmation setting changed; practice draws had been run for timing and convergence only, no coverage computed from them beyond a dry run of `aggregate` that was not read |
 # | third version, 2026-12-31 | a pilot on practice seeds (`pilot`); a `drop` is now a recommendation to Ben, who ruled on 2026-12-31 that the feature ships in virgil 0.5.0; the conditions that trigger it are unchanged | no | written before the pilot. The pilot can change only the cost of the full run and whether it goes ahead, never a limit or a decision rule. Once it has run, the coverage of practice draws has been seen |
 # | fourth version, 2026-12-31 | the full run is made cheaper: 2000 draws first, 4000 where a cell does not pass on them (`first_look`); eight cells cut (`cut`); cells run in order of Q, and those that cannot change the decision are not run | no | written while the pilot ran and before any of its output was read. No limit or triggering condition changes |
+# | fifth version, 2026-12-31 | three more arms on the pilot's draws (`pilot.separate_arms`): closure phases beside virgil's T3AMP block, the same with the noise bias of T3AMP subtracted, and that with the triangles' amplitude correlation | yes, practice only | asked for after the pilot showed that the bispectrum is biased with 40 channels. The first two were asked for by the coordinating session, the third added by the author because virgil's block has no such correlation. Reported only: they are not part of the full run, and no limit, triggering condition or cell changes |
 #
 # Criteria for virgil's bispectrum likelihood (scripts/bispectrum_coverage.py). Reasons: design/bispectrum_coverage.md.
 version: 1
@@ -37,7 +38,7 @@ noise:
   v2_error: {missing: null, poor: 0.2, present: 0.02}
   n_average: 100                   # frames of the `averaged` noise
 
-pilot: {cells: [0, 1, 6, 44, 45, 50, 88, 89, 94, 99, 100, 105], replicates: 500}   # 4 telescopes, equal errors, 0.05 and 0.1 rad, 1 and 40 channels; practice seeds
+pilot: {cells: [0, 1, 6, 44, 45, 50, 88, 89, 94, 99, 100, 105], replicates: 500, separate_arms: [separate, separate_debiased, separate_correlated]}   # 4 telescopes, equal errors, 0.05 and 0.1 rad, 1 and 40 channels; practice seeds
 
 blocks:                            # each is a full product; `phase` equals `circular` at 0.05 rad and is left out there
   core: {n_tel: [4, 6], errors: [equal, unequal], shape: [circular, phase], v2: [missing], n_channels: [1], levels_rad: all}
