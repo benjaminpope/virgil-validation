@@ -1,6 +1,6 @@
 # Validation of virgil's bispectrum likelihood
 
-Status: design and criteria, 2026-12-31. No held-out run has been made. The numbers that decide are in
+Status: design and criteria, 2026-12-31. No held-out run has been made; a pilot on practice seeds has. The numbers that decide are in
 [bispectrum_coverage.yml](bispectrum_coverage.yml); this page gives the reasons.
 
 `OIData.with_bispectrum` (virgil PR 926, merge 05d4f326) ships in virgil 0.5.0 as opt-in and experimental, for data with
@@ -27,7 +27,7 @@ present (0.02, from separate exposures); 1 or 40 spectral channels. `scripts/bis
 **Why 40 channels.** The elliptical noise replaces an arc by its tangent. That offsets each triangle by about
 q = (σ_φ² + ρ²) / 2ρ standard deviations, with ρ = T3AMPERR / T3AMP. The offset does not average down, but the error bars
 shrink, so the harm should grow as Q = √(Σq²), that is with the square root of the number of triangles. The offset per triangle agrees with
-simulated triple products (`tests/test_bispectrum_coverage.py`); that the harm follows Q is a derivation and untested. If it is right, a limit on the closure-phase error alone cannot protect the user, and coverage with 24 triangles says
+simulated triple products (`tests/test_bispectrum_coverage.py`), and the pilot below supports the growth with Q for 4 telescopes. If it is right, a limit on the closure-phase error alone cannot protect the user, and coverage with 24 triangles says
 little about a spectrally dispersed data set.
 
 **Triangles virgil refuses.** With additive noise at 0.33 rad many triangles have T3AMP / T3AMPERR below 3, and virgil then refuses the
@@ -38,7 +38,21 @@ whole data set. The study drops those triangles, as a user would, and gives the 
 fails as well, the cell says nothing about the bispectrum and is `untestable`. A disk without V² has no such control, because
 its closure phases are only 0 or π.
 
-**Size.** 4000 data sets per cell. The binomial standard error is 0.74 points at 68 % and 0.34 points at 95 %.
+**Size.** 2000 data sets per cell; a cell that does not pass on them gets 2000 more and is scored on all 4000. The binomial standard
+error with 2000 is 1.04 points at 68 % and 0.49 points at 95 %. A flat 2000 would not do: with exact error bars one quantity misses its limits
+0.6 % of the time, so a perfect likelihood would pass all of the roughly 190 quantities only one time in three. With the second look it does
+so 99.9 % of the time, and error bars exactly at the 10 % limit pass 1.4 % of the time (0.9 % with a flat 4000).
+
+**Order.** The cells that can lead to a recommendation to drop run first; if one fails, the study ends. The rest run in order of Q. By the
+rule below, a cell with Q above that of a failed cell cannot change the decision, so it is not run. `aggregate` lists what is left.
+
+**Cut** (numbered, never run):
+
+| Cells | What | What is lost |
+|---|---|---|
+| 27, 71 | 6 telescopes, equal errors, 0.33 rad, additive noise | that corner at the refusal limit; unequal errors at 0.33 rad and equal errors at 0.25 rad stay |
+| 91, 93, 102, 104 | 40 channels, additive noise, 0.2 and 0.33 rad | how the harm changes with the level when many triangles are refused; 0.25 rad stays |
+| 134, 135 | V² from the same frames, declared independent | the size of that harm, which was never scored |
 
 ### Pass limits
 
@@ -52,8 +66,7 @@ its closure phases are only 0 or π.
   error of the likelihood could not be noticed by its user. It is about the least that matters.
 - **20 % too large**: this loses sensitivity but makes no false claim, so it may be looser.
 - **No correction for many tests**: the claim needs every test to pass, so each can stay at 5 %.
-- **Power**: with exactly nominal coverage a test passes with probability above 0.999. One point below nominal, it passes with
-  probability 0.999 (68 %) and 0.98 (95 %).
+- **Power**: with 4000 data sets, one point below nominal passes with probability 0.999 (68 %) and 0.98 (95 %).
 
 ### What each result would mean
 
@@ -64,10 +77,49 @@ its closure phases are only 0 or π.
   that is below the Q of every failing cell. If there is none, the recommendation is to drop or repair. The limit was chosen on the held-out draws, so the cells that
   pass it are run again on the confirmation seeds and must all pass; if they do not, the recommendation is again to drop or repair.
 
-The script applies these rules. V² taken from the same frames as T3AMP but declared independent is reported in two cells, to
-show the size of the harm, and is not scored.
+The script applies these rules.
+
+## Pilot (practice seeds, not evidence)
+
+Run once at criteria commit ab7d8038 with virgil f7ab9311: 500 data sets in each of 12 cells with 4 telescopes and equal errors. No triangle was
+refused and no fit failed. The binomial standard error is 2.1 points at 68 % and 1.0 at 95 %. Bias is the mean error in units of the quoted error, known to 0.05.
+Each entry is the bispectrum / the closure-phase control.
+
+| Q | Channels | Noise, rad | Quantity | 68 % | 95 % | Bias |
+|---|---|---|---|---|---|---|
+| 0.25 | 1 | circular, 0.05 | flux ratio | 66.6 / 67.0 | 94.6 / 96.6 | +0.10 / +0.01 |
+| 0.25 | 1 | circular, 0.05 | separation | 67.2 / 68.2 | 95.0 / 95.4 | −0.06 / −0.01 |
+| 0.25 | 1 | circular, 0.05 | diameter | 68.8 | 94.4 | +0.03 |
+| 0.49 | 1 | circular, 0.10 | flux ratio | 67.8 / 70.2 | 93.8 / 95.4 | +0.05 / −0.01 |
+| 0.49 | 1 | circular, 0.10 | separation | 66.4 / 67.2 | 94.4 / 94.0 | +0.05 / +0.02 |
+| 0.49 | 1 | circular, 0.10 | diameter | 65.6 | 93.6 | +0.21 |
+| 0.61 | 1 | phase, 0.10 | flux ratio | 69.6 / 66.6 | 96.2 / 93.4 | −0.14 / +0.08 |
+| 0.61 | 1 | phase, 0.10 | separation | 68.8 / 69.2 | 93.8 / 94.8 | +0.03 / +0.08 |
+| 0.61 | 1 | phase, 0.10 | diameter | 66.4 | 94.4 | −0.15 |
+| 1.55 | 40 | circular, 0.05 | flux ratio | 62.8 / 65.8 | 93.8 / 94.0 | **+0.41** / −0.01 |
+| 1.55 | 40 | circular, 0.05 | separation | 66.8 / 69.6 | 93.6 / 95.8 | −0.05 / −0.01 |
+| 1.55 | 40 | circular, 0.05 | diameter | 66.2 | 92.2 | **+0.42** |
+| 3.11 | 40 | circular, 0.10 | flux ratio | **54.0** / 70.8 | **86.2** / 94.8 | **+0.76** / −0.04 |
+| 3.11 | 40 | circular, 0.10 | separation | 66.2 / 67.8 | 93.6 / 95.6 | −0.09 / −0.03 |
+| 3.11 | 40 | circular, 0.10 | diameter | **43.2** | **81.4** | **+1.06** |
+| 3.88 | 40 | phase, 0.10 | flux ratio | **55.6** / 69.4 | **87.8** / 93.6 | **−0.74** / −0.01 |
+| 3.88 | 40 | phase, 0.10 | separation | 68.0 / 71.0 | 93.4 / 93.4 | −0.00 / +0.05 |
+| 3.88 | 40 | phase, 0.10 | diameter | **50.2** | **85.4** | **−0.84** |
+
+(The diameter has no control: closure phases of a centred disk are 0 or π.)
+
+- The harm is a bias of the flux ratio and the diameter that grows with Q. The widths of the error bars are right to 8 % throughout, and the
+  separation is not measurably affected. The control is unbiased on the same data.
+- In real terms the biases are small, at most 0.33 % of the flux ratio or 0.17 % of the diameter, but the quoted errors are as small.
+- At 0.1 rad with 40 channels the likelihood fails. At 0.05 rad with 40 channels, which decides between keeping and recommending a drop or
+  repair, the pilot's bias implies true coverage of about 64 % and 93 %, just inside the limits. A full run could show that only with
+  luck: both cells would pass with a probability of about 5 %.
+- Q orders the cells well over this range. Whether it does so for 6 telescopes or unequal errors is untested.
+- The 26 cells that can lead to a recommendation to drop refuse no triangles, so they need only about 3 core-hours together.
 
 ## 2. One image against BSMEM
+
+On hold until the error bars have passed (2026-12-31): nothing is to be built or submitted before then.
 
 **No BSMEM reference exists here.** The repository holds BSMEM's published contest scores (2004), which are for data with V²,
 and no BSMEM image or installation. None of the other packages used here is a substitute, and none will be used silently.
@@ -122,19 +174,19 @@ virgil itself once this repository's pinned virgil has `with_bispectrum`.
 
 ## Cost
 
-**Error bars: about 110 hours of jobs with 2 threads each (220 core-hours)**, and at most the same again if the range is narrowed.
-Practice seeds and virgil f7ab9311 on the Air gave:
+**At most about 40 core-hours**, if every cell has to run; less if a cell fails early. Measured with practice seeds, virgil f7ab9311 and one
+XLA setting, `XLA_FLAGS=--xla_backend_optimization_level=0`, which nearly halves the compilation and changes no result beyond rounding:
 
-| Part | Basis | Hours |
+| Part | Basis | Core-hours |
 |---|---|---|
-| Fits | 136 cells × 4000 data sets × 0.1–0.4 s, all arms | 30 |
-| Compilation, 1 channel | 4–12 s whenever dropping triangles gives virgil's error blocks a shape not seen before; about 20 000 times | 40 |
-| Compilation, 40 channels at 0.2 rad and above, `circular` | every data set: 7 s (binary), 4 s (disk) | 35 |
-| Starting the pieces | 1088 × 15 s | 5 |
+| Fits | 128 cells × 2000 data sets × 0.1–0.25 s | 12 |
+| Compilation, 1 channel | 5–11 s for each new array shape, about 3700, when triangles are refused | 9 |
+| Compilation, 40 channels at 0.25 rad | 12 s (binary) or 6 s (disk) for every data set | 10 |
+| Splitting into tasks of 500 data sets | start-up, and shapes met again | 7 |
 
-Run it as an array on OzSTAR, which Ben submits: 1088 tasks (`--cells N --replicates 0:500`, and so on), each about 1 hour or less, 2 CPUs
-and 8 GB. The peak was 0.8 GB after ten compilations; its growth over 500 is not measured, so one task of cell 93 should go
-first, on practice seeds. The Pro could do it in about 20 hours with
-all six slots, over the 12-hour limit for jobs there. The extrapolation from a few data sets per cell is good to
-perhaps a factor of 2.
+virgil's arrays change shape with the triangles refused, and each new shape is compiled. Grouping data sets by shape does not help with 6
+telescopes, where nearly every one is new. Filling up with triangles at zero baseline does not either: the arrays also depend on the number of
+groups and their ranks.
 
+Run it as an array of 512 tasks on OzSTAR, which Ben submits: 2 CPUs, 8 GB and 2 hours each. Memory grew by some 10 MB per compilation over
+ten of them, so one task of cell 92 should go first, on practice seeds.
