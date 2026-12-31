@@ -36,13 +36,13 @@ def load(geo, data, route):
     return OIData(record).select(observables=("phi", "t3amp"))
 
 
-def with_bispectrum(data, q, scale_error, reference):
-    """virgil's bispectrum block with its covariance held at the model ``reference``."""
+def with_bispectrum(data, q, scale_sd, reference):
+    """virgil's bispectrum block with its covariance held at the model ``reference``, and scales of prior width ``scale_sd``."""
     raise NotImplementedError("connect virgil's bispectrum block here once its branch has a hash")
 
 
-def with_scales(data, scale_error):
-    """T3AMP with a free scale per exposure, under a Gaussian prior centred on 1."""
+def with_scales(data, width):
+    """T3AMP with a free scale per exposure: virgil's gains, a mode of ``width`` / 3 on log |V| of every sample of the exposure."""
     raise NotImplementedError("connect the scales of virgil's T3AMP block here once its branch has a hash")
 
 
@@ -68,10 +68,10 @@ def analyse(geo, data, route, truth, cell):
     """One route as a user would run it: (intervals, converged, fitted error scales or None)."""
     loaded = load(geo, data, route)
     if route == "bispectrum":
-        first = with_bispectrum(loaded, cell["q"], cell["scale_error"], vm.PointSource())
-        loaded = with_bispectrum(loaded, cell["q"], cell["scale_error"], fit_source(first, truth).model)
+        first = with_bispectrum(loaded, cell["q"], cell["scale_prior"][route], vm.PointSource())
+        loaded = with_bispectrum(loaded, cell["q"], cell["scale_prior"][route], fit_source(first, truth).model)
     elif route == "t3amp":
-        loaded = with_scales(loaded, cell["scale_error"])
+        loaded = with_scales(loaded, cell["scale_prior"][route])
     scales, fine = None, True
     if cell["error_factor"] != 1:
         names = ["diam"] if "diam" in truth else noise_scale.PARAMS

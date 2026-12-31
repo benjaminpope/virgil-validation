@@ -185,6 +185,9 @@ def test_decision():
     other = study.decide([*good, row("fail", 22, 7.0, "q", q=0.15)], "bispectrum", CRIT)
     assert other["decision"].startswith("narrow") and None in other["validated_down_to_snr"].values()
     assert study.decide([row("fail", 0, 7.0, "base"), good[1]], "bispectrum", CRIT)["decision"].startswith("recommend")
+    estimated = [{**row("pass", 48, 7.0, "same_frames"), "verdicts": {"bispectrum": "fail", "t3amp": "fail"}}]
+    assert study.decide(estimated, "bispectrum", CRIT)["decision"].startswith("recommend")
+    assert study.decide(estimated, "t3amp", CRIT)["decision"].startswith("narrow")  # a limit accepted in advance
 
 
 @guard
@@ -212,3 +215,6 @@ def test_the_cells_are_the_documented_ones():
     assert len(todo) == 60 and {(c["n_tel"], c["n_channels"]) for c in todo} == {(4, 40), (6, 20), (4, 1), (6, 1)}
     assert all(c["routes"] == ["bispectrum"] for c in todo if c["q"] != 0.3)  # T3AMP has no q
     assert not any("closure" in c["routes"] for c in todo if c["scene"] == "disk_null")
+    estimated = [c for c in todo if c["errors_from"] == "same_frames"]  # T3AMP ships without smoothing: one block documents it
+    assert {c["block"] for c in estimated if "t3amp" in c["routes"]} == {"same_frames"} and len(estimated) == 12
+    assert all(c["scale_prior"] == {"bispectrum": 0.5, "t3amp": 0.05} and c["scale_error"] == 0.05 for c in todo)

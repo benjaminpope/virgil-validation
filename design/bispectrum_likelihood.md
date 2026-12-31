@@ -1,8 +1,8 @@
 # A likelihood for the bispectrum in virgil
 
-Status: design for Ben's decision, 2026-12-31. Prototype only, on throwaway seeds; nothing in virgil has changed and no held-out draw has been made.
+Status: accepted design, 2026-12-31, being built for virgil 0.5.0. The numbers here are from prototypes on throwaway seeds; no held-out draw has been made.
 Code: [prototype](bispectrum_likelihood_prototype.py) (likelihoods and simulator), [checks](bispectrum_likelihood_checks.py) (zeros and images) and
-[error estimates](bispectrum_error_estimates.py). **Two changes were recommended after the design was accepted**: see [Errors estimated from the same frames](#errors-estimated-from-the-same-frames).
+[error estimates](bispectrum_error_estimates.py), [scale prior](bispectrum_scale_prior.py). **Two changes were made after the design was accepted**, smoothed errors and no determinant for the scales: see [Errors estimated from the same frames](#errors-estimated-from-the-same-frames).
 
 ## Recommendation
 
@@ -276,9 +276,52 @@ whatever is done here (coverage 0.45 with known errors): the model has no correl
 
 **Change 2: drop the log-determinant of the marginalized scale.** The one-channel row is biased with *known* errors too. Integrating each scale over N(1, 0.5²) leaves a factor of about 1/|model| per exposure,
 which favours faint models, once per exposure. Leaving out −½ ln(1 + scale_sd² c), with c the whitened model squared, amounts to a prior flat in ln(scale). Bias then goes from +0.60 ± 0.02 to −0.00 ± 0.02 with known
-errors and from +0.66 ± 0.03 to +0.04 ± 0.03 with smoothed ones (coverage 0.70), and nothing else changes in the other cases. A prior as narrow as 0.05 makes the bias small (+0.09), so the coverage
-study, which tells virgil the true 0.05, would not show it; virgil's default of 0.5 does. Evidences then lack one constant per scale, the same for all models of the same data.
-`T3AMP` with scales under the same prior has the same bias (+0.59); how virgil's `with_gains` treats it was not checked.
+errors and from +0.66 ± 0.03 to +0.04 ± 0.03 with smoothed ones (coverage 0.70), and nothing else changes in the other cases. The bias grows with the number of exposures: with 200 of
+one channel it is +0.87 for a binary and +1.33 for a disk, and −0.04 and −0.03 without the determinant. Evidences then lack one constant per scale, the same for all models of the same data.
+`T3AMP` with scales under the same prior has the same bias (+0.59). virgil 0.5.0 has both changes in the bispectrum block and neither in `T3AMP`.
+
+**The determinant is dropped because the prior is a loose one.** If the scales really scatter by the prior width, the determinant belongs there, and leaving it out favours bright models
+([check](bispectrum_scale_prior.py); known errors, 1500 fits, so bias ± 0.03; bias and 68 % coverage of the flux ratio of a binary or the diameter of a disk):
+
+| Exposures × channels | Prior width | Scatter of the scales | Binary: with ln det | without | Disk: with ln det | without |
+|---|---|---|---|---|---|---|
+| 24 × 1 | 0.5 | 0.05 | +0.29, 0.68 | −0.03, 0.68 | +0.42, 0.67 | −0.08, 0.70 |
+| 24 × 1 | 0.5 | 0.2 | +0.25, 0.66 | −0.07, 0.67 | +0.34, 0.68 | −0.15, 0.69 |
+| 24 × 1 | 0.2 | 0.2 | +0.05, 0.67 | −0.22, 0.66 | −0.01, 0.69 | **−0.42, 0.66** |
+| 24 × 1 | 0.05 | 0.05 | +0.12, 0.69 | +0.03, 0.69 | +0.09, 0.68 | −0.04, 0.67 |
+| 200 × 1 | 0.5 | 0.05 | **+0.87, 0.54** | −0.04, 0.68 | **+1.33, 0.35** | −0.03, 0.69 |
+| 4 × 20 | 0.5 | 0.05 | +0.11, 0.69 | +0.08, 0.70 | −0.00, 0.70 | −0.03, 0.70 |
+
+So keep the default of 0.5, and do not advise narrowing it to a scatter that is large and well known. Holding the variance of the scale at the reference model, which would make the determinant constant, was tried and is worse:
+the fit is unstable when scales scatter by 0.2 (scatter up to 3.3 times the quoted error).
+
+### Do virgil's gains and flux scales have this bias?
+
+Measured with virgil main (4e08403a) on V² alone, or on correlated fluxes, with known errors: 4 telescopes, 24 frames, one channel, 1000 fits, S/N of 20 to 50 for V² = 1, a binary's flux ratio or a disk's diameter. Bias in quoted
+errors (± 0.03 unless given), 68 % coverage; positive is fainter. The two numbers are the disk and the binary.
+
+- **`with_flux_scale`: no.** Its template is normalized to a mean of 1, so the determinant does not see the amplitude. Bias at most 0.16, the same with and without the determinant.
+- **`with_gains`, width stated correctly: the determinant is right.** With gains that follow virgil's linear model exactly, bias is at most 0.06 and coverage 0.68 to 0.70 at widths of 0.05 and 0.2, for either group. Without the determinant it is −0.4 to −3.3.
+- **`with_gains`, width stated too large: yes, biased towards faint models.**
+
+| Group | Stated width | True width | Bias | Coverage |
+|---|---|---|---|---|
+| telescope | 0.05 | 0 | +0.42, +0.33 | 0.63, 0.67 |
+| telescope | 0.2 | 0.05 | +0.41, +0.38 | 0.61, 0.63 |
+| baseline | 0.05 | 0 | +0.80, +0.61 | 0.73, 0.78 |
+| baseline | 0.2 | 0.05 | **+3.29, +2.84** (± 0.01) | 0.00, 0.00 |
+
+- **A second limit, not the determinant: gains on log \|V\| that are not small.** virgil's stated model multiplies V² by exp(2g), but marginalizes it to first order. With the width stated correctly:
+
+| Group | Width | Bias | Coverage |
+|---|---|---|---|
+| telescope | 0.05 | −0.10 (± 0.04), −0.09 | 0.64, 0.68 |
+| telescope | 0.2 | scatter at least 9 times the quoted error | 0.08, 0.11 |
+| baseline | 0.05 | −0.47, −0.39 | 0.60, 0.63 |
+| baseline | 0.1 | −0.99 (disk only) | 0.46 |
+| baseline | 0.2 | −2.25, −2.16 (± 0.05) | 0.18, 0.21 |
+
+The first order is described in `virgil.gains` as good for widths up to about 0.2. Here, where V² is the only information, it is not good at 0.1. Not tested: closure phases beside V², many channels, fitted widths, \|V\| rather than V².
 
 ## V² from the same frames
 

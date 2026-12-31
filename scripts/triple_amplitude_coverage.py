@@ -43,9 +43,9 @@ def cells(crit):
             cell["noise_name"], cell["noise"] = cell["noise"], crit["noise"][cell["noise"]]
             cell["n_channels"] = crit["geometry"]["n_channels"][cell["channels"]][n_tel]
             cell["noisy_station"] = crit["noisy_station"][cell["errors"]]
-            cell["scale_error"] = crit["scale_error"]
+            cell["scale_error"], cell["scale_prior"] = crit["scale_error"], crit["scale_prior"]
             # T3AMP has no q; closure phases of a centred disk are 0 or pi and do not fix its diameter
-            cell["routes"] = ["bispectrum"] if cell["q"] != crit["default_q"] else ["bispectrum", "t3amp", "closure"]
+            cell["routes"] = ["bispectrum"] if cell["q"] != crit["default_q"] or block in crit["bispectrum_only"] else ["bispectrum", "t3amp", "closure"]
             if crit["scenes"][cell["scene"]]["kind"] == "disk":
                 cell["routes"].remove("closure")
             out.append(cell)
@@ -209,7 +209,7 @@ def decide(rows, route, crit):
             confirm += [r["number"] for r in good]
     out = {"validated_down_to_snr": validated}
     failed = {r["number"]: r["cell"]["block"] for r in rows if r["verdicts"].get(route, "pass") != "pass"}
-    repair = [r["number"] for r in rows if r["verdicts"].get(route) == "fail" and r["cell"]["block"] in crit["decision"]["repair"]]
+    repair = [r["number"] for r in rows if r["verdicts"].get(route) == "fail" and r["cell"]["block"] in crit["decision"]["repair"][route]]
     if repair:
         return {"decision": "recommend to Ben: repair", "because": repair, **out}
     if failed:
