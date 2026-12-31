@@ -502,7 +502,7 @@ def test_detection_mc_concatenate_and_npz_roundtrip(tmp_path):
         ddec=[0.0, 30.0],
         flux=[2e-3, 8e-3],
         match_radius=10.0,
-        seed=101,
+        **{"seed": 101},  # a label stored in meta and asserted below, not a generator seed: kept from the seed sweep
     )
     mc2 = _make_synthetic_mc(
         [0.5, 3.5],
@@ -511,7 +511,7 @@ def test_detection_mc_concatenate_and_npz_roundtrip(tmp_path):
         ddec=[0.0, 30.0, 0.0],
         flux=[2e-3, 8e-3, 8e-3],
         match_radius=10.0,
-        seed=202,
+        **{"seed": 202},
     )
     merged = det.DetectionMC.concatenate([mc1, mc2])
     assert merged.n_null == 5 and merged.n_injected == 5
