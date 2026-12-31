@@ -3,7 +3,7 @@
 
     bispectrum_coverage.py cells
     bispectrum_coverage.py run --seeds practice --virgil-commit SHA --out DIR [--cells 0,5] [--replicates 0:4]
-    bispectrum_coverage.py aggregate DIR [DIR ...] --seeds heldout --out FILE
+    bispectrum_coverage.py aggregate DIR [DIR ...] --seeds heldout --out FILE    (also lists the cells still to run)
     bispectrum_coverage.py image-data --seeds practice --out DIR
     bispectrum_coverage.py image-score --truth FILE --virgil FILE --bsmem FILE --out FILE
 
@@ -68,7 +68,7 @@ def one_replicate(rng, cell, geo, vis, truth, crit, untrimmed):
     import virgil_bridge.bispectrum as bridge
 
     data = sim.draw(rng, vis, geo, cell)
-    keep = bridge.accepted(data, crit["noise"]["min_snr"])
+    keep = sim.accepted(data, crit["noise"]["min_snr"])
     v2 = cell["v2"] != "missing"
     record = {"kept": float(keep.mean()), "Q": sim.tangent_offset({k: data[k][keep] for k in ("t3amp", "d_t3amp", "d_t3phi")})}
     arms = {"bispectrum": ("bispectrum", keep, crit["noise"]["min_snr"])}
@@ -94,7 +94,7 @@ def run(args):
         raise SystemExit(f"replicates must lie in 0:{seeds['replicates']}")
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    for number in [int(x) for x in args.cells.split(",")] if args.cells else range(len(todo)):
+    for number in [int(x) for x in args.cells.split(",")] if args.cells else [n for n in range(len(todo)) if n not in crit["cut"]]:
         target = out / f"cell{number:03d}_{first:04d}.json"
         if target.exists():
             continue
@@ -163,19 +163,40 @@ def verdict(cell, scores):
     return "untestable" if control and not control["pass"] else "fail"
 
 
+def can_drop(cell, crit):
+    """Whether a failure of this cell alone leads to the recommendation to drop."""
+    rule = crit["decision"]
+    level = {"core": rule["drop_level_rad"], "many_channels": rule["drop_level_many_channels_rad"]}.get(cell["block"], 0.0)
+    return cell["phase_error"] <= level
+
+
+def outstanding(rows, todo, crit, typical_q):
+    """The cells still to run, smallest Q first, as (number, first replicate, last replicate).
+
+    A cell is settled once it passes on the first look or has all its replicates. The cells that can lead to `drop` come
+    first and end the study if one fails; after them, a cell with Q above that of a failed cell cannot change the decision.
+    """
+    look, full = crit["coverage"]["first_look"], crit["seeds"]["heldout"]["replicates"]
+    done = {r["number"]: r for r in rows}
+    settled = {n: r for n, r in done.items() if r["verdict"] == "pass" or r["n"] == full}
+    fails = [r for r in settled.values() if r["verdict"] == "fail"]
+    if any(can_drop(r["cell"], crit) for r in fails):
+        return []
+    left = [n for n, c in enumerate(todo) if n not in settled and n not in crit["cut"] and c["scored"]]
+    first = [n for n in left if can_drop(todo[n], crit)]
+    limit = min((r["Q"] for r in fails), default=np.inf)
+    chosen = first or [n for n in left if typical_q(n) < limit]
+    return [(n, look, full) if n in done else (n, 0, look) for n in sorted(chosen, key=typical_q)]
+
+
 def decide(rows, crit):
     """The registered decision from ``rows`` of {cell, verdict, Q}."""
-    rule = crit["decision"]
     scored = [r for r in rows if r["cell"]["scored"]]
     fails = [r for r in scored if r["verdict"] == "fail"]
     passes = [r for r in scored if r["verdict"] == "pass"]
 
-    def fatal(row):
-        level = {"core": rule["drop_level_rad"], "many_channels": rule["drop_level_many_channels_rad"]}.get(row["cell"]["block"], 0.0)
-        return row["cell"]["phase_error"] <= level
-
-    if any(map(fatal, fails)):
-        return {"decision": "recommend to Ben: drop or repair", "because": [r["cell"] for r in fails if fatal(r)]}
+    if any(can_drop(r["cell"], crit) for r in fails):
+        return {"decision": "recommend to Ben: drop or repair", "because": [r["cell"] for r in fails if can_drop(r["cell"], crit)]}
     if not fails:
         return {"decision": "keep the accepted range"}
     below = min(r["Q"] for r in fails)
@@ -185,6 +206,19 @@ def decide(rows, crit):
     return {"decision": "narrow, then confirm", "max_Q": max(allowed), "smallest_failing_Q": below}
 
 
+def typical_q(number, cell, crit, draws=20):
+    """Median Q of a cell from practice draws: it follows from the quoted errors, without any fit."""
+    geo = sim.geometry(cell["n_tel"], crit["geometry"]["n_frames"][cell["n_tel"]], cell["n_channels"], crit["geometry"])
+    cloud, _ = sim.source(crit["scenes"][cell["scene"]], geo)
+    vis = sky.visibility(cloud, geo["u"], geo["v"], geo["wavel"])
+    out = []
+    for i in range(draws):
+        data = sim.draw(np.random.default_rng([crit["seeds"]["practice"]["root"], number, i]), vis, geo, cell)
+        keep = sim.accepted(data, crit["noise"]["min_snr"])
+        out.append(sim.tangent_offset({k: data[k][keep] for k in ("t3amp", "d_t3amp", "d_t3phi")}))
+    return float(np.median(out))
+
+
 def aggregate(args):
     crit = criteria()
     require_allowed(crit, args.seeds)
@@ -192,21 +226,23 @@ def aggregate(args):
     commit = require_same_commit(files)
     if len({f["virgil_commit"] for f in files}) != 1 or {f["seeds"] for f in files} != {args.seeds}:
         raise SystemExit("runs come from different virgil commits or seed sets")
-    todo, rows, complete = cells(crit), [], True
+    todo, rows, left = cells(crit), [], None
+    looks = (crit["coverage"]["first_look"], crit["seeds"][args.seeds]["replicates"])
     for number, cell in enumerate(todo):
         parts = sorted((f for f in files if f["number"] == number), key=lambda f: f["first"])
         covered = [i for f in parts for i in range(f["first"], f["last"])]
-        if covered != list(range(crit["seeds"][args.seeds]["replicates"])):
-            complete = False
-            if not parts:
-                continue
+        if not parts:
+            continue
+        if args.seeds != "practice" and covered not in [list(range(n)) for n in looks]:
+            raise SystemExit(f"cell {number}: a look has 0:{looks[0]} or 0:{looks[1]}, without gaps")
         records = [r for f in parts for r in f["records"]]
         scores = {a: score_arm(records, a, parts[0]["truth"], crit) for a in ("bispectrum", "closure", "untrimmed")}
         scores = {a: s for a, s in scores.items() if s}
-        rows.append({"number": number, "cell": cell, "scores": scores, "verdict": verdict(cell, scores),
+        rows.append({"number": number, "cell": cell, "n": len(records), "scores": scores, "verdict": verdict(cell, scores),
                      "Q": float(np.median([r["Q"] for r in records])), "kept": float(np.mean([r["kept"] for r in records]))})
-    scored = args.seeds != "practice" and complete
-    result = decide(rows, crit) if scored else {"decision": None, "because": "practice seeds or missing replicates"}
+    if args.seeds != "practice":
+        left = outstanding(rows, todo, crit, lambda n: typical_q(n, todo[n], crit))
+    result = decide(rows, crit) if left == [] else {"decision": None, "still_to_run": left}
     summary = {"criteria_commit": commit, "virgil_commit": files[0]["virgil_commit"], "seeds": args.seeds, **result, "cells": rows}
     pathlib.Path(args.out).write_text(json.dumps(summary, indent=1) + "\n")
     print(json.dumps(result))

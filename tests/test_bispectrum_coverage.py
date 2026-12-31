@@ -97,6 +97,24 @@ def test_coverage_score(bar, failed, passes):
     assert score["failed_fits"] == failed / 4000
 
 
+@guard
+def test_run_order_skips_only_what_cannot_change_the_decision():
+    todo = [{"block": "core", "phase_error": level, "scored": True} for level in (0.05, 0.2, 0.25, 0.33)]
+    crit = {**CRIT, "cut": [3]}
+
+    def left(*done):
+        return study.outstanding([{**row(v, todo[n]["phase_error"], float(n)), "number": n, "n": size} for n, v, size in done],
+                                 todo, crit, float)
+
+    assert left() == [(0, 0, 2000)]  # the cells that can lead to a drop come first
+    assert left((0, "fail", 2000)) == [(0, 2000, 4000)]  # not final on the first look
+    assert left((0, "fail", 4000)) == []
+    assert left((0, "pass", 2000)) == [(1, 0, 2000), (2, 0, 2000)]  # smallest Q first, cut cell absent
+    assert left((0, "pass", 2000), (1, "fail", 4000)) == []  # cell 2 lies above a failure
+    assert left((0, "pass", 2000), (2, "fail", 4000)) == [(1, 0, 2000)]
+    assert left((0, "pass", 2000), (1, "pass", 2000), (2, "untestable", 4000)) == []
+
+
 def row(verdict, level, q, block="core", scored=True):
     return {"cell": {"block": block, "phase_error": level, "scored": scored}, "verdict": verdict, "Q": q}
 

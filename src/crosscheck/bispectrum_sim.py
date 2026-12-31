@@ -111,6 +111,11 @@ def draw(rng, vis, geo, cell):
     return out
 
 
+def accepted(data, min_snr):
+    """The triangles virgil's documented limits accept: T3AMP / T3AMPERR >= min_snr and T3PHIERR <= 1 / min_snr."""
+    return (data["t3amp"] >= min_snr * data["d_t3amp"]) & (data["d_t3phi"] * min_snr <= 1.0)
+
+
 def tangent_offset(data):
     """Q: the expected misfit of the elliptical noise model at the truth, in standard deviations, from quoted errors alone.
 

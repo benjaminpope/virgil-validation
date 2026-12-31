@@ -5,6 +5,7 @@
 # | first version, 2026-12-31 | registered | no | no held-out or confirmation draw has been made. The author knew the coverage published in virgil's docs (66, 66, 56, 36 % at 0.1, 0.2, 0.3, 0.5 rad) and had read OIData.with_bispectrum, BispectrumBlock and their tests, as the task asked; no limit below is taken from those numbers |
 # | second version, 2026-12-31 | practice seeds: 4 -> 500 replicates, so that memory and time of one full task can be measured | no | no limit, held-out or confirmation setting changed; practice draws had been run for timing and convergence only, no coverage computed from them beyond a dry run of `aggregate` that was not read |
 # | third version, 2026-12-31 | a pilot on practice seeds (`pilot`); a `drop` is now a recommendation to Ben, who ruled on 2026-12-31 that the feature ships in virgil 0.5.0; the conditions that trigger it are unchanged | no | written before the pilot. The pilot can change only the cost of the full run and whether it goes ahead, never a limit or a decision rule. Once it has run, the coverage of practice draws has been seen |
+# | fourth version, 2026-12-31 | the full run is made cheaper: 2000 draws first, 4000 where a cell does not pass on them (`first_look`); eight cells cut (`cut`); cells run in order of Q, and those that cannot change the decision are not run | no | written while the pilot ran and before any of its output was read. No limit or triggering condition changes |
 #
 # Criteria for virgil's bispectrum likelihood (scripts/bispectrum_coverage.py). Reasons: design/bispectrum_coverage.md.
 version: 1
@@ -45,9 +46,11 @@ blocks:                            # each is a full product; `phase` equals `cir
   averaged: {n_tel: [4, 6], errors: [unequal], shape: [averaged], v2: [missing], n_channels: [1], levels_rad: [0.1, 0.25]}
 reported_blocks:                   # V^2 from the same frames, declared independent against the documentation; never scored
   v2_same_frames: {n_tel: [4], errors: [equal], shape: [circular], v2: [present], n_channels: [1], levels_rad: [0.1], v2_same_frames: true}
+cut: [27, 71, 91, 93, 102, 104, 134, 135]    # numbered but not run; design/bispectrum_coverage.md says what each loses
 untrimmed_replicates: 500          # reported: min_snr = 0, nothing dropped, on the first replicates of each cell
 
 coverage:
+  first_look: 2000                 # a cell that passes on its first 2000 draws is done; any other is scored on all 4000
   alpha: 0.05                      # each one-sided exact binomial bound; every test must pass, so there is no correction
   error_bar_scale: [0.909090909, 1.2]   # quoted / true width allowed: at most 10 % too small, at most 20 % too large
   levels: {"68": 1.0, "95": 1.959963985}      # interval half-widths, in standard errors

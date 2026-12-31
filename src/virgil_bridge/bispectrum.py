@@ -15,11 +15,6 @@ from . import noise_scale  # the binary's fit and Laplace errors (N6), and float
 jax.config.update("jax_enable_x64", True)
 
 
-def accepted(data, min_snr):
-    """The triangles virgil's documented limits accept: T3AMP / T3AMPERR >= min_snr and T3PHIERR <= 1 / min_snr."""
-    return (data["t3amp"] >= min_snr * data["d_t3amp"]) & (data["d_t3phi"] * min_snr <= 1.0)
-
-
 def load(geo, data, keep, arm, v2, min_snr=3.0):
     """OIData of one ``arm`` (``bispectrum`` or ``closure``) on the triangles ``keep``, with or without V^2."""
     legs = geo["legs"][:, keep]
