@@ -26,8 +26,8 @@ present (0.02, from separate exposures); 1 or 40 spectral channels. `scripts/bis
 
 **Why 40 channels.** The elliptical noise replaces an arc by its tangent. That offsets each triangle by about
 q = (σ_φ² + ρ²) / 2ρ standard deviations, with ρ = T3AMPERR / T3AMP. The offset does not average down, but the error bars
-shrink, so the harm should grow as Q = √(Σq²), that is with the square root of the number of triangles. This is a derivation, not
-a result. If it is right, a limit on the closure-phase error alone cannot protect the user, and coverage with 24 triangles says
+shrink, so the harm should grow as Q = √(Σq²), that is with the square root of the number of triangles. The offset per triangle agrees with
+simulated triple products (`tests/test_bispectrum_coverage.py`); that the harm follows Q is a derivation and untested. If it is right, a limit on the closure-phase error alone cannot protect the user, and coverage with 24 triangles says
 little about a spectrally dispersed data set.
 
 **Triangles virgil refuses.** With additive noise at 0.33 rad many triangles have T3AMP / T3AMPERR below 3, and virgil then refuses the
@@ -92,7 +92,7 @@ weight is set to reach the same misfit, computed by our code. Images are registe
 |---|---|---|
 | I1 | median rms difference between the codes ≤ the smaller of their median rms errors against the truth | the choice of code must matter less than the error of either image |
 | I2 | companion flux and position: mean difference ≤ 2 noise standard deviations of one image | a user with one data set could not tell them apart |
-| I3 | virgil's median rms error ≤ 1.2 × BSMEM's | with 20 draws a median is known to about 1.25/√20 = 28 % of the scatter between draws; 20 % worse is where the choice of package would start to matter |
+| I3 | virgil's median rms error ≤ 1.2 × BSMEM's | an rms error 20 % larger is what about 1.4 times less data would give; beyond that a user should prefer the other code |
 
 Controls: BSMEM's own images rotated by 180° (the wrong sign of the closure phase) must fail. If I1, I2 or I3 fails, virgil's documentation keeps
 "not validated for images"; the likelihood is not dropped for that alone, because a different entropy scale could cause it.
