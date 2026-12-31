@@ -171,6 +171,26 @@ def row(verdict, number, snr, block="nulls", **cell):
 
 
 @guard
+def test_the_control_is_shown_beside_the_bispectrum():
+    def score(coverage):
+        level = {"coverage": coverage}
+        return {"n": 2000, "quantities": {"flux_ratio": {"bias": 0.0, "scatter": 1.0, "68": level, "95": level}}}
+
+    cell = {"block": "base", "scene": "wide", "noise_name": "faint", "n_tel": 4}
+
+    def note(bispectrum, control):
+        row = {"number": 3, "cell": cell, "scores": {"bispectrum": score(bispectrum)}, "control_of_bispectrum": control and score(control)}
+        return study.beside_control([row]).splitlines()[-1].split("|")[-2].strip()
+
+    assert note(0.66, 0.35) == "worse"
+    assert note(0.57, 0.68) == "better"
+    assert note(0.57, 0.75) == "better, conservative"
+    assert note(0.68, 0.80) == "worse, conservative"
+    assert note(0.68, 0.69) == "no clear difference"
+    assert note(0.68, None) == ""
+
+
+@guard
 def test_decision():
     good = [row("pass", 0, 7.0, "base"), row("pass", 6, 1.0)]
     name = study.condition(good[0]["cell"])

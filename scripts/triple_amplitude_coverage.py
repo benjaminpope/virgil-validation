@@ -235,15 +235,51 @@ def aggregate(args):
             raise SystemExit(f"cell {number}: a look has 0:{looks[0]} or 0:{looks[1]}, without gaps")
         records = [r for f in parts for r in f["records"]]
         scores, verdict = verdicts(records, parts[0]["truth"], crit, excuse=cell["errors_from"] == "separate_draws")
+        # the control on the draws that scored the bispectrum, which may be fewer than those that scored t3amp
+        control = score_arm(records[: scores["bispectrum"]["n"]], "closure", parts[0]["truth"], crit) if "bispectrum" in scores else None
         rows.append({"number": number, "cell": cell, "lowest_snr": parts[0]["lowest_snr"], "n": len(records),
-                     "scores": scores, "verdicts": verdict})
+                     "scores": scores, "control_of_bispectrum": control, "verdicts": verdict})
     if args.seeds != "practice":
         wanted = [int(x) for x in args.cells.split(",")] if args.cells else range(len(todo))
         left = outstanding(rows, wanted, crit)
     result = {r: decide(rows, r, crit) for r in ("bispectrum", "t3amp")} if left == [] else {"decision": None, "still_to_run": left}
     summary = {"criteria_commit": commit, "virgil_commit": files[0]["virgil_commit"], "seeds": args.seeds, **result, "cells": rows}
     pathlib.Path(args.out).write_text(json.dumps(summary, indent=1) + "\n")
+    pathlib.Path(args.out).with_suffix(".md").write_text(beside_control(rows))
     print(json.dumps(result))
+
+
+def beside_control(rows):
+    """Markdown: each bispectrum result beside the closure phases alone on the same draws. For the reader; no decision uses it.
+
+    The note compares the 68 % coverages: ``worse`` or ``better`` is a distance from 68.3 % that differs by more than two
+    standard errors, ``conservative`` a 95 % lower bound above 68.3 %.
+    """
+    nominal = 0.6827
+    lines = ["| Cell | Data | Quantity | Bispectrum: 68 / 95 %, bias, scatter | Closure phases | Closure phases are |", "|---|---|---|---|---|---|"]
+
+    def shown(e):
+        if e["bias"] is None:
+            return "no fit"
+        return f"{100 * e['68']['coverage']:.1f} / {100 * e['95']['coverage']:.1f}, {e['bias']:+.2f}, {e['scatter']:.2f}"
+
+    for r in rows:
+        if "bispectrum" not in r["scores"]:
+            continue
+        score, control = r["scores"]["bispectrum"], r["control_of_bispectrum"]
+        for name, e in score["quantities"].items():
+            text, note = "not run", ""
+            if control:
+                c = control["quantities"][name]
+                (k, n), text = (c["68"]["coverage"], control["n"]), shown(c)
+                further = abs(k - nominal) - abs(e["68"]["coverage"] - nominal)
+                clear = abs(further) > 2 * np.sqrt(2 * nominal * (1 - nominal) / n)
+                note = "no clear difference" if not clear else "worse" if further > 0 else "better"
+                if precision.cp_interval(round(k * n), n, 0.05)[0] > nominal:
+                    note += ", conservative"
+            data = f"{r['cell']['block']}, {r['cell']['scene']}, {r['cell']['noise_name']}, {r['cell']['n_tel']} telescopes"
+            lines.append(f"| {r['number']} | {data} | {name.replace('_', ' ')} | {shown(e)} | {text} | {note} |")
+    return "\n".join(lines) + "\n"
 
 
 def list_cells(args):

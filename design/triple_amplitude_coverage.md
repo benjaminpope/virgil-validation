@@ -118,6 +118,9 @@ validated down to the smallest |B| / `T3AMPERR` of any triangle at which its cel
 
 If one route passes where the other fails, the documentation names the one that passed. Bias, scatter and the quoted errors of both are reported, but do not decide.
 
+**The closure phases beside every bispectrum result.** `aggregate` also writes a table (`--out` with the suffix `.md`) that sets each bispectrum result beside the closure phases alone on the same draws, and says where
+they are worse, better or conservative. It is for the reader: closure phases that fail do not excuse the bispectrum, and no decision uses the table. Cells 22, 24, 25, 27 and 52–59 and the disks have no control.
+
 ## Expected result
 
 From prototypes in this repository ([design](bispectrum_likelihood.md)), not from virgil, on 250 to a few hundred fits per case and with free scales that had no prior. Written down so
@@ -139,6 +142,18 @@ that a failure is not explained afterwards.
 - **The default prior, ten times wider than the scatter: expected to do no harm.** Without the determinant the prototype's bias was at most 0.08 and its coverage 68 to 70 %, for a binary and a disk. If amplitudes
   alone fixed a quantity, a wide prior would make its error bars too large; a disk with 20 channels showed none of that (coverage 70 %, scatter 0.99).
 - **No expectation**: the disk past its null, fitted error scales. Neither was tried.
+
+**Not predicted above, and seen in the practice run** (virgil 38f5e0ce, 500 fits per cell, 68 % coverage ± 2.1 points; recorded before any held-out seed was used). The bispectrum failed in:
+
+| Cells | Coverage of 68 % intervals | Scatter / quoted error |
+|---|---|---|
+| 10, 11, 16, 17: disk past its null | 60, 58, 50, 57 % | 1.28, 1.20, 1.49, 1.23 |
+| 31: phase calibration error, flux ratio 0.9, 6 telescopes | flux ratio 59 %, separation 63 % | 1.16, 1.09 |
+| 42: one channel, flux ratio 0.9, additive noise, 6 telescopes | flux ratio 58 %, separation 62 % | 1.18, 1.12 |
+
+Cells 27, 30 and 40 were also low without a prediction (61 to 66 %), but less clearly.
+These were expected to pass, or had no expectation, when the plan was written. Held-out failures there are now likely, but they do not count as predicted. In the disk cells with additive noise a linear calculation puts most of
+the excess down to q = 0.3 where the simulated noise power is 0.0067; 9 to 12 % is left unexplained. The limits, sample sizes, seeds and decision rules did not change because of any of this.
 
 ## Seeds
 
