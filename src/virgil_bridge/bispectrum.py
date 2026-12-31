@@ -12,6 +12,8 @@ from virgil.inference import laplace_cov
 from virgil.observables import TripleAmplitude
 from virgil.oidata import OIData
 
+from crosscheck import bispectrum_sim
+
 from . import noise_scale  # the binary's fit and Laplace errors (N6), and float64
 
 jax.config.update("jax_enable_x64", True)
@@ -45,7 +47,7 @@ def load(geo, data, keep, arm, v2, min_snr=3.0):
         record["t3amp"] = {"value": amp, "error": error}
         return OIData(record).with_bispectrum(vis="independent" if v2 else "drop", min_snr=min_snr)
     if arm.startswith("separate"):
-        value = amp if arm == "separate" else amp - error**2 / (2.0 * amp)
+        value = amp if arm == "separate" else bispectrum_sim.debiased(amp, error)
         whole = OIData({**record, "t3amp": {"value": value, "error": error}})
         out = whole.select(observables=("phi", "t3amp"))
         if arm != "separate_correlated":

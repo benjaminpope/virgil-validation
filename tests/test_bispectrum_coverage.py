@@ -64,6 +64,21 @@ def test_the_tangent_offset_is_the_mean_radial_residual(phase, amplitude):
 
 
 @simulator
+def test_debiasing_removes_the_mean_excess_of_the_amplitude():
+    cfg = CRIT["geometry"]
+    geo = sim.geometry(4, 1, 1, cfg)
+    vis = sky.visibility(sim.source(CRIT["scenes"]["binary"], geo)[0], geo["u"], geo["v"], geo["wavel"])
+    true = np.abs(np.prod(vis[geo["legs"]], axis=0))
+    cell = {"phase_error": 0.1, "amplitude_error": 0.1, "n_average": 1, "noisy_station": 1.0, "v2_error": None}
+    rng = np.random.default_rng(926)
+    draws = [sim.draw(rng, vis, geo, cell) for _ in range(20000)]
+    amp, error = (np.array([d[key] for d in draws]) for key in ("t3amp", "d_t3amp"))
+    raw, fixed = (((x - true) / error).mean(axis=0) for x in (amp, sim.debiased(amp, error)))
+    np.testing.assert_allclose(raw, (error / true).mean(axis=0) / 2, atol=0.03)  # standard error 0.007
+    np.testing.assert_allclose(fixed, 0.0, atol=0.03)
+
+
+@simulator
 def test_forbidden_noise_is_refused():
     w, legs = np.ones(3), np.arange(3)[:, None]
     with pytest.raises(ValueError, match="amplitude"):

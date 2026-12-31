@@ -117,6 +117,50 @@ Each entry is the bispectrum / the closure-phase control.
 - Q orders the cells well over this range. Whether it does so for 6 telescopes or unequal errors is untested.
 - The 26 cells that can lead to a recommendation to drop refuse no triangles, so they need only about 3 core-hours together.
 
+### Amplitude and phase fitted separately, on the same draws
+
+Asked for after the pilot, and run once at commit 0ebfafa1 on the same draws. No fit failed. These arms are not part of the decision. All leave V² out:
+
+- **A**: closure phases beside virgil's `T3AMP` block, with `T3AMP` as simulated;
+- **B**: the same, after subtracting the noise bias T3AMPERR² / (2 T3AMP) from `T3AMP`;
+- **C**: B with the correlation |T||T|ᵀ/3 between the amplitudes of triangles that share baselines. virgil's own block treats triangles as
+  independent, so C uses a small block written here (`CorrelatedAmplitude`) on the whitening virgil builds for the bispectrum.
+
+Each entry is the bias in quoted errors, the 68 % and 95 % coverage, and the median quoted error relative to the bispectrum's.
+
+| Q | Channels | Noise, rad | Quantity | A | B | C |
+|---|---|---|---|---|---|---|
+| 0.25 | 1 | circular, 0.05 | flux ratio | −0.06, 58.0, 87.4, 0.85 | +0.03, 57.6, 88.8, 0.85 | +0.05, 66.4, 94.6, 1.00 |
+| 0.25 | 1 | circular, 0.05 | separation | −0.05, 72.0, 97.2, 1.12 | −0.05, 72.0, 97.2, 1.12 | −0.06, 67.2, 94.8, 1.00 |
+| 0.49 | 1 | circular, 0.10 | flux ratio | −0.25, 53.8, 87.0, 0.85 | −0.06, 54.8, 87.6, 0.85 | −0.05, 68.0, 95.6, 1.00 |
+| 0.49 | 1 | circular, 0.10 | separation | +0.05, 69.8, 96.4, 1.12 | +0.05, 69.4, 96.4, 1.12 | +0.05, 66.0, 94.0, 1.00 |
+| 0.61 | 1 | phase, 0.10 | flux ratio | −0.12, 61.0, 89.6, 0.83 | −0.02, 61.0, 89.6, 0.83 | −0.03, 71.2, 96.2, 1.00 |
+| 0.61 | 1 | phase, 0.10 | separation | +0.02, 74.0, 96.4, 1.16 | +0.01, 73.6, 96.4, 1.16 | +0.01, 70.0, 94.2, 1.00 |
+| 0.25 | 1 | circular, 0.05 | diameter | −0.18, 52.8, 84.6, 0.78 | −0.07, 52.6, 85.4, 0.78 | −0.04, 68.0, 94.4, 1.00 |
+| 0.49 | 1 | circular, 0.10 | diameter | −0.15, 53.6, 84.6, 0.77 | +0.08, 50.6, 84.0, 0.78 | +0.05, 68.0, 95.0, 1.00 |
+| 0.61 | 1 | phase, 0.10 | diameter | −0.12, 52.4, 82.4, 0.77 | −0.00, 53.6, 83.0, 0.77 | −0.01, 67.4, 95.2, 1.00 |
+| 1.55 | 40 | circular, 0.05 | flux ratio | −0.56, 53.2, 84.8, 0.84 | +0.06, 54.2, 87.8, 0.84 | +0.03, 67.2, 94.0, 1.00 |
+| 1.55 | 40 | circular, 0.05 | separation | +0.01, 66.2, 92.2, 1.04 | −0.03, 64.8, 92.2, 1.04 | −0.02, 66.8, 93.8, 1.00 |
+| 3.11 | 40 | circular, 0.10 | flux ratio | −1.25, 39.2, 69.2, 0.83 | +0.00, 51.6, 84.6, 0.84 | −0.03, 64.2, 93.8, 1.00 |
+| 3.11 | 40 | circular, 0.10 | separation | +0.08, 67.2, 93.0, 1.04 | −0.00, 64.8, 92.6, 1.04 | −0.02, 67.8, 94.2, 1.00 |
+| 3.88 | 40 | phase, 0.10 | flux ratio | −0.61, 49.6, 81.4, 0.81 | +0.05, 52.6, 84.4, 0.81 | +0.03, 68.0, 94.2, 1.00 |
+| 3.88 | 40 | phase, 0.10 | separation | −0.00, 65.2, 92.6, 1.06 | −0.02, 64.4, 92.6, 1.06 | −0.03, 68.4, 93.8, 1.00 |
+| 1.55 | 40 | circular, 0.05 | diameter | −0.81, 45.6, 76.0, 0.77 | −0.09, 53.4, 85.2, 0.77 | −0.05, 69.2, 94.8, 1.00 |
+| 3.11 | 40 | circular, 0.10 | diameter | −1.35, 37.8, 66.8, 0.77 | +0.11, 52.2, 87.0, 0.77 | +0.07, 69.4, 96.4, 1.00 |
+| 3.88 | 40 | phase, 0.10 | diameter | −0.66, 46.2, 77.0, 0.77 | +0.06, 51.8, 82.6, 0.77 | +0.05, 65.6, 93.8, 1.00 |
+
+
+- **A is biased** by up to 1.35 quoted errors: the noise makes |T3AMP| too large on average.
+- **B removes the bias** (at most 0.11), but its error bars are wrong. For the flux ratio and the diameter they are 0.77 to 0.85 of the
+  bispectrum's, while the estimates scatter 1.04 to 1.10 times as much. Coverage is 51 to 61 % and 83 to 90 %, also with 1 channel. The
+  missing correlation is the cause, since restoring it (C) is the only difference.
+- **C is right in every cell**: bias at most 0.07, coverage 64 to 71 % and 94 to 96 %, and the same quoted error as the bispectrum to 1 %, so no
+  precision is lost.
+- The correction assumes a `T3AMP` that still has its noise bias. A pipeline that has already removed it would be corrected twice.
+- The arms were tested at `T3AMP`/`T3AMPERR` of about 10 and above, 4 telescopes and equal errors only.
+- Images are open. In one practice draw on a coarse 16 × 16 grid, the bispectrum fit converged and B and C did not, nor did C when started from the
+  bispectrum's image. No fit described the data well there, so this does not say which is better, only that the separate form may be harder to optimize.
+
 ## 2. One image against BSMEM
 
 On hold until the error bars have passed (2026-12-31): nothing is to be built or submitted before then.

@@ -111,6 +111,11 @@ def draw(rng, vis, geo, cell):
     return out
 
 
+def debiased(t3amp, d_t3amp):
+    """T3AMP less its noise bias: the noise across the phase lengthens the modulus by variance / (2 T3AMP) on average."""
+    return t3amp - d_t3amp**2 / (2.0 * t3amp)
+
+
 def accepted(data, min_snr):
     """The triangles virgil's documented limits accept: T3AMP / T3AMPERR >= min_snr and T3PHIERR <= 1 / min_snr."""
     return (data["t3amp"] >= min_snr * data["d_t3amp"]) & (data["d_t3phi"] * min_snr <= 1.0)
