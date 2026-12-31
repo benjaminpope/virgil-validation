@@ -5,20 +5,22 @@ Code: [prototype](bispectrum_likelihood_prototype.py) (likelihoods and simulator
 
 ## Recommendation
 
-Replace virgil's `BispectrumBlock` likelihood with a Gaussian in the complex plane whose error ellipse points along the **model's** bispectrum
-and becomes a circle where the model passes through zero. For each frame and channel, with model visibilities V and model bispectra B:
+**Away from zeros, closure phases beside corrected `T3AMP` are enough**, given a free amplitude scale per exposure and triangle correlations in both blocks.
+**Near zeros they are not.** For the bispectrum block, replace virgil's likelihood by a Gaussian in the complex plane with a **covariance held constant during the fit**. For each frame and channel:
 
-1. **Residual:** T3AMP·exp(i T3PHI) − B, real and imaginary parts of every triangle together.
-2. **Error sizes, from the file:** σ_along = T3AMPERR and σ_across = |T3AMP|·T3PHIERR, constants of the fit.
-3. **Correlation, from a reference model held fixed during the fit:** R = J Jᵀ, plus what is needed to put 1 on the diagonal. J is the derivative of the
-   triple products with respect to the real and imaginary parts of the reference V, each row divided by √(Σ|V_b V_c|² + p Σ|V_b|² + p²), with p = q × the frame's mean |V|².
-4. **Covariance:** C = W R Wᵀ, where W stretches each triangle's noise to σ_along along B and to s across it, with
-   s² = σ_along² + (σ_across² − σ_along²)·|B|²(|B|² + 2σ_along²)/(|B|² + σ_along²)². At B = 0, s = σ_along.
-5. **Expected value:** B × a scale per exposure, free by default. This absorbs calibration errors of the amplitude and of the phase.
-6. ln L = −½ rᵀC⁻¹r − ½ ln det C − n ln 2π, for n triangles (the prototype omits the constant).
+1. **Residual** r: T3AMP·exp(i T3PHI) − (scale of the exposure)·B, real and imaginary parts of every triangle together. The scale is free by default; it absorbs calibration errors of amplitude and phase.
+2. **Reference:** visibilities V of an earlier fit, scale included, with bispectra B_ref. Everything below uses these, never the model being fitted.
+3. **Error sizes:** σ_along = T3AMPERR and σ_across = |B_ref|·T3PHIERR.
+4. **Correlation:** R = J Jᵀ, plus what is needed to put 1 on the diagonal. J is the derivative of the triple products with respect to
+   the real and imaginary parts of V, each row divided by √(Σ|V_b V_c|² + p Σ|V_b|² + p²), with p = q × the frame's mean |V|².
+5. **Covariance:** C = W R Wᵀ, where W stretches each triangle's noise to σ_along along B_ref and to s across it, with
+   s² = σ_along² + (σ_across² − σ_along²)·|B_ref|²(|B_ref|² + 2σ_along²)/(|B_ref|² + σ_along²)². At B_ref = 0, s = σ_along.
+6. ln L = −½ rᵀC⁻¹r − ½ ln det C − n ln 2π, for n triangles. C is factorized once, so each step costs only a matrix product.
 
-**The reference** is the best model of a first fit in which R follows the model; refit, update R, and stop when the fit no longer moves. Then keep R fixed for sampling and evidence, and
-use the same R for all models being compared. The first version of this note let R follow the model throughout, which biases fits with 6 telescopes ([below](#why-the-correlation-is-held-fixed)).
+**First fit:** a point source as the reference. **Then refit once** with the first fit as the reference. Use one C for all models whose evidence is compared.
+The mean of r is zero at the truth whatever C is, so for averaged, calibrated data a poor reference costs correct errors, not bias.
+
+*Earlier versions of this note let all of C, then all but R, follow the model. The tables marked "proposal" below are for those versions; "plane" is this one.*
 
 The one new constant, **q**, is the noise power per baseline in one short frame, relative to |V|². Noise that enters a triple product once is shared
 by triangles with a common baseline; products of two or three noises are not. So q sets the correlation c of neighbouring triangles,
@@ -26,7 +28,55 @@ by triangles with a common baseline; products of two or three noises are not. So
 
 It is for bispectra averaged over many frames and calibrated for coherence loss, which is what the pipelines below write.
 
-## Evidence
+## Is polar enough? All forms with a free scale per exposure
+
+A binary with everything free: flux ratio, position (x, y), and one scale for each of 6 frames. First order, 240 frames × channels. Flux ratio 0.25 in the first five cases; the others are near zeros.
+Bias is of the flux ratio, in quoted errors; widths, 68 % coverages and ratios of quoted errors are for flux ratio, x, y. Monte Carlo errors: bias 0.10 (4 telescopes) and 0.14 (6), widths about 1 and 2 %.
+"\|B\|" and "along" say what T3AMPERR measures: scatter of |B| (GRAVITY, MIRC-X) or along the mean phase (PIONIER). Polar is √(m² + T3AMPERR²) for the amplitude, a wrapped phase term, and
+correlation 1/3 between triangles in both.
+
+| Case (T3AMPERR), telescopes | Lowest S/N | Polar: bias | width | coverage | quoted error / plane | **Plane: bias** | **width** | **coverage** |
+|---|---|---|---|---|---|---|---|---|
+| additive S/N 10, 4 | 8.3 | +0.18 | 1.08, 1.04, 1.02 | 0.64, 0.66, 0.67 | 0.94, 1.00, 0.98 | +0.15 | 1.01, 1.03, 0.99 | 0.67, 0.66, 0.69 |
+| additive S/N 10, 6 | 8.0 | +0.08 | 1.11, 1.03, 1.04 | 0.63, 0.64, 0.66 | 0.98, 1.00, 1.01 | +0.11 | 1.07, 1.03, 1.04 | 0.65, 0.64, 0.66 |
+| additive S/N 3, 4 | 2.4 | +0.19 | 1.07, 1.03, 1.00 | 0.64, 0.67, 0.68 | 0.98, 1.02, 1.01 | +0.13 | 1.02, 1.03, 0.98 | 0.67, 0.67, 0.69 |
+| additive S/N 3, 6 | 2.3 | +0.20 | 1.11, 1.05, 1.06 | 0.62, 0.64, 0.64 | 1.00, 1.01, 1.02 | +0.13 | 1.06, 1.03, 1.04 | 0.65, 0.65, 0.66 |
+| 100 noisy frames, 4 | 8.5 | -0.04 | 1.09, 0.99, 1.05 | 0.64, 0.69, 0.66 | 0.94, 1.00, 0.98 | -0.01 | 1.01, 0.97, 1.01 | 0.68, 0.69, 0.68 |
+| 100 noisy frames, 6 | 8.0 | -0.14 | 1.05, 1.00, 0.99 | 0.65, 0.68, 0.69 | 0.97, 1.00, 1.01 | -0.11 | 0.99, 0.97, 0.97 | 0.68, 0.70, 0.69 |
+| 50 frames, jitter, 4 | 8.5 | +0.13 | 1.15, 1.04, 1.07 | 0.61, 0.66, 0.64 | 0.93, 0.98, 0.96 | +0.12 | 1.07, 1.02, 1.02 | 0.65, 0.67, 0.66 |
+| 50 frames, jitter, 6 | 8.1 | -0.07 | 1.07, 1.02, 1.00 | 0.65, 0.67, 0.68 | 0.96, 0.98, 0.99 | -0.10 | 1.00, 1.00, 0.98 | 0.68, 0.67, 0.69 |
+| 50 frames, jitter, unequal, 4 | 6.7 | +0.11 | 1.16, 1.04, 1.07 | 0.61, 0.66, 0.64 | 0.93, 0.99, 0.97 | +0.09 | 1.07, 1.02, 1.02 | 0.65, 0.67, 0.66 |
+| 50 frames, jitter, unequal, 6 | 6.4 | -0.09 | 1.05, 1.04, 0.98 | 0.66, 0.66, 0.69 | 0.96, 1.00, 1.00 | -0.09 | 1.00, 1.03, 0.97 | 0.68, 0.66, 0.69 |
+| flux ratio 0.90 (\|B\|), 4 | 2.8 | -0.05 | 1.10, 1.16, 1.16 | 0.63, 0.61, 0.61 | 1.02, 0.90, 0.88 | +0.03 | 1.07, 1.02, 1.01 | 0.65, 0.67, 0.67 |
+| flux ratio 0.90 (\|B\|), 6 | 2.0 | -0.37 | 1.17, 1.23, 1.22 | 0.58, 0.58, 0.57 | 1.05, 0.89, 0.91 | -0.15 | 1.15, 1.05, 1.05 | 0.61, 0.66, 0.63 |
+| flux ratio 0.90 (along), 4 | 2.7 | +0.01 | 1.09, 1.15, 1.16 | 0.64, 0.61, 0.61 | 1.03, 0.90, 0.88 | +0.03 | 1.06, 1.02, 1.01 | 0.65, 0.67, 0.68 |
+| flux ratio 0.90 (along), 6 | 1.8 | -0.23 | 1.15, 1.23, 1.22 | 0.61, 0.58, 0.57 | 1.06, 0.89, 0.91 | -0.16 | 1.14, 1.04, 1.05 | 0.62, 0.66, 0.64 |
+| flux ratio 0.90, fainter (\|B\|), 4 | 1.4 | -0.96 | 1.03, 1.14, 1.12 | 0.49, 0.62, 0.61 | 1.09, 0.96, 0.93 | -0.04 | 1.05, 1.01, 1.01 | 0.66, 0.68, 0.68 |
+| flux ratio 0.90, fainter (\|B\|), 6 | 0.8 | -1.59 | 1.09, 1.20, 1.19 | 0.29, 0.59, 0.60 | 1.11, 0.93, 0.94 | -0.15 | 1.05, 1.01, 1.04 | 0.65, 0.68, 0.65 |
+| flux ratio 0.90, fainter (along), 4 | 1.2 | -0.32 | 0.97, 1.11, 1.09 | 0.67, 0.63, 0.63 | 1.10, 0.95, 0.94 | -0.04 | 0.99, 1.00, 0.99 | 0.69, 0.68, 0.69 |
+| flux ratio 0.90, fainter (along), 6 | 0.6 | -0.61 | 1.05, 1.17, 1.17 | 0.58, 0.61, 0.60 | 1.10, 0.93, 0.94 | -0.19 | 1.01, 0.99, 1.03 | 0.67, 0.69, 0.66 |
+| flux ratio 0.98 (\|B\|), 4 | 0.8 | -2.22 | 1.16, 1.34, 1.19 | 0.14, 0.51, 0.59 | 1.31, 1.11, 0.89 | -0.03 | 1.21, 1.16, 1.03 | 0.59, 0.61, 0.67 |
+| flux ratio 0.98 (\|B\|), 6 | 0.7 | -2.61 | 1.21, 1.33, 1.24 | 0.09, 0.53, 0.58 | 1.20, 0.96, 0.92 | -0.17 | 1.22, 1.15, 1.08 | 0.58, 0.62, 0.62 |
+| flux ratio 0.98 (along), 4 | 0.5 | -0.36 | 1.04, 1.20, 1.17 | 0.63, 0.59, 0.60 | 1.19, 0.96, 0.89 | -0.00 | 1.05, 1.06, 1.01 | 0.66, 0.65, 0.67 |
+| flux ratio 0.98 (along), 6 | 0.5 | -0.56 | 1.10, 1.26, 1.24 | 0.58, 0.57, 0.57 | 1.12, 0.92, 0.91 | -0.17 | 1.12, 1.07, 1.06 | 0.62, 0.65, 0.63 |
+
+- **Away from zeros, polar is enough.** The free scale absorbs its bias on averaged jitter. The true scatter exceeds its quoted errors by up to 16 % with 4 telescopes and 11 % with 6, against 7 % for the plane.
+  Position biases, at most 0.33, are the same for both forms and come from the shared draws.
+- **Polar needs triangle correlations in `T3AMP`.** With independent amplitudes, the scatter with 6 telescopes exceeds the quoted errors by up to 29 % away from zeros and 43 % near them. With 4 telescopes independence is harmless away from zeros.
+- **Near zeros polar fails**, by up to 2.6 quoted errors when T3AMPERR is the scatter of |B| and 0.6 when it is the scatter along the mean phase, with a position scatter 9 to 34 % above the quoted errors.
+  Trouble starts where the lowest S/N of a bispectrum is about 2. √(m² + T3AMPERR²) is the root mean square of |B|, not its mean, and the scatter of |B| is itself too small at a zero.
+- **The plane is unbiased everywhere here** (at most 0.19 in the flux ratio). Its worst widths, 1.21 and 1.22, are at flux ratio 0.98 with the scatter of |B|, because that error is too small.
+- **The previous version fails too** with free scales at flux ratio 0.98: bias +1.5, and 65 % of fits did not converge. It took the across-error from the measured |B|, which is sometimes near zero by chance.
+- **Complete fits** to 6 frames × 8 channels agree: with the plane every fit converged except 1 % at S/N 3. Started with a point source as the reference and refitted once, widths are 0.95 to 1.13 in three cases
+  (additive S/N 3, and flux ratios 0.90 fainter and 0.98). Without the refit they are 0.6 to 1.4.
+- Model axes, not in the table: unbiased, but widths 1.03 to 2.53, and 71 % of fits did not converge at flux ratio 0.98.
+
+**Does it matter for real data?** Nulls are common on resolved discs, near-equal binaries and long baselines, and pipelines write those triangles. Dropping them by measured S/N would select on the noise.
+- **Keck:** `keck-reduce` writes V² and closure phases, no T3AMP. The plane would help only if it also exported the calibrated complex averages, and only for sources with nulls on the ring. Not tested on Keck data.
+- **Imaging:** no advantage shown. On a fine enough grid all forms reach the same image; the plane, with two or more refits, gives an image error of 0.33 to 0.35 against 0.30 to 0.32. Its gradient is defined
+  where a model bispectrum is exactly zero; polar's is not, and polar returned NaN on the coarse grid.
+
+## Evidence for the earlier versions, scale fixed
 
 Fringes with phase jitter and circular noise are multiplied round triangles, averaged, and divided by the known coherence loss. Bias is in quoted errors for
 240 independent frames × channels (6 frames × 40 channels); its Monte Carlo error is 0.12 with 4 telescopes. "Width" is true scatter / quoted error. Both are
@@ -51,7 +101,7 @@ Four telescopes, one amplitude scale, bias (width):
 **Polar fails for the usual case, averaged jitter.** The mean of many frames has Gaussian noise in the plane, so |B| is raised by the scatter across the
 phase as well. Polar corrects only for T3AMPERR. It is the best choice for single frames, which no pipeline examined here writes.
 
-### Why the correlation is held fixed
+### Why the correlation is not allowed to follow the model
 
 The first version had a bias of −0.98 ± 0.32 in the flux ratio (6 telescopes, additive noise, S/N 10). With 4,000 new draws it is real. Bias of the flux ratio in quoted errors, 240 frames × channels:
 
@@ -71,8 +121,8 @@ The first version had a bias of −0.98 ± 0.32 in the flux ratio (6 telescopes,
 The cause is R changing with the parameters, in χ² as well as in ln det C: the fit shifts the model to make R look more like the scatter in the data. It is not q or the first-order method.
 The bias is a fixed fraction of the error per datum, so it grows as the square root of the number of channels.
 
-The reference must come from a fit. With one 0.1 off in flux ratio and 0.5 mas off in each coordinate (over 100 quoted errors), the position is biased by 0.7 and quoted errors are up to 1.2 times
-too small. With a point source as reference the flux ratio is biased by −1.39. So separate modes far apart each need their own refit, and comparing their evidence with one R is approximate.
+For the version with only R held fixed, the reference must come from a fit. With one 0.1 off in flux ratio and 0.5 mas off in each coordinate (over 100 quoted errors), the position is biased by 0.7 and quoted errors are up to 1.2 times
+too small. With a point source as reference the flux ratio is biased by −1.39. With all of C constant a wrong reference causes no such bias, only wrong quoted errors (widths up to 1.7).
 
 ### Phase calibration error
 
@@ -110,6 +160,8 @@ The table's last row is the real danger. **Uncalibrated coherence loss biases ev
 Seeing that changes between star and calibrator does the same on a smaller scale. So the block needs a free amplitude scale per exposure before T3AMP is trusted on real data. Closure phases are not affected.
 
 ## Where the model passes through zero
+
+With C constant, ln L is quadratic in B: gradients are finite, one triangle has no false minimum, and the density integrates to 1 exactly. The rest of this section tested the earlier version, scale fixed.
 
 - **Gradients:** finite and smooth. Model axes and polar divide by |B|: their gradient is NaN at zero and up to 3,500 and 10,000 near it, for a datum of 3σ. The proposal's is about 3.
 - **False minima:** none over the plane of B, for one triangle at T3PHIERR 0.1, 0.33 and 1 rad. Model axes have two at 1 rad.
@@ -167,8 +219,8 @@ correlation. A frame of 595 Keck triangles needs one 1190 × 1190 Cholesky facto
 
 ## Closure phases with T3AMP, and the bispectrum: one likelihood
 
-**Yes: one block for OI_T3.** For averaged data the separate form is the polar column, and the two agree except where polar is wrong. Two answers would only
-confuse users. Asking for `t3amp` beside closure phases should build this block. Closure phases alone keep their present likelihood, which needs no T3AMP and is immune to amplitude calibration.
+**Yes in principle: they are two approximations to one likelihood, and agree away from zeros.** If virgil 0.5.0 must carry only one, polar with a free scale is the smaller change and is right away from zeros;
+the plane is right in both. Closure phases alone keep their present likelihood, which needs no T3AMP and is immune to amplitude calibration.
 The separate `t3amp` correction is still worth having now. It is right for noisy frames, but not for averaged jitter: 1.2 errors of bias at 240 frames × channels and T3PHIERR 0.15.
 
 ## Images
@@ -180,7 +232,7 @@ The earlier failure was mostly the test, not the likelihood. The old probe fitte
 - Starting with errors ×10, then ×3, did not reliably help.
 
 So: pixels fine enough for the longest baseline, several starts, L-BFGS on the full likelihood (C depends on the model, so least squares is not the likelihood), and a loss-based stopping rule.
-A warning when χ² per datum stays far above 1 would have caught the probe. These were small prototype fits, with R following the model; virgil's own imaging was not rerun. For images, take R from the previous stage of the fit.
+A warning when χ² per datum stays far above 1 would have caught the probe. These were small prototype fits, with C following the model; virgil's own imaging was not rerun. With C constant, take it from the previous stage of the fit.
 
 ## V² from the same frames
 
@@ -190,7 +242,7 @@ but V² and T3AMP are debiased and calibrated separately, so leave that for late
 
 ## To build, and to settle first
 
-1. The block above, with q and a stored reference for R; refusals for zero T3AMP or errors and for V²; no S/N cut. The docs must say that single frames with jitter are not covered, since a file does not show it. The block needs the model's visibilities, not only its bispectra.
+1. The block above, with q and a stored constant covariance; refusals for zero T3AMP or errors and for V²; no S/N cut. The docs must say that single frames with jitter are not covered, since a file does not show it. The block needs the model's visibilities, not only its bispectra.
 2. A free amplitude scale per exposure, on by default.
 3. One held-out study covering this block and the corrected `t3amp`: 4 and 6 telescopes, near-zero bispectra, averaged jitter, phase calibration errors with free scales, q wrong by a factor of 2, fitted error scales.
 

@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 from bispectrum_likelihood_prototype import Whiten, array, bispectrum, draw, loglikes, plane, visibility
 from scipy.optimize import minimize
+from scipy.stats import norm
 
 PICK = ("current", "model axes", "polar", "proposal")
 
@@ -96,7 +97,7 @@ def nulls():
             print(f"    {name:18s} bias " + " ".join(f"{b:+.3f}" for b in bias) + "   width " + " ".join(f"{x:5.2f}" for x in width))
 
 
-def images(size=16, pixel=0.25, n_start=6, fine=False):
+def images(size=16, pixel=0.25, n_start=6, fine=False, staged=False):
     tri, T, uv = array(4)
     uv = np.concatenate([uv * s for s in (1, 1.12, 1.25)])  # 3 channels
     ax = (np.arange(size) - size / 2) * 0.75  # the object is drawn on 0.75 units a pixel
@@ -137,6 +138,27 @@ def images(size=16, pixel=0.25, n_start=6, fine=False):
                          options={"maxiter": 3000, "maxfun": 4000, "gtol": 1e-4, "ftol": 1e-13})
             q, n = r.x, n + r.nit
         return r, n
+
+    if staged:  # the whole covariance constant: first at a point source, then twice at the last image
+        def with_reference(u):
+            def fun(q):
+                p = jax.nn.softmax(q + jnp.log(prior))
+                lnl = plane(d, sr, sp, F @ p, tri, 0.3, v_R=u, v_chi=u, v_det=u, size=abs(bispectrum(u, tri)))
+                return -lnl.sum() + 3 * (p * jnp.log(p / prior)).sum()
+
+            return jax.jit(jax.value_and_grad(fun))
+
+        for start in starts:
+            out, q, u = [], start, jnp.ones_like(jnp.asarray(v)) * 0.5
+            for _ in range(4):
+                res, n = run([with_reference(u)], q)
+                q = res.x
+                p = np.asarray(jax.nn.softmax(jnp.asarray(q) + jnp.log(prior)))
+                u = F @ p
+                r = np.concatenate([(Bd[0] - np.asarray(bispectrum(u, tri))).real / sr], -1)
+                out.append(f"loss {res.fun:9.1f} steps {n:4d} error {np.sqrt(((p - truth.ravel()) ** 2).sum() / (truth**2).sum()):.2f} rms residual {np.sqrt((r**2).mean()):.2f}")
+            print("  start: " + " | ".join(out))
+        return
 
     judge = fs["proposal"]
     at_truth = float(judge(d, sr, sp, jnp.asarray(v)).sum())
@@ -238,5 +260,84 @@ def phase_calibration(source="binary", n=3000, seed=431002, n_tel=4):
                       + " ".join(f"{x:5.2f}" for x in shift.std(0)[:k] / 40**0.5) + "   error " + " ".join(f"{x:.4f}" for x in np.sqrt(np.diag(cov)[:k] / 40)), flush=True)
 
 
+# flux ratio, noise per part / |V|, jitter, frames averaged, unequal baselines
+SCALED = {
+    "additive S/N 10": (0.25, 0.058, 0, 1, False),
+    "additive S/N 3": (0.25, 0.19, 0, 1, False),
+    "100 noisy frames": (0.25, 0.45, 0, 100, False),
+    "50 frames, jitter": (0.25, 0.2, 0.5, 50, False),
+    "50 frames, jitter, unequal": (0.25, 0.2, 0.5, 50, True),
+    "flux ratio 0.90": (0.9, 0.15, 0.3, 50, False),
+    "flux ratio 0.98": (0.98, 0.15, 0.3, 50, False),
+    "flux ratio 0.90, fainter": (0.9, 0.3, 0, 50, False),
+}
+
+
+def free_scales(n_tel, case, only="", along="", n=4000, per_set=8, seed=431003):
+    """All forms with a free amplitude scale per frame: first order for 40 channels, and complete fits to `per_set` channels."""
+    n_tel, n, per_set = int(n_tel), int(n), int(per_set)
+    f0, w, jitter, frames, unequal = SCALED[case]
+    tri, T, uv = array(n_tel)
+    theta = jnp.array([f0, 3.0, 2.0] + [0.0] * 6)
+    v = np.asarray(visibility(theta[:3], uv, "binary"))
+    level = w * (np.linspace(0.4, 1.6, uv.shape[1]) if unequal else 1) * np.sqrt((abs(v) ** 2).mean())
+    Bd = draw(np.random.default_rng(seed), v, tri, level, jitter, frames, n, True)
+    turned = Bd * np.exp(-1j * np.angle(Bd.mean(0)))
+    sr, sp = (turned.real if along else abs(Bd)).std(0), np.angle(turned).std(0)
+    Wr, Wt, W1 = Whiten(abs(T) @ abs(T).T / 3), Whiten(T @ T.T / 3), Whiten(np.eye(len(T)))
+    f = loglikes(Wr, Wt, tri, 0.3)
+    f = {"current": f["current"], "model axes": f["model axes"], "polar": f["polar"],
+         "polar, T3AMP independent": loglikes(W1, Wt, tri, 0.3)["polar"], "proposal": f["proposal, R fixed"]}
+
+    def constant(ref):  # the whole covariance at the visibilities ref(v)
+        def g(d, sr, sp, u):
+            u0 = jax.lax.stop_gradient(ref(u))
+            return plane(d, sr, sp, u, tri, 0.3, v_R=u0, v_chi=u0, v_det=u0, size=abs(bispectrum(u0, tri)))
+
+        return g
+
+    f["plane, C constant"] = constant(lambda u: u)
+    f["C from a wrong binary"] = constant(lambda u: visibility(theta[:3] + jnp.array([-0.1, 0.5, -0.5]), uv, "binary") + 0j)
+    f["C from a point source"] = constant(lambda u: jnp.ones_like(v) * np.sqrt((abs(v) ** 2).mean()) + 0j)
+    snr = np.asarray(abs(bispectrum(v, tri))) / sr
+    print(f"\n{n_tel}T {case}: S/N {snr.min():.1f} to {snr.max():.1f}; T3AMPERR = scatter {'along the mean phase' if along else 'of |B|'}; free scale per frame; flux ratio, x, y; {n} draws", flush=True)
+    for name, g in f.items():
+        if only and name != only:
+            continue
+
+        def lnl(t, d):
+            return g(d, sr, sp, visibility(t[:3], uv, "binary") * jnp.exp(t[3:] / 3)[:, None]).sum()
+
+        shift, cov = per_draw(lnl, theta, Bd, 1600 // n_tel**2, 200)
+        bias, width = shift.mean(0)[:3], shift.std(0)[:3] / 40**0.5
+        cover = norm.cdf((1 - bias) / width) - norm.cdf((-1 - bias) / width)
+        quoted = np.sqrt(np.diag(cov)[:3] / 40)
+        show = lambda x, how: " ".join(format(float(a), how) for a in x)
+        print(f"  {name:25s} bias {show(bias, '+6.2f')}  width {show(width, '5.2f')}  coverage {show(cover, '5.2f')}  quoted {show(quoted, '.5f')}", flush=True)
+
+        sets = jnp.asarray(Bd[: n // per_set * per_set].reshape(-1, per_set, *Bd.shape[1:]))
+        loss = lambda t, a: -g(a, sr, sp, visibility(t[:3], uv, "binary") * jnp.exp(t[3:] / 3)[:, None]).sum()
+        cap = 3 * np.sqrt(np.diag(cov) / per_set)
+
+        def fit(a):
+            t = theta
+            for _ in range(15):
+                t = t - jnp.clip(cov @ jax.grad(loss)(t, a) / per_set, -cap, cap)
+            if name == "C from a point source":  # and one refit, with C at the first fit
+                at = lambda q: visibility(q[:3], uv, "binary") * jnp.exp(q[3:] / 3)[:, None] + 0j
+                u = at(t)
+                again = lambda q, a: -plane(a, sr, sp, at(q), tri, 0.3, v_R=u, v_chi=u, v_det=u, size=abs(bispectrum(u, tri))).sum()
+                for _ in range(8):
+                    t = t - jnp.linalg.solve(jax.hessian(again)(t, a), jax.grad(again)(t, a))
+                return t, jnp.abs(jax.grad(again)(t, a) @ cov / per_set / cap * 3).max(), jnp.linalg.inv(jax.hessian(again)(t, a))
+            return t, jnp.abs(cov @ jax.grad(loss)(t, a) / per_set / cap * 3).max(), jnp.linalg.inv(jax.hessian(loss)(t, a))
+
+        t, step, C = (np.asarray(x) for x in jax.lax.map(fit, sets, batch_size=max(200 // n_tel**2, 1)))
+        z = (t - np.asarray(theta))[:, :3] / np.sqrt(np.diagonal(C, axis1=1, axis2=2))[:, :3]
+        ok = np.isfinite(z).all(1) & (step < 0.01)
+        print(f"      {len(sets)} fits to {per_set} channels: bias {show(z[ok].mean(0), '+6.2f')}  width {show(z[ok].std(0), '5.2f')}  coverage {show((abs(z[ok]) < 1).mean(0), '5.2f')}"
+              f"  not converged {np.mean(~ok):.3f}", flush=True)
+
+
 if __name__ == "__main__":
-    {"zeros": zeros, "nulls": nulls, "images": images, "flux": flux_bias, "phasecal": phase_calibration, "coarse": lambda: images(size=8, pixel=0.8, n_start=5, fine=True)}[sys.argv[1]](*sys.argv[2:])
+    {"zeros": zeros, "nulls": nulls, "images": images, "flux": flux_bias, "scales": free_scales, "staged": lambda: images(staged=True), "coarse_staged": lambda: images(size=8, pixel=0.8, n_start=5, fine=True, staged=True), "phasecal": phase_calibration, "coarse": lambda: images(size=8, pixel=0.8, n_start=5, fine=True)}[sys.argv[1]](*sys.argv[2:])
