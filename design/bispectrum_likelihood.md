@@ -277,7 +277,9 @@ whatever is done here (coverage 0.45 with known errors): the model has no correl
 **Change 2: drop the log-determinant of the marginalized scale.** The one-channel row is biased with *known* errors too. Integrating each scale over N(1, 0.5²) leaves a factor of about 1/|model| per exposure,
 which favours faint models, once per exposure. Leaving out −½ ln(1 + scale_sd² c), with c the whitened model squared, amounts to a prior flat in ln(scale). Bias then goes from +0.60 ± 0.02 to −0.00 ± 0.02 with known
 errors and from +0.66 ± 0.03 to +0.04 ± 0.03 with smoothed ones (coverage 0.70), and nothing else changes in the other cases. The bias grows with the number of exposures: with 200 of
-one channel it is +0.87 for a binary and +1.33 for a disk, and −0.04 and −0.03 without the determinant. Evidences then lack one constant per scale, the same for all models of the same data.
+one channel it is +0.87 for a binary and +1.33 for a disk, and −0.04 and −0.03 without the determinant. Evidences then lack one term per scale that is
+only nearly the same for all models of the same data: it varied by 0.04 to 0.06 in ln L per exposure between binaries of flux ratio 0 to 0.9 (found by the reviewer of virgil 38f5e0ce; reported, not checked here).
+Over 100 exposures that could reach about 5 in ln L, so do not compare evidences of many exposures more finely than that.
 `T3AMP` with scales under the same prior has the same bias (+0.59). virgil 0.5.0 has both changes in the bispectrum block and neither in `T3AMP`.
 
 **The determinant is dropped because the prior is a loose one.** If the scales really scatter by the prior width, the determinant belongs there, and leaving it out favours bright models
