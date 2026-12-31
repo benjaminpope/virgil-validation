@@ -38,12 +38,13 @@ def load(geo, data, route):
 
 def with_bispectrum(data, q, scale_sd, reference):
     """virgil's bispectrum block with its covariance held at the model ``reference``, and scales of prior width ``scale_sd``."""
-    raise NotImplementedError("connect virgil's bispectrum block here once its branch has a hash")
+    return data.with_bispectrum(reference, q, scale_sd=scale_sd)
 
 
 def with_scales(data, width):
     """T3AMP with a free scale per exposure: virgil's gains, a mode of ``width`` / 3 on log |V| of every sample of the exposure."""
-    raise NotImplementedError("connect the scales of virgil's T3AMP block here once its branch has a hash")
+    exposure = np.unique(np.asarray(data.frame), return_inverse=True)[1]
+    return data.with_gains(modes=width / 3 * (exposure[None, :] == np.arange(exposure.max() + 1)[:, None]))
 
 
 def fit_source(data, truth):

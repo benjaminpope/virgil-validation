@@ -158,7 +158,8 @@ Reused: `crosscheck.array`, `orbit_population` (stations), `sky`, `precision`, `
 `virgil_bridge.noise_scale`. New, because no simulator here multiplies noisy visibilities into
 T3AMP with its error: `crosscheck.triple_product_sim`, `virgil_bridge.triple_amplitude` and the script.
 
-**Not connected yet.** `with_bispectrum` and `with_scales` in the bridge raise `NotImplementedError` until virgil's new code has a hash; the script then stops and records nothing.
+**Connected** to virgil 38f5e0ce9f5cb9278e5dcaf5268cc6f47342ccf9 (PR 935 with PR 934 merged in) for the practice run. The held-out run needs the final commit after its review. The pinned virgil of
+this repository has neither route, so the fits run with `PYTHONPATH` at that commit's `src/`, and record it with `--virgil-commit`.
 
 **Disclosure.** The author read virgil's `T3AMP` and bispectrum blocks, designed the bispectrum likelihood under test, and wrote the prototypes of both routes. The simulator is written from the
 definition of the triple product and shares no code or noise formula with virgil.
