@@ -1,22 +1,22 @@
-"""Simulated triple products for the coverage study of virgil's T3AMP and closure-phase likelihood (``design/triple_amplitude_coverage.yml``).
+"""Simulated triple products for the coverage study of virgil's OI_T3 likelihoods (``design/triple_amplitude_coverage.yml``).
 
-Noise is put on the complex visibilities, and the triple products are then multiplied out; nothing is drawn from the
-covariance that virgil fits. With ``w`` the noise weight of a baseline, each frame has
+Noise is put on the complex visibilities, and the triple products are then multiplied out and averaged; nothing is drawn
+from a covariance that virgil fits. With ``V0`` the rms visibility of the source and ``w`` the noise weight of a baseline,
 
-    V_obs = V [exp(i s w e) + r w (a + i c)],     e, a, c ~ N(0, 1), independent per baseline, channel and frame,
+    V_obs = V exp(i s e) + r w V0 (a + i c),     e, a, c ~ N(0, 1), independent per baseline, channel and short frame,
 
-``r`` the additive (photon or detector) noise per real part and ``s`` a phase jitter that leaves the amplitude alone. The
-bispectrum is the mean over ``n_average`` frames of V_ab V_bc V*_ac. Station phases cancel in it and are left out.
+``r`` the additive (photon or detector) noise per real part and ``s`` a phase jitter. The additive noise does not depend on
+the visibility of its own baseline, so triangles near a null are faint. The bispectrum is the mean over ``n_average`` short
+frames of V_ab V_bc V*_ac, divided by the known coherence loss exp(-3 s^2 / 2). Station phases cancel in it and are left out.
+Each averaged bispectrum may then be rotated by a random calibration phase, and T3AMP of each exposure is multiplied by a
+calibration factor.
 
-Quoted errors are the true standard deviations, which a perfect error estimate would give. Without jitter the noise terms
-of the product are circular, and E|prod(1 + n)|^2 = prod(1 + 2 r^2 w^2) for independent n, so each part of B/|B| has
-variance ``[prod(1 + 2 r^2 w^2) - 1] / (2 n_average)``. The jitter adds ``s^2 sum(w^2)`` to the phase variance.
+Quoted errors are the true scatter, measured on separate draws (``reference_errors``): a perfect error estimate.
 
 Geometry: ``crosscheck.array``; stations: ``crosscheck.orbit_population``; sources: ``crosscheck.sky``.
 """
 
 import numpy as np
-from scipy.optimize import brentq
 
 from . import array, orbit_population, sky
 
@@ -61,41 +61,45 @@ def source(scene, geo):
 
 
 def weights(geo, noisy_station):
-    """Noise weight of each sample: 1, or ``noisy_station`` on the baselines of the first telescope."""
+    """Additive-noise weight of each sample: 1, or ``noisy_station`` on the baselines of the first telescope."""
     return np.where((geo["pairs"] == 0).any(axis=1), float(noisy_station), 1.0)
 
 
-def additive_variance(r, w, legs, n_average):
-    """Variance of each part of B / |B| from the additive noise (module docstring)."""
-    return (np.prod(1.0 + 2.0 * (r * w[legs]) ** 2, axis=0) - 1.0) / (2.0 * n_average)
+def triple(vis, legs):
+    return vis[..., legs[0]] * vis[..., legs[1]] * np.conj(vis[..., legs[2]])
 
 
-def noise_levels(w, legs, phase_error, amplitude_error, n_average):
-    """(r, s) for which the worst triangle has the given fractional T3AMP error and closure-phase error (rad)."""
-    if amplitude_error > phase_error:
-        raise ValueError("additive noise puts the amplitude error on the phase too")
-    r = brentq(lambda x: additive_variance(x, w, legs, n_average).max() - amplitude_error**2, 0.0, 10.0, xtol=1e-14)
-    s2 = (phase_error**2 - amplitude_error**2) / np.sum(w[legs] ** 2, axis=0).max()
-    if s2 > 0 and n_average > 1:
-        raise ValueError("phase jitter is simulated for a single frame only")
-    return r, np.sqrt(s2)
+def bispectra(rng, vis, geo, cell):
+    """One averaged, calibrated complex bispectrum per triangle, frame and channel."""
+    r, s, n_average = (cell["noise"][k] for k in ("additive", "jitter_rad", "n_average"))
+    shape = (n_average, vis.size)
+    noise = r * weights(geo, cell["noisy_station"]) * np.sqrt(np.mean(np.abs(vis) ** 2))
+    observed = vis * np.exp(1j * s * rng.standard_normal(shape)) if s else vis
+    observed = observed + noise * (rng.standard_normal(shape) + 1j * rng.standard_normal(shape))
+    b = triple(observed, geo["legs"]).mean(axis=0) * np.exp(1.5 * s**2)
+    return b * np.exp(1j * cell["rotation_rad"] * rng.standard_normal(b.shape)) if cell["rotation_rad"] else b
 
 
-def draw(rng, vis, geo, cell):
-    """One dataset: T3AMP (with its noise bias) and T3PHI (rad), with their quoted errors."""
-    legs, n_avg = geo["legs"], cell["n_average"]
-    w = weights(geo, cell["noisy_station"])
-    r, s = noise_levels(w, legs, cell["phase_error"], cell["amplitude_error"], n_avg)
-    shape = (n_avg, vis.size)
-    observed = vis * (np.exp(1j * s * w * rng.standard_normal(shape))
-                      + r * w * (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)))
-    b = np.mean(observed[:, legs[0]] * observed[:, legs[1]] * np.conj(observed[:, legs[2]]), axis=0)
+def reference_errors(rng, vis, geo, cell, draws):
+    """True scatter of T3AMP and T3PHI (rad). ``t3amperr`` of the cell says what T3AMPERR measures: the scatter of ``|B|``
+    (``abs``) or that along the mean phase (``along``). Phases are taken about the true one."""
+    true = triple(vis, geo["legs"])
+    total, squares, phase2 = 0.0, 0.0, 0.0
+    for _ in range(draws):
+        turned = bispectra(rng, vis, geo, cell) * np.exp(-1j * np.angle(true))
+        amplitude = np.abs(turned) if cell["t3amperr"] == "abs" else turned.real
+        total, squares, phase2 = total + amplitude, squares + amplitude**2, phase2 + np.angle(turned) ** 2
+    return np.sqrt((squares - total**2 / draws) / (draws - 1)), np.sqrt(phase2 / draws)
 
-    true_amp = np.abs(vis[legs[0]] * vis[legs[1]] * vis[legs[2]])
-    var = additive_variance(r, w, legs, n_avg)
+
+def draw(rng, vis, geo, cell, errors):
+    """One dataset: T3AMP and T3PHI (rad), and the errors a file would quote, too small by ``error_factor``."""
+    b = bispectra(rng, vis, geo, cell)
+    exposure = geo["frame"][geo["legs"][0]]
+    factor = (1.0 + cell["scale_error"] * rng.standard_normal(exposure.max() + 1))[exposure]
     return {
-        "t3amp": np.abs(b),
-        "d_t3amp": true_amp * np.sqrt(var),
+        "t3amp": factor * np.abs(b),
+        "d_t3amp": factor * errors[0] / cell["error_factor"],
         "t3phi": np.angle(b),
-        "d_t3phi": np.sqrt(var + s**2 * np.sum(w[legs] ** 2, axis=0)),
+        "d_t3phi": errors[1] / cell["error_factor"],
     }

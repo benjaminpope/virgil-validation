@@ -9,11 +9,12 @@
 # | fifth version, 2026-12-31 | three more arms on the pilot's draws (`pilot.separate_arms`): closure phases beside virgil's T3AMP block, the same with the noise bias of T3AMP subtracted, and that with the triangles' amplitude correlation | yes, practice only | asked for after the pilot showed that the bispectrum is biased with 40 channels. The first two were asked for by the coordinating session, the third added by the author because virgil's block has no such correlation. Reported only: they are not part of the full run, and no limit, triggering condition or cell changes |
 # | sixth version, 2026-12-31 | THE METHOD UNDER TEST CHANGED. Closure phases beside virgil's own corrected T3AMP block replace `with_bispectrum`, which virgil 0.5.0 deletes (Ben, 2026-12-31: "Fix and remove"). New cells for that method, no triangle dropped, a decision rule by phase error instead of Q, no image comparison; file renamed from bispectrum_coverage.yml | yes, practice only | the practice pilot showed the bispectrum biased, and a prototype of this method right, in 12 cells. Pass limits, sample sizes, seeds and `pending` are unchanged; no held-out or confirmation draw has been made |
 # | seventh version, 2026-12-31 | the bispectrum stays in virgil and gets a corrected likelihood, designed in design/bispectrum_likelihood.md (Ben, 2026-12-31: "I really think we need to do bispectra. The question is whether we are doing it right, not whether we should be able to."). This replaces "Fix and remove" for the bispectrum; the T3AMP correction goes ahead as its own virgil change. Every held-out run waits for that design, so that one study can cover both | yes, practice only | adds one entry to `pending`. Pass limits, seeds, cells and sample sizes are unchanged; no held-out or confirmation draw has been made |
+# | eighth version, 2026-12-31 | ONE STUDY OF BOTH ROUTES. The bispectrum block with a constant covariance, fitted and refitted once (Ben on its design: "Build it"), and closure phases beside the corrected T3AMP, on the same draws. 48 new cells replace the 92 (`blocks`); additive noise no longer shrinks with the visibility of its baseline, so that bispectra near a null are faint; calibration factors, phase calibration errors, averaged jitter and quoted errors that are too small are new; the decision is made per route and by condition; the disk is now past its first null | yes, practice only | pass limits, seeds and sample sizes are unchanged, and no held-out or confirmation draw has been made. SEEN BEFORE THIS VERSION, all on practice or prototype seeds: (1) the pilot and its arms A, B and C, 12 cells; (2) the linear calculation for 45 of the old cells; (3) everything in design/bispectrum_likelihood.md, i.e. bias, width and coverage of prototypes of both routes for a binary of flux ratio 0.25, 0.90 and 0.98 with 4 and 6 telescopes, in noise like that of `additive_10`, `additive_3`, `averaged` and `steady`, with q from 0.0067 to 1.2, rotations of 0.05 and 0.1 rad, and free scales without a prior. In (3) the bispectrum had 68 % coverage of 0.58 to 0.59 at flux ratio 0.98 with T3AMPERR the scatter of the modulus, and 0.61 at 0.90 with 6 telescopes; T3AMP had 0.09 to 0.14 at 0.98, 0.57 to 0.64 at 0.90, and 0.61 in averaged jitter with 4 telescopes. Not seen: virgil's own code for either route, the disk past its null, one channel with these scales, one telescope four times noisier with these scales, fitted error scales. The rule that a failure at or below 0.1 rad with equal errors calls for repair is replaced by the same for the `base` cells |
 #
-# Criteria for closure phases beside virgil's T3AMP block (scripts/triple_amplitude_coverage.py). Reasons: design/triple_amplitude_coverage.md.
-version: 2
+# Criteria for virgil's two routes to OI_T3 amplitudes (scripts/triple_amplitude_coverage.py). Reasons: design/triple_amplitude_coverage.md.
+version: 3
 
-pending: ["the full hash of the virgil commit with the corrected T3AMP block", "a practice run on it", "the design of the bispectrum likelihood settled", "approval of this plan"]   # the held-out and confirmation sets refuse while this has entries
+pending: ["the full hash of one virgil commit with both the bispectrum block and the corrected T3AMP", "a practice run on it", "the coordinator's go-ahead"]   # the held-out and confirmation sets refuse while this has entries
 
 seeds:                       # numpy.random.default_rng([root, cell number, replicate])
   practice: {root: 926001, replicates: 500}        # code and timing; never enters the decision
@@ -22,25 +23,40 @@ seeds:                       # numpy.random.default_rng([root, cell number, repl
 
 geometry:
   hour_angles_h: [-2.0, 2.0]
-  n_frames: {4: 6, 6: 4}           # 24 and 80 triangles
+  n_frames: {4: 6, 6: 4}           # exposures; 24 and 80 triangles
+  n_channels: {many: {4: 40, 6: 20}, one: {4: 1, 6: 1}}
   dec_deg: {4: -30.0, 6: 30.0}
   wavelength_m: 2.2e-6
   fractional_bandwidth: 0.2        # used only with more than one channel
 
 scenes:                            # lengths in units of lambda / B_max
-  binary: {kind: binary, separation: 3.0, pa_deg: 50.0, flux: 0.3}
-  disk: {kind: disk, diameter: 0.8}       # inside the first null at 1.22
+  wide: {kind: binary, separation: 3.0, pa_deg: 50.0, flux: 0.3}       # no bispectrum near zero
+  null_90: {kind: binary, separation: 3.0, pa_deg: 50.0, flux: 0.9}
+  null_98: {kind: binary, separation: 3.0, pa_deg: 50.0, flux: 0.98}
+  disk_null: {kind: disk, diameter: 1.5}  # first null at 1.22
 
-noise:
-  precise_amplitude: 0.05          # T3AMPERR / T3AMP of the `phase` noise, whose rest is phase jitter
-  noisy_station: {equal: 1.0, unequal: 4.0}        # noise weight of the first telescope's baselines
-  n_average: 100                   # frames of the `averaged` noise
+noise:                             # additive noise per real part and short frame, over the rms visibility; jitter per baseline
+  additive_10: {additive: 0.058, jitter_rad: 0.0, n_average: 1}       # T3AMP / T3AMPERR about 10 for an unresolved source
+  additive_3: {additive: 0.19, jitter_rad: 0.0, n_average: 1}         # about 3
+  averaged: {additive: 0.2, jitter_rad: 0.5, n_average: 50}           # about 9, T3PHIERR about 0.15 rad
+  faint: {additive: 0.387, jitter_rad: 0.0, n_average: 60}            # about 10; noise power 2 x 0.387^2 = 0.30 = the default q
+  steady: {additive: 0.1, jitter_rad: 0.2, n_average: 50}             # T3PHIERR about 0.05 rad before the rotation
+noisy_station: {equal: 1.0, unequal: 4.0}        # additive noise on the first telescope's baselines
+scale_error: 0.05                  # T3AMP of each exposure is multiplied by N(1, this); virgil's prior on the scale is told the same
+default_q: 0.3
+reference_draws: 4000              # separate draws that give the quoted errors of a cell, to 1.1 % for each triangle
 
-blocks:                            # each is a full product; levels_rad is the closure-phase error of the worst triangle.
-  # `circular` noise at 0.33 rad has T3AMP / T3AMPERR = 3; `phase` equals `circular` at 0.05 rad and is left out there
-  core: {n_tel: [4, 6], errors: [equal, unequal], shape: [circular, phase], n_channels: [1], levels_rad: [0.05, 0.1, 0.2, 0.33]}
-  many_channels: {n_tel: [4], errors: [equal, unequal], shape: [circular, phase], n_channels: [40], levels_rad: [0.05, 0.1, 0.2, 0.33]}
-  averaged: {n_tel: [4, 6], errors: [unequal], shape: [averaged], n_channels: [1], levels_rad: [0.1, 0.33]}
+# Each block is a full product over 4 and 6 telescopes and its lists. What is not listed: many channels, equal noise,
+# T3AMPERR the scatter of |B|, q 0.3, no rotation, quoted errors right (error_factor 1).
+blocks:
+  base: {scene: [wide], noise: [additive_10, additive_3, averaged]}
+  nulls: {scene: [null_90, null_98, disk_null], noise: [additive_10, averaged]}
+  nulls_along: {scene: [null_90, null_98], noise: [averaged], t3amperr: [along]}      # T3AMPERR along the mean phase
+  q: {scene: [wide], noise: [faint], q: [0.15, 0.3, 0.6]}          # T3AMP has no q: only the bispectrum at 0.15 and 0.6
+  phase_calibration: {scene: [wide, null_90], noise: [steady], rotation_rad: [0.1]}
+  error_scale: {scene: [wide, null_90], noise: [averaged], error_factor: [1.5]}       # quoted too small, scale fitted
+  one_channel: {scene: [wide, null_90], noise: [additive_10, averaged], channels: [one]}
+  unequal: {scene: [wide], noise: [additive_10, averaged], errors: [unequal]}
 
 coverage:
   first_look: 2000                 # a cell that passes on its first 2000 draws is done; any other is scored on all 4000
@@ -49,5 +65,5 @@ coverage:
   levels: {"68": 1.0, "95": 1.959963985}      # interval half-widths, in standard errors
   max_failed_fits: 0.01            # unconverged or non-finite; each also counts as not covering
 
-decision:
-  repair_level_rad: 0.1            # a failure at or below this phase error with equal errors: recommend repair to Ben
+decision:                          # for each route on its own; the script applies it
+  repair: [base]                   # a failure here: recommend repair to Ben. A failure in any other block narrows the documented range

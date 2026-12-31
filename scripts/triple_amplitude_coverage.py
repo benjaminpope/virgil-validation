@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Coverage of closure phases beside virgil's T3AMP block (``design/triple_amplitude_coverage.md``).
+"""Coverage of virgil's two routes to OI_T3 amplitudes: the bispectrum block, and closure phases beside T3AMP
+(``design/triple_amplitude_coverage.md``).
 
     triple_amplitude_coverage.py cells
     triple_amplitude_coverage.py run --seeds practice --virgil-commit SHA --out DIR [--cells 0,5] [--replicates 0:4]
@@ -33,16 +34,20 @@ def criteria():
 
 def cells(crit):
     """Every cell, numbered in the order of the criteria file."""
-    noise, out = crit["noise"], []
-    names = ("n_tel", "errors", "shape", "n_channels")
+    out = []
     for block, axes in crit["blocks"].items():
-        for scene, *values, level in itertools.product(crit["scenes"], *(axes[n] for n in names), axes["levels_rad"]):
-            cell = dict(zip(names, values), scene=scene, block=block, phase_error=level)
-            if cell["shape"] == "phase" and level <= noise["precise_amplitude"]:
-                continue
-            cell["amplitude_error"] = noise["precise_amplitude"] if cell["shape"] == "phase" else level
-            cell["n_average"] = noise["n_average"] if cell["shape"] == "averaged" else 1
-            cell["noisy_station"] = noise["noisy_station"][cell["errors"]]
+        names = list(axes)
+        for n_tel, *values in itertools.product((4, 6), *axes.values()):
+            cell = {"channels": "many", "errors": "equal", "t3amperr": "abs", "q": crit["default_q"], "rotation_rad": 0.0,
+                    "error_factor": 1.0, "block": block, "n_tel": n_tel, **dict(zip(names, values))}  # fmt: skip
+            cell["noise_name"], cell["noise"] = cell["noise"], crit["noise"][cell["noise"]]
+            cell["n_channels"] = crit["geometry"]["n_channels"][cell["channels"]][n_tel]
+            cell["noisy_station"] = crit["noisy_station"][cell["errors"]]
+            cell["scale_error"] = crit["scale_error"]
+            # T3AMP has no q; closure phases of a centred disk are 0 or pi and do not fix its diameter
+            cell["routes"] = ["bispectrum"] if cell["q"] != crit["default_q"] else ["bispectrum", "t3amp", "closure"]
+            if crit["scenes"][cell["scene"]]["kind"] == "disk":
+                cell["routes"].remove("closure")
             out.append(cell)
     return out
 
@@ -55,19 +60,19 @@ def require_allowed(crit, seeds):
     return commit
 
 
-def one_replicate(rng, cell, geo, vis, truth):
-    """Both arms of one dataset. A crash or a refusal is recorded as a failed fit, never skipped."""
+def one_replicate(rng, cell, geo, vis, truth, errors):
+    """Every route of one dataset. A crash or a refusal is recorded as a failed fit, never skipped."""
     import virgil_bridge.triple_amplitude as bridge
 
-    data = sim.draw(rng, vis, geo, cell)
-    record = {"lowest_snr": float(np.min(data["t3amp"] / data["d_t3amp"]))}
-    # closure phases of a centred disk are 0 or pi: alone they do not fix its diameter, so it has no control
-    for arm in ("t3amp", "closure") if cell["scene"] == "binary" else ("t3amp",):
+    data, record = sim.draw(rng, vis, geo, cell, errors), {}
+    for route in cell["routes"]:
         try:
-            fitted, converged = bridge.intervals(bridge.load(geo, data, arm), truth)
-            record[arm] = {"fit": fitted, "converged": converged}
+            fitted, converged, scales = bridge.analyse(geo, data, route, truth, cell)
+            record[route] = {"fit": fitted, "converged": converged, "scales": scales}
+        except NotImplementedError:  # the bridge is not connected: no result at all, rather than a failure
+            raise
         except Exception as error:
-            record[arm] = {"error": f"{type(error).__name__}: {error}"[:300], "converged": False}
+            record[route] = {"error": f"{type(error).__name__}: {error}"[:300], "converged": False}
     return record
 
 
@@ -88,15 +93,19 @@ def run(args):
         geo = sim.geometry(cell["n_tel"], crit["geometry"]["n_frames"][cell["n_tel"]], cell["n_channels"], crit["geometry"])
         cloud, truth = sim.source(crit["scenes"][cell["scene"]], geo)
         vis = sky.visibility(cloud, geo["u"], geo["v"], geo["wavel"])
+        # the same quoted errors for every part of a cell; a replicate's key has three entries, so this is a separate stream
+        reference = np.random.default_rng([seeds["root"], number, 0, 1])
+        errors = sim.reference_errors(reference, vis, geo, cell, crit["reference_draws"])
+        lowest_snr = float(np.min(np.abs(sim.triple(vis, geo["legs"])) / errors[0]))
         records, seconds = [], []
         for replicate in range(first, last):
             start = time.time()
             rng = np.random.default_rng([seeds["root"], number, replicate])
-            records.append(one_replicate(rng, cell, geo, vis, truth))
+            records.append(one_replicate(rng, cell, geo, vis, truth, errors))
             seconds.append(round(time.time() - start, 4))
         target.write_text(json.dumps({
             "criteria_commit": commit, "virgil_commit": args.virgil_commit, "seeds": args.seeds, "number": number, "cell": cell,
-            "truth": truth, "first": first, "last": last, "seconds": seconds, "records": records,
+            "truth": truth, "lowest_snr": lowest_snr, "first": first, "last": last, "seconds": seconds, "records": records,
         }) + "\n")  # fmt: skip
         print(f"cell {number}: first {seconds[0]:.2f} s, median {np.median(seconds):.3f} s", flush=True)
 
@@ -130,7 +139,8 @@ def score_arm(records, arm, truth, crit):
     out["failed_fits"] = float(failed.mean())
     ok = out["failed_fits"] <= crit["coverage"]["max_failed_fits"]
     for name, x in z.items():
-        entry = {"bias": float(np.nanmean(x)) if np.isfinite(x).any() else None}
+        fine = x[np.isfinite(x)]  # bias and scatter in quoted errors, for the report only
+        entry = {"bias": float(fine.mean()), "scatter": float(fine.std())} if fine.size else {"bias": None, "scatter": None}
         for level, half in crit["coverage"]["levels"].items():
             k = int(np.sum(np.abs(np.where(np.isfinite(x), x, np.inf)) <= half))
             lo, hi = precision.cp_interval(k, n, alpha)
@@ -141,50 +151,68 @@ def score_arm(records, arm, truth, crit):
     return {**out, "pass": bool(ok)}
 
 
-def verdict(scores):
-    """``pass``, ``fail``, or ``untestable`` if the closure-phase control fails too (then neither is charged)."""
-    if scores["t3amp"]["pass"]:
-        return "pass"
-    control = scores.get("closure")
-    return "untestable" if control and not control["pass"] else "fail"
+def verdicts(records, truth, crit):
+    """({route: score}, {route: ``pass``, ``fail`` or ``untestable``}).
+
+    A route that passes on the first look keeps that result; otherwise it is scored on every draw there is. ``t3amp`` is
+    ``untestable`` if closure phases alone fail on the same draws. The bispectrum replaces the closure-phase likelihood, so
+    a failure of that is no excuse for it.
+    """
+    scores, out = {}, {}
+    for route in ("bispectrum", "t3amp"):
+        for part in (records[: crit["coverage"]["first_look"]], records):
+            score, control = score_arm(part, route, truth, crit), score_arm(part, "closure", truth, crit)
+            if score is None or score["pass"]:
+                break
+        if score is None:
+            continue
+        scores[route], out[route] = score, "pass" if score["pass"] else "fail"
+        if route == "t3amp" and control:
+            scores["closure"] = control
+            if not score["pass"] and not control["pass"]:
+                out[route] = "untestable"
+    return scores, out
 
 
 def outstanding(rows, wanted, crit):
-    """What is still to run, as (cell, first replicate, last replicate): a cell is settled once it passes on the first look or
-    has all its replicates."""
+    """What is still to run, as (cell, first replicate, last replicate): a cell is settled once every route passes on the first
+    look or it has all its replicates."""
     look, full = crit["coverage"]["first_look"], crit["seeds"]["heldout"]["replicates"]
     done = {r["number"]: r for r in rows}
-    settled = {n for n, r in done.items() if r["verdict"] == "pass" or r["n"] == full}
+    settled = {n for n, r in done.items() if set(r["verdicts"].values()) == {"pass"} or r["n"] == full}
     return [(n, look, full) if n in done else (n, 0, look) for n in wanted if n not in settled]
 
 
 def condition(cell):
-    """What a user knows about the data besides the size of the errors."""
-    return f"{cell['n_tel']} telescopes, {cell['errors']} errors, {cell['shape']} noise, {cell['n_channels']} channels"
+    """What a user knows about the data besides how close the bispectrum comes to zero."""
+    return (f"{cell['n_tel']} telescopes, {cell['noise_name']}, {cell['channels']} channels, {cell['errors']} noise, "
+            f"T3AMPERR {cell['t3amperr']}, q {cell['q']}, rotation {cell['rotation_rad']}, error factor {cell['error_factor']}")
 
 
-def decide(rows, crit):
-    """The registered decision from ``rows`` of {number, cell, verdict}.
+def decide(rows, route, crit):
+    """The registered decision for one route, from ``rows`` of {number, cell, lowest_snr, verdicts}.
 
-    A condition is validated up to the largest phase error at which it and every smaller one pass, for both sources.
+    A condition is validated down to the smallest |B| / T3AMPERR at which it and every larger one pass.
     """
     groups = {}
     for r in rows:
-        groups.setdefault(condition(r["cell"]), []).append(r)
+        if route in r["verdicts"]:
+            groups.setdefault(condition(r["cell"]), []).append(r)
     validated, confirm = {}, []
     for name, group in groups.items():
-        bad = min((r["cell"]["phase_error"] for r in group if r["verdict"] != "pass"), default=np.inf)
-        good = [r for r in group if r["cell"]["phase_error"] < bad]
-        validated[name] = max((r["cell"]["phase_error"] for r in good), default=None)
-        if bad < np.inf:
+        bad = max((r["lowest_snr"] for r in group if r["verdicts"][route] != "pass"), default=-np.inf)
+        good = [r for r in group if r["lowest_snr"] > bad]
+        validated[name] = min((r["lowest_snr"] for r in good), default=None)
+        if bad > -np.inf:
             confirm += [r["number"] for r in good]
-    repair = [r["number"] for r in rows if r["verdict"] == "fail" and r["cell"]["errors"] == "equal"
-              and r["cell"]["phase_error"] <= crit["decision"]["repair_level_rad"]]
+    out = {"validated_down_to_snr": validated}
+    failed = {r["number"]: r["cell"]["block"] for r in rows if r["verdicts"].get(route, "pass") != "pass"}
+    repair = [r["number"] for r in rows if r["verdicts"].get(route) == "fail" and r["cell"]["block"] in crit["decision"]["repair"]]
     if repair:
-        return {"decision": "recommend to Ben: repair", "because": repair, "validated_to_rad": validated}
-    if any(r["verdict"] != "pass" for r in rows):
-        return {"decision": "narrow, then confirm", "validated_to_rad": validated, "confirm": sorted(confirm)}
-    return {"decision": "validated in every condition tested", "validated_to_rad": validated}
+        return {"decision": "recommend to Ben: repair", "because": repair, **out}
+    if failed:
+        return {"decision": "narrow, then confirm", "not_passed": failed, "confirm": sorted(confirm), **out}
+    return {"decision": "validated in every condition tested", **out}
 
 
 def aggregate(args):
@@ -204,13 +232,13 @@ def aggregate(args):
         if args.seeds != "practice" and covered not in [list(range(n)) for n in looks]:
             raise SystemExit(f"cell {number}: a look has 0:{looks[0]} or 0:{looks[1]}, without gaps")
         records = [r for f in parts for r in f["records"]]
-        scores = {a: score_arm(records, a, parts[0]["truth"], crit) for a in (("t3amp", "closure"))}
-        scores = {a: s for a, s in scores.items() if s}
-        rows.append({"number": number, "cell": cell, "n": len(records), "scores": scores, "verdict": verdict(scores)})
+        scores, verdict = verdicts(records, parts[0]["truth"], crit)
+        rows.append({"number": number, "cell": cell, "lowest_snr": parts[0]["lowest_snr"], "n": len(records),
+                     "scores": scores, "verdicts": verdict})
     if args.seeds != "practice":
         wanted = [int(x) for x in args.cells.split(",")] if args.cells else range(len(todo))
         left = outstanding(rows, wanted, crit)
-    result = decide(rows, crit) if left == [] else {"decision": None, "still_to_run": left}
+    result = {r: decide(rows, r, crit) for r in ("bispectrum", "t3amp")} if left == [] else {"decision": None, "still_to_run": left}
     summary = {"criteria_commit": commit, "virgil_commit": files[0]["virgil_commit"], "seeds": args.seeds, **result, "cells": rows}
     pathlib.Path(args.out).write_text(json.dumps(summary, indent=1) + "\n")
     print(json.dumps(result))
@@ -218,7 +246,7 @@ def aggregate(args):
 
 def list_cells(args):
     for number, c in enumerate(cells(criteria())):
-        print(number, c["block"], c["scene"], f"{c['n_tel']}T", c["errors"], c["shape"], f"{c['n_channels']}ch", c["phase_error"])
+        print(number, f"{c['block']}: {c['scene']},", condition(c), "|", " ".join(c["routes"]))
 
 
 def main(argv=None):

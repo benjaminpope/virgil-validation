@@ -1,6 +1,8 @@
-"""virgil's side of the T3AMP check: public API only, on the arrays of ``crosscheck.triple_product_sim``.
+"""virgil's side of the OI_T3 coverage study: public API only, on the arrays of ``crosscheck.triple_product_sim``.
 
-T3AMP goes in as simulated, with its noise bias. Any correction, to the data or to the model, is virgil's to make.
+Three routes through the same data: ``bispectrum`` (virgil's block, fitted with a point source as the reference and
+refitted once), ``t3amp`` (closure phases beside virgil's corrected T3AMP) and ``closure`` (the phases alone, the control
+of ``t3amp``). T3AMP goes in as simulated, with its noise bias. Any correction is virgil's to make.
 """
 
 import jax
@@ -12,13 +14,14 @@ from virgil.fitting import fit
 from virgil.inference import laplace_cov
 from virgil.oidata import OIData
 
-from . import noise_scale  # the binary's fit and Laplace errors (N6), and float64
+from . import noise_scale  # the binary's fit and Laplace errors, the fitted error scales (N6), and float64
 
 jax.config.update("jax_enable_x64", True)
+ROUTES = ("bispectrum", "t3amp", "closure")
 
 
-def load(geo, data, arm):
-    """OIData of one ``arm``: ``t3amp`` (closure phases beside T3AMP) or ``closure`` (the same phases alone)."""
+def load(geo, data, route):
+    """OIData with closure phases, and T3AMP unless the ``route`` is ``closure``."""
     legs, unused = geo["legs"], np.ones(geo["u"].size)
     record = {
         "u": geo["u"], "v": geo["v"], "wavel": geo["wavel"],
@@ -27,10 +30,27 @@ def load(geo, data, arm):
         "i_cps1": legs[0], "i_cps2": legs[1], "i_cps3": legs[2],
         "stations": geo["pairs"] + 1, "frame": geo["frame"], "mjd": 60000.0 + geo["frame"] / 24.0,
     }  # fmt: skip
-    if arm == "closure":
+    if route == "closure":
         return OIData(record).select(observables="phi")
     record["t3amp"] = {"value": data["t3amp"], "error": data["d_t3amp"]}
     return OIData(record).select(observables=("phi", "t3amp"))
+
+
+def with_bispectrum(data, q, scale_error, reference):
+    """virgil's bispectrum block with its covariance held at the model ``reference``."""
+    raise NotImplementedError("connect virgil's bispectrum block here once its branch has a hash")
+
+
+def with_scales(data, scale_error):
+    """T3AMP with a free scale per exposure, under a Gaussian prior centred on 1."""
+    raise NotImplementedError("connect the scales of virgil's T3AMP block here once its branch has a hash")
+
+
+def fit_source(data, truth):
+    if "diam" not in truth:
+        return noise_scale.fit_binary(data, (truth["dra"], truth["ddec"], truth["flux"]))
+    true = truth["diam"]
+    return fit(vm.UniformDisk(true), {"diam": dist.Uniform(0.2 * true, 2.0 * true)}, data, init={"diam": 0.9 * true})
 
 
 def intervals(data, truth):
@@ -38,9 +58,23 @@ def intervals(data, truth):
     if "diam" not in truth:
         out = noise_scale.intervals(data, (truth["dra"], truth["ddec"], truth["flux"]))
         return {key: out[key] for key in ("flux_ratio", "separation")}, out["converged"]
-    true = truth["diam"]
-    prior = {"diam": dist.Uniform(0.2 * true, 2.0 * true)}
-    result = fit(vm.UniformDisk(true), prior, data, init={"diam": 0.9 * true})
+    result = fit_source(data, truth)
     value = np.array([float(result.values["diam"])])
     cov = np.asarray(laplace_cov(value, ["diam"], result.model, data))
     return {"diameter": [float(value[0]), float(np.sqrt(cov[0, 0]))]}, bool(result.info["converged"])
+
+
+def analyse(geo, data, route, truth, cell):
+    """One route as a user would run it: (intervals, converged, fitted error scales or None)."""
+    loaded = load(geo, data, route)
+    if route == "bispectrum":
+        first = with_bispectrum(loaded, cell["q"], cell["scale_error"], vm.PointSource())
+        loaded = with_bispectrum(loaded, cell["q"], cell["scale_error"], fit_source(first, truth).model)
+    elif route == "t3amp":
+        loaded = with_scales(loaded, cell["scale_error"])
+    scales, fine = None, True
+    if cell["error_factor"] != 1:
+        names = ["diam"] if "diam" in truth else noise_scale.PARAMS
+        loaded, scales, fine = noise_scale.scales(fit_source(loaded, truth).model, loaded, priors=names)
+    fitted, converged = intervals(loaded, truth)
+    return fitted, converged and fine, scales

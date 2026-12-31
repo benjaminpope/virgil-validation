@@ -1,7 +1,9 @@
-"""The simulator and the scoring of the T3AMP coverage study (design/triple_amplitude_coverage.md). No virgil here."""
+"""The simulator and the scoring of the OI_T3 coverage study (design/triple_amplitude_coverage.md). No virgil here."""
 
 import importlib.util
 import pathlib
+import sys
+import types
 
 import numpy as np
 import pytest
@@ -20,57 +22,77 @@ simulator = pytest.mark.validates("crosscheck.triple_product_sim", roots=["mathe
 guard = pytest.mark.validates("evidence", roots=["standards"], kind="guard")
 
 
-def triangles(n_tel, station, phase, amplitude, n_average):
-    """Everything ``sim.draw`` needs for one frame and channel of the binary, and its true triple products."""
+def setup(scene="wide", n_tel=4, **changes):
+    """The first cell of ``scene`` and ``n_tel``, with ``changes``, on one exposure and channel, and its true bispectra."""
+    cell = next(c for c in study.cells(CRIT) if c["scene"] == scene and c["n_tel"] == n_tel)
+    cell = {**cell, **changes, "noise": {"additive": 0.058, "jitter_rad": 0.0, "n_average": 1, **changes.get("noise", {})}}
     geo = sim.geometry(n_tel, 1, 1, CRIT["geometry"])
-    vis = sky.visibility(sim.source(CRIT["scenes"]["binary"], geo)[0], geo["u"], geo["v"], geo["wavel"])
-    a, b, c = geo["legs"]
-    cell = {"phase_error": phase, "amplitude_error": amplitude, "n_average": n_average, "noisy_station": station}
-    return vis, geo, cell, vis[a] * vis[b] * np.conj(vis[c])
-
-
-def residuals(n_tel, station, phase, amplitude, n_average, draws):
-    """Radial and tangential errors of the simulated triple products about the truth, in quoted standard deviations."""
-    vis, geo, cell, true = triangles(n_tel, station, phase, amplitude, n_average)
-    rng = np.random.default_rng([926, n_tel, n_average])
-    radial, tangential = [], []
-    for _ in range(draws):
-        d = sim.draw(rng, vis, geo, cell)
-        turned = d["t3amp"] * np.exp(1j * d["t3phi"]) * np.conj(true) / np.abs(true)
-        radial.append((turned.real - np.abs(true)) / d["d_t3amp"])
-        tangential.append(np.angle(turned) / d["d_t3phi"])
-    return np.array(radial), np.array(tangential), d["d_t3phi"]
+    vis = sky.visibility(sim.source(CRIT["scenes"][scene], geo)[0], geo["u"], geo["v"], geo["wavel"])
+    return cell, geo, vis, sim.triple(vis, geo["legs"])
 
 
 @simulator
-@pytest.mark.parametrize("n_tel, station, phase, amplitude, n_average",
-                         [(4, 1.0, 0.05, 0.05, 1), (6, 4.0, 0.05, 0.05, 1), (4, 4.0, 0.1, 0.05, 1), (6, 4.0, 0.1, 0.1, 100)])
-def test_quoted_errors_are_the_scatter(n_tel, station, phase, amplitude, n_average):
-    radial, tangential, quoted = residuals(n_tel, station, phase, amplitude, n_average, 4000)
-    assert quoted.max() == pytest.approx(phase, rel=1e-6)
-    # a standard deviation from 4000 draws is known to 1.1 %; second-order terms add at most about phase^2 = 1 %
-    np.testing.assert_allclose(radial.std(axis=0), 1.0, atol=0.06)
-    np.testing.assert_allclose(tangential.std(axis=0), 1.0, atol=0.06)
-    assert np.abs(tangential.mean(axis=0)).max() < 0.08  # 5 standard errors
+@pytest.mark.parametrize("n_tel, station", [(4, 1.0), (6, 4.0)])
+def test_additive_noise_is_the_first_order_one(n_tel, station):
+    """Var of each part of B / |B| is r^2 V0^2 sum(w^2 / |V|^2) / n when that is small; none of it is in the simulator."""
+    cell, geo, vis, true = setup(n_tel=n_tel, noisy_station=station, noise={"additive": 0.05, "n_average": 25})
+    amplitude, phase = sim.reference_errors(np.random.default_rng(1), vis, geo, cell, 4000)
+    w = np.where((geo["pairs"] == 0).any(axis=1), station, 1.0)
+    each = 0.05**2 * np.mean(np.abs(vis) ** 2) * w**2 / np.abs(vis) ** 2
+    expected = np.sqrt(sum(each[leg] for leg in geo["legs"]) / 25)
+    # 4000 draws give 1.1 %; the second-order terms left out add up to about 25 expected^2 / 3 of the variance
+    np.testing.assert_allclose(amplitude / np.abs(true), expected, rtol=0.05 + 25 * expected.max() ** 2 / 6)
+    np.testing.assert_allclose(phase, expected, rtol=0.05 + 25 * expected.max() ** 2 / 6)
+
+
+@simulator
+def test_averaged_jitter_is_calibrated_and_rotation_adds_to_the_phase():
+    noise = {"additive": 0.0, "jitter_rad": 0.3, "n_average": 50}
+    cell, geo, vis, true = setup(noise=noise)
+    rng = np.random.default_rng(2)
+    ratio = np.array([sim.bispectra(rng, vis, geo, cell) for _ in range(8000)]) / true
+    # each part has a scatter below 0.08, so the mean is known to 0.001
+    np.testing.assert_allclose(ratio.mean(axis=0), 1.0, atol=0.005)
+    np.testing.assert_allclose(np.angle(ratio).std(axis=0), 0.3 * np.sqrt(3 / 50), rtol=0.06)
+    turned = np.array([sim.bispectra(rng, vis, geo, {**cell, "rotation_rad": 0.1}) for _ in range(8000)]) / true
+    np.testing.assert_allclose(turned.mean(axis=0), np.exp(-(0.1**2) / 2), atol=0.006)
+    phase = sim.reference_errors(rng, vis, geo, {**cell, "rotation_rad": 0.1}, 4000)[1]
+    np.testing.assert_allclose(phase, np.sqrt(0.3**2 * 3 / 50 + 0.1**2), rtol=0.06)
 
 
 @simulator
 def test_the_amplitude_carries_the_noise_bias_a_likelihood_must_correct():
     """T3AMP is too large by d^2 / (2 |B|) on average, and is not corrected by the simulator."""
-    vis, geo, cell, true = triangles(4, 1.0, 0.1, 0.1, 1)
+    cell, geo, vis, true = setup(scale_error=0.0)
     rng = np.random.default_rng(926)
-    draws = [sim.draw(rng, vis, geo, cell) for _ in range(20000)]
-    excess = np.mean([(d["t3amp"] - np.abs(true)) / d["d_t3amp"] for d in draws], axis=0)
-    np.testing.assert_allclose(excess, draws[0]["d_t3amp"] / np.abs(true) / 2, atol=0.03)  # standard error 0.007
+    errors = sim.reference_errors(rng, vis, geo, cell, 4000)
+    draws = [sim.draw(rng, vis, geo, cell, errors)["t3amp"] for _ in range(20000)]
+    excess = (np.mean(draws, axis=0) - np.abs(true)) / errors[0]
+    np.testing.assert_allclose(excess, errors[0] / np.abs(true) / 2, atol=0.03)  # standard error 0.007
 
 
 @simulator
-def test_forbidden_noise_is_refused():
-    w, legs = np.ones(3), np.arange(3)[:, None]
-    with pytest.raises(ValueError, match="amplitude"):
-        sim.noise_levels(w, legs, 0.05, 0.1, 1)
-    with pytest.raises(ValueError, match="single frame"):
-        sim.noise_levels(w, legs, 0.1, 0.05, 100)
+def test_the_scatter_of_the_modulus_is_too_small_at_a_zero():
+    """At B = 0 the modulus is Rayleigh: its scatter is sqrt(2 - pi/2) = 0.655 of that along a fixed direction."""
+    cell, geo, vis, _ = setup(scene="disk_null", noise={"n_average": 400, "additive": 0.2})
+    vis = np.where(np.arange(vis.size) == geo["legs"][0][0], 1e-6, vis)  # one baseline of the first triangle at a null
+    along, modulus = (sim.reference_errors(np.random.default_rng(3), vis, geo, {**cell, "t3amperr": kind}, 4000)[0][0]
+                      for kind in ("along", "abs"))
+    assert modulus / along == pytest.approx(np.sqrt(2 - np.pi / 2), rel=0.05)
+
+
+@simulator
+def test_calibration_factors_are_shared_by_an_exposure_and_errors_are_quoted_too_small():
+    cell, _, _, _ = setup(noise={"additive": 0.0}, scale_error=0.05, error_factor=1.5)
+    geo = sim.geometry(4, 3, 2, CRIT["geometry"])
+    vis = sky.visibility(sky.point(), geo["u"], geo["v"], geo["wavel"])
+    errors = np.full(geo["legs"].shape[1], 0.3), np.full(geo["legs"].shape[1], 0.6)
+    data = sim.draw(np.random.default_rng(4), vis, geo, cell, errors)
+    exposure = geo["frame"][geo["legs"][0]]
+    factors = [np.unique(np.round(data["t3amp"][exposure == k], 9)) for k in range(3)]
+    assert all(f.size == 1 for f in factors) and len({float(f[0]) for f in factors}) == 3
+    np.testing.assert_allclose(data["d_t3amp"], data["t3amp"] * 0.2)
+    np.testing.assert_allclose(data["d_t3phi"], 0.4)
 
 
 @guard
@@ -84,10 +106,10 @@ def test_only_practice_seeds_run_before_approval(monkeypatch):
     assert len({s["root"] for s in CRIT["seeds"].values()}) == 3
 
 
-def records(bar=1.0, failed=0, n=4000):
+def records(bar=1.0, failed=0, n=4000, route="t3amp"):
     """Fits whose error is exactly Gaussian with unit width, and quoted error bars of width ``bar``."""
     z = stats.norm.ppf((np.arange(n) + 0.5) / n)
-    return [{"t3amp": {"fit": {"diameter": [1.0 + x, bar]}, "converged": i >= failed}} for i, x in enumerate(np.random.default_rng(1).permutation(z))]
+    return [{route: {"fit": {"diameter": [1.0 + x, bar]}, "converged": i >= failed}} for i, x in enumerate(np.random.default_rng(1).permutation(z))]
 
 
 @guard
@@ -101,7 +123,8 @@ def test_coverage_score(bar, failed, passes):
 @guard
 def test_a_failed_first_look_gets_the_rest_of_its_replicates():
     def left(*done):
-        return study.outstanding([{"number": n, "verdict": v, "n": size} for n, v, size in done], range(2), CRIT)
+        rows = [{"number": n, "verdicts": {"bispectrum": "pass", "t3amp": v}, "n": size} for n, v, size in done]
+        return study.outstanding(rows, range(2), CRIT)
 
     assert left() == [(0, 0, 2000), (1, 0, 2000)]
     assert left((0, "fail", 2000), (1, "pass", 2000)) == [(0, 2000, 4000)]
@@ -109,37 +132,65 @@ def test_a_failed_first_look_gets_the_rest_of_its_replicates():
     assert left((0, "fail", 4000), (1, "pass", 4000)) == []
 
 
-def row(verdict, level, errors="equal", number=0):
-    cell = {"n_tel": 4, "errors": errors, "shape": "circular", "n_channels": 1, "phase_error": level}
-    return {"number": number, "cell": cell, "verdict": verdict}
+@guard
+def test_verdicts():
+    """A pass on the first look stands; closure phases that fail excuse T3AMP but not the bispectrum."""
+    def verdicts(**bars):
+        parts = [records(bar, route=route) for route, bar in bars.items()]
+        return study.verdicts([{k: v for r in rs for k, v in r.items()} for rs in zip(*parts)], {"diam": 1.0}, CRIT)
+
+    assert verdicts(bispectrum=1.0, t3amp=1.0, closure=0.8)[1] == {"bispectrum": "pass", "t3amp": "pass"}
+    assert verdicts(bispectrum=0.8, t3amp=0.8, closure=0.8)[1] == {"bispectrum": "fail", "t3amp": "untestable"}
+    assert verdicts(bispectrum=0.8, t3amp=0.8, closure=1.0)[1] == {"bispectrum": "fail", "t3amp": "fail"}
+    assert verdicts(bispectrum=1.0)[1] == {"bispectrum": "pass"}
+    scores, out = study.verdicts(records()[:2000] + records(0.5)[:2000], {"diam": 1.0}, CRIT)
+    assert out == {"t3amp": "pass"} and scores["t3amp"]["n"] == 2000
+
+
+def row(verdict, number, snr, block="nulls", **cell):
+    cell = {**study.cells(CRIT)[6], "block": block, **cell}
+    return {"number": number, "cell": cell, "lowest_snr": snr, "verdicts": {"bispectrum": verdict, "t3amp": "pass"}}
 
 
 @guard
 def test_decision():
-    good = [row("pass", 0.05, number=1), row("pass", 0.1, number=2)]
+    good = [row("pass", 0, 7.0, "base"), row("pass", 6, 1.0)]
     name = study.condition(good[0]["cell"])
-    whole = study.decide(good, CRIT)
-    assert whole["decision"].startswith("validated") and whole["validated_to_rad"] == {name: 0.1}
+    whole = study.decide(good, "bispectrum", CRIT)
+    assert whole["decision"].startswith("validated") and whole["validated_down_to_snr"] == {name: 1.0}
     for verdict in ("fail", "untestable"):
-        narrowed = study.decide([*good, row(verdict, 0.2), row("pass", 0.33, number=3)], CRIT)
-        assert narrowed["decision"].startswith("narrow") and narrowed["confirm"] == [1, 2]
-        assert narrowed["validated_to_rad"] == {name: 0.1}  # a pass above a failure does not count
-    one_source = study.decide([*good, row("fail", 0.05, "unequal"), row("pass", 0.05, "unequal")], CRIT)
-    assert one_source["decision"].startswith("narrow") and None in one_source["validated_to_rad"].values()
-    assert study.decide([*good, row("fail", 0.1)], CRIT)["decision"].startswith("recommend")
+        rows = [*good, row(verdict, 8, 0.2), row("pass", 10, 0.0)]
+        narrowed = study.decide(rows, "bispectrum", CRIT)
+        assert narrowed["decision"].startswith("narrow") and narrowed["confirm"] == [0, 6]
+        assert narrowed["validated_down_to_snr"] == {name: 1.0}  # a pass below a failure does not count
+        assert study.decide(rows, "t3amp", CRIT)["decision"].startswith("validated")  # each route on its own
+    other = study.decide([*good, row("fail", 22, 7.0, "q", q=0.15)], "bispectrum", CRIT)
+    assert other["decision"].startswith("narrow") and None in other["validated_down_to_snr"].values()
+    assert study.decide([row("fail", 0, 7.0, "base"), good[1]], "bispectrum", CRIT)["decision"].startswith("recommend")
 
 
 @guard
-def test_a_failed_control_makes_a_cell_untestable():
-    good, bad = {"pass": True}, {"pass": False}
-    assert study.verdict({"t3amp": good, "closure": bad}) == "pass"
-    assert study.verdict({"t3amp": bad, "closure": bad}) == "untestable"
-    assert study.verdict({"t3amp": bad, "closure": good}) == "fail"
-    assert study.verdict({"t3amp": bad}) == "fail"
+def test_a_bridge_that_is_not_connected_gives_no_result(monkeypatch):
+    import virgil_bridge
+
+    def analyse(geo, data, route, truth, cell):
+        raise error
+
+    fake = types.SimpleNamespace(analyse=analyse)
+    monkeypatch.setitem(sys.modules, "virgil_bridge.triple_amplitude", fake)
+    monkeypatch.setattr(virgil_bridge, "triple_amplitude", fake, raising=False)
+    cell, geo, vis, _ = setup()
+    errors = sim.reference_errors(np.random.default_rng(5), vis, geo, cell, 10)
+    error = NotImplementedError("later")
+    with pytest.raises(NotImplementedError):
+        study.one_replicate(np.random.default_rng(5), cell, geo, vis, {}, errors)
+    error = ValueError("refused")
+    assert not study.one_replicate(np.random.default_rng(5), cell, geo, vis, {}, errors)["bispectrum"]["converged"]
 
 
 @guard
 def test_the_cells_are_the_documented_ones():
     todo = study.cells(CRIT)
-    assert len(todo) == 92 and {c["n_tel"] for c in todo} == {4, 6} and {c["n_channels"] for c in todo} == {1, 40}
-    assert not any(c["shape"] == "phase" and c["phase_error"] == 0.05 for c in todo)
+    assert len(todo) == 48 and {(c["n_tel"], c["n_channels"]) for c in todo} == {(4, 40), (6, 20), (4, 1), (6, 1)}
+    assert all(c["routes"] == ["bispectrum"] for c in todo if c["q"] != 0.3)  # T3AMP has no q
+    assert not any("closure" in c["routes"] for c in todo if c["scene"] == "disk_null")

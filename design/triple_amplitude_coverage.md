@@ -1,61 +1,74 @@
-# Validation of virgil's triple amplitudes beside closure phases
+# Validation of virgil's two routes to triple amplitudes
 
 Status: plan, 2026-12-31. No held-out run has been made. The numbers that decide are in
 [triple_amplitude_coverage.yml](triple_amplitude_coverage.yml); this page gives the reasons.
 
-**The method under test changed after a practice result.** This study was first registered for `OIData.with_bispectrum` (virgil PR 926). A pilot on
-practice seeds showed that it is biased with many channels, and that closure phases beside a corrected `T3AMP` are not (last section). Ben decided
-on 2026-12-31 to fix virgil's `T3AMP` block and remove the bispectrum, and later that day that the bispectrum stays, with a corrected likelihood
-([design](bispectrum_likelihood.md)). No held-out run starts until that design is settled, so that one study can cover both. This study tests the `T3AMP` block. The pass limits, sample
-sizes and seeds are the ones registered before the pilot.
+**Under test:** two ways to use `T3AMP` and `T3PHI` without V², on the same simulated data. Are their error bars right?
 
-**Under test:** closure phases and `T3AMP` without V², `OIData(record).select(observables=("phi", "t3amp"))`, with two changes in virgil itself: the
-correlation |T||T|ᵀ/3 between the amplitudes of triangles that share baselines, and a correction for the noise bias of `T3AMP`. Are the error bars right?
+- **`bispectrum`**: virgil's bispectrum block as [designed](bispectrum_likelihood.md) on 2026-12-31. The covariance is constant during a fit. The first fit takes it from
+  a point source; the second and last takes it from the first fit. The amplitude scale of each exposure is marginalized under a Gaussian prior centred on 1.
+- **`t3amp`**: closure phases beside virgil's `T3AMP` block, with two corrections made in virgil: the noise bias of `T3AMP`, and the correlation |T||T|ᵀ/3 between triangles
+  that share baselines. The scales are free here too, with the same prior.
 
-**The study does not need to know how virgil corrects the bias.** The simulator gives `T3AMP` as measured, with its bias, and its true error; the bridge
-passes both on unchanged; only the fitted parameters are scored. A correction of the data and one of the model, √(m² + T3AMPERR²), are judged
-alike. If virgil makes the correction an option, the bridge turns it on, and nothing else.
+**The method has changed twice after practice results, and never after a held-out one.** The study was registered for virgil PR 926's bispectrum, moved to `T3AMP`
+when a pilot showed that bispectrum to be biased (last section), and now covers both. The pass limits, sample sizes and seeds are those registered before the
+pilot. The change log in the criteria lists everything seen so far.
 
-**Not covered:** images, which virgil's documentation will call not validated; V² from the same frames, which count the same photons twice; a
-`T3AMP` whose pipeline has already removed the bias; more than 4 telescopes with many channels.
+**Not covered:** images; V² from the same frames; a `T3AMP` whose pipeline has already removed the noise bias; `T3AMP` that has lost coherence and was not
+calibrated for it, which biases every route; phase jitter in a single frame, which no average has made Gaussian; phase calibration errors shared by triangles or channels.
 
 ## Simulation
 
-`src/crosscheck/triple_product_sim.py` puts noise on the complex visibilities and multiplies them into triple products. Quoted errors are the
-true standard deviations, so a failure is the likelihood's and not an error estimate's. Three kinds of noise:
+`src/crosscheck/triple_product_sim.py` puts noise on the complex visibilities, multiplies them into triple products and averages those. It uses no formula of virgil's.
 
-- `circular`: additive complex noise. T3AMP and T3PHI have equal fractional errors, so 0.33 rad means T3AMP / T3AMPERR = 3 on the worst triangle.
-- `phase`: 5 % additive noise plus phase jitter on each baseline, so the amplitude is better known than the phase.
-- `averaged`: the mean of 100 triple products of low signal-to-noise ratio, where the noise is not first order.
+- **Additive noise** has the same size on every baseline, whatever the visibility there, so triangles near a null are faint. **Phase jitter** is per baseline
+  and short frame. Its known mean coherence loss is divided out, as calibration does.
+- **Calibration**: `T3AMP` of each exposure is multiplied by N(1, 0.05). virgil's prior on the scale is given that 0.05. Some cells also rotate each averaged
+  bispectrum by a random phase of 0.1 rad; `T3PHIERR` includes it.
+- **Quoted errors are the true scatter**, measured on 4000 separate draws (1.1 % per triangle), so a failure is the likelihood's and not an error estimate's. Files disagree
+  on what `T3AMPERR` is: here it is the scatter of |B| (as in GRAVITY and MIRC-X files), or, in `nulls_along`, the scatter along the mean phase (PIONIER). The
+  two differ only near a zero, where the first is 0.655 of the second.
 
-**Sources.** A binary (position and flux ratio free; flux ratio and separation scored) and a uniform disk (diameter).
+**Noise.** S/N is |B| / `T3AMPERR` of the median triangle of the source without nulls.
+
+| Name | Short frames | Jitter per baseline, rad | S/N | Median `T3PHIERR`, rad |
+|---|---|---|---|---|
+| `additive_10` | 1 | 0 | 9 | 0.11 |
+| `additive_3` | 1 | 0 | 2.6 | 0.4 |
+| `averaged` | 50 | 0.5 | 9 | 0.15 |
+| `faint` | 60 | 0 | 9 | 0.11 |
+| `steady` | 50 | 0.2 | 32 | 0.11 with the rotation |
+
+**Sources.** Binaries of flux ratio 0.3 (`wide`), 0.9 and 0.98 (position and flux ratio free; flux ratio and separation scored), and a uniform disk past its first null (diameter).
 
 ## Cells
 
-92 cells; `scripts/triple_amplitude_coverage.py cells` lists them. Each row is run for both sources.
+48 cells; `scripts/triple_amplitude_coverage.py cells` lists them. Each row is run with 4 telescopes (VLTI, 24 triangles in 6 exposures, 40 channels) and 6 (CHARA, 80
+in 4, 20 channels).
 
-| Cells | Telescopes | Channels | Station noise | Noise | Closure-phase error of the worst triangle, rad |
-|---|---|---|---|---|---|
-| 0–55 | 4 and 6 | 1 | equal, unequal | circular | 0.05, 0.1, 0.2, 0.33 |
-| | | | | phase | 0.1, 0.2, 0.33 |
-| 56–83 | 4 | 40 | equal, unequal | circular | 0.05, 0.1, 0.2, 0.33 |
-| | | | | phase | 0.1, 0.2, 0.33 |
-| 84–91 | 4 and 6 | 1 | unequal | averaged | 0.1, 0.33 |
+| Cells | Block | Sources | Noise | What it asks |
+|---|---|---|---|---|
+| 0–5 | `base` | `wide` | `additive_10`, `additive_3`, `averaged` | the ordinary case, away from zeros |
+| 6–17 | `nulls` | 0.9, 0.98, disk | `additive_10`, `averaged` | bispectra near and through zero |
+| 18–21 | `nulls_along` | 0.9, 0.98 | `averaged` | the same with the other meaning of `T3AMPERR` |
+| 22–27 | `q` | `wide` | `faint`, true q = 0.30 | virgil told q = 0.15, 0.3 and 0.6 |
+| 28–31 | `phase_calibration` | `wide`, 0.9 | `steady` | an extra phase error of 0.1 rad |
+| 32–35 | `error_scale` | `wide`, 0.9 | `averaged` | quoted errors 1.5 times too small, scale fitted by virgil |
+| 36–43 | `one_channel` | `wide`, 0.9 | `additive_10`, `averaged` | one channel instead of many |
+| 44–47 | `unequal` | `wide` | `additive_10`, `averaged` | the first telescope's baselines four times noisier |
 
-- **4 telescopes** (VLTI, 24 triangles in 6 frames) and **6** (CHARA, 80 in 4).
-- **Unequal**: the baselines of one telescope are four times noisier. virgil's correlations assume equal noise, for closure phases too, so this is where they
-  are most likely to be wrong.
-- **40 channels**: a bias left on each triangle does not average down while the error bars shrink, so many triangles show it best.
-- **0.33 rad**: the bias correction is second order, so it is least exact at low signal-to-noise ratio.
+- **Many channels** by default: a bias left on each triangle does not average down while the error bars shrink.
+- **q** is the noise power of a baseline over the mean |V|². `T3AMP` has no such setting, so cells 22, 24, 25 and 27 run the bispectrum only.
+- **No triangle is dropped.** A cut on the measured S/N keeps the triangles that noise has made brighter, which is itself a bias. If a block refuses such data, that is
+  settled before the held-out run, with an entry in the change log.
 
-**No triangle is dropped.** A cut on the measured T3AMP / T3AMPERR keeps the triangles that noise has made brighter, which is itself a bias. In the cells at 0.33 rad
-some triangles therefore fall below 3. If the corrected block refuses such data, that is a finding to settle before the held-out run, with an entry in
-the change log. Keeping every triangle also keeps the array shapes, so that virgil compiles once per cell.
-
-**Control.** For the binary, the closure phases alone are fitted to the same draws. Where they fail too, the cell is `untestable`: `T3AMP` is not
-blamed, but the cell does not count as validated either. The closure phases of a centred disk are 0 or π and do not fix its diameter, so the disk has no control.
+**Control.** Closure phases alone are fitted to the same draws. Where `t3amp` fails and they fail too, the cell is `untestable` for `t3amp`: it is not blamed, but not
+validated either. The bispectrum replaces the closure-phase likelihood, so it has no such excuse. The closure phases of a centred disk do not fix its
+diameter, so the disk has no control.
 
 ## Pass limits
+
+Unchanged since the first version.
 
 | Quantity | Limit | Reason |
 |---|---|---|
@@ -68,73 +81,91 @@ blamed, but the cell does not count as validated either. The closure phases of a
 - **20 % too large**: this loses sensitivity but makes no false claim, so it may be looser.
 - **No correction for many tests**: the claim needs every test to pass, so each can stay at 5 %.
 
-**Size.** 2000 data sets per cell; a cell that does not pass on them gets 2000 more and is scored on all 4000. The binomial standard
-error with 2000 is 1.04 points at 68 % and 0.49 points at 95 %. With exact error bars, all of the 138 scored quantities then pass more than 99.9 % of the
-time; error bars exactly at the 10 % limit pass 1.4 % of the time.
+**Size.** 2000 data sets per cell. A route that passes on them is done; otherwise it is scored on all 4000. Of 2000 draws, 65.5–75.4 % and 93.55–97.55 % must be
+covered. Exact error bars pass 99.6 % of the time at 68 % and 99.8 % at 95 %, and more than 99.999 % on 4000; error bars at either limit pass at most 5 % of the time.
 
 ## What each result would mean
 
-A condition is one row of telescopes, station noise, kind of noise and channels. It is validated up to the largest phase error at which it and every
-smaller one pass, for both sources. The script applies these rules.
+Decided for each route on its own, by the script. A condition is everything a user knows about the data except how close the bispectrum comes to zero. It is
+validated down to the smallest |B| / `T3AMPERR` of any triangle at which its cell, and every cell with a larger one, passes.
 
-- **Validated**: every cell passes. virgil's documentation may say that the error bars were checked over this range.
-- **Recommend repair to Ben**: a failure with equal station noise at 0.05 or 0.1 rad. That is the case the method is made for.
-- **Narrow**: any other failure. The documentation states the validated range of each condition. Because that range was chosen on the held-out draws, the cells
-  inside the narrowed ones are run again on the confirmation seeds and must all pass.
+- **Validated**: every cell passes.
+- **Recommend repair to Ben**: a `fail` in `base`, the case each route is made for.
+- **Narrow**: a failure anywhere else. **The limits stay and the documented range shrinks.** Because the range was then chosen on held-out draws, the passing cells of the
+  narrowed conditions are run again on the confirmation seeds and must all pass.
 
-## Seeds
+| Failure in | What virgil's documentation would then say |
+|---|---|
+| `nulls` or `nulls_along`, 0.98 or the disk | error bars checked only while every triangle of the model has an S/N above the lowest value that passed; not below it |
+| the same, 0.9 as well | checked only where no triangle comes near a zero |
+| `nulls` but not `nulls_along` | the range depends on what the file's `T3AMPERR` means |
+| `q` | the user must set q from the data, to better than the factor that failed |
+| `phase_calibration` | not checked for data whose phase calibration error is comparable with the noise |
+| `error_scale` | a fitted error scale is not validated with this route; quoted errors must be right |
+| `one_channel` | the validated range starts at many channels |
+| `unequal` | not checked when one telescope is much noisier |
 
-`numpy.random.default_rng([root, cell, replicate])`.
-
-| Set | Root | Use |
-|---|---|---|
-| practice | 926001 | code, timing, and one run on the corrected virgil before anything held out; never enters the decision |
-| held-out | 926101 | once; the script refuses it while `pending` in the criteria has an entry |
-| confirmation | 926201 | once, only after a narrowing |
-
-A failure in the practice run goes to the virgil worker before any held-out seed is used.
-
-## Reused and new
-
-Reused: `crosscheck.array`, `orbit_population` (stations), `sky`, `precision`, `preregistration`, and the binary
-fit and Laplace errors of `virgil_bridge.noise_scale`. New, because no simulator here multiplies noisy visibilities into
-T3AMP with its error: `crosscheck.triple_product_sim`, `virgil_bridge.triple_amplitude` and the script.
-
-**Disclosure.** The author read virgil's `T3AMP` and bispectrum blocks, and wrote the prototype with both corrections (arm C below). The simulator is written from the definition of the triple
-product and shares no code or noise formula with virgil.
-
-**After `vr1-results`:** add the script to `GATES` in `tests/test_gate_criteria.py` (a protected file now).
+If one route passes where the other fails, the documentation names the one that passed. Bias, scatter and the quoted errors of both are reported, but do not decide.
 
 ## Expected result
 
-Calculated without virgil after the plan was committed (7f05be01), with a separate seed: linear least squares on the simulated triple products, both
-correlations as virgil assumes them (T Tᵀ/3 and |T||T|ᵀ/3), and the model-side bias correction. It covered 45 of the 92 cells. It does not test virgil, and nothing was changed after it.
+From prototypes in this repository ([design](bispectrum_likelihood.md)), not from virgil, on 250 to a few hundred fits per case and with free scales that had no prior. Written down so
+that a failure is not explained afterwards.
 
-- **Equal station noise**: bias at most 0.07 of the quoted error and widths right to 3 % in the cells tried, also with 40 channels at 0.33 rad.
-- **Unequal station noise**: the quoted errors are off by up to 10 % either way, because the correlations assume equal noise. The closure phases alone are
-  affected too: their quoted errors are up to 19 % too large, close to the 20 % limit.
-- **Cells 12 and 13 should not pass.** With 4 telescopes, unequal noise and phase jitter at 0.2 and 0.33 rad, the flux ratio's error bars are 10 % too small, exactly the limit
-  (coverage 63.9 and 92.5 %), and such a cell passes about 1 % of the time. Cell 11, the same at 0.1 rad (65.0 and 93.3 %), could go either way. The
-  closure-phase control is near its own limit there, so these cells may be called `untestable` instead of `fail`; the validated range is the same.
-- So the likely decision is **narrow**, for that one condition. The limits stay as they are.
+- **Bispectrum, flux ratio 0.98 with `T3AMPERR` = scatter of |B| (cells 8, 9, 14, 15): expected to fail.** The prototype covered 58 to 59 %, with a scatter 1.21 times the
+  quoted error: that `T3AMPERR` is too small near a zero. Consequence: a narrower range, as above. With one fit and one refit on fewer channels it covered 63 to 65 %.
+- **Bispectrum, 0.9 with 6 telescopes, and 0.98 with `T3AMPERR` along the mean phase (cells 12, 13, 20, 21): could fail.** The flux ratio's scatter was 1.12 to 1.15 times the quoted
+  error and its coverage 61 to 62 %. The other cases near zeros gave 65 to 68 %.
+- **`t3amp` near zeros (cells 6–21): expected to fail**, at 0.98 (9 to 14 % of flux ratios covered with the scatter of |B|, 57 to 63 % of all quantities with that along the phase) and also at 0.9
+  (57 to 64 %). So its range should end where no triangle comes near a zero.
+- **`t3amp` in `averaged` noise with 4 telescopes (cell 2): could fail.** The prototype's scatter was up to 1.16 times the quoted error and its coverage down to 61 %. This
+  is a `base` cell, so a `fail` would go to Ben as a repair, and not be narrowed away.
+- **Unequal noise (44–47): could go either way.** Both correlations assume equal noise. Baselines unequal by 0.4 to 1.6 made no difference in the prototype, but here one telescope is four times noisier.
+- **No expectation**: the disk, fitted error scales, one channel. None was tried.
+
+## Seeds
+
+`numpy.random.default_rng([root, cell, replicate])`, and `[root, cell, 0, 1]` for the quoted errors.
+
+| Set | Root | Use |
+|---|---|---|
+| practice | 926001 | code, timing, and one run on virgil's new code before anything held out; never enters the decision |
+| held-out | 926101 | once; the script refuses it while `pending` in the criteria has an entry |
+| confirmation | 926201 | once, only after a narrowing |
+
+A failure in the practice run that is not expected above goes to the virgil worker before any held-out seed is used.
+
+## Reused and new
+
+Reused: `crosscheck.array`, `orbit_population` (stations), `sky`, `precision`, `preregistration`, and the binary fit, Laplace errors and fitted error scales of
+`virgil_bridge.noise_scale`. New, because no simulator here multiplies noisy visibilities into
+T3AMP with its error: `crosscheck.triple_product_sim`, `virgil_bridge.triple_amplitude` and the script.
+
+**Not connected yet.** `with_bispectrum` and `with_scales` in the bridge raise `NotImplementedError` until virgil's new code has a hash; the script then stops and records nothing.
+
+**Disclosure.** The author read virgil's `T3AMP` and bispectrum blocks, designed the bispectrum likelihood under test, and wrote the prototypes of both routes. The simulator is written from the
+definition of the triple product and shares no code or noise formula with virgil.
+
+**After `vr1-results`:** add the script to `GATES` in `tests/test_gate_criteria.py` (a protected file now).
 
 ## Cost
 
-**About 3 core-hours for the first look, and at most about 12 for everything**: practice, 4000 data sets in every cell, and every cell confirmed. Measured with
-practice seeds on this Mac (an M-series laptop), 40 data sets in each of 8 cells, virgil f7ab9311 before the correction and `XLA_FLAGS=--xla_backend_optimization_level=0`:
+**About 6.5 core-hours for the first look, and about 15 for everything:** 1.6 for the practice run, and at most 13 when every cell runs a second set of 2000, either to
+settle it or to confirm it. A cell that passes only on its second look and is then confirmed adds up to 0.24 (0.93 with a fitted error scale). **If the practice run
+predicts more than 20 in all, the held-out run waits for a new decision.**
 
-| Cells | Seconds per data set, all fits | First look, 2000 per cell, hours |
+Measured on this Mac with virgil f7ab9311, whose old bispectrum block stood in for the new one (same array sizes, two fits), 25 data sets per cell on a seed outside this study, no result read, and
+`XLA_FLAGS=--xla_backend_optimization_level=0`. The new code may be slower; the practice run measures it.
+
+| Cells | Seconds per data set, all routes | First look, wall hours |
 |---|---|---|
-| 32 binary, 1 channel | 0.03 | 0.5 |
-| 32 disk, 1 channel | 0.012 | 0.2 |
-| 14 binary, 40 channels | 0.07 | 0.5 |
-| 14 disk, 40 channels | 0.033 | 0.3 |
+| 32 with many channels, all routes | 0.13 | 2.3 |
+| 4 with many channels, bispectrum only | 0.07 | 0.2 |
+| 4 with a fitted error scale | 0.49 | 1.1 |
+| 8 with one channel | 0.06 | 0.3 |
 
-That is 1.6 hours of wall time at 1.7 cores, plus 1–4 s of compilation per new shape. The corrected block will do a little more work per fit; the practice run
-measures it. Memory peaked at 1.0 GB.
-
-**It can run on this Mac or the Pro, without OzSTAR.** One `pyslot` job works through the cells. Each takes 0.5 to 2.5 minutes for 2000 data sets and is written when done, so the
-job can be stopped and started again at any cell.
+That is 3.8 hours of wall time at an assumed 1.7 cores, the ratio of the earlier pilot. Memory peaked at 0.7 GB. It can run on this Mac or the Pro without OzSTAR: one `pyslot` job works through the
+cells, each a file of 2 to 16 minutes, or smaller with `--replicates`, so it can be stopped and started again at any cell.
 
 ## Why the method changed: the pilot (practice seeds, not evidence)
 

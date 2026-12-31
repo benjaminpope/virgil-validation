@@ -409,8 +409,9 @@ evidence of calibration.
 
 ### Triple amplitudes
 
-The validation of closure phases fitted beside `T3AMP` is planned and has not been
-run. The plan is `design/triple_amplitude_coverage.md`, its criteria
+The validation of virgil's two routes to `T3AMP`, the bispectrum and closure phases
+fitted beside `T3AMP`, is planned and has not been run. The plan is
+`design/triple_amplitude_coverage.md`, its criteria
 `design/triple_amplitude_coverage.yml`, and its script
 `scripts/triple_amplitude_coverage.py`. `src/crosscheck/triple_product_sim.py`
 simulates the triple products from noisy visibilities, without virgil;
