@@ -104,9 +104,35 @@ product and shares no code or noise formula with virgil.
 
 **After `vr1-results`:** add the script to `GATES` in `tests/test_gate_criteria.py` (a protected file now).
 
+## Expected result
+
+Calculated without virgil after the plan was committed (7f05be01), with a separate seed: linear least squares on the simulated triple products, both
+correlations as virgil assumes them (T Tᵀ/3 and |T||T|ᵀ/3), and the model-side bias correction. It covered 45 of the 92 cells. It does not test virgil, and nothing was changed after it.
+
+- **Equal station noise**: bias at most 0.07 of the quoted error and widths right to 3 % in the cells tried, also with 40 channels at 0.33 rad.
+- **Unequal station noise**: the quoted errors are off by up to 10 % either way, because the correlations assume equal noise. The closure phases alone are
+  affected too: their quoted errors are up to 16 % too large.
+- **Cells 12 and 13 should fail.** With 4 telescopes, unequal noise and phase jitter at 0.2 and 0.33 rad, the flux ratio's error bars are 10 % too small, exactly the limit
+  (coverage 63.9 and 92.5 %), and such a cell passes about 1 % of the time. Cell 11, the same at 0.1 rad (65.0 and 93.3 %), could go either way.
+- So the likely decision is **narrow**, for that one condition. The limits stay as they are.
+
 ## Cost
 
-To be measured.
+**About 3 core-hours for the first look, and at most about 12 for everything**: practice, 4000 data sets in every cell, and every cell confirmed. Measured with
+practice seeds on this Mac (an M-series laptop), 40 data sets in each of 8 cells, virgil f7ab9311 before the correction and `XLA_FLAGS=--xla_backend_optimization_level=0`:
+
+| Cells | Seconds per data set, all fits | First look, 2000 per cell, hours |
+|---|---|---|
+| 32 binary, 1 channel | 0.03 | 0.5 |
+| 32 disk, 1 channel | 0.012 | 0.2 |
+| 14 binary, 40 channels | 0.07 | 0.5 |
+| 14 disk, 40 channels | 0.033 | 0.3 |
+
+That is 1.6 hours of wall time at 1.7 cores, plus 1–4 s of compilation per new shape. The corrected block will do a little more work per fit; the practice run
+measures it. Memory peaked at 1.0 GB.
+
+**It can run on this Mac or the Pro, without OzSTAR.** One `pyslot` job works through the cells. Each takes 0.5 to 2.5 minutes for 2000 data sets and is written when done, so the
+job can be stopped and started again at any cell.
 
 ## Why the method changed: the pilot (practice seeds, not evidence)
 
