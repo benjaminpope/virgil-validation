@@ -1,6 +1,6 @@
 # Validation of virgil's two routes to triple amplitudes
 
-Status: approved for the held-out run of the bispectrum route, 2026-12-31, by the coordinating session; no held-out result yet. The numbers that decide are in
+Status: approved for the held-out run of the bispectrum route, 2026-12-31, by the coordinating session. **Cell 3 failed and the run stopped after its first ten cells (2027-01-01).** The numbers that decide are in
 [triple_amplitude_coverage.yml](triple_amplitude_coverage.yml); this page gives the reasons.
 
 **Under test:** two ways to use `T3AMP` and `T3PHI` without V², on the same simulated data. Are their error bars right?
@@ -130,6 +130,73 @@ The coordinating session's go-ahead of 2026-12-31 is for this run only (`heldout
   What this plan says about `t3amp` below and above is kept as registered.
 - **Order.** Cells 0–5 and 48–51, whose failure means repair, run first, and each is settled fully. If one fails, the run stops there and is reported, because the others would test a method that is about to change.
 - **Computing limit.** 24 core-hours, practice run included. A run heading past it stops and is reported. This is not a criterion.
+
+## Held-out result: the ten repair cells (2027-01-01)
+
+**Cell 3 fails, so the run stopped after these ten cells** (virgil efffc78b03e3a89f0006284d48cdfc855c2e0b97, criteria 7142cf26, 1.6 core-hours). The decision for the bispectrum is "recommend to Ben: repair". The other 50 cells
+were not run, so nothing outside these ten has a held-out result, and `t3amp` has none at all.
+
+- **Cell 3** (six telescopes, additive noise at S/N 10) fails one of its four tests, by one fit: 3728 of 4000 95 % intervals cover the flux ratio and 3729 were needed. Coverage 93.20 % (bounds 92.51 to 93.84, limit 92.52); scatter 1.060
+  of the quoted error, bias −0.01.
+- **Cell 50** failed on its first 2000 fits and passes on all 4000, as the plan scores it. The other eight pass on 2000.
+
+| Cell | Data | Quantity | Bispectrum: 68 / 95 %, bias, scatter | Closure phases | Closure phases are |
+|---|---|---|---|---|---|
+| 0 | base, wide, additive_10, 4 telescopes | flux ratio | 69.0 / 94.8, +0.02, 1.00 | 67.3 / 94.8, +0.03, 0.99 | no clear difference |
+| 0 | base, wide, additive_10, 4 telescopes | separation | 66.6 / 93.8, -0.01, 1.05 | 66.0 / 94.2, +0.00, 1.03 | no clear difference |
+| 1 | base, wide, additive_3, 4 telescopes | flux ratio | 71.8 / 96.8, +0.02, 0.92 | 69.6 / 95.1, +0.09, 0.98 | no clear difference |
+| 1 | base, wide, additive_3, 4 telescopes | separation | 69.7 / 96.2, +0.01, 0.97 | 69.3 / 94.7, -0.02, 0.99 | no clear difference |
+| 2 | base, wide, averaged, 4 telescopes | flux ratio | 66.0 / 94.5, +0.05, 1.05 | 68.3 / 95.0, +0.06, 1.00 | no clear difference |
+| 2 | base, wide, averaged, 4 telescopes | separation | 68.3 / 94.4, +0.01, 1.01 | 69.1 / 95.0, +0.01, 0.99 | no clear difference |
+| 3 | base, wide, additive_10, 6 telescopes | flux ratio | 65.0 / 93.2, -0.01, 1.06 | 70.2 / 95.6, -0.01, 0.97 | conservative |
+| 3 | base, wide, additive_10, 6 telescopes | separation | 67.2 / 94.4, -0.05, 1.03 | 67.9 / 94.6, -0.04, 1.01 | no clear difference |
+| 4 | base, wide, additive_3, 6 telescopes | flux ratio | 69.5 / 96.4, +0.01, 0.97 | 69.4 / 95.4, +0.03, 1.00 | no clear difference |
+| 4 | base, wide, additive_3, 6 telescopes | separation | 70.6 / 95.2, -0.01, 0.97 | 66.5 / 94.0, -0.02, 1.05 | no clear difference |
+| 5 | base, wide, averaged, 6 telescopes | flux ratio | 67.3 / 94.7, +0.02, 1.01 | 68.8 / 96.5, +0.00, 0.96 | no clear difference |
+| 5 | base, wide, averaged, 6 telescopes | separation | 67.0 / 93.7, -0.01, 1.05 | 70.6 / 96.0, +0.02, 0.95 | conservative |
+| 48 | same_frames, wide, averaged, 4 telescopes | flux ratio | 66.6 / 94.5, +0.06, 1.03 | 65.5 / 93.3, +0.05, 1.05 | no clear difference |
+| 48 | same_frames, wide, averaged, 4 telescopes | separation | 68.6 / 94.7, -0.00, 1.02 | 65.9 / 94.6, -0.00, 1.03 | no clear difference |
+| 49 | same_frames, wide, faint, 4 telescopes | flux ratio | 68.5 / 94.9, +0.06, 0.99 | 67.6 / 94.4, +0.05, 1.02 | no clear difference |
+| 49 | same_frames, wide, faint, 4 telescopes | separation | 68.2 / 95.2, -0.01, 0.99 | 67.9 / 94.6, +0.01, 1.02 | no clear difference |
+| 50 | same_frames, wide, averaged, 6 telescopes | flux ratio | 65.6 / 94.7, +0.04, 1.03 | 68.2 / 95.3, +0.04, 0.99 | better |
+| 50 | same_frames, wide, averaged, 6 telescopes | separation | 65.8 / 94.2, -0.00, 1.04 | 67.0 / 94.8, +0.00, 1.02 | no clear difference |
+| 51 | same_frames, wide, faint, 6 telescopes | flux ratio | 68.2 / 94.5, +0.03, 1.01 | 70.9 / 95.8, +0.01, 0.95 | conservative |
+| 51 | same_frames, wide, faint, 6 telescopes | separation | 67.8 / 94.9, -0.00, 1.01 | 69.2 / 94.9, +0.02, 0.98 | no clear difference |
+
+## Diagnosis: why cell 3 fails, and what a repair could do
+
+Linear calculations with throwaway seeds, and full fits of 500 practice draws. No held-out draw was used. Entries are the true scatter over the quoted error.
+
+**Cell 3's excess is the default q.** Its true noise power is 0.0067, not 0.3. A large q tells virgil that part of the noise is not shared between triangles, which makes the error bars too small.
+
+| Cause | Flux ratio | Separation |
+|---|---|---|
+| Linear calculation, as shipped | 1.045 | 1.027 |
+| True q | 0.999 | 0.999 |
+| Full fits, as shipped (± 0.036) | 1.040 | 1.029 |
+| Full fits, true q: change from shipped (flux ratio) | −0.036 ± 0.007 | |
+| Full fits, reference at the true model: change from shipped (flux ratio) | −0.001 | |
+| Full fits, Gaussian noise of the same covariance: change from shipped (flux ratio) | −0.006 ± 0.049, too coarse to say | |
+
+The held-out 1.060 ± 0.012 is 0.015 above the linear value. That is unexplained, and consistent with chance.
+
+**No single change mends everything.** Linear calculation, larger of the two quantities where there are two:
+
+| Cells | Shipped (q 0.3) | q 0.1 | q 0.03 | Noise per baseline from the quoted errors | The same, overall level held at q 0.3 | True noise per baseline (not available to a user) |
+|---|---|---|---|---|---|---|
+| 3: base, additive S/N 10, 6 telescopes | 1.05 | 1.01 | 1.00 | 1.00 | 1.05 | 1.00 |
+| 2, 5: base, averaged | 1.05, 1.04 | 1.07, 1.06 | 1.09, 1.15 | **1.39, 4.73** | **1.41**, 1.04 | 1.06, 1.06 |
+| 10, 16: disk, additive | 1.28, 1.54 | 1.22, 1.34 | 1.17, 1.16 | 1.14, 1.12 | 1.41, 1.54 | 1.11, 1.10 |
+| 11, 17: disk, averaged | 1.18, 1.24 | 1.13, 1.12 | 1.12, 1.27 | 1.19, 1.09 | 1.25, 1.21 | 1.13, 1.12 |
+| 44, 46: unequal, additive | 1.11, 1.11 | 1.40, 1.41 | 2.23, 2.30 | 0.99, 1.00 | 0.99, 0.99 | 1.00, 1.00 |
+| 45, 47: unequal, averaged | 1.10, 1.25 | 1.55, 1.97 | 3.00, 3.89 | 1.04, 1.24 | 1.04, 1.13 | 1.01, 1.20 |
+| 28, 30: phase calibration | 1.06, 1.06 | 1.08, 1.06 | 1.09, 1.13 | 1.20, **4.23** | 1.18, 1.07 | 1.10, 1.21 |
+| 29, 31: phase calibration, 0.9 | 1.07, 1.17 | 1.11, 1.31 | 1.32, 2.15 | 1.33, **2.64** | 1.24, 1.16 | 1.36, **2.65** |
+
+- **Why the noise cannot be read off the quoted errors:** they give the noise of the average, and the noise power of one short frame also needs the number of frames averaged, which OIFITS files do not usually record. The fit is
+  then free to choose a very small noise power (0.01 of the true one in cell 5), and the error bars come out several times too small.
+- **Treating the extra phase error as independent for each triangle** protects cells 29 to 31 (1.09 or less) but not cell 5 (2.20) or cell 28 (1.14).
+- **The disk needs a second repair.** With the true noise it is still 1.10 to 1.13. With the exact scatter along and across the bispectrum as well, it is 0.99 to 1.00. So the rest comes from turning `T3AMPERR` and `T3PHIERR` into those errors near a null.
 
 ## Expected result
 
