@@ -185,7 +185,7 @@ def test_the_control_is_shown_beside_the_bispectrum():
     assert note(0.66, 0.35) == "worse"
     assert note(0.57, 0.68) == "better"
     assert note(0.57, 0.75) == "better, conservative"
-    assert note(0.68, 0.80) == "worse, conservative"
+    assert note(0.68, 0.80) == "conservative"
     assert note(0.68, 0.69) == "no clear difference"
     assert note(0.68, None) == ""
 

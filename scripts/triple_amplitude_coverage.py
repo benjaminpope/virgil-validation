@@ -253,7 +253,7 @@ def beside_control(rows):
     """Markdown: each bispectrum result beside the closure phases alone on the same draws. For the reader; no decision uses it.
 
     The note compares the 68 % coverages: ``worse`` or ``better`` is a distance from 68.3 % that differs by more than two
-    standard errors, ``conservative`` a 95 % lower bound above 68.3 %.
+    standard errors, ``conservative`` (error bars too large, never called worse) a 95 % lower bound above 68.3 %.
     """
     nominal = 0.6827
     lines = ["| Cell | Data | Quantity | Bispectrum: 68 / 95 %, bias, scatter | Closure phases | Closure phases are |", "|---|---|---|---|---|---|"]
@@ -276,7 +276,7 @@ def beside_control(rows):
                 clear = abs(further) > 2 * np.sqrt(2 * nominal * (1 - nominal) / n)
                 note = "no clear difference" if not clear else "worse" if further > 0 else "better"
                 if precision.cp_interval(round(k * n), n, 0.05)[0] > nominal:
-                    note += ", conservative"
+                    note = "better, conservative" if note == "better" else "conservative"  # too wide is not called worse
             data = f"{r['cell']['block']}, {r['cell']['scene']}, {r['cell']['noise_name']}, {r['cell']['n_tel']} telescopes"
             lines.append(f"| {r['number']} | {data} | {name.replace('_', ' ')} | {shown(e)} | {text} | {note} |")
     return "\n".join(lines) + "\n"
