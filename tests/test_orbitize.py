@@ -716,15 +716,6 @@ def orbitize_num_threads(environ=os.environ):
     return int(value)
 
 
-@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
-def test_orbitize_num_threads_from_environment():
-    assert orbitize_num_threads({}) == 1
-    assert orbitize_num_threads({"ORBITIZE_NUM_THREADS": "8"}) == 8
-    for bad in ("", "0", "-2", "1.5", "4 ", "all"):
-        with pytest.raises(ValueError, match="positive integer"):
-            orbitize_num_threads({"ORBITIZE_NUM_THREADS": bad})
-
-
 @pytest.mark.slow
 @pytest.mark.campaign
 @pytest.mark.skipif(os.environ.get("VALIDATION_CAMPAIGNS") not in ("1", "smoke"),

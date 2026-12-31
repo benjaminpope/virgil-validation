@@ -66,3 +66,15 @@ def test_criteria_file_is_wired_like_the_other_gates():
     src = (ROOT / "tests" / "test_orbitize.py").read_text()
     assert "prereg.criteria_commit(path)" in src and "posterior_criteria()" in src and "show-toplevel" in src
     assert "--allow" not in src
+
+
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
+def test_orbitize_num_threads_from_environment():
+    """ORBITIZE_NUM_THREADS, the posterior campaign's only runtime setting: a positive integer, 1 if unset."""
+    from test_orbitize import orbitize_num_threads
+
+    assert orbitize_num_threads({}) == 1
+    assert orbitize_num_threads({"ORBITIZE_NUM_THREADS": "8"}) == 8
+    for bad in ("", "0", "-2", "1.5", "4 ", "all"):
+        with pytest.raises(ValueError, match="positive integer"):
+            orbitize_num_threads({"ORBITIZE_NUM_THREADS": bad})
