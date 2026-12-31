@@ -5,7 +5,8 @@ Status: plan, 2026-12-31. No held-out run has been made. The numbers that decide
 
 **The method under test changed after a practice result.** This study was first registered for `OIData.with_bispectrum` (virgil PR 926). A pilot on
 practice seeds showed that it is biased with many channels, and that closure phases beside a corrected `T3AMP` are not (last section). Ben decided
-on 2026-12-31 to fix virgil's `T3AMP` block and remove the bispectrum from virgil 0.5.0. The study now tests that block. The pass limits, sample
+on 2026-12-31 to fix virgil's `T3AMP` block and remove the bispectrum, and later that day that the bispectrum stays, with a corrected likelihood
+([design](bispectrum_likelihood.md)). No held-out run starts until that design is settled, so that one study can cover both. This study tests the `T3AMP` block. The pass limits, sample
 sizes and seeds are the ones registered before the pilot.
 
 **Under test:** closure phases and `T3AMP` without V², `OIData(record).select(observables=("phi", "t3amp"))`, with two changes in virgil itself: the
@@ -137,7 +138,7 @@ job can be stopped and started again at any cell.
 
 ## Why the method changed: the pilot (practice seeds, not evidence)
 
-The code that made these two tables is at commit f1a70b13 of this repository. virgil 0.5.0 will not contain the bispectrum they test.
+The code that made these two tables is at commit f1a70b13 of this repository. The bispectrum they test is the one of virgil PR 926, which is to be replaced.
 
 Run once at criteria commit ab7d8038 with virgil f7ab9311: 500 data sets in each of 12 cells with 4 telescopes and equal errors. No triangle was
 refused and no fit failed. The binomial standard error is 2.1 points at 68 % and 1.0 at 95 %. Bias is the mean error in units of the quoted error, known to 0.05.
