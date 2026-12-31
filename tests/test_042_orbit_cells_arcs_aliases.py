@@ -2160,7 +2160,7 @@ def test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit():
         "be read: the true N = 2 cell is flagged unreliable by the importance sampler at the default n_is = 4000 "
         "(also with jitter=0.0), so CellsResult.failed is True and CellsResult.jitter is NaN; the type-II ML "
         "fit_jitter it replaced returned a small value here, and the same nights on an eccentric orbit "
-        "(e = 0.3) are read. Seen on the one prior draw and sampler key that the test pins; others can read the cell"
+        "(e = 0.3) are read"
     ),
 )
 def test_f36_position_cells_zero_scatter_jitter_is_readable():
