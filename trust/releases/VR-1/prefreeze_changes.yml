@@ -2880,3 +2880,19 @@
   reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags. The no-root control takes the sigma record as measured, so its s2 stays 20% below the measured value instead of below the raised fixture's. No threshold changes."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
   ledger: null
+- commit: e21066b96ac0b1116f766f599ff1b4ad012e0195
+  file: tests/test_042_svi_cv_likelihood.py
+  hunk_header: "@@ -1413,5 +1422,11 @@ def test_gauss_newton_mass_rejects_constrained_space_jacobian_omission(tmp_path)"
+  class: function_removed
+  hunk_sha256: "5d9d38ae099a6443f6b812a88adcc534b5abfd79481d7edfa0740121a947c73a"
+  reason: "A5 carry (from #279), as recorded in the superseded a75a05f7 row for this hunk: the combined test test_svi_laplace_mvn_and_normalizing_flows_against_quadrature is split into test_svi_laplace_and_mvn_match_gauss_newton_covariance (self-consistency) and test_svi_normalizing_flows_against_quadrature (mathematics, statistics, tier B, slow), so the old name disappears; the split moved every assertion, tolerance, seed and input verbatim. This hunk: the renamed function header and rewritten docstring. After VR-1's first look, following a rehearsal's seed-sweep flags and the review of #433, the docstring also says the cold start is tested inside one fringe mode only."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
+- commit: e21066b96ac0b1116f766f599ff1b4ad012e0195
+  file: tests/test_alma_lambda_rule.py
+  hunk_header: "@@ -76,0 +77,16 @@ def sigma(data):"
+  class: code_changed
+  hunk_sha256: "17e912a47071949dd4e8ed331719d385ba70f8564a8af65bb47ab1f700b738ed"
+  reason: "Made after VR-1's first look, following a rehearsal's seed-sweep flags and the review of #433. with_headroom (the earlier row for this hunk, now superseded) raises s2 by three standard deviations of the toy's noise and also records the factor in a headroom key, so the altered record is marked. The raised s2 reaches every test that uses the sigma fixture; the sigma stage's own assertions and the no-root control read the measured record. No bound changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-01"
+  ledger: null
