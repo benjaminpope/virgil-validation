@@ -81,7 +81,8 @@ def with_headroom(record):
     it crosses zero only if the pair-difference estimate s2 is not below what the fit reaches. On a few thousand toy rows that is
     close to a coin toss on the noise draw. The two statistics differ with relative standard deviation at most
     sqrt(2 / N + (sigma_s / s2)^2) (the chi^2 of N real values; the estimate's own error), about 1.8% here."""
-    return dict(record, s2=record["s2"] * (1.0 + 3.0 * float(np.hypot(np.sqrt(2.0 / record["n_real"]), record["sigma_s"] / record["s2"]))))
+    factor = 1.0 + 3.0 * float(np.hypot(np.sqrt(2.0 / record["n_real"]), record["sigma_s"] / record["s2"]))
+    return dict(record, s2=record["s2"] * factor, headroom=factor)  # "headroom" marks a record whose s2 is no longer the measured one
 
 
 @pytest.fixture(scope="module")

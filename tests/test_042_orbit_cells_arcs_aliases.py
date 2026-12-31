@@ -1502,7 +1502,8 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):
     bdof_ud = {"vis": 0.9, "phi": 0.85}
     # The resolved primary's peak is narrower. On one noise draw virgil's value was 0.037 nats from the reference (which its own
     # refinements move by under 0.002) at step 0.18 mas and 41 flux points, and 0.018 at step 0.15 mas and 61; finer grids
-    # gain little and cost memory in proportion to their points (about 5 GB here, twice that at step 0.125 and 81).
+    # gain little and cost memory in proportion to their points (about 5 GB here, twice that at step 0.125 and 81). The margin is
+    # not large: on seed-sweep offsets 20 to 59, which did not choose this grid, one draw in 40 still exceeded the bound (virgil 1ef68e71).
     got_ud = float(
         ve.broad_loglike(
             [d_ud], [dof_ud], a_max=4.5, flux_range=flux_range, step=0.15, s_max=10.0, n_flux=61, primary_diam=2.5
@@ -2159,7 +2160,7 @@ def test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit():
         "be read: the true N = 2 cell is flagged unreliable by the importance sampler at the default n_is = 4000 "
         "(also with jitter=0.0), so CellsResult.failed is True and CellsResult.jitter is NaN; the type-II ML "
         "fit_jitter it replaced returned a small value here, and the same nights on an eccentric orbit "
-        "(e = 0.3) are read"
+        "(e = 0.3) are read. Seen on the one prior draw and sampler key that the test pins; others can read the cell"
     ),
 )
 def test_f36_position_cells_zero_scatter_jitter_is_readable():

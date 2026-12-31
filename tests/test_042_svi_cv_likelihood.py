@@ -1428,7 +1428,8 @@ def test_svi_laplace_and_mvn_match_gauss_newton_covariance(tmp_path):
     virgil (SVI against its own Gauss-Newton Laplace). The one independent number is
     the 'laplace' guide's log joint density at the MAP, compared with a log joint
     built from the crosscheck chi^2 and scipy priors. The flow guides are checked
-    against exact quadrature in test_svi_normalizing_flows_against_quadrature."""
+    against exact quadrature in test_svi_normalizing_flows_against_quadrature. The cold start
+    is tested inside one fringe mode only, not from priors that span aliases."""
     fits_path = tmp_path / "svi_high_snr.fits"
     truth = _binary_cloud(0.03, 8.0, -5.0)
     xsim.observe(
@@ -1521,7 +1522,8 @@ def test_svi_laplace_and_mvn_match_gauss_newton_covariance(tmp_path):
     # Cold-start MVN without start=fres on displaced priors (> 15 posterior SD from MAP)
     # The position priors are 1 mas wide, not the 4 mas above: the fringes repeat every few mas, so a 4 mas guide starts
     # spread over several of them and, for some keys, settles on an alias (which virgil reports: khat far above 0.7).
-    # This assertion is about a cold start inside one mode; the start stays > 15 posterior SD from the MAP.
+    # This assertion is about a cold start inside one mode. With start=None the guide starts at the prior's median, so the check
+    # below that the start is > 15 posterior SD from the MAP is made on the prior centre.
     priors_cold = {
         "dra": dist.Normal(8.6, 1.0),
         "ddec": dist.Normal(-4.4, 1.0),
