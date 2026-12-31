@@ -180,9 +180,9 @@ def test_sweep_fails_when_m_is_not_positive_at_the_first_point(data, sigma):
         vl.sweep_stage(data, dict(sigma, s2=100.0 * sigma["s2"]), npix=NPIX, pixel_mas=PIX, log=lambda *a: None)
 
 
-def test_sweep_fails_without_a_sign_change_and_never_extends_the_grid(data, sigma):
+def test_sweep_fails_without_a_sign_change_and_never_extends_the_grid(data, sigma, measured):
     with pytest.raises(vl.RuleFailure, match="D1: m\\(w\\) has no sign change") as e:  # R1: a noise scale 20% too small has no root
-        vl.sweep_stage(data, dict(sigma, s2=0.8 * sigma["s2"]), npix=NPIX, pixel_mas=PIX, log=lambda *a: None)
+        vl.sweep_stage(data, dict(sigma, s2=0.8 * measured["s2"]), npix=NPIX, pixel_mas=PIX, log=lambda *a: None)
     assert len(e.value.record["points"]) == 13 and e.value.record["status"] == "failed"
 
 
