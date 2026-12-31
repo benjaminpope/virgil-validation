@@ -58,11 +58,11 @@ its closure phases are only 0 or π.
 ### What each result would mean
 
 - **Keep**: every testable cell passes.
-- **Drop** (or repair, and validate again): a failure with one channel and no V² at 0.05 or 0.1 rad, or with 40 channels at
+- **Recommend to Ben that it be dropped or repaired** (he ruled on 2026-12-31 that it ships in 0.5.0): a failure with one channel and no V² at 0.05 or 0.1 rad, or with 40 channels at
   0.05 rad. That is the use it is offered for. If precise closure phases are not enough there, no limit on the error rescues it.
 - **Narrow**: any other failure. The new limit is on Q, which follows from the quoted errors: the largest Q of a passing cell
-  that is below the Q of every failing cell. If there is none, drop. The limit was chosen on the held-out draws, so the cells that
-  pass it are run again on the confirmation seeds and must all pass; if they do not, drop.
+  that is below the Q of every failing cell. If there is none, the recommendation is to drop or repair. The limit was chosen on the held-out draws, so the cells that
+  pass it are run again on the confirmation seeds and must all pass; if they do not, the recommendation is again to drop or repair.
 
 The script applies these rules. V² taken from the same frames as T3AMP but declared independent is reported in two cells, to
 show the size of the harm, and is not scored.
@@ -103,7 +103,7 @@ Controls: BSMEM's own images rotated by 180° (the wrong sign of the closure pha
 
 | Set | Root | Use |
 |---|---|---|
-| practice | 926001 | code and timing, any number of times, never scored |
+| practice | 926001 | code, timing and the pilot; never enters the decision |
 | held-out | 926101 | once; the script refuses it while `pending` in the criteria has an entry |
 | confirmation | 926201 | once, only after a narrowing |
 

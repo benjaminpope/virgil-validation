@@ -175,13 +175,13 @@ def decide(rows, crit):
         return row["cell"]["phase_error"] <= level
 
     if any(map(fatal, fails)):
-        return {"decision": "drop", "because": [r["cell"] for r in fails if fatal(r)]}
+        return {"decision": "recommend to Ben: drop or repair", "because": [r["cell"] for r in fails if fatal(r)]}
     if not fails:
         return {"decision": "keep the accepted range"}
     below = min(r["Q"] for r in fails)
     allowed = [r["Q"] for r in passes if r["Q"] < below]
     if not allowed:
-        return {"decision": "drop", "because": "no cell passes below the smallest failing Q"}
+        return {"decision": "recommend to Ben: drop or repair", "because": "no cell passes below the smallest failing Q"}
     return {"decision": "narrow, then confirm", "max_Q": max(allowed), "smallest_failing_Q": below}
 
 

@@ -108,10 +108,10 @@ def test_decision():
     assert study.decide([*good, row("fail", 0.1, 9.0, scored=False)], CRIT)["decision"].startswith("keep")
     narrowed = study.decide([*good, row("fail", 0.2, 2.0), row("pass", 0.25, 3.0)], CRIT)
     assert narrowed["decision"].startswith("narrow") and narrowed["max_Q"] == 0.6
-    assert study.decide([*good, row("fail", 0.1, 2.0)], CRIT)["decision"] == "drop"
-    assert study.decide([*good, row("fail", 0.05, 2.0, "many_channels")], CRIT)["decision"] == "drop"
+    assert study.decide([*good, row("fail", 0.1, 2.0)], CRIT)["decision"].startswith("recommend")
+    assert study.decide([*good, row("fail", 0.05, 2.0, "many_channels")], CRIT)["decision"].startswith("recommend")
     assert study.decide([*good, row("fail", 0.1, 2.0, "many_channels")], CRIT)["decision"].startswith("narrow")
-    assert study.decide([*good, row("fail", 0.2, 0.1)], CRIT)["decision"] == "drop"  # nothing passes below it
+    assert study.decide([*good, row("fail", 0.2, 0.1)], CRIT)["decision"].startswith("recommend")  # nothing passes below it
 
 
 @guard
