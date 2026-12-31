@@ -1500,13 +1500,12 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):
     # 2. Resolved uniform-disk primary (primary_diam = 2.5 mas) invariant log Bayes factor against UniformDisk(diam=2.5)
     dof_ud = np.array([0.9, 0.85])
     bdof_ud = {"vis": 0.9, "phi": 0.85}
-    # The resolved primary's peak is narrower: on one noise draw, going from step 0.18 mas to 0.125 and from 41 to 81 flux points
-    # each moved virgil's value by 0.012 nats (finer position steps than 0.125 by under 0.002), leaving 0.026 nats of error
-    # with either alone and 0.014 with both, against a reference that its own refinements move by under 0.002.
+    # The resolved primary's peak is narrower. On one noise draw virgil's value was 0.037 nats from the reference (which its own
+    # refinements move by under 0.002) at step 0.18 mas and 41 flux points, and 0.018 at step 0.15 mas and 61; finer grids
+    # gain little and cost memory in proportion to their points (about 5 GB here, twice that at step 0.125 and 81).
     got_ud = float(
         ve.broad_loglike(
-            [d_ud], [dof_ud], a_max=4.5, flux_range=flux_range, step=0.125, s_max=10.0, n_flux=81, primary_diam=2.5,
-            batch_size=4096,  # bounds the memory of the 4 x 10^5 point grid on a CI runner
+            [d_ud], [dof_ud], a_max=4.5, flux_range=flux_range, step=0.15, s_max=10.0, n_flux=61, primary_diam=2.5
         )[0]
         - float(ve.marginal_loglike(UniformDisk(diam=2.5), d_ud, block_dof=bdof_ud, s_max=10.0))
     )
