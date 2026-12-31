@@ -176,8 +176,9 @@ def test_edges_cells_gate_gd_and_exit_codes():
     assert dg.edge_axes(([c[0] for c in grid], [c[1] for c in grid]), (2.0, 0.5)) == ["sigma0", "length_r"]
     assert dg.edge_axes(([1.0], [0.5, 1.0]), (1.0, 0.5)) == ["length_r"]  # a one-value axis is not an edge
     cells9 = [None] * 9
-    rec = lambda recipe, seed, arm="axisymmetric", cov=0.7, rank=1 / 9, **score: dict(recipe=recipe, seed=seed, arm=arm, cells=cells9, rank_fraction=rank,  # noqa: E731
-                                                                                      score=dict(profile_residual_max_sigma=1.0, coverage={"68": cov}, **score))
+    # a dict display, not ``dict(seed=seed)``: here the seed labels a record and is matched below, and the seed sweep rewrites every ``seed=`` keyword
+    rec = lambda recipe, seed, arm="axisymmetric", cov=0.7, rank=1 / 9, **score: {"recipe": recipe, "seed": seed, "arm": arm, "cells": cells9, "rank_fraction": rank,  # noqa: E731
+                                                                                  "score": dict(profile_residual_max_sigma=1.0, coverage={"68": cov}, **score)}
     good = [rec(r, s_) for r in ("a", "b") for s_ in (0, 1, 2)] + [rec("n", s_, "null", false_amp_max=0.01) for s_ in (0, 1, 2)]
     assert dg.gate_gd(good) == dict(profile=True, null=True, coverage=True, selector=True, GD=True)
     # coverage is per recipe: 0.3 and 0.95 do not average to a pass

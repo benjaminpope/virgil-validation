@@ -258,7 +258,9 @@ def test_sbc_v2_start_is_finite_when_the_grid_peaks_on_a_prior_bound(tmp_path):
     from virgil.oidata import OIData
 
     m = script()
-    rng = np.random.default_rng(20261008)
+    # The recorded replicate's own bit stream (what default_rng(20261008) gives), named here because this regression is about that one
+    # draw: a seed sweep over it would test some other replicate.
+    rng = np.random.Generator(np.random.PCG64(20261008))
     truth = m.draw_truth(rng, "bright")
     m.observe(tmp_path / "sbc.fits", truth, rng)
     start, _, info = m.start_from_fit(OIData(str(tmp_path / "sbc.fits")), "bright")

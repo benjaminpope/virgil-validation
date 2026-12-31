@@ -616,7 +616,8 @@ def test_replica_batch_loss_is_mpols_per_batch_normalisation(syn):
     obs_of = jnp.asarray(vr.obs_of_ddid_of(data)[:prob.init["cal.sigma"].shape[0]])
     params = vr.start_params(prob, prob.init["cal.gain"].shape[0] + 1, prob.init["cal.sigma"].shape[0])
     kw = dict(obs_of_ddid=obs_of, pixel_mas=prob.pixel_mas, lam_m=1e-9, blur_mas=30.0, entropy_blur_mas=30.0, softmax=False)
-    idx = vr.epoch_batches(len(data.u), 47, seed=0, epoch=0)[-1]  # the partial batch
+    seed = 0  # passed by keyword in every call: the seed sweep rewrites ``seed=`` values, so the replay and the loop must get the same one
+    idx = vr.epoch_batches(len(data.u), 47, seed=seed, epoch=0)[-1]  # the partial batch
     assert 0 < len(idx) < 47
     term = vr.take(data, idx).term(prob.scene, prob.nuis, chunk_size=47)
     vals = vr.values_of(params, prob.pixel_mas, obs_of, False)
@@ -627,8 +628,8 @@ def test_replica_batch_loss_is_mpols_per_batch_normalisation(syn):
     # and the loop uses it: its first loss, with the problem's n_points set to the full N, is the first batch's own loss at the start, normalised by that batch's size
     mk = lambda d: d.term(prob.scene, prob.nuis, chunk_size=47)  # noqa: E731
     stats = {}
-    _, losses, _, _ = vr.run_stage_minibatch(params, data, mk, steps=1, opt=vr.make_optimizer(), loss_kw={**kw, "n_points": len(data.u)}, batch=47, seed=0, stats=stats)
-    b0 = vr.epoch_batches(len(data.u), 47, 0, 0, 0)[0]
+    _, losses, _, _ = vr.run_stage_minibatch(params, data, mk, steps=1, opt=vr.make_optimizer(), loss_kw={**kw, "n_points": len(data.u)}, batch=47, seed=seed, stats=stats)
+    b0 = vr.epoch_batches(len(data.u), 47, seed=seed, epoch=0, stage=0)[0]
     t0 = mk(vr.take(data, b0))
     assert losses[0] == pytest.approx(float(vr.replica_loss(jax_tree32(params), t0, n_points=len(b0), **kw)), rel=1e-5)
     assert losses[0] != pytest.approx(float(vr.replica_loss(jax_tree32(params), t0, n_points=len(data.u), **kw)), rel=1e-2)  # not the full-N normalisation
@@ -650,7 +651,8 @@ def test_replica_minibatch_stage_takes_the_extra_step_per_epoch(syn):
     opt = vr.make_optimizer()
     mk = lambda d: d.term(prob.scene, prob.nuis, chunk_size=b)  # noqa: E731
     stats = {}
-    got, losses, _, stopped = vr.run_stage_minibatch(p0, data, mk, steps=2 * nb, opt=opt, loss_kw={**kw, "n_points": len(data.u)}, batch=b, seed=1, stats=stats)
+    seed = 1  # by keyword in the run and in the replay: the seed sweep rewrites ``seed=`` values
+    got, losses, _, stopped = vr.run_stage_minibatch(p0, data, mk, steps=2 * nb, opt=opt, loss_kw={**kw, "n_points": len(data.u)}, batch=b, seed=seed, stats=stats)
     assert stopped is None and len(losses) == 2 * nb and stats["epoch_steps"] == [nb, 2 * nb] and len(stats["epoch_loss"]) == 2
 
     replayed = []
@@ -659,7 +661,7 @@ def test_replica_minibatch_stage_takes_the_extra_step_per_epoch(syn):
         p = jax_tree32(p0)
         s = opt.init(p)
         for epoch in range(2):
-            for idx in vr.epoch_batches(len(data.u), b, 1, epoch):
+            for idx in vr.epoch_batches(len(data.u), b, seed=seed, epoch=epoch):
                 term = mk(vr.take(data, idx))
                 loss, g = jax.value_and_grad(lambda q: vr.replica_loss(q, term, **{**kw, "n_points": len(idx)}))(p)
                 if extra:
