@@ -111,9 +111,10 @@ correlations as virgil assumes them (T Tᵀ/3 and |T||T|ᵀ/3), and the model-si
 
 - **Equal station noise**: bias at most 0.07 of the quoted error and widths right to 3 % in the cells tried, also with 40 channels at 0.33 rad.
 - **Unequal station noise**: the quoted errors are off by up to 10 % either way, because the correlations assume equal noise. The closure phases alone are
-  affected too: their quoted errors are up to 16 % too large.
-- **Cells 12 and 13 should fail.** With 4 telescopes, unequal noise and phase jitter at 0.2 and 0.33 rad, the flux ratio's error bars are 10 % too small, exactly the limit
-  (coverage 63.9 and 92.5 %), and such a cell passes about 1 % of the time. Cell 11, the same at 0.1 rad (65.0 and 93.3 %), could go either way.
+  affected too: their quoted errors are up to 19 % too large, close to the 20 % limit.
+- **Cells 12 and 13 should not pass.** With 4 telescopes, unequal noise and phase jitter at 0.2 and 0.33 rad, the flux ratio's error bars are 10 % too small, exactly the limit
+  (coverage 63.9 and 92.5 %), and such a cell passes about 1 % of the time. Cell 11, the same at 0.1 rad (65.0 and 93.3 %), could go either way. The
+  closure-phase control is near its own limit there, so these cells may be called `untestable` instead of `fail`; the validated range is the same.
 - So the likely decision is **narrow**, for that one condition. The limits stay as they are.
 
 ## Cost
