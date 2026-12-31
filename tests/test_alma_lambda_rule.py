@@ -74,9 +74,25 @@ def sigma(data):
         mp.undo()
 
 
+def with_headroom(record):
+    """A sigma record whose ``s2`` is raised by three standard deviations of the toy's own noise, so that m(w) has a root.
+
+    As w falls, m(w) tends to chi^2 - s2 (N - G), and chi^2 is the noise's own sum of squares, so m ends near (true variance - s2) N:
+    it crosses zero only if the pair-difference estimate s2 is not below what the fit reaches. On a few thousand toy rows that is
+    close to a coin toss on the noise draw. The two statistics differ with relative standard deviation at most
+    sqrt(2 / N + (sigma_s / s2)^2) (the chi^2 of N real values; the estimate's own error), about 1.8% here."""
+    n = 2 * record["n_rows"]
+    return dict(record, s2=record["s2"] * (1.0 + 3.0 * float(np.hypot(np.sqrt(2.0 / n), record["sigma_s"] / record["s2"]))))
+
+
 @pytest.fixture(scope="module")
-def swept(data, sigma):
-    return vl.sweep_stage(data, sigma, npix=NPIX, pixel_mas=PIX, log=lambda *a: None)
+def rooted(sigma):
+    return with_headroom(sigma)
+
+
+@pytest.fixture(scope="module")
+def swept(data, rooted):
+    return vl.sweep_stage(data, rooted, npix=NPIX, pixel_mas=PIX, log=lambda *a: None)
 
 
 # ---------------------------------------------------------------- the registered text and grid

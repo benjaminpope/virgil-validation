@@ -154,7 +154,7 @@ def test_option_names_are_empty_by_default_and_tag_every_new_option():
     sfx = P.option_suffix(ns(inject="organic+point:1,2,0.03", **{"seed": 3}, inject_fstar_sine=(2.0, 30.0), m_max=8, n_theta=64, fstar="0.6",
                              polar_rmax="support", drop_nights=(1, 4), binary_v_sigma=0.5, fstar_night=True, report_corner=True))
     assert sfx == "_inj-orgpt-1_2_0.03_nzwhite_s3_fsine2-30_m8_nt64_fs0.6_rsup_drop1-4_vs0.5_fn_corner"
-    assert "_nznight_s0" in P.option_suffix(ns(inject="organic", noise="night"))
+    assert "_nznight_s0" in P.option_suffix(ns(inject="organic", noise="night", **{"seed": 0}))
     assert P.option_suffix(ns(m_max=-1)).endswith("_mall")
 
 
