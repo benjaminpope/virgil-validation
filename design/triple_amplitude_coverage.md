@@ -158,7 +158,7 @@ Reused: `crosscheck.array`, `orbit_population` (stations), `sky`, `precision`, `
 `virgil_bridge.noise_scale`. New, because no simulator here multiplies noisy visibilities into
 T3AMP with its error: `crosscheck.triple_product_sim`, `virgil_bridge.triple_amplitude` and the script.
 
-**Connected** to virgil 38f5e0ce9f5cb9278e5dcaf5268cc6f47342ccf9 (PR 935 with PR 934 merged in) for the practice run. The held-out run needs the final commit after its review. The pinned virgil of
+**Connected** to virgil 38f5e0ce9f5cb9278e5dcaf5268cc6f47342ccf9 (PR 935 with PR 934 merged in) for the practice run, and to 9b72994f65386b7b54941ae9c408ba5daac4375e, the commit after its review, for the held-out run. The pinned virgil of
 this repository has neither route, so the fits run with `PYTHONPATH` at that commit's `src/`, and record it with `--virgil-commit`.
 
 **Disclosure.** The author read virgil's `T3AMP` and bispectrum blocks, designed the bispectrum likelihood under test, and wrote the prototypes of both routes. The simulator is written from the
@@ -174,6 +174,10 @@ predicts more than 20 in all, the held-out run waits for a new decision.**
 
 Measured on this Mac with virgil f7ab9311, whose old bispectrum block stood in for the new one (same array sizes, two fits), 25 data sets per cell on a seed outside this study, no result read, and
 `XLA_FLAGS=--xla_backend_optimization_level=0`. The new code may be slower; the practice run measures it.
+
+**Measured by the practice run (virgil 38f5e0ce, two jobs at once on a shared Mac): 3.7 wall hours, 5.4 core-hours. That predicts about 17 core-hours for the held-out first look and 30 to 35 for
+everything, above the limit of 20, so the held-out run waits for a new decision.** Cells with a fitted error scale take 2.0 s per data set, because one route is compiled again for every data set. They
+must run in pieces of 50 (4.1 GB each); whole, they pass 5 GB.
 
 | Cells | Seconds per data set, all routes | First look, wall hours |
 |---|---|---|
