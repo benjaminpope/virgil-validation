@@ -1505,7 +1505,8 @@ def test_broad_loglike_matches_disc_loguniform_quadrature(tmp_path):
     # with either alone and 0.014 with both, against a reference that its own refinements move by under 0.002.
     got_ud = float(
         ve.broad_loglike(
-            [d_ud], [dof_ud], a_max=4.5, flux_range=flux_range, step=0.125, s_max=10.0, n_flux=81, primary_diam=2.5
+            [d_ud], [dof_ud], a_max=4.5, flux_range=flux_range, step=0.125, s_max=10.0, n_flux=81, primary_diam=2.5,
+            batch_size=4096,  # bounds the memory of the 4 x 10^5 point grid on a CI runner
         )[0]
         - float(ve.marginal_loglike(UniformDisk(diam=2.5), d_ud, block_dof=bdof_ud, s_max=10.0))
     )

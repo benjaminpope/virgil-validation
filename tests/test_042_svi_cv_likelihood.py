@@ -1486,6 +1486,7 @@ def test_svi_laplace_and_mvn_match_gauss_newton_covariance(tmp_path):
         guide="mvn",
         steps=800,
         learning_rate=3e-3,
+        num_particles=64,  # the default 8 left the covariance 0.13 from Gauss-Newton for one key, above the 0.08 cut
         num_samples=4000,
         key=jax.random.PRNGKey(12),
     )
