@@ -173,7 +173,7 @@ Reused: `crosscheck.array`, `orbit_population` (stations), `sky`, `precision`, `
 `virgil_bridge.noise_scale`. New, because no simulator here multiplies noisy visibilities into
 T3AMP with its error: `crosscheck.triple_product_sim`, `virgil_bridge.triple_amplitude` and the script.
 
-**Connected** to virgil 38f5e0ce9f5cb9278e5dcaf5268cc6f47342ccf9 (PR 935 with PR 934 merged in) for the practice run, and to 9b72994f65386b7b54941ae9c408ba5daac4375e, the commit after its review, for the held-out run. The pinned virgil of
+**Connected** to virgil 38f5e0ce9f5cb9278e5dcaf5268cc6f47342ccf9 (PR 935 with PR 934 merged in) for the practice run, and to efffc78b03e3a89f0006284d48cdfc855c2e0b97, the commit after its review, for the held-out run. The pinned virgil of
 this repository has neither route, so the fits run with `PYTHONPATH` at that commit's `src/`, and record it with `--virgil-commit`.
 
 **Disclosure.** The author read virgil's `T3AMP` and bispectrum blocks, designed the bispectrum likelihood under test, and wrote the prototypes of both routes. The simulator is written from the
@@ -190,9 +190,15 @@ predicts more than 20 in all, the held-out run waits for a new decision.**
 Measured on this Mac with virgil f7ab9311, whose old bispectrum block stood in for the new one (same array sizes, two fits), 25 data sets per cell on a seed outside this study, no result read, and
 `XLA_FLAGS=--xla_backend_optimization_level=0`. The new code may be slower; the practice run measures it.
 
-**Measured by the practice run (virgil 38f5e0ce, two jobs at once on a shared Mac): 3.7 wall hours, 5.4 core-hours. That predicts about 17 core-hours for the held-out first look and 30 to 35 for
-everything, above the limit of 20, so the held-out run waits for a new decision.** Cells with a fitted error scale take 2.0 s per data set, because one route is compiled again for every data set. They
-must run in pieces of 50 (4.1 GB each); whole, they pass 5 GB.
+**Measured since.** The practice run took 5.4 core-hours on virgil 38f5e0ce, which compiled one route again for every data set with a fitted error scale. efffc78b does not, and gives the same fits (cells 3, 10 and 40, and
+50 of cell 34). Prediction for the held-out run from the CPU time of every route in every cell. The lower number is scaled to complete runs of four cells, which took 0.68 of the time predicted from the separate routes; the upper is unscaled.
+
+| Core-hours | First look | Everything (4000 fits in every cell) | Everything, with the practice run |
+|---|---|---|---|
+| Both routes and the closure phases | 7.5–11.0 | 15.0–22.1 | 20.4–27.4 |
+| Without `t3amp`, closure phases kept | 5.9–8.6 | 11.7–17.3 | 17.1–22.7 |
+
+The confirmation run after a narrowing is not included. No cell needs splitting: cell 34 peaked at 0.81 GB for 50 fits and 0.97 GB for 250, so about 2.4 GB for 2000 (extrapolated).
 
 | Cells | Seconds per data set, all routes | First look, wall hours |
 |---|---|---|
