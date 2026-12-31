@@ -7,17 +7,17 @@
 # | third version, 2026-12-31 | a pilot on practice seeds (`pilot`); a `drop` is now a recommendation to Ben, who ruled on 2026-12-31 that the feature ships in virgil 0.5.0; the conditions that trigger it are unchanged | no | written before the pilot. The pilot can change only the cost of the full run and whether it goes ahead, never a limit or a decision rule. Once it has run, the coverage of practice draws has been seen |
 # | fourth version, 2026-12-31 | the full run is made cheaper: 2000 draws first, 4000 where a cell does not pass on them (`first_look`); eight cells cut (`cut`); cells run in order of Q, and those that cannot change the decision are not run | no | written while the pilot ran and before any of its output was read. No limit or triggering condition changes |
 # | fifth version, 2026-12-31 | three more arms on the pilot's draws (`pilot.separate_arms`): closure phases beside virgil's T3AMP block, the same with the noise bias of T3AMP subtracted, and that with the triangles' amplitude correlation | yes, practice only | asked for after the pilot showed that the bispectrum is biased with 40 channels. The first two were asked for by the coordinating session, the third added by the author because virgil's block has no such correlation. Reported only: they are not part of the full run, and no limit, triggering condition or cell changes |
+# | sixth version, 2026-12-31 | THE METHOD UNDER TEST CHANGED. Closure phases beside virgil's own corrected T3AMP block replace `with_bispectrum`, which virgil 0.5.0 deletes (Ben, 2026-12-31: "Fix and remove"). New cells for that method, no triangle dropped, a decision rule by phase error instead of Q, no image comparison; file renamed from bispectrum_coverage.yml | yes, practice only | the practice pilot showed the bispectrum biased, and a prototype of this method right, in 12 cells. Pass limits, sample sizes, seeds and `pending` are unchanged; no held-out or confirmation draw has been made |
 #
-# Criteria for virgil's bispectrum likelihood (scripts/bispectrum_coverage.py). Reasons: design/bispectrum_coverage.md.
-version: 1
-virgil_minimum: 05d4f326b95fa7be8c884467e8284d591b77089f   # merge of virgil PR 926; a run names the commit it used
+# Criteria for closure phases beside virgil's T3AMP block (scripts/triple_amplitude_coverage.py). Reasons: design/triple_amplitude_coverage.md.
+version: 2
 
-pending: ["the coordinating session's approval of this design"]   # the held-out and confirmation sets refuse while this has entries
+pending: ["the full hash of the virgil commit with the corrected T3AMP block", "a practice run on it", "approval of this plan"]   # the held-out and confirmation sets refuse while this has entries
 
 seeds:                       # numpy.random.default_rng([root, cell number, replicate])
-  practice: {root: 926001, replicates: 500}        # code, timing and the pilot; never enters the decision
+  practice: {root: 926001, replicates: 500}        # code and timing; never enters the decision
   heldout: {root: 926101, replicates: 4000}        # once
-  confirmation: {root: 926201, replicates: 4000}   # once, only if the accepted range is narrowed
+  confirmation: {root: 926201, replicates: 4000}   # once, only for conditions whose range was narrowed
 
 geometry:
   hour_angles_h: [-2.0, 2.0]
@@ -31,24 +31,15 @@ scenes:                            # lengths in units of lambda / B_max
   disk: {kind: disk, diameter: 0.8}       # inside the first null at 1.22
 
 noise:
-  min_snr: 3.0                     # virgil's default; triangles it refuses are dropped from every arm but `untrimmed`
-  levels_rad: [0.05, 0.1, 0.15, 0.2, 0.25, 0.33]   # closure-phase error of the worst triangle; virgil refuses above 1/3
   precise_amplitude: 0.05          # T3AMPERR / T3AMP of the `phase` noise, whose rest is phase jitter
   noisy_station: {equal: 1.0, unequal: 4.0}        # noise weight of the first telescope's baselines
-  v2_error: {missing: null, poor: 0.2, present: 0.02}
   n_average: 100                   # frames of the `averaged` noise
 
-pilot: {cells: [0, 1, 6, 44, 45, 50, 88, 89, 94, 99, 100, 105], replicates: 500, separate_arms: [separate, separate_debiased, separate_correlated]}   # 4 telescopes, equal errors, 0.05 and 0.1 rad, 1 and 40 channels; practice seeds
-
-blocks:                            # each is a full product; `phase` equals `circular` at 0.05 rad and is left out there
-  core: {n_tel: [4, 6], errors: [equal, unequal], shape: [circular, phase], v2: [missing], n_channels: [1], levels_rad: all}
-  many_channels: {n_tel: [4], errors: [equal], shape: [circular, phase], v2: [missing], n_channels: [40], levels_rad: all}
-  with_v2: {n_tel: [4, 6], errors: [unequal], shape: [phase], v2: [poor, present], n_channels: [1], levels_rad: [0.1, 0.25]}
-  averaged: {n_tel: [4, 6], errors: [unequal], shape: [averaged], v2: [missing], n_channels: [1], levels_rad: [0.1, 0.25]}
-reported_blocks:                   # V^2 from the same frames, declared independent against the documentation; never scored
-  v2_same_frames: {n_tel: [4], errors: [equal], shape: [circular], v2: [present], n_channels: [1], levels_rad: [0.1], v2_same_frames: true}
-cut: [27, 71, 91, 93, 102, 104, 134, 135]    # numbered but not run; design/bispectrum_coverage.md says what each loses
-untrimmed_replicates: 500          # reported: min_snr = 0, nothing dropped, on the first replicates of each cell
+blocks:                            # each is a full product; levels_rad is the closure-phase error of the worst triangle.
+  # `circular` noise at 0.33 rad has T3AMP / T3AMPERR = 3; `phase` equals `circular` at 0.05 rad and is left out there
+  core: {n_tel: [4, 6], errors: [equal, unequal], shape: [circular, phase], n_channels: [1], levels_rad: [0.05, 0.1, 0.2, 0.33]}
+  many_channels: {n_tel: [4], errors: [equal, unequal], shape: [circular, phase], n_channels: [40], levels_rad: [0.05, 0.1, 0.2, 0.33]}
+  averaged: {n_tel: [4, 6], errors: [unequal], shape: [averaged], n_channels: [1], levels_rad: [0.1, 0.33]}
 
 coverage:
   first_look: 2000                 # a cell that passes on its first 2000 draws is done; any other is scored on all 4000
@@ -58,23 +49,4 @@ coverage:
   max_failed_fits: 0.01            # unconverged or non-finite; each also counts as not covering
 
 decision:
-  drop_level_rad: 0.1              # a failure at or below this phase error in a `core` cell: recommend to Ben that it be dropped or repaired
-  drop_level_many_channels_rad: 0.05
-
-image:                             # practice and held-out roots as above, cell number 9000
-  n_tel: 6
-  n_frames: 8
-  phase_error: 0.05                # circular noise, equal errors, one channel, V^2 not used by either code
-  draws: 20
-  npix: 64
-  pixel: 0.25                      # lambda / B_max
-  default_fwhm: 5.0                # Gaussian default image of both codes, lambda / B_max
-  disk_diameter: 4.0
-  spot: {offset: [1.0, 0.6], fwhm: 1.0, flux: 0.15}          # East, North; flux as a fraction of the disk's
-  companion: {offset: [-4.0, 3.0], flux: 0.1}
-  beam_fwhm: 1.0                   # both images are convolved with it before they are compared
-  aperture: 1.0                    # radius for the companion's flux
-  chi2_tolerance: 0.01             # virgil's entropy weight is set so that its misfit equals BSMEM's to this fraction
-  max_difference_over_error: 1.0   # I1
-  max_feature_z: 2.0               # I2
-  max_error_ratio: 1.2             # I3
+  repair_level_rad: 0.1            # a failure at or below this phase error with equal errors: recommend repair to Ben

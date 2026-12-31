@@ -407,14 +407,14 @@ single-star null, where the companion left out inflates them several-fold. These
 tests are one-sided, so intervals that are too wide pass: a pass there is not
 evidence of calibration.
 
-### Bispectrum likelihood
+### Triple amplitudes
 
-The validation of `OIData.with_bispectrum` is designed and has not been run. The
-design is `design/bispectrum_coverage.md`, its criteria
-`design/bispectrum_coverage.yml`, and its script
-`scripts/bispectrum_coverage.py`. `src/crosscheck/bispectrum_sim.py` simulates
-the triple products from noisy visibilities, without virgil;
-`src/virgil_bridge/bispectrum.py` fits them through virgil's public API.
+The validation of closure phases fitted beside `T3AMP` is planned and has not been
+run. The plan is `design/triple_amplitude_coverage.md`, its criteria
+`design/triple_amplitude_coverage.yml`, and its script
+`scripts/triple_amplitude_coverage.py`. `src/crosscheck/triple_product_sim.py`
+simulates the triple products from noisy visibilities, without virgil;
+`src/virgil_bridge/triple_amplitude.py` fits them through virgil's public API.
 
 ### Cost tiers
 

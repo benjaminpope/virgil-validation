@@ -1,7 +1,7 @@
-"""Simulated triple products for the coverage study of virgil's bispectrum likelihood (``design/bispectrum_coverage.yml``).
+"""Simulated triple products for the coverage study of virgil's T3AMP and closure-phase likelihood (``design/triple_amplitude_coverage.yml``).
 
 Noise is put on the complex visibilities, and the triple products are then multiplied out; nothing is drawn from the
-elliptical formula that virgil fits. With ``w`` the noise weight of a baseline, each frame has
+covariance that virgil fits. With ``w`` the noise weight of a baseline, each frame has
 
     V_obs = V [exp(i s w e) + r w (a + i c)],     e, a, c ~ N(0, 1), independent per baseline, channel and frame,
 
@@ -82,10 +82,7 @@ def noise_levels(w, legs, phase_error, amplitude_error, n_average):
 
 
 def draw(rng, vis, geo, cell):
-    """One dataset: T3AMP, T3PHI (rad) and V^2 with their quoted errors.
-
-    V^2 has noise of its own, unless ``cell["v2_same_frames"]`` takes it from the frame of the triple product (one frame).
-    """
+    """One dataset: T3AMP (with its noise bias) and T3PHI (rad), with their quoted errors."""
     legs, n_avg = geo["legs"], cell["n_average"]
     w = weights(geo, cell["noisy_station"])
     r, s = noise_levels(w, legs, cell["phase_error"], cell["amplitude_error"], n_avg)
@@ -96,38 +93,9 @@ def draw(rng, vis, geo, cell):
 
     true_amp = np.abs(vis[legs[0]] * vis[legs[1]] * vis[legs[2]])
     var = additive_variance(r, w, legs, n_avg)
-    out = {
+    return {
         "t3amp": np.abs(b),
         "d_t3amp": true_amp * np.sqrt(var),
         "t3phi": np.angle(b),
         "d_t3phi": np.sqrt(var + s**2 * np.sum(w[legs] ** 2, axis=0)),
     }
-    out["d_v2"] = np.full(vis.size, float(cell["v2_error"] or 1.0))
-    out["v2"] = np.abs(vis) ** 2 + out["d_v2"] * rng.standard_normal(vis.size)
-    if cell.get("v2_same_frames"):  # debiased power of the same noisy visibilities, and its true standard deviation
-        noise = 2.0 * (r * w * np.abs(vis)) ** 2
-        out["v2"] = np.abs(observed[0]) ** 2 - noise
-        out["d_v2"] = np.sqrt(2.0 * np.abs(vis) ** 2 * noise + noise**2)
-    return out
-
-
-def debiased(t3amp, d_t3amp):
-    """T3AMP less its noise bias: the noise across the phase lengthens the modulus by variance / (2 T3AMP) on average."""
-    return t3amp - d_t3amp**2 / (2.0 * t3amp)
-
-
-def accepted(data, min_snr):
-    """The triangles virgil's documented limits accept: T3AMP / T3AMPERR >= min_snr and T3PHIERR <= 1 / min_snr."""
-    return (data["t3amp"] >= min_snr * data["d_t3amp"]) & (data["d_t3phi"] * min_snr <= 1.0)
-
-
-def tangent_offset(data):
-    """Q: the expected misfit of the elliptical noise model at the truth, in standard deviations, from quoted errors alone.
-
-    The model replaces the arc of constant |B| by its tangent. To second order the radial residual then has mean
-    -|B| (phi^2 + rho^2) / 2, where phi is the phase error and rho = T3AMPERR / T3AMP the additive part of it (the arc gives
-    phi^2 / 2; the noise bias of |B| gives rho^2 / 2). In units of T3AMPERR that is q = (phi^2 + rho^2) / (2 rho) per
-    triangle, and Q = sqrt(sum q^2): it grows as the square root of the number of triangles, while the error bars shrink.
-    """
-    phi, rho = data["d_t3phi"], data["d_t3amp"] / data["t3amp"]
-    return float(np.sqrt(np.sum(((phi**2 + rho**2) / (2.0 * rho)) ** 2)))
