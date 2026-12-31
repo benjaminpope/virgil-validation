@@ -5,7 +5,7 @@ import sys
 import jax
 import jax.numpy as jnp
 import numpy as np
-from bispectrum_likelihood_prototype import Whiten, array, bispectrum, draw, loglikes, visibility
+from bispectrum_likelihood_prototype import Whiten, array, bispectrum, draw, loglikes, plane, visibility
 from scipy.optimize import minimize
 
 PICK = ("current", "model axes", "polar", "proposal")
@@ -13,7 +13,9 @@ PICK = ("current", "model axes", "polar", "proposal")
 
 def forms(T, tri, q=0.3):
     f = loglikes(Whiten(abs(T) @ abs(T).T / 3), Whiten(T @ T.T / 3), tri, q)
-    return {k: f[k] for k in PICK}
+    out = {k: f[k] for k in PICK}
+    out["proposal, R fixed"] = lambda d, sr, sp, v, ref=None: plane(d, sr, sp, v, tri, q, v_R=jax.lax.stop_gradient(v) if ref is None else ref)
+    return out
 
 
 def zeros():
@@ -56,9 +58,13 @@ def zeros():
         sp = np.sqrt((np.angle(Bd * np.conj(Bd.mean(0))) ** 2).mean(0))
         print(f"  flux ratio {f0}, T3AMPERR = scatter {'along the mean phase' if along else 'of |B|'}: S/N of the bispectra {np.min(abs(B) / sr):.2f} to {np.max(abs(B) / sr):.1f}")
         for name, f in forms(T, tri).items():
-            lnl = lambda t, d: f(d, sr, sp, visibility(t, uv, "binary")).sum()
+            lnl = lambda t, d, **k: f(d, sr, sp, visibility(t, uv, "binary"), **k).sum()
             grid = jnp.linspace(0.6, 1.0, 401)
-            on = lambda d: jax.vmap(lambda q: lnl(jnp.array([q, 3.0, 2.0]), d))(grid)
+            at = lambda q: jnp.array([q, 3.0, 2.0])
+            on = lambda d, **k: jax.vmap(lambda q: lnl(at(q), d, **k))(grid)
+            if name == "proposal, R fixed":  # at the best model of a first fit with R following the model
+                first = lambda d: visibility(at(grid[jnp.argmax(jax.vmap(lambda q: plane(d, sr, sp, visibility(at(q), uv, "binary"), tri, 0.3).sum())(grid))]), uv, "binary")
+                scan, on = on, lambda d: scan(d, ref=first(d))
             L = np.asarray(jax.lax.map(on, jnp.asarray(Bd[:400]), batch_size=20))
             p = np.exp(L - L.max(1, keepdims=True))
             rank = np.cumsum(p, 1)[:, np.argmin(abs(grid - f0))] / p.sum(1)
@@ -147,5 +153,90 @@ def images(size=16, pixel=0.25, n_start=6, fine=False):
                   + f" | ln L - truth's {np.max(fit):+.0f}" + f" | image error {np.min(err):.2f} to {np.max(err):.2f}")
 
 
+def per_draw(lnl, theta, Bd, batch, n_curvature=400):
+    """Each draw's shift of the parameters in quoted errors for 40 draws: the mean is the bias, the scatter gives the width."""
+    H = -jax.lax.map(lambda d: jax.hessian(lnl)(theta, d), jnp.asarray(Bd[:n_curvature]), batch_size=max(batch // 3, 1)).mean(0)
+    g = np.asarray(jax.lax.map(lambda d: jax.grad(lnl)(theta, d), jnp.asarray(Bd), batch_size=batch))
+    cov = np.linalg.inv(H)
+    return g @ cov / np.sqrt(np.diag(cov)) * 40**0.5, cov
+
+
+def flux_bias(n_tel=6, only="", n=4000, w=0.058, seed=431001):
+    """Where the bias in a binary's flux ratio comes from: additive noise, one frame, S/N 10."""
+    n_tel, n, w = int(n_tel), int(n), float(w)
+    tri, T, uv = array(n_tel)
+    theta = jnp.array([0.25, 3.0, 2.0])
+    see = lambda t: visibility(t, uv, "binary") + 0j
+    v = np.asarray(see(theta))
+    Bd = draw(np.random.default_rng(seed), v, tri, w * np.sqrt((abs(v) ** 2).mean()), 0, 1, n, False)
+    B = np.asarray(bispectrum(v, tri))
+    sr, sp = abs(Bd).std(0), np.angle(Bd * np.conj(B)).std(0)
+    fixed = lambda q=0.3, **k: lambda d, t: plane(d, sr, sp, see(t), tri, q, **k).sum()
+    axes = forms(T, tri)["model axes"]
+    cases = {
+        "model axes": lambda d, t: axes(d, sr, sp, see(t)).sum(),
+        "proposal": fixed(),
+        "q = 0.03": fixed(0.03),
+        "q = 0.0067, the true value": fixed(2 * w**2),
+        "ln det C at the truth": fixed(v_det=v),
+        "all of C at the truth": fixed(v_det=v, v_chi=v),
+        "correlation at the truth": fixed(v_R=v),
+        "refitted": lambda d, t: plane(d, sr, sp, see(t), tri, 0.3, v_R=jax.lax.stop_gradient(see(t))).sum(),
+        "correlation at a wrong binary": fixed(v_R=np.asarray(see(theta + jnp.array([0.1, 0.5, -0.5])))),
+        "correlation at a point source": fixed(v_R=np.ones_like(v)),
+        "across-error from the true |B|": fixed(size=abs(B)),
+        "all of C at the truth, true |B|": fixed(v_det=v, v_chi=v, size=abs(B)),
+    }
+    batch = 1600 // n_tel**2
+    print(f"{n_tel}T binary, additive noise, {n} draws: bias of flux ratio, x, y in quoted errors for 240 frames x channels (+-{(40 / n) ** 0.5:.2f} x width)", flush=True)
+    for name, f in cases.items():
+        if only and only not in name:
+            continue
+        shift, cov = per_draw(lambda t, d: f(d, t), theta, Bd, batch)
+        print(f"  {name:32s} bias " + " ".join(f"{b:+6.2f}" for b in shift.mean(0)) + "   width " + " ".join(f"{x:5.2f}" for x in shift.std(0) / 40**0.5), flush=True)
+        if name in ("model axes", "proposal", "refitted"):  # complete fits to sets of 40 draws, by scoring steps
+            sets = jnp.asarray(Bd[: n // 40 * 40].reshape(-1, 40, *Bd.shape[1:]))
+            fits = jnp.tile(theta + (10 * np.sqrt(np.diag(cov) / 40) if name == "refitted" else 0), (len(sets), 1))
+            step = jax.jit(lambda ts: ts + jax.lax.map(lambda a: jax.grad(lambda t: f(a[1], t))(a[0]) / 40, (ts, sets), batch_size=1) @ cov)
+            for _ in range(10):
+                last, fits = fits, step(fits)
+            err = (np.asarray(fits) - np.asarray(theta)) / np.sqrt(np.diag(cov) / 40)
+            print(f"  {'  ' + str(len(sets)) + ' complete fits':32s} bias " + " ".join(f"{b:+6.2f}" for b in err.mean(0)) + "   width " + " ".join(f"{x:5.2f}" for x in err.std(0))
+                  + f"   last step {float(abs((fits - last) / np.sqrt(np.diag(cov) / 40)).max()):.0e}", flush=True)
+
+
+def phase_calibration(source="binary", n=3000, seed=431002, n_tel=4):
+    """A random rotation of each averaged bispectrum, included in T3PHIERR: what it does to each likelihood."""
+    n = int(n)
+    tri, T, uv = array(n_tel)
+    theta = jnp.array([0.8]) if source == "scale" else jnp.array([0.25, 3.0, 2.0])
+    k = len(theta)
+    see = lambda t: visibility(t, uv, source) + 0j
+    v = np.asarray(see(theta))
+    rng = np.random.default_rng(seed)
+    still = draw(rng, v, tri, 0.2 * np.sqrt((abs(v) ** 2).mean()), 0.5, 440, n, True)
+    turn = rng.standard_normal(still.shape)
+    B = np.asarray(bispectrum(v, tri))
+    for size in (0, 0.05, 0.1):
+        Bd = still * np.exp(1j * size * turn)
+        sr, sp = abs(Bd).std(0), np.angle(Bd * np.conj(B)).std(0)
+        print(f"\n{n_tel}T {source}, mean of 440 frames with jitter, rotation {size} rad: S/N {np.median(abs(B) / sr):.0f}, T3PHIERR {np.median(sp):.3f}"
+              f"; bias in quoted errors for 240 frames x channels (+-{(40 / n) ** 0.5:.2f} x width)", flush=True)
+        f = loglikes(Whiten(abs(T) @ abs(T).T / 3), Whiten(T @ T.T / 3), tri, 0.3)
+        f = {name: f[name] for name in ("current", "model axes", "model axes, loss", "polar")}
+        f["proposal"] = lambda *a: plane(*a, tri, 0.3, v_R=v)
+        f["proposal, rotation known"] = lambda *a, size=size: plane(*a, tri, 0.3, v_R=v, loss=np.exp(-(size**2) / 2))
+        for free in (False, True)[: 1 + (source == "binary")]:
+            start = jnp.concatenate([theta, jnp.zeros(6 * free)])
+            for name, g in f.items():
+                def lnl(t, d):
+                    scale = jnp.exp(t[k:] / 3)[:, None] if free else 1  # of the bispectrum, one per frame
+                    return g(d, sr, sp, see(t[:k]) * scale).sum()
+
+                shift, cov = per_draw(lnl, start, Bd, 100)
+                print(f"  {'free scales, ' * free + name:38s} bias " + " ".join(f"{b:+6.2f}" for b in shift.mean(0)[:k]) + "   width "
+                      + " ".join(f"{x:5.2f}" for x in shift.std(0)[:k] / 40**0.5) + "   error " + " ".join(f"{x:.4f}" for x in np.sqrt(np.diag(cov)[:k] / 40)), flush=True)
+
+
 if __name__ == "__main__":
-    {"zeros": zeros, "nulls": nulls, "images": images, "coarse": lambda: images(size=8, pixel=0.8, n_start=5, fine=True)}[sys.argv[1]]()
+    {"zeros": zeros, "nulls": nulls, "images": images, "flux": flux_bias, "phasecal": phase_calibration, "coarse": lambda: images(size=8, pixel=0.8, n_start=5, fine=True)}[sys.argv[1]](*sys.argv[2:])

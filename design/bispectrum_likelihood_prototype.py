@@ -93,38 +93,57 @@ def noise_power(c):
     return (-3 + (9 - 4 * (3 - 1 / c)) ** 0.5) / 2
 
 
-def plane(Bd, sr, sp, v, tri, q):
-    """The proposal: Gaussian in the complex plane, with a covariance that is a smooth function of the model.
-
-    Circular noise of power q per baseline and frame (relative to the frame's mean |V|^2) goes through the triple product. What is
-    linear in it is shared by triangles with a common baseline; the products of two or three noises are not, and
-    keep the matrix invertible. The noise is then stretched to the reported errors, sr along the model bispectrum and
-    st = |T3AMP| T3PHIERR across it, and is circular where the model is fainter than sr.
-    """
-    B, n = bispectrum(v, tri), len(tri)
+def correlation(v, tri, q):
+    """R: correlation of the triangles (real parts, then imaginary) for circular noise q at visibilities v."""
+    n = len(tri)
     v1, v2, v3 = (v[..., tri[:, i]] for i in range(3))
     q = q * abs2(v).mean(-1, keepdims=True)
     size = jnp.sqrt(abs2(v2 * v3) + abs2(v1 * v3) + abs2(v1 * v2) + q * (abs2(v1) + abs2(v2) + abs2(v3)) + q**2)
-    J = jnp.zeros((*B.shape[:-1], 2 * n, 2 * v.shape[-1]))
+    J = jnp.zeros((*v.shape[:-1], 2 * n, 2 * v.shape[-1]))
     row, nv = np.arange(n), v.shape[-1]
     for leg, g, sign in ((0, v2 * v3.conj(), 1), (1, v1 * v3.conj(), 1), (2, v1 * v2, -1)):  # dB = g dv or g dv*
         g, col = g / size, tri[:, leg]
         J = J.at[..., row, col].set(g.real).at[..., n + row, col].set(g.imag)
         J = J.at[..., row, nv + col].set(-sign * g.imag).at[..., n + row, nv + col].set(sign * g.real)
     R = jnp.einsum("...ab,...cb->...ac", J, J)
-    R = R + (1 - jnp.diagonal(R, axis1=-2, axis2=-1))[..., None] * np.eye(2 * n)
+    return R + (1 - jnp.diagonal(R, axis1=-2, axis2=-1))[..., None] * np.eye(2 * n)
 
-    st, m2 = jnp.abs(Bd) * sp, abs2(B)
+
+
+def covariance_root(st, sr, v, v_R, tri, q):
+    """Cholesky factor of W R W^T: R from the visibilities v_R, W from v and the errors across (st) and along (sr)."""
+    B, n = bispectrum(v, tri), len(tri)
+    m2 = abs2(B)
     fade = (2 * sr**2 + m2) / (m2 + sr**2) ** 2  # times |B|^2: from 0 at the zero to 1
     across = jnp.sqrt(sr**2 + m2 * fade * (st**2 - sr**2))
     pull = fade * (st**2 - sr**2) / (across + sr)  # (across - sr) / |B|^2
     t = jnp.concatenate([-B.imag, B.real], -1)  # W = sr + (across - sr) t t^T / |B|^2, triangle by triangle
     W = jnp.tile(sr, 2)[..., None] * np.eye(2 * n)
     W = W + jnp.tile(pull, 2)[..., None] * t[..., :, None] * np.tile(np.eye(n), (2, 2)) * t[..., None, :]
-    L = jnp.linalg.cholesky(jnp.einsum("...ab,...bc,...dc->...ad", W, R, W))
-    r = jnp.concatenate([(Bd - B).real, (Bd - B).imag], -1)
-    z = jax.scipy.linalg.solve_triangular(L, r[..., None], lower=True)[..., 0]
-    return -0.5 * (z**2).sum(-1) - jnp.log(jnp.diagonal(L, axis1=-2, axis2=-1)).sum(-1)
+    return jnp.linalg.cholesky(jnp.einsum("...ab,...bc,...dc->...ad", W, correlation(v_R, tri, q), W))
+
+
+def plane(Bd, sr, sp, v, tri, q, loss=1, size=None, v_R=None, v_chi=None, v_det=None):
+    """The proposal: Gaussian in the complex plane, with a covariance that is a smooth function of the model.
+
+    Circular noise of power q per baseline and frame (relative to the frame's mean |V|^2) goes through the triple product. What is
+    linear in it is shared by triangles with a common baseline; the products of two or three noises are not, and
+    keep the matrix invertible. The noise is then stretched to the reported errors, sr along the model bispectrum and
+    st = |T3AMP| T3PHIERR across it, and is circular where the model is fainter than sr.
+
+    `loss` multiplies the model, for a known phase error of the averaged bispectrum. For tests only: `size` replaces
+    |T3AMP| in st, and v_R, v_chi and v_det hold the correlation, the covariance in chi^2 and that in ln det C at fixed visibilities.
+    """
+    st = (jnp.abs(Bd) if size is None else size) * sp
+
+    def root(fixed):
+        u = v if fixed is None else fixed
+        return covariance_root(st, sr, u, u if v_R is None else v_R, tri, q)
+
+    r = Bd - loss * bispectrum(v, tri)
+    r = jnp.concatenate([r.real, r.imag], -1)
+    z = jax.scipy.linalg.solve_triangular(root(v_chi), r[..., None], lower=True)[..., 0]
+    return -0.5 * (z**2).sum(-1) - jnp.log(jnp.diagonal(root(v_det), axis1=-2, axis2=-1)).sum(-1)
 
 
 def loglikes(Wr, Wt, tri, q, trial=()):
@@ -163,6 +182,7 @@ def loglikes(Wr, Wt, tri, q, trial=()):
         "polar": of_b(polar),
         **{f"proposal, q = {x:g}": lambda *a, x=x: plane(*a, tri, x) for x in trial},
         "proposal": lambda *a: plane(*a, tri, 0.3),
+        "proposal, R fixed": lambda *a: plane(*a, tri, 0.3, v_R=jax.lax.stop_gradient(a[3])),
         "proposal, q fitted": lambda *a: plane(*a, tri, q),
     }
 
@@ -179,7 +199,18 @@ NOISE = {
 }
 
 
-def compare(n_tel, source, noise, n=3000, seed=20261231, measured=False, trial=()):
+def first_order(lnl, theta, Bd, batch, n_curvature=1000):
+    """Bias and scatter in quoted errors, and the quoted errors, for N_DATA frames x channels; Bd is (n, 6, triangles)."""
+    g = jax.lax.map(lambda d: jax.grad(lnl)(theta, d), jnp.asarray(Bd), batch_size=batch)
+    H = -jax.lax.map(lambda d: jax.hessian(lnl)(theta, d), jnp.asarray(Bd[:n_curvature]), batch_size=max(batch // 3, 1)).mean(0)
+    cov = np.linalg.inv(H)
+    quoted = np.sqrt(np.diag(cov) / (N_DATA / 6))
+    bias = cov @ g.mean(0) / quoted
+    width = np.sqrt(np.diag(cov @ np.cov(g.T).reshape(H.shape) @ cov) / (N_DATA / 6)) / quoted
+    return bias, width, quoted
+
+
+def compare(n_tel, source, noise, n=3000, seed=20261231, measured=False, trial=(), only=""):
     tri, T, uv = array(n_tel)
     w, jitter, frames, unequal, calibrated = NOISE[noise]
     theta = jnp.array([0.8]) if source == "scale" else jnp.array([0.25, 3.0, 2.0])
@@ -202,16 +233,14 @@ def compare(n_tel, source, noise, n=3000, seed=20261231, measured=False, trial=(
     print(f"\n{n_tel}T {source}, {noise}{', measured correlation' if measured else ''}: S/N {np.median(abs(B) / sr):.1f}, "
           f"phase error {np.median(sp):.3f} rad, correlation of phases sharing a baseline {seen:.2f}, fitted {c:.2f}, q {q:.2f}")
     for name, f in loglikes(Whiten(Rr), Whiten(Rt), tri, q, trial).items():
+        if only and name != only:
+            continue
+
         def lnl(t, data):
             return f(data, sr, sp, visibility(t, uv, source) + 0j).sum()
 
-        g = jax.lax.map(lambda d: jax.grad(lnl)(theta, d), jnp.asarray(Bd), batch_size=2000 // n_tel**2)
-        H = -jax.lax.map(lambda d: jax.hessian(lnl)(theta, d), jnp.asarray(Bd[:1000]), batch_size=800 // n_tel**2).mean(0)
-        cov = np.linalg.inv(H)
-        quoted = np.sqrt(np.diag(cov))
-        bias = cov @ g.mean(0) / quoted * np.sqrt(N_DATA / 6)
+        bias, width, quoted = first_order(lnl, theta, Bd, 2000 // n_tel**2)
         error = np.sqrt(N_DATA / 6 / n)
-        width = np.sqrt(np.diag(cov @ np.cov(g.T).reshape(H.shape) @ cov)) / quoted
         print(f"  {name:18s} bias " + " ".join(f"{b:+6.2f}" for b in bias) + f" (+-{error:.2f})   width "
               + " ".join(f"{x:5.2f}" for x in width) + "   error " + " ".join(f"{q:.4f}" for q in quoted))
 
@@ -224,6 +253,7 @@ if __name__ == "__main__":
     p.add_argument("--draws", type=int, default=3000)
     p.add_argument("--q", nargs="*", type=float, default=[], help="also try the proposal with these noise powers")
     p.add_argument("--measured", action="store_true")
+    p.add_argument("--only", default="", help="one likelihood, by name")
     a = p.parse_args()
     for name in a.noise:
-        compare(a.tel, a.source, name, a.draws, measured=a.measured, trial=a.q)
+        compare(a.tel, a.source, name, a.draws, measured=a.measured, trial=a.q, only=a.only)

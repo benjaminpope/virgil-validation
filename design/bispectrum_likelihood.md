@@ -10,11 +10,15 @@ and becomes a circle where the model passes through zero. For each frame and cha
 
 1. **Residual:** T3AMP·exp(i T3PHI) − B, real and imaginary parts of every triangle together.
 2. **Error sizes, from the file:** σ_along = T3AMPERR and σ_across = |T3AMP|·T3PHIERR, constants of the fit.
-3. **Correlation, from the model:** R = J Jᵀ, plus what is needed to put 1 on the diagonal. J is the derivative of the triple products with respect to
-   the real and imaginary parts of V, each row divided by √(Σ|V_b V_c|² + p Σ|V_b|² + p²), with p = q × the frame's mean |V|².
+3. **Correlation, from a reference model held fixed during the fit:** R = J Jᵀ, plus what is needed to put 1 on the diagonal. J is the derivative of the
+   triple products with respect to the real and imaginary parts of the reference V, each row divided by √(Σ|V_b V_c|² + p Σ|V_b|² + p²), with p = q × the frame's mean |V|².
 4. **Covariance:** C = W R Wᵀ, where W stretches each triangle's noise to σ_along along B and to s across it, with
    s² = σ_along² + (σ_across² − σ_along²)·|B|²(|B|² + 2σ_along²)/(|B|² + σ_along²)². At B = 0, s = σ_along.
-5. ln L = −½ rᵀC⁻¹r − ½ ln det C − n ln 2π, for n triangles (the prototype omits the constant).
+5. **Expected value:** B × a scale per exposure, free by default. This absorbs calibration errors of the amplitude and of the phase.
+6. ln L = −½ rᵀC⁻¹r − ½ ln det C − n ln 2π, for n triangles (the prototype omits the constant).
+
+**The reference** is the best model of a first fit in which R follows the model; refit, update R, and stop when the fit no longer moves. Then keep R fixed for sampling and evidence, and
+use the same R for all models being compared. The first version of this note let R follow the model throughout, which biases fits with 6 telescopes ([below](#why-the-correlation-is-held-fixed)).
 
 The one new constant, **q**, is the noise power per baseline in one short frame, relative to |V|². Noise that enters a triple product once is shared
 by triangles with a common baseline; products of two or three noises are not. So q sets the correlation c of neighbouring triangles,
@@ -40,23 +44,70 @@ Four telescopes, one amplitude scale, bias (width):
 | One frame with jitter, not averaged | +10.98 (1.11) | −13.77 (1.21) | −0.06 (1.00) | **−14.71 (1.29)** |
 | 50 frames with jitter, **not** calibrated | −84.6 | −85.7 | −84.4 | **−91.6** |
 
-- **Binary** (flux ratio 0.25 and position), 4 telescopes, the first five rows: bias at most 0.17, except −0.33 in the flux ratio at S/N 3; widths 0.95 to 1.05.
-- **Six telescopes** (400 draws, Monte Carlo error 0.32), three noises, scale and binary: bias within 0.6, except −0.98 in the flux ratio for additive noise at S/N 10, where
-  model axes give −0.12. Widths 0.85 to 1.09. That −0.98 is the largest bias left in averaged or additive noise, and a full study should measure it better.
+- **Binary** (flux ratio 0.25 and position), 4 telescopes, the first five rows: bias at most 0.11, widths 0.94 to 1.05.
+- **Six telescopes**, binary, three noises (2,000 to 4,000 draws, Monte Carlo error 0.10 to 0.14): bias at most 0.19, widths 0.91 to 1.10.
 - **q need not be known well.** From 0.1 to 1.2 the bias of the scale moves by at most 0.03 in the first five rows. Widths rise by 0.15 to 0.18, so too large a q quotes errors that are too small.
 
 **Polar fails for the usual case, averaged jitter.** The mean of many frames has Gaussian noise in the plane, so |B| is raised by the scatter across the
 phase as well. Polar corrects only for T3AMPERR. It is the best choice for single frames, which no pipeline examined here writes.
 
+### Why the correlation is held fixed
+
+The first version had a bias of −0.98 ± 0.32 in the flux ratio (6 telescopes, additive noise, S/N 10). With 4,000 new draws it is real. Bias of the flux ratio in quoted errors, 240 frames × channels:
+
+| Variant | 6 telescopes (±0.11) | 4 telescopes (±0.10) |
+|---|---|---|
+| Model axes | −0.14 | −0.06 |
+| **R follows the model (first version)** | **−0.86** | −0.14 |
+| The same, 100 complete fits instead of first order (±0.12) | −0.86 | −0.13 |
+| q = 0.03 | −1.13 | −0.20 |
+| q = 0.0067, the value simulated | −0.70 | −0.23 |
+| Across-error from the true \|B\| | −0.86 | −0.12 |
+| ln det C held at the truth | −0.35 | −0.09 |
+| All of C held at the truth | −0.13 | −0.06 |
+| **Only R held at the truth** | **−0.13** | −0.06 |
+| **R updated from each fit, 100 complete fits started 10 errors away** | **−0.13** | not run |
+
+The cause is R changing with the parameters, in χ² as well as in ln det C: the fit shifts the model to make R look more like the scatter in the data. It is not q or the first-order method.
+The bias is a fixed fraction of the error per datum, so it grows as the square root of the number of channels.
+
+The reference must come from a fit. With one 0.1 off in flux ratio and 0.5 mas off in each coordinate (over 100 quoted errors), the position is biased by 0.7 and quoted errors are up to 1.2 times
+too small. With a point source as reference the flux ratio is biased by −1.39. So separate modes far apart each need their own refit, and comparing their evidence with one R is approximate.
+
+### Phase calibration error
+
+T3PHIERR often includes a calibration error, added in quadrature, that rotates the averaged bispectrum. Simulated as an independent random rotation of each triangle, frame and channel,
+included in T3PHIERR: 4 telescopes, 440 frames averaged, S/N 26 to 28, phase noise 0.05 rad. A rotation by δ lowers the mean along the model by exp(−δ²/2).
+Bias in quoted errors for 240 frames × channels (±0.12):
+
+| Fitted | Rotation (rad) | PR 926 | Model axes | Polar | **Proposal** | Proposal, rotation known |
+|---|---|---|---|---|---|---|
+| Amplitude scale | 0 | +0.34 | −0.05 | +0.32 | **−0.05** | −0.05 |
+| | 0.05 | +1.22 | −0.81 | +0.32 | **−0.86** | −0.05 |
+| | 0.1 | +3.48 | −3.08 | +0.32 | **−3.29** | −0.05 |
+| Binary, flux ratio | 0 | −0.29 | −0.03 | −0.29 | **−0.01** | −0.01 |
+| | 0.05 | −0.90 | +0.55 | −0.26 | **+0.64** | +0.01 |
+| | 0.1 | −2.54 | +2.22 | −0.25 | **+2.53** | +0.02 |
+| Binary with a free scale per exposure | 0 | −0.06 | −0.06 | −0.06 | **−0.05** | −0.05 |
+| | 0.05 | −0.01 | −0.03 | −0.02 | **−0.01** | −0.01 |
+| | 0.1 | +0.03 | −0.03 | +0.00 | **−0.02** | −0.01 |
+
+- **Without a free scale the proposal is biased**, about as much as model axes. Polar is nearly immune to rotation.
+- **A free scale per exposure removes the bias in every form**, because the loss is the same for all triangles of a frame. The cost is a quoted error of the flux ratio 1.8 to 2.0 times larger, and
+  of position 1.1 to 1.3 times. That is information the uncalibrated amplitude never held. A prior on the scale recovers part of it, but it must be wide enough to include exp(−δ²/2).
+- With free scales, widths are 1.02 to 1.07 for the proposal and 1.05 to 1.18 for the others. Position biases are at most 0.23 in every case.
+- **If the calibration term is known separately**, multiplying the model by exp(−δ²/2) also removes the bias. A reducer such as `keck-reduce` can supply it; an OIFITS file does not.
+- **Not covered:** rotations that differ in size between triangles of a frame, which one scale cannot absorb, and rotations shared by channels. The bias would be the same for shared ones, but any likelihood that
+  treats channels as independent would quote errors that are too small.
+
 ### The mean lowered by exp(−(T3PHIERR² − ρ²)/2): no
 
 This is right for one frame: −0.08 instead of −13.8 with model axes. For averages it is wrong. T3PHIERR is then the error of the mean, about √n smaller than the jitter
 of one frame, so the formula gives a loss about n times too small in the exponent: −84.4 instead of −85.7 where the loss was left in. Where the calibrator had already removed the loss,
-it adds a bias (+1.15 instead of +0.11).
+it adds a bias (+1.15 instead of +0.11). It does correct a phase calibration error nearly in full, but only because that is a true rotation, and a file does not say which part of T3PHIERR is which.
 
 The table's last row is the real danger. **Uncalibrated coherence loss biases every form by tens of errors**, and the file does not say how large it is.
-Seeing that changes between star and calibrator does the same on a smaller scale. So the block needs a free amplitude scale per exposure, with a prior from the
-calibration error, before T3AMP is trusted on real data. Closure phases are not affected.
+Seeing that changes between star and calibrator does the same on a smaller scale. So the block needs a free amplitude scale per exposure before T3AMP is trusted on real data. Closure phases are not affected.
 
 ## Where the model passes through zero
 
@@ -73,7 +124,8 @@ calibration error, before T3AMP is trusted on real data. Closure phases are not 
 | 0.98, 0.5, scatter of \|B\| | 0.57, 0.87 | 0.66, 0.91 | 0.67, 0.93 | **0.77, 0.96** |
 | 0.98, 0.3, scatter along the mean phase | 0.71, 0.94 | 0.77, 0.98 | 0.82, 0.98 | **0.81, 0.98** |
 
-With all three binary parameters free, widths are 0.99 to 1.17 for the proposal, 1.05 to 1.40 for model axes, and up to 86 for PR 926. The proposal's worst case has S/N 0.6.
+These proposal rows let R follow the model; with R from a first fit, coverage changes by at most 0.01.
+With all three binary parameters free, widths are 0.99 to 1.15 for the proposal with R fixed, 1.05 to 1.40 for model axes, and up to 86 for PR 926. The proposal's worst case has S/N 0.6.
 
 ## What other software does
 
@@ -128,7 +180,7 @@ The earlier failure was mostly the test, not the likelihood. The old probe fitte
 - Starting with errors ×10, then ×3, did not reliably help.
 
 So: pixels fine enough for the longest baseline, several starts, L-BFGS on the full likelihood (C depends on the model, so least squares is not the likelihood), and a loss-based stopping rule.
-A warning when χ² per datum stays far above 1 would have caught the probe. These were small prototype fits; virgil's own imaging was not rerun.
+A warning when χ² per datum stays far above 1 would have caught the probe. These were small prototype fits, with R following the model; virgil's own imaging was not rerun. For images, take R from the previous stage of the fit.
 
 ## V² from the same frames
 
@@ -138,8 +190,8 @@ but V² and T3AMP are debiased and calibrated separately, so leave that for late
 
 ## To build, and to settle first
 
-1. The block above, with q; refusals for zero T3AMP or errors and for V²; no S/N cut. The docs must say that single frames with jitter are not covered, since a file does not show it. The block needs the model's visibilities, not only its bispectra.
-2. A free amplitude scale per exposure.
-3. One held-out study covering this block and the corrected `t3amp`: 4 and 6 telescopes, near-zero bispectra, averaged jitter, q wrong by a factor of 2, fitted error scales.
+1. The block above, with q and a stored reference for R; refusals for zero T3AMP or errors and for V²; no S/N cut. The docs must say that single frames with jitter are not covered, since a file does not show it. The block needs the model's visibilities, not only its bispectra.
+2. A free amplitude scale per exposure, on by default.
+3. One held-out study covering this block and the corrected `t3amp`: 4 and 6 telescopes, near-zero bispectra, averaged jitter, phase calibration errors with free scales, q wrong by a factor of 2, fitted error scales.
 
 **Not tested:** noise in the reported errors themselves (MIRC-X uses 20 bootstrap samples), correlated channels, fitted error scales, free phases, real data, and virgil's own optimizer and sampler.
