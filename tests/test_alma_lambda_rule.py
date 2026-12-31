@@ -64,8 +64,8 @@ def data(cols, tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def sigma(data):
-    """A sigma record for the toy (the registered precision is out of reach of a few thousand rows)."""
+def measured(data):
+    """The sigma stage's record for the toy, as it comes (the registered precision is out of reach of a few thousand rows)."""
     mp = pytest.MonkeyPatch()
     mp.setattr(vl, "SIGMA_REL_MAX", 0.05)
     try:
@@ -81,18 +81,17 @@ def with_headroom(record):
     it crosses zero only if the pair-difference estimate s2 is not below what the fit reaches. On a few thousand toy rows that is
     close to a coin toss on the noise draw. The two statistics differ with relative standard deviation at most
     sqrt(2 / N + (sigma_s / s2)^2) (the chi^2 of N real values; the estimate's own error), about 1.8% here."""
-    n = 2 * record["n_rows"]
-    return dict(record, s2=record["s2"] * (1.0 + 3.0 * float(np.hypot(np.sqrt(2.0 / n), record["sigma_s"] / record["s2"]))))
+    return dict(record, s2=record["s2"] * (1.0 + 3.0 * float(np.hypot(np.sqrt(2.0 / record["n_real"]), record["sigma_s"] / record["s2"]))))
 
 
 @pytest.fixture(scope="module")
-def rooted(sigma):
-    return with_headroom(sigma)
+def sigma(measured):
+    return with_headroom(measured)
 
 
 @pytest.fixture(scope="module")
-def swept(data, rooted):
-    return vl.sweep_stage(data, rooted, npix=NPIX, pixel_mas=PIX, log=lambda *a: None)
+def swept(data, sigma):
+    return vl.sweep_stage(data, sigma, npix=NPIX, pixel_mas=PIX, log=lambda *a: None)
 
 
 # ---------------------------------------------------------------- the registered text and grid
@@ -125,7 +124,8 @@ def test_the_fast_loop_runs_on_the_full_data_with_no_way_to_thin_it(data, sigma)
 # ---------------------------------------------------------------- sigma stage and D4
 
 
-def test_sigma_stage_records_the_scatter_and_the_reference(data, sigma):
+def test_sigma_stage_records_the_scatter_and_the_reference(data, measured):
+    sigma = measured
     assert sigma["s2"] == pytest.approx(1.0, abs=0.05)  # noise sd is 1/sqrt(w)
     assert sigma["sigma_s"] > 0 and sigma["raw_chi2_over_N_pairs"] == sigma["s2"] and sigma["status"] == "ok"
     assert sigma["lag1_correlation"] == pytest.approx(-0.5, abs=0.03)  # white noise
@@ -302,6 +302,8 @@ def test_the_command_runs_the_stages_in_order_and_refuses_the_sweep_without_d4(c
     with pytest.raises(SystemExit, match="failed stage"):
         call("--stage", "sweep", *geom)
     monkeypatch.setattr(vl, "SIGMA_REL_MAX", 0.05)
+    real_sigma = vl.sigma_stage
+    monkeypatch.setattr(vl, "sigma_stage", lambda data: with_headroom(real_sigma(data)))  # as in the sigma fixture: the sweep below needs a root
     call("--stage", "sigma", *geom)
     with pytest.raises(SystemExit, match="passing D4 verdict"):
         call("--stage", "sweep", *geom)
