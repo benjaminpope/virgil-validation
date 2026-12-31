@@ -1,6 +1,6 @@
 # Validation of virgil's two routes to triple amplitudes
 
-Status: plan, 2026-12-31. No held-out run has been made. The numbers that decide are in
+Status: approved for the held-out run of the bispectrum route, 2026-12-31, by the coordinating session; no held-out result yet. The numbers that decide are in
 [triple_amplitude_coverage.yml](triple_amplitude_coverage.yml); this page gives the reasons.
 
 **Under test:** two ways to use `T3AMP` and `T3PHI` without V², on the same simulated data. Are their error bars right?
@@ -121,6 +121,16 @@ If one route passes where the other fails, the documentation names the one that 
 **The closure phases beside every bispectrum result.** `aggregate` also writes a table (`--out` with the suffix `.md`) that sets each bispectrum result beside the closure phases alone on the same draws, and says where
 they are worse, better or conservative. It is for the reader: closure phases that fail do not excuse the bispectrum, and no decision uses the table. Cells 22, 24, 25, 27 and 52–59 and the disks have no control.
 
+## The held-out run
+
+The coordinating session's go-ahead of 2026-12-31 is for this run only (`heldout_run` in the criteria):
+
+- **The bispectrum, with the closure phases as its control. `t3amp` is not in it.** That was decided after the practice run had shown that `t3amp` would very likely fail `base` cells, its error bars being 5 to 10 % too small.
+  virgil may therefore not call that route validated. Its practice results stay in the report. Ben has yet to choose between documenting the limit and repairing it; a repaired one would be a new method, with its own seeds.
+  What this plan says about `t3amp` below and above is kept as registered.
+- **Order.** Cells 0–5 and 48–51, whose failure means repair, run first, and each is settled fully. If one fails, the run stops there and is reported, because the others would test a method that is about to change.
+- **Computing limit.** 24 core-hours, practice run included. A run heading past it stops and is reported. This is not a criterion.
+
 ## Expected result
 
 From prototypes in this repository ([design](bispectrum_likelihood.md)), not from virgil, on 250 to a few hundred fits per case and with free scales that had no prior. Written down so
@@ -185,7 +195,7 @@ definition of the triple product and shares no code or noise formula with virgil
 
 **About 7.5 core-hours for the first look, and about 17 for everything:** 1.9 for the practice run, and at most 15.0 when every cell runs a second set of 2000, either to
 settle it or to confirm it. A cell that passes only on its second look and is then confirmed adds up to 0.24 (0.93 with a fitted error scale). **If the practice run
-predicts more than 20 in all, the held-out run waits for a new decision.**
+predicts more than 20 in all, the held-out run waits for a new decision.** (It did; the limit is now 24, set by the coordinating session.)
 
 Measured on this Mac with virgil f7ab9311, whose old bispectrum block stood in for the new one (same array sizes, two fits), 25 data sets per cell on a seed outside this study, no result read, and
 `XLA_FLAGS=--xla_backend_optimization_level=0`. The new code may be slower; the practice run measures it.

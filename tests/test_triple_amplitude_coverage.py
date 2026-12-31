@@ -149,6 +149,35 @@ def test_a_failed_first_look_gets_the_rest_of_its_replicates():
 
 
 @guard
+def test_the_repair_cells_come_first_and_a_failure_there_ends_the_run(monkeypatch):
+    first = CRIT["heldout_run"]["first"]
+    assert first == [n for n, c in enumerate(study.cells(CRIT)) if c["block"] in CRIT["decision"]["repair"]["bispectrum"]]
+
+    def done(**other):
+        return [{"number": n, "verdicts": {"bispectrum": other.get(f"c{n}", ("pass", 2000))[0]}, "n": other.get(f"c{n}", ("pass", 2000))[1]} for n in first]
+
+    def left(rows):
+        return study.still_to_run(rows, "heldout", range(60), CRIT)
+
+    assert left([]) == [(n, 0, 2000) for n in first]
+    assert left(done(c3=("fail", 2000))) == [(3, 2000, 4000)]  # settled in full before anything else
+    assert left(done(c3=("fail", 4000))) == []
+    assert [n for n, *_ in left(done())] == [n for n in range(60) if n not in first]
+
+    args = types.SimpleNamespace(virgil_commit=CRIT["heldout_run"]["virgil_commit"], seeds="heldout", out="unused")
+    monkeypatch.setattr(study, "read", lambda dirs: [])
+    monkeypatch.setattr(study, "score_cells", lambda files, seeds, crit: done(c3=("fail", 4000)))
+    study.require_order(args, CRIT, first)
+    with pytest.raises(SystemExit, match=r"\[3\]"):
+        study.require_order(args, CRIT, [6])
+    monkeypatch.setattr(study, "score_cells", lambda files, seeds, crit: done())
+    study.require_order(args, CRIT, [6])
+    args.virgil_commit = "another"
+    with pytest.raises(SystemExit, match="name virgil"):
+        study.require_order(args, CRIT, first)
+
+
+@guard
 def test_verdicts():
     """A pass on the first look stands; closure phases that fail excuse T3AMP but not the bispectrum."""
     def verdicts(**bars):

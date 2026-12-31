@@ -7,7 +7,8 @@
     triple_amplitude_coverage.py aggregate DIR [DIR ...] --seeds heldout --out FILE    (also lists the cells still to run)
 
 ``run`` writes one JSON per cell and replicate range, and skips those already there, so it can be stopped and resumed.
-Only the practice seeds run while the criteria list something pending.
+Only the practice seeds run while the criteria list something pending. The scored seeds run the routes, the virgil commit
+and the order of ``heldout_run``: no other cell starts until its first ones have all passed.
 """
 
 import argparse
@@ -60,6 +61,18 @@ def require_allowed(crit, seeds):
     return commit
 
 
+def require_order(args, crit, numbers):
+    """Refuses another virgil commit, and any held-out cell outside ``first`` until all of those have passed."""
+    plan = crit["heldout_run"]
+    if args.virgil_commit != plan["virgil_commit"]:
+        raise SystemExit(f"the criteria name virgil {plan['virgil_commit']}")
+    if args.seeds == "heldout" and not set(numbers) <= set(plan["first"]):
+        rows = score_cells(read([args.out]), "heldout", crit)
+        passed = {r["number"] for r in rows if set(r["verdicts"].values()) == {"pass"}}
+        if not set(plan["first"]) <= passed:
+            raise SystemExit(f"not started: cells {sorted(set(plan['first']) - passed)} have not passed")
+
+
 def one_replicate(rng, cell, geo, vis, truth, errors):
     """Every route of one dataset. A crash or a refusal is recorded as a failed fit, never skipped."""
     import virgil_bridge.triple_amplitude as bridge
@@ -80,12 +93,17 @@ def run(args):
     crit = criteria()
     commit = require_allowed(crit, args.seeds)
     seeds, todo = crit["seeds"][args.seeds], cells(crit)
+    numbers = [int(x) for x in args.cells.split(",")] if args.cells else range(len(todo))
+    if args.seeds != "practice":
+        require_order(args, crit, numbers)
+        for cell in todo:
+            cell["routes"] = [r for r in cell["routes"] if r in crit["heldout_run"]["routes"]]
     first, last = (int(x) for x in args.replicates.split(":")) if args.replicates else (0, seeds["replicates"])
     if not 0 <= first < last <= seeds["replicates"]:
         raise SystemExit(f"replicates must lie in 0:{seeds['replicates']}")
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    for number in [int(x) for x in args.cells.split(",")] if args.cells else range(len(todo)):
+    for number in numbers:
         target = out / f"cell{number:03d}_{first:04d}.json"
         if target.exists():
             continue
@@ -217,21 +235,20 @@ def decide(rows, route, crit):
     return {"decision": "validated in every condition tested", **out}
 
 
-def aggregate(args):
-    crit = criteria()
-    require_allowed(crit, args.seeds)
-    files = [json.loads(p.read_text()) for d in args.dirs for p in sorted(pathlib.Path(d).glob("cell*.json"))]
-    commit = require_same_commit(files)
-    if len({f["virgil_commit"] for f in files}) != 1 or {f["seeds"] for f in files} != {args.seeds}:
-        raise SystemExit("runs come from different virgil commits or seed sets")
-    todo, rows, left = cells(crit), [], None
-    looks = (crit["coverage"]["first_look"], crit["seeds"][args.seeds]["replicates"])
+def read(dirs):
+    return [json.loads(p.read_text()) for d in dirs for p in sorted(pathlib.Path(d).glob("cell*.json"))]
+
+
+def score_cells(files, seeds, crit):
+    """One row of scores and verdicts for every cell in ``files``."""
+    todo, rows = cells(crit), []
+    looks = (crit["coverage"]["first_look"], crit["seeds"][seeds]["replicates"])
     for number, cell in enumerate(todo):
         parts = sorted((f for f in files if f["number"] == number), key=lambda f: f["first"])
         covered = [i for f in parts for i in range(f["first"], f["last"])]
         if not parts:
             continue
-        if args.seeds != "practice" and covered not in [list(range(n)) for n in looks]:
+        if seeds != "practice" and covered not in [list(range(n)) for n in looks]:
             raise SystemExit(f"cell {number}: a look has 0:{looks[0]} or 0:{looks[1]}, without gaps")
         records = [r for f in parts for r in f["records"]]
         scores, verdict = verdicts(records, parts[0]["truth"], crit, excuse=cell["errors_from"] == "separate_draws")
@@ -239,10 +256,32 @@ def aggregate(args):
         control = score_arm(records[: scores["bispectrum"]["n"]], "closure", parts[0]["truth"], crit) if "bispectrum" in scores else None
         rows.append({"number": number, "cell": cell, "lowest_snr": parts[0]["lowest_snr"], "n": len(records),
                      "scores": scores, "control_of_bispectrum": control, "verdicts": verdict})
+    return rows
+
+
+def still_to_run(rows, seeds, wanted, crit):
+    """Held-out: the first cells until all are settled, then the others, or nothing more if one of the first failed."""
+    first = crit["heldout_run"]["first"]
+    if seeds != "heldout":
+        return outstanding(rows, wanted, crit)
+    left = outstanding(rows, first, crit)
+    failed = any(r["number"] in first and set(r["verdicts"].values()) != {"pass"} for r in rows)
+    return left if left or failed else outstanding(rows, wanted, crit)
+
+
+def aggregate(args):
+    crit = criteria()
+    require_allowed(crit, args.seeds)
+    files = read(args.dirs)
+    commit = require_same_commit(files)
+    if len({f["virgil_commit"] for f in files}) != 1 or {f["seeds"] for f in files} != {args.seeds}:
+        raise SystemExit("runs come from different virgil commits or seed sets")
+    rows, left = score_cells(files, args.seeds, crit), None
     if args.seeds != "practice":
-        wanted = [int(x) for x in args.cells.split(",")] if args.cells else range(len(todo))
-        left = outstanding(rows, wanted, crit)
-    result = {r: decide(rows, r, crit) for r in ("bispectrum", "t3amp")} if left == [] else {"decision": None, "still_to_run": left}
+        wanted = [int(x) for x in args.cells.split(",")] if args.cells else range(len(cells(crit)))
+        left = still_to_run(rows, args.seeds, wanted, crit)
+    routes = [r for r in ("bispectrum", "t3amp") if any(r in row["verdicts"] for row in rows)]  # a route not run gets no decision
+    result = {r: decide(rows, r, crit) for r in routes} if left == [] else {"decision": None, "still_to_run": left}
     summary = {"criteria_commit": commit, "virgil_commit": files[0]["virgil_commit"], "seeds": args.seeds, **result, "cells": rows}
     pathlib.Path(args.out).write_text(json.dumps(summary, indent=1) + "\n")
     pathlib.Path(args.out).with_suffix(".md").write_text(beside_control(rows))
