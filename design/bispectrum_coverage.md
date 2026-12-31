@@ -122,4 +122,19 @@ virgil itself once this repository's pinned virgil has `with_bispectrum`.
 
 ## Cost
 
-To be filled in from the practice seeds.
+**Error bars: about 110 hours of jobs with 2 threads each (220 core-hours)**, and at most the same again if the range is narrowed.
+Practice seeds and virgil f7ab9311 on the Air gave:
+
+| Part | Basis | Hours |
+|---|---|---|
+| Fits | 136 cells × 4000 data sets × 0.1–0.4 s, all arms | 30 |
+| Compilation, 1 channel | 4–12 s whenever dropping triangles gives virgil's error blocks a shape not seen before; about 20 000 times | 40 |
+| Compilation, 40 channels at 0.2 rad and above, `circular` | every data set: 7 s (binary), 4 s (disk) | 35 |
+| Starting the pieces | 1088 × 15 s | 5 |
+
+Run it as an array on OzSTAR, which Ben submits: 1088 tasks (`--cells N --replicates 0:500`, and so on), each about 1 hour or less, 2 CPUs
+and 8 GB. The peak was 0.8 GB after ten compilations; its growth over 500 is not measured, so one task of cell 93 should go
+first, on practice seeds. The Pro could do it in about 20 hours with
+all six slots, over the 12-hour limit for jobs there. The extrapolation from a few data sets per cell is good to
+perhaps a factor of 2.
+

@@ -3,6 +3,7 @@
 # | commit | what changed | changed after seeing a result: yes/no | note |
 # |---|---|---|---|
 # | first version, 2026-12-31 | registered | no | no held-out or confirmation draw has been made. The author knew the coverage published in virgil's docs (66, 66, 56, 36 % at 0.1, 0.2, 0.3, 0.5 rad) and had read OIData.with_bispectrum, BispectrumBlock and their tests, as the task asked; no limit below is taken from those numbers |
+# | second version, 2026-12-31 | practice seeds: 4 -> 500 replicates, so that memory and time of one full task can be measured | no | no limit, held-out or confirmation setting changed; practice draws had been run for timing and convergence only, no coverage computed from them beyond a dry run of `aggregate` that was not read |
 #
 # Criteria for virgil's bispectrum likelihood (scripts/bispectrum_coverage.py). Reasons: design/bispectrum_coverage.md.
 version: 1
@@ -11,7 +12,7 @@ virgil_minimum: 05d4f326b95fa7be8c884467e8284d591b77089f   # merge of virgil PR 
 pending: ["the coordinating session's approval of this design"]   # the held-out and confirmation sets refuse while this has entries
 
 seeds:                       # numpy.random.default_rng([root, cell number, replicate])
-  practice: {root: 926001, replicates: 4}          # any number of times, for code and timing; never scored
+  practice: {root: 926001, replicates: 500}        # any number of times, for code and timing; never scored
   heldout: {root: 926101, replicates: 4000}        # once
   confirmation: {root: 926201, replicates: 4000}   # once, only if the accepted range is narrowed
 
