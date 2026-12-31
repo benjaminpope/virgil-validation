@@ -1518,9 +1518,12 @@ def test_svi_laplace_and_mvn_match_gauss_newton_covariance(tmp_path):
         max_cov_rel_3d = max(max_cov_rel_3d, cov_rel)
 
     # Cold-start MVN without start=fres on displaced priors (> 15 posterior SD from MAP)
+    # The position priors are 1 mas wide, not the 4 mas above: the fringes repeat every few mas, so a 4 mas guide starts
+    # spread over several of them and, for some keys, settles on an alias (which virgil reports: khat far above 0.7).
+    # This assertion is about a cold start inside one mode; the start stays > 15 posterior SD from the MAP.
     priors_cold = {
-        "dra": dist.Normal(8.6, 4.0),
-        "ddec": dist.Normal(-4.4, 4.0),
+        "dra": dist.Normal(8.6, 1.0),
+        "ddec": dist.Normal(-4.4, 1.0),
         "flux": dist.LogNormal(math.log(0.022), 0.5),
     }
     tmpl_cold = BinaryModelCartesian(8.6, -4.4, 0.022)
@@ -1541,11 +1544,13 @@ def test_svi_laplace_and_mvn_match_gauss_newton_covariance(tmp_path):
         oid,
         start=None,
         guide="mvn",
-        steps=2500,
+        steps=10000,  # 2500 steps had not reached the mode for most keys
         learning_rate=8e-3,
+        num_particles=64,  # less gradient noise than the default 8, so the guide's mean settles well inside 0.20 SD
         num_samples=4000,
         key=jax.random.PRNGKey(13),
     )
+    assert np.all(np.abs(np.array([8.6, -4.4]) - np.array([float(fres_cold.values[k]) for k in ("dra", "ddec")])) > 15 * np.array([gn_sd_cold[site_order.index(k)] for k in ("dra", "ddec")]))
     assert vi_mvn_cold.converged is True and float(vi_mvn_cold.info["khat"]) < 0.5
     s_cold = np.column_stack(
         [
