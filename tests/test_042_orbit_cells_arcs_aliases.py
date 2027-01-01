@@ -1762,7 +1762,7 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():
     bk_fixed_mc_err = max(abs(float(bk_fixed[0]) - ref_b5), abs(float(bk_fixed[1]) - ref_b3))
 
     # 4. Large-n interior asymptotic limit (n = 384, interior mode hat = 1.2) of rescalable=True;
-    # realistic finite-n, boundary-clipped s_max, and noisy m_f > 0 regimes are tracked as open finding F27 below.
+    # realistic finite-n, boundary-clipped s_max, and noisy m_f > 0 regimes are checked by F27's test below.
     mc_lp5_sky = float(ref.mc_kepler_state_prior_log_density(
         state_in_mf, (5.0, 25.0), (1.0, 20.0), 0.85, prior.ln_f_floor, velocity=True, sigma_f=None, n_mc=n_fine, seed=11
     )[0]) + math.log(abs_ell)
@@ -1813,25 +1813,16 @@ def test_outlier_prior_log_flux_box_and_laplace_outlier_density():
     assert rescalable_n384_err < 0.15
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="F27: Laplace approximation error in outlier_log_density(rescalable=True) against our own bounded ln(s) quadrature: large at the clip boundary (+3 to +6 nats), small in the interior (about -0.4 nats at n = 24)",
-)
 @pytest.mark.validates(
     "virgil.orbit_cells.outlier_log_density",
     roots=["mathematics"],
-    kind="finding",
+    kind="check",
     headline="max_rescalable_quad_err",
 )
 def test_f27_outlier_log_density_rescalable_matches_bounded_scale_quadrature():
-    """F27: Laplace approximation error in rescalable=True outlier_log_density.
-
-    The reference is our own 1D/2D bounded quadrature of the same integrand over u_g = ln s_g in
-    [-ln s_max, ln s_max], not an independent implementation. The gap is large at the clip boundary
-    (+3 to +6 nats when the scale is clipped) and small in the interior (about -0.4 nats at n = 24,
-    comparable to expected Laplace error). Wording confirmed by Ben Pope 2026-11-16 (gate G2b);
-    whether virgil changes is undecided (G2c), so the strict xfail stays.
+    """F27: ``outlier_log_density(rescalable=True)`` matches our own bounded 1D/2D quadrature over
+    u_g = ln s_g in [-ln s_max, ln s_max] (not an independent implementation), inside the range and
+    at its limits. Before the fix a Laplace sum over the scale was up to 6 nats high.
     """
     summaries = _make_synthetic_summaries(np.array([0.0, 3.0, 9.0, 18.0]) + T0, (11.0, 1.0, 0.2, 40.0, 50.0, 110.0, 8.0))
     dom = voc.period_domain(summaries, p_range=(5.0, 25.0))
@@ -2144,19 +2135,8 @@ def test_position_cells_marginal_jitter_tracks_scatter_on_eccentric_orbit():
 @pytest.mark.validates(
     "virgil.orbit_cells.position_cells",
     roots=["mathematics"],
-    kind="finding",
+    kind="check",
     tier="B",
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "F36: on the zero-scatter circular system the marginalized sigma_J of position_cells (virgil#733) cannot "
-        "be read: the true N = 2 cell is flagged unreliable by the importance sampler at the default n_is = 4000 "
-        "(also with jitter=0.0), so CellsResult.failed is True and CellsResult.jitter is NaN; the type-II ML "
-        "fit_jitter it replaced returned a small value here, and the same nights on an eccentric orbit "
-        "(e = 0.3) are read"
-    ),
 )
 def test_f36_position_cells_zero_scatter_jitter_is_readable():
     """F36: on the zero-scatter circular system (the clean arm of the old fit_jitter test) position_cells
