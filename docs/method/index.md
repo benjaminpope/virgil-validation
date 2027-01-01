@@ -410,7 +410,10 @@ evidence of calibration.
 ### Triple amplitudes
 
 The validation of virgil's two routes to `T3AMP`, the bispectrum and closure phases
-fitted beside `T3AMP`, is planned and has not been run. The plan is
+fitted beside `T3AMP`, **failed: repair recommended; Ben chose to document the
+limits** (2027-01-01). One of the ten held-out cells of the bispectrum failed, by
+one fit of 4000, and the other 50 were not run; the `T3AMP` route has practice
+results only. Neither may be called validated. The plan and results are in
 `design/triple_amplitude_coverage.md`, its criteria
 `design/triple_amplitude_coverage.yml`, and its script
 `scripts/triple_amplitude_coverage.py`. `src/crosscheck/triple_product_sim.py`

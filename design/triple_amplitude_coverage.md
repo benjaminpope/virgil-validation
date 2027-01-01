@@ -1,7 +1,10 @@
 # Validation of virgil's two routes to triple amplitudes
 
-Status: approved for the held-out run of the bispectrum route, 2026-12-31, by the coordinating session. **Cell 3 failed and the run stopped after its first ten cells (2027-01-01).** The numbers that decide are in
-[triple_amplitude_coverage.yml](triple_amplitude_coverage.yml); this page gives the reasons.
+**Status: closed, 2027-01-01. Failed: repair recommended; Ben chose to document the limits.** We tested whether the error bars of virgil's two routes to `T3AMP`, the bispectrum and the corrected `T3AMP`, are right on simulated data.
+The bispectrum failed one of its ten most important held-out cells, by one fit of 4000, so the run stopped there. `t3amp` was never run on held-out data, because its practice fits had shown error bars 5 to 10 % too small.
+Ben decided that virgil 0.5.0 documents the measured limits of both and repairs neither (relayed by the coordinating session). **Neither method may be called validated.**
+
+The numbers that decide are in [triple_amplitude_coverage.yml](triple_amplitude_coverage.yml), left exactly as it stood for the run; this page gives the reasons. See [the closing notes](#closed-what-was-not-run-and-what-a-repair-would-need).
 
 **Under test:** two ways to use `T3AMP` and `T3PHI` without V², on the same simulated data. Are their error bars right?
 
@@ -126,7 +129,7 @@ they are worse, better or conservative. It is for the reader: closure phases tha
 The coordinating session's go-ahead of 2026-12-31 is for this run only (`heldout_run` in the criteria):
 
 - **The bispectrum, with the closure phases as its control. `t3amp` is not in it.** That was decided after the practice run had shown that `t3amp` would very likely fail `base` cells, its error bars being 5 to 10 % too small.
-  virgil may therefore not call that route validated. Its practice results stay in the report. Ben has yet to choose between documenting the limit and repairing it; a repaired one would be a new method, with its own seeds.
+  virgil may therefore not call that route validated. Its practice results stay in the report. Ben had yet to choose between documenting the limit and repairing it; a repaired one would be a new method, with its own seeds.
   What this plan says about `t3amp` below and above is kept as registered.
 - **Order.** Cells 0–5 and 48–51, whose failure means repair, run first, and each is settled fully. If one fails, the run stops there and is reported, because the others would test a method that is about to change.
 - **Computing limit.** 24 core-hours, practice run included. A run heading past it stops and is reported. This is not a criterion.
@@ -193,10 +196,20 @@ The held-out 1.060 ± 0.012 is 0.015 above the linear value. That is unexplained
 | 28, 30: phase calibration | 1.06, 1.06 | 1.08, 1.06 | 1.09, 1.13 | 1.20, **4.23** | 1.18, 1.07 | 1.10, 1.21 |
 | 29, 31: phase calibration, 0.9 | 1.07, 1.17 | 1.11, 1.31 | 1.32, 2.15 | 1.33, **2.64** | 1.24, 1.16 | 1.36, **2.65** |
 
-- **Why the noise cannot be read off the quoted errors:** they give the noise of the average, and the noise power of one short frame also needs the number of frames averaged, which OIFITS files do not usually record. The fit is
+- **Why the noise cannot be read off the quoted errors:** they give the noise of the average, and the noise power of one short frame also needs the number of frames averaged, which OIFITS files do not usually record (not checked). The fit is
   then free to choose a very small noise power (0.01 of the true one in cell 5), and the error bars come out several times too small.
 - **Treating the extra phase error as independent for each triangle** protects cells 29 to 31 (1.09 or less) but not cell 5 (2.20) or cell 28 (1.14).
 - **The disk needs a second repair.** With the true noise it is still 1.10 to 1.13. With the exact scatter along and across the bispectrum as well, it is 0.99 to 1.00. So the rest comes from turning `T3AMPERR` and `T3PHIERR` into those errors near a null.
+
+## Closed: what was not run, and what a repair would need
+
+- **Never run:** the other 50 held-out cells, `t3amp` on any held-out draw, and every confirmation seed (root 926201). What this page says about them comes from practice fits and calculations.
+- **Spent:** the held-out seeds of cells 0–5 and 48–51 (root 926101). They have been seen and cannot test a changed method.
+- **A future repair is a new method.** It needs a new seed root and its own registration, before it is run.
+- **A repair of the bispectrum would need** the noise power of a short frame on each baseline, or the number of frames averaged, from which it could be estimated ("OIFITS files don't usually record the frame count" is not checked); and, near a null, the
+  exact scatter along and across the bispectrum, which `T3AMPERR` and `T3PHIERR` do not give there. Even with both, calculations leave error bars up to 5 % too small for averaged data with equal noise, and worse with unequal noise or phase
+  calibration errors, so these would have to be treated too.
+- **A repair of `t3amp` would need** the true correlation between triangles that share a baseline, in place of the assumed 1/3.
 
 ## Expected result
 
