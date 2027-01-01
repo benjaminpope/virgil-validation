@@ -5,7 +5,6 @@ and KKT optimality certificates against ``crosscheck.starlet_kkt_ref``.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import gc
 import warnings
@@ -29,6 +28,7 @@ vl = pytest.importorskip("virgil.likelihood")
 vm = pytest.importorskip("virgil.models")
 vo = pytest.importorskip("virgil.oidata")
 vs = pytest.importorskip("virgil.scenes")
+vkkt = vi if hasattr(vi, "kkt_report") else vfit  # kkt_report and its tolerances moved to imaging in 0.4.3
 
 pytestmark = pytest.mark.x64
 
@@ -1342,8 +1342,9 @@ def _three_ut_oidata(path, scene, seed: int = 1):
 Z_CERT = hasattr(vi, "Z_TOL")
 
 
-def _start_ignored():
-    return pytest.warns(FutureWarning, match=r"start=\) is ignored") if Z_CERT else contextlib.nullcontext()
+def _start(values):
+    """``kkt_report``'s ``start=``, for the virgil that reads it: newer virgil ignores it and 0.5 removes it."""
+    return {} if Z_CERT else {"start": values}
 
 
 def _z_ref(path, n, scale, flux, penalty_grad, fixed_total=False):
@@ -1406,7 +1407,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     )
     priors = vi.image_priors(ns_model)
     tsv_reg = [vi.TSV(15.0, beam_mas=scale, path="env")]
-    ns_rep = vfit.kkt_report(
+    ns_rep = vkkt.kkt_report(
         vfit.FitResult(model=ns_model, values={"env.pixels": jnp.asarray(s_ns)}, info={}),
         priors,
         data,
@@ -1430,7 +1431,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
         )(jnp.asarray(f_ns))
     )
     want_ns_sq = ref.kkt_sqrt_metrics_ref(
-        s_ns, gd_ns, gp_ns, weight=15.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="sqrt"
+        s_ns, gd_ns, gp_ns, weight=15.0, kkt_tol=float(vkkt.KKT_TOL), reach_mode="sqrt"
     )
     nonstat_sqrt_err = max(
         abs(float(ns_rep["kkt_w"]) - want_ns_sq["kkt_w"]),
@@ -1448,8 +1449,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     )
     reg = [vi.MaxEntropy(15.0, path="env")]
     done = vfit.fit(start, priors, data, reg, max_steps=2000, gtol=1e-12)
-    with _start_ignored():
-        rep = vfit.kkt_report(done, priors, data, reg, start={"env.pixels": init_sqrt})
+    rep = vkkt.kkt_report(done, priors, data, reg, **_start({"env.pixels": init_sqrt}))
     img_rep = rep["images"]["env"]
 
     def _me_grads_wrt_flux(f_arr):
@@ -1485,7 +1485,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
         gd_opt,
         gp_opt,
         weight=15.0,
-        kkt_tol=float(vfit.KKT_TOL),
+        kkt_tol=float(vkkt.KKT_TOL),
         reach_mode="sqrt",
         **({} if Z_CERT else dict(start_sqrt_pixels=init_sqrt, start_grad_data_f=gd_init, start_grad_pen_f=gp_init)),
     )
@@ -1504,7 +1504,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
         star=vm.PointSource(),
         env=vm.LinearImage(np.sqrt(f_low), scale, parametrization="sqrt", reference_flux=flux),
     )
-    low_rep = vfit.kkt_report(
+    low_rep = vkkt.kkt_report(
         vfit.FitResult(model=low_model, values={"env.pixels": jnp.asarray(np.sqrt(f_low))}, info={}),
         priors,
         data,
@@ -1520,7 +1520,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        coarse_rep = vfit.kkt_report(
+        coarse_rep = vkkt.kkt_report(
             vfit.FitResult(model=coarse_model, values={"env.pixels": jnp.asarray(np.sqrt(f_low))}, info={}),
             vi.image_priors(coarse_model),
             data,
@@ -1537,7 +1537,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
         ),
         values={**done.values, "env.pixels": jnp.asarray(x_ripple)},
     )
-    rep_ripple = vfit.kkt_report(ripple_res, priors, data, reg)
+    rep_ripple = vkkt.kkt_report(ripple_res, priors, data, reg)
     ref_ripple_bl = ref.maxent_band_limit_ref(x_ripple**2, data.u, data.v, data.wavel, scale)
 
     # 3. Non-vacuous exact x == 0 exclusion at a bright companion peak:
@@ -1579,7 +1579,7 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
-            rt = vfit.kkt_report(
+            rt = vkkt.kkt_report(
                 vfit.FitResult(model=mt, values={"env.pixels": jnp.asarray(xt)}, info={}),
                 vi.image_priors(mt),
                 data_pk,
@@ -1606,10 +1606,10 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     rep_dark_hi, x_hi, gd_hi, gp_hi = _eval_pk(8e-4)
     rep_zero, x_zero, gd_z, gp_z = _eval_pk(0.0)
     rep_dark_lo, x_lo, gd_lo, gp_lo = _eval_pk(1e-6)
-    want_hi_sq = ref.kkt_sqrt_metrics_ref(x_hi, gd_hi, gp_hi, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="sqrt")
-    want_zero_sq = ref.kkt_sqrt_metrics_ref(x_zero, gd_z, gp_z, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="sqrt")
-    want_lo_sq = ref.kkt_sqrt_metrics_ref(x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="sqrt")
-    want_lo_flux = ref.kkt_sqrt_metrics_ref(x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="flux")
+    want_hi_sq = ref.kkt_sqrt_metrics_ref(x_hi, gd_hi, gp_hi, weight=2.0, kkt_tol=float(vkkt.KKT_TOL), reach_mode="sqrt")
+    want_zero_sq = ref.kkt_sqrt_metrics_ref(x_zero, gd_z, gp_z, weight=2.0, kkt_tol=float(vkkt.KKT_TOL), reach_mode="sqrt")
+    want_lo_sq = ref.kkt_sqrt_metrics_ref(x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vkkt.KKT_TOL), reach_mode="sqrt")
+    want_lo_flux = ref.kkt_sqrt_metrics_ref(x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vkkt.KKT_TOL), reach_mode="flux")
 
     record("nonstat_sqrt_kkt_err", nonstat_sqrt_err)
     record("opt_kkt_w_diff", kkt_w_diff)
@@ -1617,18 +1617,18 @@ def test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel(tmp_path
     record("band_limit_low_err", band_limit_low_err)
     record("band_limit", float(img_rep["band_limit"]))
     assert rep["converged"] is True
-    assert float(img_rep["band_limit"]) < float(vfit.BAND_TOL)
-    assert ref_opt_bl < float(vfit.BAND_TOL)
+    assert float(img_rep["band_limit"]) < float(vkkt.BAND_TOL)
+    assert ref_opt_bl < float(vkkt.BAND_TOL)
     assert abs(float(low_rep["band_limit"]) - 1.0) < 1e-12
     assert band_limit_low_err < 1e-12
     assert np.isnan(float(coarse_rep["band_limit"]))
     assert np.isnan(ref_coarse_bl)
     assert rep_ripple["converged"] is False
-    assert float(rep_ripple["images"]["env"]["band_limit"]) > float(vfit.BAND_TOL)
-    assert ref_ripple_bl > float(vfit.BAND_TOL)
+    assert float(rep_ripple["images"]["env"]["band_limit"]) > float(vkkt.BAND_TOL)
+    assert ref_ripple_bl > float(vkkt.BAND_TOL)
     assert kkt_w_diff < 1e-11
     assert kkt_rel_start_diff < 1e-11
-    assert float(img_rep["kkt_rel"]) < float(vfit.KKT_TOL)
+    assert float(img_rep["kkt_rel"]) < float(vkkt.KKT_TOL)
     assert float(img_rep["want_grow"]) == 0.0
     # Non-vacuous exact-zero proof: same peak_rc pixel flips want_grow from 1/n^2 > 0 at 8e-4*x_peak to 0.0 at x == 0
     assert abs(float(rep_dark_hi["images"]["env"]["want_grow"]) - 1.0 / (n * n)) < 1e-15
@@ -1695,13 +1695,13 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
         star=vm.PointSource(),
         env=vm.LinearImage(x_lo, scale, parametrization="sqrt", reference_flux=flux),
     )
-    rep_lo = vfit.kkt_report(
+    rep_lo = vkkt.kkt_report(
         vfit.FitResult(model=m_lo, values={"env.pixels": jnp.asarray(x_lo)}, info={}),
         vi.image_priors(m_lo),
         data_pk,
         reg_pk,
     )
-    rep_opt = vfit.kkt_report(done_pk, vi.image_priors(m_masked), data_pk, reg_pk)
+    rep_opt = vkkt.kkt_report(done_pk, vi.image_priors(m_masked), data_pk, reg_pk)
 
     # Premise, from our own flux-space gradient: the data want the starved pixel lit, far past the deadband
     f_lo = x_lo**2
@@ -1721,9 +1721,9 @@ def test_f31_kkt_report_sqrt_dark_pixel_want_grow_unscaled_deadband(tmp_path):
         )(jnp.asarray(f_lo))
     )
     want_doc = ref.kkt_sqrt_metrics_ref(
-        x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vfit.KKT_TOL), reach_mode="flux"
+        x_lo, gd_lo, gp_lo, weight=2.0, kkt_tol=float(vkkt.KKT_TOL), reach_mode="flux"
     )
-    doc_deadband = 3.0 * want_doc["scale"] * max(want_doc["kkt_rel"], float(vfit.KKT_TOL))
+    doc_deadband = 3.0 * want_doc["scale"] * max(want_doc["kkt_rel"], float(vkkt.KKT_TOL))
     if not -(gd_lo + gp_lo)[peak_rc] > 1e4 * doc_deadband:  # not an AssertionError: the xfail must not absorb it
         raise RuntimeError("F31 premise: the starved pixel is not far from stationary")
 
@@ -1767,7 +1767,7 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp
         star=vm.PointSource(),
         env=vm.LinearImage(f_ns, scale, parametrization="linear", reference_flux=flux),
     )
-    ns_rep = vfit.kkt_report(
+    ns_rep = vkkt.kkt_report(
         vfit.FitResult(model=ns_lin, values={"env.pixels": jnp.asarray(f_ns)}, info={}),
         priors,
         data,
@@ -1795,7 +1795,7 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp
         gp_ns,
         weight=20.0,
         reference_flux=float(np.sum(f_ns)),
-        kkt_tol=float(vfit.KKT_TOL),
+        kkt_tol=float(vkkt.KKT_TOL),
     )
     nonstat_box_err = max(
         abs(float(ns_rep["kkt_w"]) - want_ns["kkt_w"]),
@@ -1808,8 +1808,7 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp
 
     # 2. Converged bounded L-BFGS-B optimum with active feasible zeros AND start= normalization
     done = vfit.fit(start, priors, data, reg, method="lbfgsb", max_steps=2000)
-    with _start_ignored():
-        rep = vfit.kkt_report(done, priors, data, reg, start={"env.pixels": init_pix})
+    rep = vkkt.kkt_report(done, priors, data, reg, **_start({"env.pixels": init_pix}))
     img_rep = rep["images"]["env"]
 
     def _lin_grads(f_arr):
@@ -1839,28 +1838,27 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp
         gp_opt,
         weight=20.0,
         reference_flux=float(np.sum(f_opt)),
-        kkt_tol=float(vfit.KKT_TOL),
+        kkt_tol=float(vkkt.KKT_TOL),
         start_grad_total=None if Z_CERT else gd_init + gp_init,
     )
     kkt_w_diff = abs(float(img_rep["kkt_w"]) - ref_lin["kkt_w"])
     pg_rel_start_diff = abs(float(img_rep["pg_rel"]) - ref_lin["pg_rel"])
 
     # Also check non-stationary point WITH start= normalization directly
-    with _start_ignored():
-        ns_rep_start = vfit.kkt_report(
-            vfit.FitResult(model=ns_lin, values={"env.pixels": jnp.asarray(f_ns)}, info={}),
-            priors,
-            data,
-            reg,
-            start={"env.pixels": init_pix},
-        )["images"]["env"]
+    ns_rep_start = vkkt.kkt_report(
+        vfit.FitResult(model=ns_lin, values={"env.pixels": jnp.asarray(f_ns)}, info={}),
+        priors,
+        data,
+        reg,
+        **_start({"env.pixels": init_pix}),
+    )["images"]["env"]
     want_ns_start = ref.kkt_nonneg_linear_metrics_ref(
         f_ns,
         gd_ns,
         gp_ns,
         weight=20.0,
         reference_flux=float(np.sum(f_ns)),
-        kkt_tol=float(vfit.KKT_TOL),
+        kkt_tol=float(vkkt.KKT_TOL),
         start_grad_total=None if Z_CERT else gd_init + gp_init,
     )
     ns_start_err = max(
@@ -1883,7 +1881,7 @@ def test_kkt_report_bounded_linear_image_projected_gradient_and_active_zeros(tmp
     assert kkt_w_diff < 1e-11
     assert pg_rel_start_diff < 1e-11
     assert ns_start_err < 1e-11
-    assert float(img_rep["pg_rel"]) < float(vfit.KKT_TOL)
+    assert float(img_rep["pg_rel"]) < float(vkkt.KKT_TOL)
 
 
 @pytest.mark.slow
@@ -1922,7 +1920,7 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
         env=vm.Image(eta_ns, scale, flux=fixed_flux, support=support),
     )
     reg = [vi.TSV(80.0, beam_mas=scale, path="env")]
-    ns_fixed_rep = vfit.kkt_report(
+    ns_fixed_rep = vkkt.kkt_report(
         vfit.FitResult(model=ns_im, values={"env.log_brightness": jnp.asarray(eta_ns)}, info={}),
         vi.image_priors(ns_im),
         data,
@@ -1959,7 +1957,7 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
         flux=fixed_flux,
         free_flux=False,
         weight=80.0,
-        kkt_tol=float(vfit.KKT_TOL),
+        kkt_tol=float(vkkt.KKT_TOL),
     )
     wrong_free_flux = ref.kkt_simplex_metrics_ref(
         b_ns,
@@ -1969,7 +1967,7 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
         flux=fixed_flux,
         free_flux=True,
         weight=80.0,
-        kkt_tol=float(vfit.KKT_TOL),
+        kkt_tol=float(vkkt.KKT_TOL),
     )
     nonstat_fixed_err = max(
         abs(float(ns_fixed_rep["kkt_w"]) - want_ns_sm["kkt_w"]),
@@ -1992,9 +1990,8 @@ def test_kkt_report_softmax_image_multiplier_and_nuisance_start_gate(tmp_path):
     done = vfit.fit(start, priors, data, reg, init=start_vals, max_steps=2000, gtol=1e-13)
     f_env = float(done.values["env.flux"])
 
-    rep_opt_only = vfit.kkt_report(done, priors, data, reg)
-    with _start_ignored():
-        rep_ok = vfit.kkt_report(done, priors, data, reg, start=start_vals)
+    rep_opt_only = vkkt.kkt_report(done, priors, data, reg)
+    rep_ok = vkkt.kkt_report(done, priors, data, reg, **_start(start_vals))
 
     def _simplex_grads(eta_arr, flux_val):
         m_cur = vm.System(star=vm.PointSource(), env=vm.Image(eta_arr, scale, flux=flux_val, support=support))
@@ -2101,11 +2098,9 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
         "env.flux": f_env * 1.002,
     }
 
-    rep_opt_only = vfit.kkt_report(done, priors, data, reg)
-    with _start_ignored():
-        rep_ok = vfit.kkt_report(done, priors, data, reg, start=start_vals)
-    with _start_ignored():
-        rep_near = vfit.kkt_report(done, priors, data, reg, start=near_vals)
+    rep_opt_only = vkkt.kkt_report(done, priors, data, reg)
+    rep_ok = vkkt.kkt_report(done, priors, data, reg, **_start(start_vals))
+    rep_near = vkkt.kkt_report(done, priors, data, reg, **_start(near_vals))
     assert rep_ok["converged"] is True
     assert rep_near["converged"] is True
     assert float(rep_ok["nuisances"]["env.flux"]["grad_norm"]) < 1e-3
@@ -2116,8 +2111,8 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
             assert abs(float(rep["nuisances"]["env.flux"]["z"]) - z_opt) < 1e-8
         z_opt_err = max(abs(float(rep["nuisances"]["env.flux"]["z"]) / z_opt - 1.0) for rep in (rep_ok, rep_near))
     else:
-        assert float(rep_ok["nuisances"]["env.flux"]["grad_rel"]) < float(vfit.NUISANCE_TOL)
-        assert float(rep_near["nuisances"]["env.flux"]["grad_rel"]) < float(vfit.NUISANCE_TOL)
+        assert float(rep_ok["nuisances"]["env.flux"]["grad_rel"]) < float(vkkt.NUISANCE_TOL)
+        assert float(rep_near["nuisances"]["env.flux"]["grad_rel"]) < float(vkkt.NUISANCE_TOL)
 
     def _flux_neg_loglike_grad(eta_arr, flux_val):
         return float(
@@ -2144,8 +2139,8 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
         _flux_neg_loglike_grad(near_vals["env.log_brightness"], near_vals["env.flux"]), near_vals["env.flux"]
     )
     g_flux_opt = _g_z(_flux_neg_loglike_grad(done.values["env.log_brightness"], f_env), f_env)
-    assert ref.kkt_nuisance_grad_rel_ref(g_flux_opt, g_flux_start)["grad_rel"] < float(vfit.NUISANCE_TOL)
-    assert ref.kkt_nuisance_grad_rel_ref(g_flux_opt, g_flux_near)["grad_rel"] < float(vfit.NUISANCE_TOL)
+    assert ref.kkt_nuisance_grad_rel_ref(g_flux_opt, g_flux_start)["grad_rel"] < float(vkkt.NUISANCE_TOL)
+    assert ref.kkt_nuisance_grad_rel_ref(g_flux_opt, g_flux_near)["grad_rel"] < float(vkkt.NUISANCE_TOL)
 
     bad_flux = 0.85
     fixed_flux_start = vm.System(
@@ -2160,9 +2155,8 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
         model=img_only.model,
         values={"env.log_brightness": img_only.values["env.log_brightness"], "env.flux": jnp.asarray(bad_flux)},
     )
-    rep_no_start = vfit.kkt_report(perturbed, priors, data, reg)
-    with _start_ignored():
-        rep_with_start = vfit.kkt_report(perturbed, priors, data, reg, start=near_vals)
+    rep_no_start = vkkt.kkt_report(perturbed, priors, data, reg)
+    rep_with_start = vkkt.kkt_report(perturbed, priors, data, reg, **_start(near_vals))
     nuis_grad_rel = float(rep_with_start["nuisances"]["env.flux"]["grad_rel"])
     # the result holds the flux in float32 (0.85 -> 0.8500000238), where the gradient is steep, so evaluate there
     f_held = float(perturbed.values["env.flux"])
@@ -2192,7 +2186,7 @@ def test_f35_kkt_report_uniform_nuisance_stationary_under_lm_fit(tmp_path):
     # but the 1e-9 pin passes on the RC, so the fix left no residue.
     assert nuis_pert_err < 1e-9
     if not Z_CERT:
-        assert nuis_grad_rel > float(vfit.NUISANCE_TOL)
+        assert nuis_grad_rel > float(vkkt.NUISANCE_TOL)
 
 
 @pytest.mark.slow
@@ -2254,10 +2248,9 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
     want_flat = ref.kkt_nuisance_grad_rel_ref(
         _g_z(g_ll_opt, f_lu), _g_z(g_ll_near, near_lu["env.flux"])
     )
-    assert want_flat["grad_rel"] < float(vfit.NUISANCE_TOL)
+    assert want_flat["grad_rel"] < float(vkkt.NUISANCE_TOL)
 
-    with _start_ignored():
-        rep_lu = vfit.kkt_report(done_lu, priors_lu, data, reg, start=near_lu)
+    rep_lu = vkkt.kkt_report(done_lu, priors_lu, data, reg, **_start(near_lu))
     grad_norm_lu = float(rep_lu["nuisances"]["env.flux"]["grad_norm"])
     grad_rel_lu = float(rep_lu["nuisances"]["env.flux"]["grad_rel"])
     record("loguniform_nuis_grad_rel", grad_rel_lu)
@@ -2270,7 +2263,7 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
         assert abs(float(rep_lu["nuisances"]["env.flux"]["z"]) - z_opt) < 1e-8
         z_opt_err = abs(float(rep_lu["nuisances"]["env.flux"]["z"]) / z_opt - 1.0)
     else:
-        assert grad_rel_lu < float(vfit.NUISANCE_TOL)
+        assert grad_rel_lu < float(vkkt.NUISANCE_TOL)
     assert rep_lu["converged"] is True
 
     # F30 is fixed (virgil#750): the nuisance is measured in its fitted coordinate. At the stationary optimum
@@ -2302,9 +2295,8 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
     want_pert = ref.kkt_nuisance_grad_rel_ref(
         _g_z(g_pert, f_pert), _g_z(g_ll_near, near_lu["env.flux"])
     )
-    rep_pert_no_start = vfit.kkt_report(pert, priors_lu, data, reg)
-    with _start_ignored():
-        rep_pert = vfit.kkt_report(pert, priors_lu, data, reg, start=near_lu)
+    rep_pert_no_start = vkkt.kkt_report(pert, priors_lu, data, reg)
+    rep_pert = vkkt.kkt_report(pert, priors_lu, data, reg, **_start(near_lu))
     got_norm = float(rep_pert["nuisances"]["env.flux"]["grad_norm"])
     got_rel = float(rep_pert["nuisances"]["env.flux"]["grad_rel"])
     err = abs(got_norm - want_pert["grad_norm"]) / want_pert["grad_norm"]
@@ -2312,7 +2304,7 @@ def test_f30_kkt_report_loguniform_nuisance_stationary_from_nearby_start(tmp_pat
         err = max(err, abs(got_rel / want_pert["grad_rel"] - 1.0))
     record("loguniform_nuis_off_optimum_rel_err", err)
     assert want_pert["grad_norm"] > 1.0
-    assert want_pert["grad_rel"] > float(vfit.NUISANCE_TOL)
+    assert want_pert["grad_rel"] > float(vkkt.NUISANCE_TOL)
     if Z_CERT:
         z_pert = _softmax_z_ref(tmp_path / "f30_softmax.fits", reg, img_only.values["env.log_brightness"], scale, f_pert, support)
         assert z_pert > vi.Z_TOL
@@ -2350,7 +2342,7 @@ def test_kkt_report_two_step_and_zero_violation_controls(tmp_path):
     reg = [vi.MaxEntropy(10.0, path="env")]
     with pytest.warns(RuntimeWarning):
         short = vfit.fit(start, priors, data, reg, max_steps=2)
-    rep_short = vfit.kkt_report(short, priors, data, reg)
+    rep_short = vkkt.kkt_report(short, priors, data, reg)
     short_kkt_rel = float(rep_short["images"]["env"]["kkt_rel"])
 
     lin_start = vm.System(
@@ -2371,11 +2363,11 @@ def test_kkt_report_two_step_and_zero_violation_controls(tmp_path):
         ),
         values={**lin_done.values, "env.pixels": jnp.asarray(clamped)},
     )
-    rep_clamped = vfit.kkt_report(bad_lin, lin_priors, data, lin_reg)
+    rep_clamped = vkkt.kkt_report(bad_lin, lin_priors, data, lin_reg)
 
     record("short_kkt_rel", short_kkt_rel)
     record("clamped_zero_violation", float(rep_clamped["images"]["env"]["zero_violation"]))
     assert rep_short["converged"] is False
-    assert short_kkt_rel > float(vfit.KKT_TOL)
+    assert short_kkt_rel > float(vkkt.KKT_TOL)
     assert rep_clamped["converged"] is False
     assert float(rep_clamped["images"]["env"]["zero_violation"]) > 0.0

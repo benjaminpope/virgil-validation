@@ -240,6 +240,18 @@ def test_multipole_disk_cvis_jacobi_anger_height_blur_and_stretch():
     assert err_v0 < 1e-15
 
 
+def _dirac_ring(u, v, r0, az_amps, az_phis):
+    """Thin azimuthally modulated ring at spatial frequencies in cycles/rad.
+
+    virgil 0.5 removes ``cvis_radial_dirac_delta_modulated``; its replacement takes u, v in metres,
+    so it is evaluated at a wavelength of 1 m.
+    """
+    if hasattr(vm, "cvis_radial_dirac_delta_modulated"):
+        return vm.cvis_radial_dirac_delta_modulated(u, v, r0, az_amps, az_phis)
+    rim = vm.ModulatedGaussianRim(diam=2 * r0, fwhm=0, inc=0, pa=0, az_amps=az_amps, az_pas=az_phis)
+    return rim.model(u, v, 1.0)
+
+
 @pytest.mark.validates(
     "virgil.models.cvis_radial_dirac_delta_modulated",
     roots=["mathematics"],
@@ -259,7 +271,7 @@ def test_cvis_radial_dirac_delta_modulated_against_bessel_and_ring_cloud():
     az_amps = np.array([0.35, -0.18, 0.11])
     az_phis = np.array([25.0, 110.0, -40.0])
 
-    v_vv = np.asarray(vm.cvis_radial_dirac_delta_modulated(uu, vv, r0, az_amps, az_phis))
+    v_vv = np.asarray(_dirac_ring(uu, vv, r0, az_amps, az_phis))
 
     # 1. Direct point-cloud quadrature via crosscheck.sky.inclined_ring (inc=0):
     ring_cloud = sky.inclined_ring(
@@ -280,10 +292,10 @@ def test_cvis_radial_dirac_delta_modulated_against_bessel_and_ring_cloud():
     err_cloud = float(np.max(np.abs(v_vv - v_cloud)))
 
     v_north = complex(
-        np.asarray(vm.cvis_radial_dirac_delta_modulated(0.0, 5.0 / wavel, r0, np.array([0.5]), np.array([0.0])))
+        np.asarray(_dirac_ring(0.0, 5.0 / wavel, r0, np.array([0.5]), np.array([0.0])))
     )
     v_east = complex(
-        np.asarray(vm.cvis_radial_dirac_delta_modulated(5.0 / wavel, 0.0, r0, np.array([0.5]), np.array([90.0])))
+        np.asarray(_dirac_ring(5.0 / wavel, 0.0, r0, np.array([0.5]), np.array([90.0])))
     )
     assert v_north.imag < -0.05
     assert abs(v_north.imag - v_east.imag) < 1e-14
@@ -305,7 +317,7 @@ def test_control_dirac_ring_opposite_fourier_sign_fails():
     uu = np.array([18.0, -25.0, 32.0]) / wavel
     vv = np.array([22.0, 14.0, -19.0]) / wavel
     r0 = 5.0
-    v_vv = np.asarray(vm.cvis_radial_dirac_delta_modulated(uu, vv, r0, np.array([0.4]), np.array([35.0])))
+    v_vv = np.asarray(_dirac_ring(uu, vv, r0, np.array([0.4]), np.array([35.0])))
     q = np.hypot(uu, vv) * sky.MAS
     psi_uv = np.arctan2(uu, vv)
     v_wrong = jv(0, 2.0 * np.pi * q * r0) + 0.4 * (1j) * jv(1, 2.0 * np.pi * q * r0) * np.cos(
@@ -1121,12 +1133,19 @@ def test_042_closure_offsets_scale_penalty_and_gains_include_extras(tmp_path):
     ll_inc = float(vlike.model_loglike(scene, g_inc))
     ll_exc = float(vlike.model_loglike(scene, g_exc))
 
+    # From virgil PR 934 (documented on OIData.with_model) T3AMP carries the noise bias of its errors: the data
+    # average to m = sqrt(t^2 + s^2), and d m / d ln(gain) = t^2 / m. virgil 0.4.3 and earlier compare with t.
+    s_t3 = np.full(2, 0.025)
+    biased = "noise bias" in voidata.OIData.with_model.__doc__
+    m_t3 = np.sqrt(t3_mod**2 + s_t3**2) if biased else t3_mod
+    dm_t3 = t3_mod**2 / m_t3 if biased else t3_mod
+
     y_all = np.concatenate([np.asarray(oid_ext.vis), np.full(6, 0.94), np.full(2, 0.86)])
-    m_all = np.concatenate([v2_mod, v_abs, t3_mod])
-    s_all = np.concatenate([np.asarray(oid_ext.d_vis), np.full(6, 0.015), np.full(2, 0.025)])
+    m_all = np.concatenate([v2_mod, v_abs, m_t3])
+    s_all = np.concatenate([np.asarray(oid_ext.d_vis), np.full(6, 0.015), s_t3])
     res_all = y_all - m_all
 
-    j_inc = np.vstack([2.0 * v2_mod[:, None] * b_vis, v_abs[:, None] * b_vis, t3_mod[:, None] * b_t3]) * tau_tel
+    j_inc = np.vstack([2.0 * v2_mod[:, None] * b_vis, v_abs[:, None] * b_vis, dm_t3[:, None] * b_t3]) * tau_tel
     c_inc = np.diag(s_all**2) + j_inc @ j_inc.T
     cf_inc = cho_factor(c_inc)
     logdet_inc = 2.0 * np.sum(np.log(np.diag(cf_inc[0])))

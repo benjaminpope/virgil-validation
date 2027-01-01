@@ -107,7 +107,7 @@ def test_nsigma_matches_fouriever():
 def virgil_limits(path, method):
     data = OIData(str(path))
     fn = lim.absil_limits if method == "absil" else lim.injection_limits
-    out = np.asarray(fn(data, vm.BinaryModelCartesian, {"dra": XS, "ddec": YS, "flux": [1e-3]}, sigma=3.0))
+    out = np.asarray(fn(vm.BinaryModelCartesian, data, {"dra": XS, "ddec": YS, "flux": [1e-3]}, sigma=3.0))
     return np.array([out[i, j] for i in range(XS.size) for j in range(YS.size)])
 
 
@@ -169,10 +169,10 @@ def test_mask_chi2_map_with_correlated_closure_phases(files):
     data = OIData(str(files["mask"]))
     xs, ys = np.linspace(80.0, 160.0, 9), np.linspace(-120.0, -40.0, 9)
     flux = 0.01
-    grid = np.asarray(likelihood_grid(data, vm.BinaryModelCartesian, {"dra": xs, "ddec": ys, "flux": [flux]}))
+    grid = np.asarray(likelihood_grid(vm.BinaryModelCartesian, data=data, grid={"dra": xs, "ddec": ys, "flux": [flux]}))
     got = -2 * grid.reshape(xs.size, ys.size)
-    null = -2 * float(np.asarray(likelihood_grid(data, vm.BinaryModelCartesian,
-                                                 {"dra": [0.0], "ddec": [0.0], "flux": [0.0]})).ravel()[0])
+    null = -2 * float(np.asarray(likelihood_grid(vm.BinaryModelCartesian, data=data,
+                                                 grid={"dra": [0.0], "ddec": [0.0], "flux": [0.0]})).ravel()[0])
     positions = [[float(x), float(y)] for x in xs for y in ys]
     fv = fouriever("chi2_grid", path=str(files["mask"]), positions=positions, flux=flux, cov=True)
     want = (np.array(fv["chi2"]) - fv["chi2_null"]).reshape(xs.size, ys.size)

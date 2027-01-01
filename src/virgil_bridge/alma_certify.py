@@ -441,7 +441,10 @@ def fit_result(objective, f, *, n_real=None):
 
 def virgil_kkt(objective, f):
     """``kkt_report`` of ``f`` through virgil: ``(kkt_w, band_limit, want_grow, converged)`` of the image block, via the rebuilt ``FitResult``."""
-    from virgil.fitting import kkt_report
+    try:  # virgil 0.4.3 moved kkt_report to imaging
+        from virgil.imaging import kkt_report
+    except ImportError:  # the older pins
+        from virgil.fitting import kkt_report
     from virgil.imaging import MaxEntropy
 
     import types

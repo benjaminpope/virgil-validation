@@ -52,7 +52,7 @@ def test_f43_fit_accepts_a_start_of_exp_log_low(low):
 @pytest.mark.validates("virgil.fitting.kkt_report", roots=["mathematics"], kind="finding", tier="B")
 def test_f44_a_stationary_square_root_image_is_reported_converged(tmp_path):
     """The stationary MaxEntropy image of test_kkt_report_sqrt_linear_image_stationarity_and_exact_zero_pixel: ``converged`` alone."""
-    from test_042_scenes_starlet_kkt import _start_ignored, _three_ut_oidata
+    from test_042_scenes_starlet_kkt import _start, _three_ut_oidata, vkkt
 
     n, scale, flux = 8, 1.0, 0.3
     shape = ref.gaussian_blob_ref(n, scale, sigma_mas=1.8, dra=0.8, ddec=-0.6) * flux
@@ -63,8 +63,7 @@ def test_f44_a_stationary_square_root_image_is_reported_converged(tmp_path):
     priors = vi.image_priors(start)
     reg = [vi.MaxEntropy(15.0, path="env")]
     done = vfit.fit(start, priors, data, reg, max_steps=2000, gtol=1e-12)
-    with _start_ignored():
-        report = vfit.kkt_report(done, priors, data, reg, start={"env.pixels": init})
+    report = vkkt.kkt_report(done, priors, data, reg, **_start({"env.pixels": init}))
     assert report["converged"]
 
 

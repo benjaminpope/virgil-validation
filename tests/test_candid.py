@@ -190,7 +190,7 @@ def test_chi2_map_matches_candid(files, cps):
     x, y, cmap = np.array(r["x"]), np.array(r["y"]), np.array(r["chi2r"])
     data = OIData(str(path))
     tmpl = template(r["diam"])
-    loglike = np.asarray(likelihood_grid(data, tmpl, {"comp.dra": x, "comp.ddec": y, "comp.flux": [FLUX]}))[..., 0].T
+    loglike = np.asarray(likelihood_grid(tmpl, data=data, grid={"comp.dra": x, "comp.ddec": y, "comp.flux": [FLUX]}))[..., 0].T
     null = tmpl.set("comp.flux", 0.0)
     offset = -2 * float(model_loglike(null, data)) - virgil_chi2(null, data)  # normalisation
     ratio_v = (-2 * loglike - offset) / virgil_chi2(null, data)
@@ -235,7 +235,7 @@ def test_absil_limits_match_candids_criterion(files, cps):
                             "observables": observables(cps)})["f3"]) / 100
     data = OIData(str(path))
     got = np.array([
-        float(np.asarray(absil_limits(data, template(DIAM, 0.01), {"comp.dra": [x], "comp.ddec": [y],
+        float(np.asarray(absil_limits(template(DIAM, 0.01), data, {"comp.dra": [x], "comp.ddec": [y],
                                       "comp.flux": np.logspace(-4, -1, 8)}, sigma=3.0)).ravel()[0])
         for x, y in POSITIONS
     ])
@@ -269,12 +269,12 @@ def test_injection_limits_match_candids_criterion(files, cps):
     refit = np.array(cb.run({**task, "refit": True})["f3"]) / 100
     data = OIData(str(path))
     got = np.array([
-        float(np.asarray(injection_limits(data, template(DIAM, 0.01), {"comp.dra": [x], "comp.ddec": [y],
+        float(np.asarray(injection_limits(template(DIAM, 0.01), data, {"comp.dra": [x], "comp.ddec": [y],
                                           "comp.flux": np.logspace(-4, -1, 8)}, sigma=3.0)).ravel()[0])
         for x, y in POSITIONS
     ])
     unbounded = np.array([  # searched upward from the axis's smallest flux, without bounds (virgil#235)
-        float(np.asarray(injection_limits(data, template(DIAM, 0.01), {"comp.dra": [x], "comp.ddec": [y],
+        float(np.asarray(injection_limits(template(DIAM, 0.01), data, {"comp.dra": [x], "comp.ddec": [y],
                                           "comp.flux": [1e-4]}, sigma=3.0, flux_bounds=None)).ravel()[0])
         for x, y in POSITIONS
     ])

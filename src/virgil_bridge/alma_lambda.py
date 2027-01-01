@@ -252,7 +252,10 @@ def fit_point(prob, w, init, *, gtol=1e-4, max_rounds=8, max_steps=20000, time_l
     """``(FitResult, kkt_report, rounds)``: ``MaxEntropy(w)`` fitted by L-BFGS-B from ``init``, refitted warm with ``gtol`` / 10 each round until ``kkt_w < 1e-4`` or ``max_rounds``
     (virgil's own stop leaves kkt_w at about 1e-2). ``n_real`` replaces the result's data count."""
     from virgil import fit
-    from virgil.fitting import kkt_report
+    try:  # virgil 0.4.3 moved kkt_report to imaging
+        from virgil.imaging import kkt_report
+    except ImportError:  # the older pins
+        from virgil.fitting import kkt_report
     from virgil.imaging import MaxEntropy
 
     reg, x0, rounds = MaxEntropy(float(w)), init, []

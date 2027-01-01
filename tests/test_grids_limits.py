@@ -57,7 +57,7 @@ def test_likelihood_grid_is_minus_half_chi2(dataset):
     _, data, d = dataset
     xs = np.linspace(-10, 10, 9)
     grid = np.asarray(
-        likelihood_grid(data, vm.BinaryModelCartesian, {"dra": xs, "ddec": xs, "flux": [FLUX]})
+        likelihood_grid(vm.BinaryModelCartesian, data=data, grid={"dra": xs, "ddec": xs, "flux": [FLUX]})
     )[..., 0]
     want = np.array([[-0.5 * ours.chi2(d, binary_vis(x, y, FLUX)) for y in xs] for x in xs])
     # equal up to a constant (the normalisation terms)
@@ -105,7 +105,7 @@ def test_laplace_cov_is_the_inverse_hessian_of_half_chi2(dataset):
     from virgil.inference import laplace_cov
 
     x0 = np.array([DRA, DDEC, FLUX])
-    got = np.asarray(laplace_cov(x0, ["dra", "ddec", "flux"], data, vm.BinaryModelCartesian))
+    got = np.asarray(laplace_cov(x0, ["dra", "ddec", "flux"], vm.BinaryModelCartesian, data))
 
     def half_chi2(x):
         return 0.5 * ours.chi2(d, binary_vis(*x))
@@ -130,8 +130,8 @@ def test_best_flux_and_its_curvature_at_fixed_positions(dataset):
     xs = np.array([-8.0, DRA, 9.0])
     ys = np.array([DDEC, 7.0])
     samples = {"dra": xs, "ddec": ys, "flux": np.linspace(0.0, 0.1, 6)}
-    best = np.asarray(optimized_flux_grid(data, vm.BinaryModelCartesian, samples))
-    sigma = np.asarray(laplace_flux_uncertainty_grid(data, vm.BinaryModelCartesian, samples, flux=best))
+    best = np.asarray(optimized_flux_grid(vm.BinaryModelCartesian, data, samples))
+    sigma = np.asarray(laplace_flux_uncertainty_grid(vm.BinaryModelCartesian, data, samples, flux=best))
     for i, x in enumerate(xs):
         for j, y in enumerate(ys):
             def c2(f):
@@ -155,7 +155,7 @@ def test_absil_limits_by_root_finding(dataset):
     xs = np.array([-12.0, -3.0, 5.0, 11.0])
     ys = np.array([-9.0, 2.0, 8.0])
     samples = {"dra": xs, "ddec": ys, "flux": np.logspace(-4, -1, 8)}
-    got = np.asarray(absil_limits(data, vm.BinaryModelCartesian, samples, sigma=3.0))
+    got = np.asarray(absil_limits(vm.BinaryModelCartesian, data, samples, sigma=3.0))
     ndof = ours.n_data(d)
     null = ours.chi2(d, binary_vis(0.0, 0.0, 0.0))
 
@@ -186,7 +186,7 @@ def test_absil_limits_from_a_single_bad_start(dataset, start):
         pytest.skip("limits are for companion-free data")
     xs, ys = np.array([-12.0, 5.0]), np.array([-9.0, 8.0])
     samples = {"dra": xs, "ddec": ys, "flux": [start]}
-    got = np.asarray(absil_limits(data, vm.BinaryModelCartesian, samples, sigma=3.0))
+    got = np.asarray(absil_limits(vm.BinaryModelCartesian, data, samples, sigma=3.0))
     ndof = ours.n_data(d)
     null = ours.chi2(d, binary_vis(0.0, 0.0, 0.0))
 
@@ -244,8 +244,8 @@ def test_flux_pulls_at_the_true_position(tmp_path):
         )
         data = OIData(str(path))
         samples = {"dra": [DRA], "ddec": [DDEC], "flux": [0.0, FLUX, 0.06]}
-        best = np.asarray(optimized_flux_grid(data, vm.BinaryModelCartesian, samples))[0, 0]
-        sig = np.asarray(laplace_flux_uncertainty_grid(data, vm.BinaryModelCartesian, samples, flux=[[best]]))[0, 0]
+        best = np.asarray(optimized_flux_grid(vm.BinaryModelCartesian, data, samples))[0, 0]
+        sig = np.asarray(laplace_flux_uncertainty_grid(vm.BinaryModelCartesian, data, samples, flux=[[best]]))[0, 0]
         pulls.append((best - FLUX) / sig)
     pulls = np.array(pulls)
     record("pull_mean", pulls.mean())

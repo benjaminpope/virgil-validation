@@ -238,7 +238,7 @@ def fit_epoch(system, ep, diam, fmax, dry_run):
 
     axes = [np.linspace(-half, half, n_axis), np.linspace(-half, half, n_axis), np.geomspace(FLUX_MIN, fmax, N_FLUX_GRID)]
     gdata = grid_data(data, inst, channels)
-    ll = np.asarray(likelihood_grid(BinaryModelCartesian, gdata, {"dra": axes[0], "ddec": axes[1], "flux": axes[2]}))
+    ll = np.asarray(likelihood_grid(BinaryModelCartesian, data=gdata, grid={"dra": axes[0], "ddec": axes[1], "flux": axes[2]}))
     info["grid_seconds"] = time.time() - t0
     # Order and shape are documented (axis k follows the k-th key); checked here, and again in peaks().
     if ll.shape != tuple(len(a) for a in axes):
