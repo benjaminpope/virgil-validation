@@ -1133,12 +1133,19 @@ def test_042_closure_offsets_scale_penalty_and_gains_include_extras(tmp_path):
     ll_inc = float(vlike.model_loglike(scene, g_inc))
     ll_exc = float(vlike.model_loglike(scene, g_exc))
 
+    # From virgil PR 934 (documented on OIData.with_model) T3AMP carries the noise bias of its errors: the data
+    # average to m = sqrt(t^2 + s^2), and d m / d ln(gain) = t^2 / m. virgil 0.4.3 and earlier compare with t.
+    s_t3 = np.full(2, 0.025)
+    biased = "noise bias" in voidata.OIData.with_model.__doc__
+    m_t3 = np.sqrt(t3_mod**2 + s_t3**2) if biased else t3_mod
+    dm_t3 = t3_mod**2 / m_t3 if biased else t3_mod
+
     y_all = np.concatenate([np.asarray(oid_ext.vis), np.full(6, 0.94), np.full(2, 0.86)])
-    m_all = np.concatenate([v2_mod, v_abs, t3_mod])
-    s_all = np.concatenate([np.asarray(oid_ext.d_vis), np.full(6, 0.015), np.full(2, 0.025)])
+    m_all = np.concatenate([v2_mod, v_abs, m_t3])
+    s_all = np.concatenate([np.asarray(oid_ext.d_vis), np.full(6, 0.015), s_t3])
     res_all = y_all - m_all
 
-    j_inc = np.vstack([2.0 * v2_mod[:, None] * b_vis, v_abs[:, None] * b_vis, t3_mod[:, None] * b_t3]) * tau_tel
+    j_inc = np.vstack([2.0 * v2_mod[:, None] * b_vis, v_abs[:, None] * b_vis, dm_t3[:, None] * b_t3]) * tau_tel
     c_inc = np.diag(s_all**2) + j_inc @ j_inc.T
     cf_inc = cho_factor(c_inc)
     logdet_inc = 2.0 * np.sum(np.log(np.diag(cf_inc[0])))

@@ -322,6 +322,8 @@ def test_fisher_projection_whitens_the_fisher_matrix():
     assert np.allclose(np.sort(np.diag(P @ P.T)), [0.25, 1 / 4e-6], rtol=1e-10)
 
 
+@pytest.mark.skipif(not hasattr(inference, "laplace_parameter_uncertainty"),
+                    reason="virgil PR 923 removed inference.laplace_parameter_uncertainty")
 @pytest.mark.validates("virgil.inference.laplace_parameter_uncertainty", roots=["mathematics"])
 def test_laplace_parameter_uncertainty_is_the_curvature_of_our_chi2(pair):
     obs, loaded = pair
@@ -346,7 +348,11 @@ def test_laplace_parameter_uncertainty_is_the_curvature_of_our_chi2(pair):
 
 # --------------------------------------------------------------- likelihood
 
+_NEEDS_JOINT_LOGLIKE = pytest.mark.skipif(not hasattr(likelihood, "joint_loglike"),
+                                          reason="virgil PR 923 removed likelihood.joint_loglike")
 
+
+@_NEEDS_JOINT_LOGLIKE
 @pytest.mark.slow
 @pytest.mark.validates("virgil.likelihood.joint_loglike", roots=["mathematics"], tier="B")
 def test_joint_loglike_is_the_sum_of_independent_gaussians(pair):
@@ -366,6 +372,7 @@ def test_joint_loglike_is_the_sum_of_independent_gaussians(pair):
     assert worst < 1e-8
 
 
+@_NEEDS_JOINT_LOGLIKE
 @pytest.mark.validates("virgil.likelihood.joint_loglike", roots=["mathematics"])
 def test_joint_loglike_with_inflated_errors(pair):
     obs, loaded = pair
@@ -375,6 +382,7 @@ def test_joint_loglike_with_inflated_errors(pair):
     assert abs(got - want) < 1e-8
 
 
+@_NEEDS_JOINT_LOGLIKE
 @pytest.mark.validates("virgil.likelihood.joint_loglike", roots=["mathematics"], kind="control")
 def test_joint_loglike_keeps_each_dataset_its_own_parameters(pair):
     obs, loaded = pair
@@ -384,6 +392,8 @@ def test_joint_loglike_keeps_each_dataset_its_own_parameters(pair):
     assert abs(got - wrong) > 1.0
 
 
+@pytest.mark.skipif(not hasattr(likelihood, "joint_data"),
+                    reason="virgil PR 923 removed likelihood.joint_data, joint_errors and joint_prediction")
 @pytest.mark.validates("virgil.likelihood.joint_prediction", "virgil.likelihood.joint_data",
                        "virgil.likelihood.joint_errors", roots=["mathematics"], headline="max_abs_dprediction")
 def test_joint_vectors_match_our_files_and_observables(pair):

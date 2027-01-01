@@ -312,7 +312,13 @@ def render_draws(sc, latents, sigmas, lengths, fluxes, batch=50):
 
 def cmd_images(args):
     """Weights, ``hyper_samples`` and its image moments, from the grid files."""
-    from virgil.ensemble import EvidenceGrid, GPFit, hyper_samples, hyper_weights
+    try:
+        from virgil.ensemble import EvidenceGrid, GPFit, hyper_samples, hyper_weights
+    except ImportError as err:
+        raise SystemExit(
+            "this step needs virgil 0.4.3 or earlier: virgil.ensemble.hyper_weights and hyper_samples were removed "
+            "(virgil PR 923)"
+        ) from err
 
     sc = build(args.small)
     axes, ls, ss, table, meta = load_grid(args.out)

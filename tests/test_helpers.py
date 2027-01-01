@@ -145,7 +145,11 @@ def test_bias_test_bookkeeping(dataset):
     priors = {"dra": dist.Uniform(0.0, 10.0), "ddec": dist.Uniform(-8.0, 0.0), "flux": dist.LogUniform(1e-3, 0.1)}
     key = jax.random.key(7)
     out = simulate.bias_test(scene, data, scene, priors, 2, key)
-    assert set(out) == set(PARAMS) | {"chi2_red"}
+    reports = "converged" in simulate.bias_test.__doc__  # returned since virgil 0.4.3
+    assert set(out) == set(PARAMS) | {"chi2_red"} | ({"converged"} if reports else set())
+    if reports:
+        converged = np.asarray(out["converged"])
+        assert converged.shape == (2,) and converged.dtype == bool and converged.all()
     for n, draw in enumerate(jax.random.split(key, 2)):
         one = fitting.fit(scene, priors, simulate.simulate(scene, data, key=draw))
         for p in PARAMS:
