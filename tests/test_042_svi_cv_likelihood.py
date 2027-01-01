@@ -608,6 +608,15 @@ def test_grid_fit_gaussian_loguniform_and_linear_flux_grid(tmp_path):
     record("occam_shift_err", abs(got_occam - want_occam))
 
 
+def _optimized_loglike(model, data, grid):
+    """Profile log likelihood on the grid; virgil 0.5 removes ``optimized_likelihood_grid``."""
+    if hasattr(vgf, "optimized_likelihood_grid"):
+        return vgf.optimized_likelihood_grid(model, data, grid)
+    _, loglike, success = vgf.optimized_grid(model, data, grid)
+    assert np.all(success)
+    return loglike
+
+
 @pytest.mark.validates(
     "virgil.grid_fit.optimized_likelihood_grid",
     roots=["mathematics"],
@@ -635,7 +644,7 @@ def test_optimized_likelihood_grid_matches_independent_brent_profile(tmp_path):
     ddec_ax = np.array([-4.5, 2.0])
     grid = {"dra": dra_ax, "ddec": ddec_ax, "flux": np.array([0.005, 0.02, 0.06])}
 
-    got_ll = np.asarray(vgf.optimized_likelihood_grid(BinaryModelCartesian, oid, grid))
+    got_ll = np.asarray(_optimized_loglike(BinaryModelCartesian, oid, grid))
     assert got_ll.shape == (3, 2)
 
     null_ll = float(
@@ -708,7 +717,7 @@ def test_optimized_likelihood_grid_matches_independent_brent_profile(tmp_path):
 
     # Negative seed values in grid["flux"] are rejected by check_flux_axes
     with pytest.raises(ValueError):
-        vgf.optimized_likelihood_grid(
+        _optimized_loglike(
             BinaryModelCartesian,
             oid_cp,
             {"dra": np.array([5.0]), "ddec": np.array([5.0]), "flux": np.array([-0.01, 0.01])},
@@ -717,7 +726,7 @@ def test_optimized_likelihood_grid_matches_independent_brent_profile(tmp_path):
     dra_cp = np.array([-6.0, 5.5, 11.0])
     ddec_cp = np.array([-7.0, 6.5])
     grid_cp = {"dra": dra_cp, "ddec": ddec_cp, "flux": np.array([0.002, 0.02])}
-    got_cp_ll = np.asarray(vgf.optimized_likelihood_grid(BinaryModelCartesian, oid_cp, grid_cp))
+    got_cp_ll = np.asarray(_optimized_loglike(BinaryModelCartesian, oid_cp, grid_cp))
     null_cp_ll = float(
         vgf.likelihood_grid(
             BinaryModelCartesian,

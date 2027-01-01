@@ -75,6 +75,18 @@ def _vis_fn(fn):
     return vis
 
 
+def _dirac_ring(u, v, r0, az_amps, az_phis):
+    """Thin azimuthally modulated ring at spatial frequencies in cycles/rad.
+
+    virgil 0.5 removes ``cvis_radial_dirac_delta_modulated``; its replacement takes u, v in metres,
+    so it is evaluated at a wavelength of 1 m.
+    """
+    if hasattr(vm, "cvis_radial_dirac_delta_modulated"):
+        return vm.cvis_radial_dirac_delta_modulated(u, v, r0, az_amps, az_phis)
+    rim = vm.ModulatedGaussianRim(diam=2 * r0, fwhm=0, inc=0, pa=0, az_amps=az_amps, az_pas=az_phis)
+    return rim.model(u, v, 1.0)
+
+
 @dataclass
 class Case:
     id: str
@@ -338,7 +350,7 @@ CASES = [
     Case(
         "cvis_radial_dirac_delta_modulated", (M + "cvis_radial_dirac_delta_modulated",),
         {"r0": 6.0, "amps": (0.4, 0.2), "phis": (25.0, 70.0)},
-        lambda p: _vis_fn(lambda qu, qv: vm.cvis_radial_dirac_delta_modulated(
+        lambda p: _vis_fn(lambda qu, qv: _dirac_ring(
             qu, qv, p["r0"], np.array(p["amps"]), np.array(p["phis"]))),
         sizes=("r0",), rotate=lambda p, th: {**p, "phis": tuple(np.array(p["phis"]) + th)}, n_quad=32,
         bright=lambda p, n: _ring_cells(p, n, p["amps"], p["phis"]),

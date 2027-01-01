@@ -240,6 +240,18 @@ def test_multipole_disk_cvis_jacobi_anger_height_blur_and_stretch():
     assert err_v0 < 1e-15
 
 
+def _dirac_ring(u, v, r0, az_amps, az_phis):
+    """Thin azimuthally modulated ring at spatial frequencies in cycles/rad.
+
+    virgil 0.5 removes ``cvis_radial_dirac_delta_modulated``; its replacement takes u, v in metres,
+    so it is evaluated at a wavelength of 1 m.
+    """
+    if hasattr(vm, "cvis_radial_dirac_delta_modulated"):
+        return vm.cvis_radial_dirac_delta_modulated(u, v, r0, az_amps, az_phis)
+    rim = vm.ModulatedGaussianRim(diam=2 * r0, fwhm=0, inc=0, pa=0, az_amps=az_amps, az_pas=az_phis)
+    return rim.model(u, v, 1.0)
+
+
 @pytest.mark.validates(
     "virgil.models.cvis_radial_dirac_delta_modulated",
     roots=["mathematics"],
@@ -259,7 +271,7 @@ def test_cvis_radial_dirac_delta_modulated_against_bessel_and_ring_cloud():
     az_amps = np.array([0.35, -0.18, 0.11])
     az_phis = np.array([25.0, 110.0, -40.0])
 
-    v_vv = np.asarray(vm.cvis_radial_dirac_delta_modulated(uu, vv, r0, az_amps, az_phis))
+    v_vv = np.asarray(_dirac_ring(uu, vv, r0, az_amps, az_phis))
 
     # 1. Direct point-cloud quadrature via crosscheck.sky.inclined_ring (inc=0):
     ring_cloud = sky.inclined_ring(
@@ -280,10 +292,10 @@ def test_cvis_radial_dirac_delta_modulated_against_bessel_and_ring_cloud():
     err_cloud = float(np.max(np.abs(v_vv - v_cloud)))
 
     v_north = complex(
-        np.asarray(vm.cvis_radial_dirac_delta_modulated(0.0, 5.0 / wavel, r0, np.array([0.5]), np.array([0.0])))
+        np.asarray(_dirac_ring(0.0, 5.0 / wavel, r0, np.array([0.5]), np.array([0.0])))
     )
     v_east = complex(
-        np.asarray(vm.cvis_radial_dirac_delta_modulated(5.0 / wavel, 0.0, r0, np.array([0.5]), np.array([90.0])))
+        np.asarray(_dirac_ring(5.0 / wavel, 0.0, r0, np.array([0.5]), np.array([90.0])))
     )
     assert v_north.imag < -0.05
     assert abs(v_north.imag - v_east.imag) < 1e-14
@@ -305,7 +317,7 @@ def test_control_dirac_ring_opposite_fourier_sign_fails():
     uu = np.array([18.0, -25.0, 32.0]) / wavel
     vv = np.array([22.0, 14.0, -19.0]) / wavel
     r0 = 5.0
-    v_vv = np.asarray(vm.cvis_radial_dirac_delta_modulated(uu, vv, r0, np.array([0.4]), np.array([35.0])))
+    v_vv = np.asarray(_dirac_ring(uu, vv, r0, np.array([0.4]), np.array([35.0])))
     q = np.hypot(uu, vv) * sky.MAS
     psi_uv = np.arctan2(uu, vv)
     v_wrong = jv(0, 2.0 * np.pi * q * r0) + 0.4 * (1j) * jv(1, 2.0 * np.pi * q * r0) * np.cos(

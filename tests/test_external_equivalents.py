@@ -350,11 +350,23 @@ def _sensitive(m, amp, phi, s):
     return np.max(np.abs(v2_plus - v2_minus)) > 0.005
 
 
-def _modulated(m, amp, phi):
+def _dirac_ring(u, v, r0, az_amps, az_phis):
+    """Thin azimuthally modulated ring at spatial frequencies in cycles/rad.
+
+    virgil 0.5 removes ``cvis_radial_dirac_delta_modulated``; its replacement takes u, v in metres,
+    so it is evaluated at a wavelength of 1 m.
+    """
     vm = _vm()
+    if hasattr(vm, "cvis_radial_dirac_delta_modulated"):
+        return vm.cvis_radial_dirac_delta_modulated(u, v, r0, az_amps, az_phis)
+    rim = vm.ModulatedGaussianRim(diam=2 * r0, fwhm=0, inc=0, pa=0, az_amps=az_amps, az_pas=az_phis)
+    return rim.model(u, v, 1.0)
+
+
+def _modulated(m, amp, phi):
     amps, phis = np.zeros(m), np.zeros(m)
     amps[-1], phis[-1] = amp, phi
-    return lambda u, v: vm.cvis_radial_dirac_delta_modulated(u, v, 4.0, amps, phis)
+    return lambda u, v: _dirac_ring(u, v, 4.0, amps, phis)
 
 
 def _pm_modulated(m, amp, phi):
