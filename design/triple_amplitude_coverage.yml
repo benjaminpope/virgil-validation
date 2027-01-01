@@ -1,0 +1,90 @@
+# CHANGE LOG. One row per change to this file. "changed after seeing a result" is yes, no or unknown. A run records the last
+# commit that touched this file and refuses a dirty file; changed criteria mean a rerun (no hash, no override flag).
+# | commit | what changed | changed after seeing a result: yes/no | note |
+# |---|---|---|---|
+# | first version, 2026-12-31 | registered | no | no held-out or confirmation draw has been made. The author knew the coverage published in virgil's docs (66, 66, 56, 36 % at 0.1, 0.2, 0.3, 0.5 rad) and had read OIData.with_bispectrum, BispectrumBlock and their tests, as the task asked; no limit below is taken from those numbers |
+# | second version, 2026-12-31 | practice seeds: 4 -> 500 replicates, so that memory and time of one full task can be measured | no | no limit, held-out or confirmation setting changed; practice draws had been run for timing and convergence only, no coverage computed from them beyond a dry run of `aggregate` that was not read |
+# | third version, 2026-12-31 | a pilot on practice seeds (`pilot`); a `drop` is now a recommendation to Ben, who ruled on 2026-12-31 that the feature ships in virgil 0.5.0; the conditions that trigger it are unchanged | no | written before the pilot. The pilot can change only the cost of the full run and whether it goes ahead, never a limit or a decision rule. Once it has run, the coverage of practice draws has been seen |
+# | fourth version, 2026-12-31 | the full run is made cheaper: 2000 draws first, 4000 where a cell does not pass on them (`first_look`); eight cells cut (`cut`); cells run in order of Q, and those that cannot change the decision are not run | no | written while the pilot ran and before any of its output was read. No limit or triggering condition changes |
+# | fifth version, 2026-12-31 | three more arms on the pilot's draws (`pilot.separate_arms`): closure phases beside virgil's T3AMP block, the same with the noise bias of T3AMP subtracted, and that with the triangles' amplitude correlation | yes, practice only | asked for after the pilot showed that the bispectrum is biased with 40 channels. The first two were asked for by the coordinating session, the third added by the author because virgil's block has no such correlation. Reported only: they are not part of the full run, and no limit, triggering condition or cell changes |
+# | sixth version, 2026-12-31 | THE METHOD UNDER TEST CHANGED. Closure phases beside virgil's own corrected T3AMP block replace `with_bispectrum`, which virgil 0.5.0 deletes (Ben, 2026-12-31: "Fix and remove"). New cells for that method, no triangle dropped, a decision rule by phase error instead of Q, no image comparison; file renamed from bispectrum_coverage.yml | yes, practice only | the practice pilot showed the bispectrum biased, and a prototype of this method right, in 12 cells. Pass limits, sample sizes, seeds and `pending` are unchanged; no held-out or confirmation draw has been made |
+# | seventh version, 2026-12-31 | the bispectrum stays in virgil and gets a corrected likelihood, designed in design/bispectrum_likelihood.md (Ben, 2026-12-31: "I really think we need to do bispectra. The question is whether we are doing it right, not whether we should be able to."). This replaces "Fix and remove" for the bispectrum; the T3AMP correction goes ahead as its own virgil change. Every held-out run waits for that design, so that one study can cover both | yes, practice only | adds one entry to `pending`. Pass limits, seeds, cells and sample sizes are unchanged; no held-out or confirmation draw has been made |
+# | eighth version, 2026-12-31 | ONE STUDY OF BOTH ROUTES. The bispectrum block with a constant covariance, fitted and refitted once (Ben on its design: "Build it"), and closure phases beside the corrected T3AMP, on the same draws. 48 new cells replace the 92 (`blocks`); additive noise no longer shrinks with the visibility of its baseline, so that bispectra near a null are faint; calibration factors, phase calibration errors, averaged jitter and quoted errors that are too small are new; the decision is made per route and by condition; the disk is now past its first null | yes, practice only | pass limits, seeds and sample sizes are unchanged, and no held-out or confirmation draw has been made. SEEN BEFORE THIS VERSION, all on practice or prototype seeds: (1) the pilot and its arms A, B and C, 12 cells; (2) the linear calculation for 45 of the old cells; (3) everything in design/bispectrum_likelihood.md, i.e. bias, width and coverage of prototypes of both routes for a binary of flux ratio 0.25, 0.90 and 0.98 with 4 and 6 telescopes, in noise like that of `additive_10`, `additive_3`, `averaged` and `steady`, with q from 0.0067 to 1.2, rotations of 0.05 and 0.1 rad, and free scales without a prior. In (3) the bispectrum had 68 % coverage of 0.58 to 0.59 at flux ratio 0.98 with T3AMPERR the scatter of the modulus, and 0.61 at 0.90 with 6 telescopes; T3AMP had 0.09 to 0.14 at 0.98, 0.57 to 0.64 at 0.90, and 0.61 in averaged jitter with 4 telescopes. Not seen: virgil's own code for either route, the disk past its null, one channel with these scales, one telescope four times noisier with these scales, fitted error scales. The rule that a failure at or below 0.1 rad with equal errors calls for repair is replaced by the same for the `base` cells |
+# | ninth version, 2026-12-31 | ERRORS ESTIMATED FROM THE SAME FRAMES, as in real files: 12 new cells for both routes (`same_frames`, `same_frames_null`, `same_frames_one_channel`), 60 in all. A failure in `same_frames` calls for repair, like one in `base`, and closure phases that fail do not excuse `t3amp` in these cells | yes, practice only | pass limits, seeds, sample sizes, `pending` and the 48 earlier cells are unchanged, and no held-out or confirmation draw has been made. SEEN BEFORE THIS VERSION, besides the list of the eighth: (1) the numbers of the worker building the block in virgil PR 935 at 232655ef, bias in quoted errors and 68 % coverage with free / fixed scales: known errors -0.11, 0.76 / -0.21, 0.72; errors from 50 frames +0.41, 0.60 / +2.16, 0.16; from 500 frames +0.35, 0.66 / +0.94, 0.50; (2) our prototypes of both routes, seeds 50 to 52, 61 to 68, 71 and 72, a binary of flux ratio 0.3, 0.9 or 0.98 at a known position, 4 telescopes, 1 to 20 channels, 4 to 24 exposures, 10 to 500 short frames: all of the section "Errors estimated from the same frames" of design/bispectrum_likelihood.md, and with raw errors at 0.98 a bispectrum coverage of 0.52 and a T3AMP coverage of 0.32; (3) virgil at 232655ef on 100 of those datasets: +0.53, 0.57 / +2.34, 0.12; (4) one telescope four times noisier with known errors, 0.60 for the bispectrum. (4) is a case of the `unequal` cells, which were registered before it was seen. Not seen: 6 telescopes or a fitted position with estimated errors, the prior width of 0.05 with estimated errors, virgil with smoothed errors |
+# | tenth version, 2026-12-31 | THE METHOD AS VIRGIL 0.5.0 SHIPS IT (coordinating session, 2026-12-31). The bispectrum is given virgil's default prior width on the scales, 0.5, instead of the true 0.05 (`scale_prior`), in every cell, the 12 with one channel included; its block now smooths the quoted errors and drops the determinant of the scales. T3AMP ships without smoothing: it runs in `same_frames` only, where it is expected to fail, and no longer in `same_frames_null` and `same_frames_one_channel`; its failure in `same_frames` is a documented limit and no longer calls for repair (`repair` is now per route) | yes, practice only | pass limits, seeds, sample sizes, `pending` and the 60 cells are unchanged, and no held-out or confirmation draw has been made. SEEN BEFORE THIS VERSION, besides the lists of the eighth and ninth: design/bispectrum_scale_prior.py, seed 4804, our prototype of the bispectrum with known errors for a binary and a disk short of its first null, 4 telescopes, prior widths 0.05 to 0.5 and scatter 0 to 0.2: with 0.5 and 0.05 and no determinant, bias -0.08 to +0.08 and coverage 0.68 to 0.70. The change to T3AMP's rule relaxes a consequence, not a limit, and was made because the prototypes had already shown the failure |
+# | eleventh version, 2026-12-31 | UNPREDICTED FAILURES RECORDED, before any held-out seed is used. The practice run on virgil 38f5e0ce9f5cb9278e5dcaf5268cc6f47342ccf9 (60 cells, 500 fits each) showed bispectrum failures the plan had not predicted: the disk past its first null (cells 10, 11, 16, 17; 68 % coverage 0.50 to 0.60), cell 31 (0.59 for the flux ratio) and cell 42 (0.58). They must not later read as predicted. `aggregate` also reports the closure phases beside each bispectrum result, which decides nothing | yes, practice only | nothing below this log changes: pass limits, seeds, sample sizes, cells, decision rules and `pending` are the same, and no held-out or confirmation draw has been made. SEEN BEFORE THIS VERSION, besides the earlier lists: the whole practice run, both routes and the closure phases |
+# | twelfth version, 2026-12-31 | T3AMP LEAVES THIS HELD-OUT RUN (`heldout_run: routes`), on the coordinating session's instruction. The run fits the bispectrum, with the closure phases as its control. virgil may therefore NOT call the T3AMP route validated. Its practice results stay in the report | yes, practice only | DECIDED AFTER THE PRACTICE RUN HAD SHOWN that T3AMP would very likely fail `base` cells: its error bars are 5 to 10 % too small there, because the assumed correlation of 1/3 between triangles that share a baseline is wrong (a linear calculation gave cells 2 and 3 a chance of at most 1 % of passing). Ben has yet to choose between documenting that limit and repairing it. Neither needs today's version tested: a repaired one would be a new method, with its own seeds. Pass limits, seeds, sample sizes, cells and decision rules are unchanged, and no held-out or confirmation draw has been made. |
+# | thirteenth version, 2026-12-31 | THE COST LIMIT is 24 core-hours, practice run included, instead of 20 (coordinating session). A run heading past it stops and is reported | yes, practice only | a limit on computing, not a criterion. The practice run took 5.4 and the held-out run is predicted to take 5.9 to 8.6 for the first look and 11.7 to 17.3 for everything. Pass limits, seeds, sample sizes, cells and decision rules are unchanged, and no held-out or confirmation draw has been made. |
+# | fourteenth version, 2026-12-31 | ORDER AND STOPPING RULE (coordinating session). The ten cells whose failure means repair, `base` 0-5 and `same_frames` 48-51, run first, each settled fully (2000 draws, then 4000 if it does not pass on them). If any fails, the run stops there and is reported, because the other cells would test a method that is about to change. Otherwise the remaining cells run. The script enforces it | yes, practice only | the rule can only end the run on a failure that already calls for repair, so it cannot turn a failure into a pass. Pass limits, seeds, sample sizes, cells and decision rules are unchanged, and no held-out or confirmation draw has been made. |
+# | fifteenth version, 2026-12-31 | GO-AHEAD. `pending` is cleared: the virgil commit is efffc78b03e3a89f0006284d48cdfc855c2e0b97 (its GitHub checks pass, reported by the coordinating session); its fits match the practice run on 38f5e0ce9f5cb9278e5dcaf5268cc6f47342ccf9 in cells 3, 10, 40 and 50 fits of 34; and the coordinating session gave its go-ahead for the bispectrum route with the closure-phase control on 2026-12-31. The confirmation run after a narrowing needs a go-ahead of its own | yes, practice only | the script refuses any other virgil commit for a scored seed set. SEEN BEFORE THIS VERSION, besides the earlier lists: linear calculations of the bispectrum's scatter in 21 cells, which make cells 2 and 3 borderline (about 65 % to pass each). Pass limits, seeds, sample sizes, cells and decision rules are unchanged, and no held-out or confirmation draw has been made. |
+#
+# Criteria for virgil's two routes to OI_T3 amplitudes (scripts/triple_amplitude_coverage.py). Reasons: design/triple_amplitude_coverage.md.
+version: 6
+
+pending: []   # the held-out and confirmation sets refuse while this has entries
+heldout_run:
+  virgil_commit: efffc78b03e3a89f0006284d48cdfc855c2e0b97
+  approved: "coordinating session of virgil 0.5.0, 2026-12-31: bispectrum with the closure-phase control; not the confirmation run"
+  routes: [bispectrum, closure]                 # t3amp is not tested, so it may not be called validated
+  first: [0, 1, 2, 3, 4, 5, 48, 49, 50, 51]     # settled before any other cell starts; a failure here ends the run
+  max_core_hours: 24                            # computing only, practice run (5.4) included
+
+seeds:                       # numpy.random.default_rng([root, cell number, replicate])
+  practice: {root: 926001, replicates: 500}        # code and timing; never enters the decision
+  heldout: {root: 926101, replicates: 4000}        # once
+  confirmation: {root: 926201, replicates: 4000}   # once, only for conditions whose range was narrowed
+
+geometry:
+  hour_angles_h: [-2.0, 2.0]
+  n_frames: {4: 6, 6: 4}           # exposures; 24 and 80 triangles
+  n_channels: {many: {4: 40, 6: 20}, one: {4: 1, 6: 1}}
+  dec_deg: {4: -30.0, 6: 30.0}
+  wavelength_m: 2.2e-6
+  fractional_bandwidth: 0.2        # used only with more than one channel
+
+scenes:                            # lengths in units of lambda / B_max
+  wide: {kind: binary, separation: 3.0, pa_deg: 50.0, flux: 0.3}       # no bispectrum near zero
+  null_90: {kind: binary, separation: 3.0, pa_deg: 50.0, flux: 0.9}
+  null_98: {kind: binary, separation: 3.0, pa_deg: 50.0, flux: 0.98}
+  disk_null: {kind: disk, diameter: 1.5}  # first null at 1.22
+
+noise:                             # additive noise per real part and short frame, over the rms visibility; jitter per baseline
+  additive_10: {additive: 0.058, jitter_rad: 0.0, n_average: 1}       # T3AMP / T3AMPERR about 10 for an unresolved source
+  additive_3: {additive: 0.19, jitter_rad: 0.0, n_average: 1}         # about 3
+  averaged: {additive: 0.2, jitter_rad: 0.5, n_average: 50}           # about 9, T3PHIERR about 0.15 rad
+  faint: {additive: 0.387, jitter_rad: 0.0, n_average: 60}            # about 10; noise power 2 x 0.387^2 = 0.30 = the default q
+  steady: {additive: 0.1, jitter_rad: 0.2, n_average: 50}             # T3PHIERR about 0.05 rad before the rotation
+noisy_station: {equal: 1.0, unequal: 4.0}        # additive noise on the first telescope's baselines
+scale_error: 0.05                  # T3AMP of each exposure is multiplied by N(1, this)
+# prior width virgil is given for that factor: its default for the bispectrum; T3AMP has no default (with_gains), so it is told the true one
+scale_prior: {bispectrum: 0.5, t3amp: 0.05}
+default_q: 0.3
+reference_draws: 4000              # separate draws that give the quoted errors of a cell, to 1.1 % for each triangle
+
+# Each block is a full product over 4 and 6 telescopes and its lists. What is not listed: many channels, equal noise,
+# T3AMPERR the scatter of |B|, q 0.3, no rotation, quoted errors right (error_factor 1) and measured on separate draws.
+blocks:
+  base: {scene: [wide], noise: [additive_10, additive_3, averaged]}
+  nulls: {scene: [null_90, null_98, disk_null], noise: [additive_10, averaged]}
+  nulls_along: {scene: [null_90, null_98], noise: [averaged], t3amperr: [along]}      # T3AMPERR along the mean phase
+  q: {scene: [wide], noise: [faint], q: [0.15, 0.3, 0.6]}          # T3AMP has no q: only the bispectrum at 0.15 and 0.6
+  phase_calibration: {scene: [wide, null_90], noise: [steady], rotation_rad: [0.1]}
+  error_scale: {scene: [wide, null_90], noise: [averaged], error_factor: [1.5]}       # quoted too small, scale fitted
+  one_channel: {scene: [wide, null_90], noise: [additive_10, averaged], channels: [one]}
+  unequal: {scene: [wide], noise: [additive_10, averaged], errors: [unequal]}
+  # T3AMPERR and T3PHIERR from the scatter of the short frames that are averaged, along and across their mean, as files have them
+  same_frames: {scene: [wide], noise: [averaged, faint], t3amperr: [along], errors_from: [same_frames]}
+  same_frames_null: {scene: [null_90], noise: [averaged, faint], t3amperr: [along], errors_from: [same_frames]}
+  same_frames_one_channel: {scene: [wide], noise: [averaged, faint], t3amperr: [along], errors_from: [same_frames], channels: [one]}
+bispectrum_only: [same_frames_null, same_frames_one_channel]      # T3AMP ships without smoothing: same_frames alone documents that limit
+
+coverage:
+  first_look: 2000                 # a cell that passes on its first 2000 draws is done; any other is scored on all 4000
+  alpha: 0.05                      # each one-sided exact binomial bound; every test must pass, so there is no correction
+  error_bar_scale: [0.909090909, 1.2]   # quoted / true width allowed: at most 10 % too small, at most 20 % too large
+  levels: {"68": 1.0, "95": 1.959963985}      # interval half-widths, in standard errors
+  max_failed_fits: 0.01            # unconverged or non-finite; each also counts as not covering
+
+decision:                          # for each route on its own; the script applies it
+  # a failure here: recommend repair to Ben. A failure in any other block narrows the documented range
+  repair: {bispectrum: [base, same_frames], t3amp: [base]}

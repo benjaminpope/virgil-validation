@@ -46,6 +46,7 @@ files:
   tests/test_amigo_records.py: 1.9
   tests/test_arc_pmoired.py: 5.1
   tests/test_bias_test.py: 9.0
+  tests/test_triple_amplitude_coverage.py: 30.0
   tests/test_calibrated_load.py: 1.3
   tests/test_campaign_stamp.py: 17.9
   tests/test_candid.py: 76.8
