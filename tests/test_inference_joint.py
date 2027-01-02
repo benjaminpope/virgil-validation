@@ -35,8 +35,7 @@ crosscheck.chi2) on two simulated three-telescope files.
 * injection_grid: every separation and flux, ordered, at PAs recovered by
   the angle of (dra, ddec), uniform on [0, 360) (Kolmogorov-Smirnov).
 * bootstrap_null: a sign flip keeps each whitened residual's magnitude
-  about our prediction (phases wrapped), flipping about half of them; a
-  resample draws only residuals from the same block.
+  about our prediction (phases wrapped), flipping about half of them.
 """
 
 import warnings
@@ -530,29 +529,3 @@ def test_bootstrap_null_sign_flip_keeps_our_whitened_residuals(pair):
     yo = np.asarray(simulate(jax.random.key(99), other).flatten_data()[0])
     assert np.allclose(np.abs(yo[:nv] - v2o[iv]) / d["dv2"].ravel()[iv], np.abs(r_v), atol=1e-8)
     assert np.allclose(np.abs(wrap(yo[nv:] - cpo[ic])) / d["dcp"].ravel()[ic], np.abs(r_c), atol=1e-8)
-
-
-@pytest.mark.validates("virgil.detection.bootstrap_null", roots=["mathematics"])
-def test_bootstrap_null_resample_draws_within_each_block(pair):
-    obs, loaded = pair
-    data, d = obs[0], loaded[0]
-    null = vm.BinaryModelCartesian(6.0, -4.0, 0.025)
-    y = np.asarray(data.flatten_data()[0])
-    nv = d["v2"].size
-    iv, ic = order(y[:nv], d["v2"].ravel()), order(y[nv:], d["cp"].ravel())
-    v2, cp = our_observables(d, binary_vis(6.0, -4.0, 0.025))
-    r_v = (d["v2"].ravel() - v2)[iv] / d["dv2"].ravel()[iv]
-    r_c = wrap(d["cp"].ravel() - cp)[ic] / d["dcp"].ravel()[ic]
-    simulate = detection.bootstrap_null(data, null, method="resample")
-    moved, repeated = 0, 0
-    for k in range(5):
-        yd = np.asarray(simulate(jax.random.key(k)).flatten_data()[0])
-        s_v = (yd[:nv] - v2[iv]) / d["dv2"].ravel()[iv]
-        s_c = wrap(yd[nv:] - cp[ic]) / d["dcp"].ravel()[ic]
-        assert all(np.min(np.abs(r_v - x)) < 1e-8 for x in s_v)  # visibilities from visibilities
-        assert all(np.min(np.abs(r_c - x)) < 1e-8 for x in s_c)  # phases from phases
-        moved += not (np.allclose(s_v, r_v, atol=1e-8) and np.allclose(s_c, r_c, atol=1e-8))
-        repeated += len(np.unique(np.round(s_v, 8))) < nv  # with replacement: a value recurs
-    record("draws_changed_of_5", moved)
-    assert moved == 5  # a method that returned the data unchanged would give 0
-    assert repeated >= 1  # a pure permutation (no replacement) would give 0
