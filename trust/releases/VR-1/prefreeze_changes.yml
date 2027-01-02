@@ -1505,14 +1505,6 @@
   ledger: null
 - commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
   file: src/external_bridge/_subprocess.py
-  hunk_header: "@@ -18,0 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]"
-  class: code_changed
-  hunk_sha256: "bc5d30edcfa6be6731fa456b3fe912365c2f855672cf6f7e51af95a5432ae046"
-  reason: "Fix for the VR-1 shard-5 hang (tests.yml run 47954961608, test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1], three times, killed at the 60-min cap). Measured on GitHub runners (diagnosis run 47978379017): the ehtim worker, unpinned, uses numpy's bundled 4-thread OpenBLAS and did not finish in 900 s in the serial file, shard-a and shard-b variants; with OMP/OPENBLAS/MKL_NUM_THREADS=1 it takes 114-117 s per weight. Fix run 47980952836 (unpinned environment, code pin only): 85 s / 58 s per weight, all three variants pass. New constant SINGLE_THREAD = {ehtim}, the workers pinned to one thread. Nothing in any test, tolerance, restart count or stop criterion changes."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
-  ledger: null
-- commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
-  file: src/external_bridge/_subprocess.py
   hunk_header: "@@ -50,0 +58,3 @@ def _env(name):"
   class: code_changed
   hunk_sha256: "43fd4ca610f683c83b9eee55907c6932908a036d8b57d0cd221a6ca274fe76e7"
@@ -2698,22 +2690,6 @@
   ledger: null
 - commit: 03270efffba520018596595d2391d199200d1904
   file: tests/test_orbitize.py
-  hunk_header: "@@ -44,0 +45,2 @@ import os"
-  class: code_changed
-  hunk_sha256: "639555cdc55e5a90294fd8d21313c705d6f71d1e5c60a988aed896db61a5eb2a"
-  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). tests/test_orbitize.py imports re (parse ORBITIZE_NUM_THREADS) and time (elapsed seconds)."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
-  ledger: null
-- commit: 03270efffba520018596595d2391d199200d1904
-  file: tests/test_orbitize.py
-  hunk_header: "@@ -715,0 +750,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
-  class: code_changed
-  hunk_sha256: "a0a49f69ae5c3fdba48881057f1a88636d64c75dac76f0ed57758c46afaa09e9"
-  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). The posterior test reads num_threads from ORBITIZE_NUM_THREADS (positive integer, default 1, else an error), records it, and starts the orbitize! clock."
-  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
-  ledger: null
-- commit: 03270efffba520018596595d2391d199200d1904
-  file: tests/test_orbitize.py
   hunk_header: "@@ -720,3 +757,8 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
   class: code_changed
   hunk_sha256: "607feb8b06c7e687db9d79bd75961f5024c26de2e7cc9ad38aae5c25f685ebd2"
@@ -2735,4 +2711,52 @@
   hunk_sha256: "7119fb82a5797b55ae0a9e2e995cb9752ecceffaf85d033dc17aac7a9e8ddef7"
   reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). Records seconds_virgil_nuts (compilation, warm-up and draws). No assertion, tolerance or recorded comparison changes."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -18,0 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]"
+  class: code_changed
+  hunk_sha256: "0b47349a9cf5d499b3be2e30244a0ee7724f58292d52306e184ca3bf99dea3c2"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). SINGLE_THREAD gains orbitize, so its worker runs one BLAS/OpenMP thread unless the caller sets the variables: orbitize! forks its own processes. The same hunk against BASE adds the constant itself with ehtim (fix of the VR-1 shard-5 hang, 2026-12-08: unpinned, the ehtim worker did not finish in 900 s; pinned, 58 to 117 s; test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1]; runs 47954961608, 47978379017, 47980952836), whose ehtim behaviour is unchanged; that fix changed no test, tolerance, restart count or stop criterion. Replaces the row of 77b3b1d6."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/orbitize_bridge.py
+  hunk_header: "@@ -27,0 +28,2 @@ import math"
+  class: code_changed
+  hunk_sha256: "3ced9b240533a7a300731b2423252e1216cb05198907df433bb5fb498a2e6793"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). orbitize_bridge.py imports os and re, for the ORBITIZE_NUM_THREADS parser."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/orbitize_bridge.py
+  hunk_header: "@@ -41,0 +44,10 @@ def version():"
+  class: code_changed
+  hunk_sha256: "c31c62faea36c3edb1b2926ce4617cfbd4828030bee54098fc7d309605d68ac7"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). New num_threads_from_env(): ORBITIZE_NUM_THREADS, a positive integer, 1 if unset, else an error. Moved here from the test file so that the guard test of it imports no optional extra."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/orbitize_worker.py
+  hunk_header: "@@ -151 +154,5 @@ def posterior(task):"
+  class: code_changed
+  hunk_sha256: "f306e2cce3359282dcd78c3d6206c221419ce5ca696996b16411b1c879b09931"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). posterior(): keeps the sampler that run_sampler returns and closes and joins ptemcee's process pool, which nothing else closes, after sampling has finished. Arguments, draws and results are unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -44,0 +45 @@ import os"
+  class: code_changed
+  hunk_sha256: "47f4a70862954bd64fb2feab9aa4bc2b63fa4111a473c8d88a199c7296c4e5ac"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). tests/test_orbitize.py imports time, for the elapsed seconds."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -715,0 +740,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: "df5c56b65b4f7a17ed919f699744a497624b5cca34b4471f7dbb04dbbb7e315c"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). The posterior test takes num_threads from ob.num_threads_from_env() (ORBITIZE_NUM_THREADS), records it, and starts the orbitize! clock."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
   ledger: null
