@@ -1199,6 +1199,22 @@
   ledger: null
 - commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
   file: tests/test_orbitize.py
+  hunk_header: "@@ -720,2 +731,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: a115d2e38d417157b0e83d0e4e9ffcf268bc44cf84ce797a67c72d81c730f003
+  reason: "VR-1 V08e (criteria-commit rule, N4): orbitize! settings of the posterior test come from the criteria file instead of literals: num_temps 20, num_walkers 1000, n 2000000, burn 5000, thin 10 (smoke values unchanged, in the test). No value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -727,2 +739,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: 72cdca05e8175ff8d42c305075d1372ea8e63e3fe2feb667dfb48ca2d9311775
+  reason: "VR-1 V08e (criteria-commit rule, N4): virgil NUTS settings come from the criteria file instead of literals: warmup 2000, draws 5000, chains 4 (smoke values unchanged). No value changes."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
+  ledger: null
+- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
+  file: tests/test_orbitize.py
   hunk_header: "@@ -738 +750 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
   class: code_changed
   hunk_sha256: 7073d83aaa33afdce150089ebcb0f74b14f79f106207b50b5a58b6f414ea6b47
@@ -1501,6 +1517,14 @@
   class: pytest_option_changed
   hunk_sha256: "edb05b6fb8bc8016bd8c36acb24d3b6e1b4cfed371773a5ba0278420b0509abd"
   reason: "VR-1 V03: registers the new pytest plugin evidence.shard (--shard K/N, --shard-manifest) as a pytest11 entry point, one added line beside evidence = evidence.plugin. No pytest option, marker, addopts or collection rule changes: without --shard the plugin does nothing (it writes a manifest only when --shard-manifest is given)."
+  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
+  ledger: null
+- commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -18,0 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]"
+  class: code_changed
+  hunk_sha256: "bc5d30edcfa6be6731fa456b3fe912365c2f855672cf6f7e51af95a5432ae046"
+  reason: "Fix for the VR-1 shard-5 hang (tests.yml run 47954961608, test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1], three times, killed at the 60-min cap). Measured on GitHub runners (diagnosis run 47978379017): the ehtim worker, unpinned, uses numpy's bundled 4-thread OpenBLAS and did not finish in 900 s in the serial file, shard-a and shard-b variants; with OMP/OPENBLAS/MKL_NUM_THREADS=1 it takes 114-117 s per weight. Fix run 47980952836 (unpinned environment, code pin only): 85 s / 58 s per weight, all three variants pass. New constant SINGLE_THREAD = {ehtim}, the workers pinned to one thread. Nothing in any test, tolerance, restart count or stop criterion changes."
   second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-08"
   ledger: null
 - commit: 77b3b1d6ba267b579c84ad1389d8206f720bf712
@@ -2717,7 +2741,7 @@
   hunk_header: "@@ -18,0 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]"
   class: code_changed
   hunk_sha256: "0b47349a9cf5d499b3be2e30244a0ee7724f58292d52306e184ca3bf99dea3c2"
-  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). SINGLE_THREAD gains orbitize, so its worker runs one BLAS/OpenMP thread unless the caller sets the variables: orbitize! forks its own processes. The same hunk against BASE adds the constant itself with ehtim (fix of the VR-1 shard-5 hang, 2026-12-08: unpinned, the ehtim worker did not finish in 900 s; pinned, 58 to 117 s; test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1]; runs 47954961608, 47978379017, 47980952836), whose ehtim behaviour is unchanged; that fix changed no test, tolerance, restart count or stop criterion. Replaces the row of 77b3b1d6."
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). SINGLE_THREAD gains orbitize, so its worker runs one BLAS/OpenMP thread unless the caller sets the variables: orbitize! forks its own processes. The same hunk against BASE adds the constant itself with ehtim (fix of the VR-1 shard-5 hang, 2026-12-08: unpinned, the ehtim worker did not finish in 900 s; pinned, 58 to 117 s; test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1]; runs 47954961608, 47978379017, 47980952836), whose ehtim behaviour is unchanged; that fix changed no test, tolerance, restart count or stop criterion. Supersedes the row of 77b3b1d6, which stays listed because main's history before this change carries that hunk."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
   ledger: null
 - commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
