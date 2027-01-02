@@ -44,3 +44,12 @@ def test_ehtim_worker_runs_single_threaded_unless_told_otherwise(monkeypatch):
     assert "OPENBLAS_NUM_THREADS" not in sp._env("mpol")
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "4")
     assert sp._env("ehtim")["OPENBLAS_NUM_THREADS"] == "4"
+
+
+@pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
+def test_orbitize_worker_runs_single_threaded_blas(monkeypatch):
+    """Its parallelism is its own processes (ORBITIZE_NUM_THREADS)."""
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        monkeypatch.delenv(var, raising=False)
+    env = sp._env("orbitize")
+    assert [env[v] for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")] == ["1"] * 3

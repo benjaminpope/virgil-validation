@@ -25,6 +25,8 @@ Nothing here imports virgil: the mapping returns plain numbers.
 """
 
 import math
+import os
+import re
 
 from . import _subprocess
 
@@ -37,6 +39,16 @@ def available():
 
 def version():
     return _subprocess.version(NAME)
+
+
+def num_threads_from_env(environ=os.environ):
+    """orbitize!'s MCMC ``num_threads``: the environment variable
+    ``ORBITIZE_NUM_THREADS``, a positive integer, 1 if unset; anything else
+    is an error."""
+    value = environ.get("ORBITIZE_NUM_THREADS", "1")
+    if not re.fullmatch(r"[0-9]+", value) or int(value) < 1:
+        raise ValueError(f"ORBITIZE_NUM_THREADS must be a positive integer, got {value!r}")
+    return int(value)
 
 
 def run(task, timeout=3600):

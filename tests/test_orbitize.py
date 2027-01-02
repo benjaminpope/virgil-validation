@@ -42,6 +42,7 @@ barycentre.
 
 import math
 import os
+import time
 
 import equinox as eqx
 import jax
@@ -736,22 +737,31 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):
     crit = posterior_criteria()
     full_v, full_o = crit["full_run"]["virgil"], crit["full_run"]["orbitize"]
     path, pos = _beta_pic_positions(tmp_path)
+    num_threads = ob.num_threads_from_env()
+    record("orbitize_num_threads", num_threads)
+    start = time.monotonic()
     r = ob.run({
         "task": "posterior", "path": str(path), "algorithm": "MCMC", "tau_ref_epoch": REF,
         "mtot": PRIORS["mtot"][0], "mtot_err": PRIORS["mtot"][1],
         "plx": PRIORS["plx"][0], "plx_err": PRIORS["plx"][1], "priors": PRIORS,
         "mcmc_kwargs": {"num_temps": 2 if smoke else full_o["num_temps"],
-                        "num_walkers": 100 if smoke else full_o["num_walkers"], "num_threads": 1},
+                        "num_walkers": 100 if smoke else full_o["num_walkers"], "num_threads": num_threads},
         "n": 20_000 if smoke else full_o["n"], "burn": 50 if smoke else full_o["burn"], "thin": full_o["thin"],
-    }, timeout=48 * 3600)
+    # The job's time limit must be Slurm's, never this one: a Slurm TIMEOUT may be rerun once (rule N5), but a timeout
+    # raised here is a FAILED test, which is never rerun. 7 days is far above the limit of any job we submit.
+    }, timeout=7 * 24 * 3600)
+    record("seconds_orbitize", time.monotonic() - start)  # the worker process: import, set-up, sampling, JSON
+    record("seconds_orbitize_sampler", r["sampler_seconds"])  # making and running the sampler alone
     theirs = {k: np.asarray(v) for k, v in r.items() if isinstance(v, list)}
 
     # start at the prior medians: numpyro's default draws each unconstrained
     # site uniformly on (-2, 2), which can give a negative total mass
     mcmc = MCMC(NUTS(beta_pic_model(pos), init_strategy=init_to_median), num_warmup=200 if smoke else full_v["warmup"],
                 num_samples=200 if smoke else full_v["draws"], num_chains=1 if smoke else full_v["chains"], chain_method="sequential", progress_bar=False)
+    start = time.monotonic()
     mcmc.run(jax.random.PRNGKey(2020))
     s = {k: np.asarray(v) for k, v in mcmc.get_samples().items()}
+    record("seconds_virgil_nuts", time.monotonic() - start)  # compilation, warm-up and draws
     ours = {"a_mas": np.exp(s["log_sma"]) * s["plx"], "e": s["ecc"], "i": np.degrees(np.arccos(s["cosi"])), "P": s["period"]}
     ours["omega"], ours["Omega"] = _fold(s["omega"], s["Omega"])
     ref = {"a_mas": theirs["sma"] * theirs["plx"], "e": theirs["ecc"], "i": np.degrees(theirs["inc"]),

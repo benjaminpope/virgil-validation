@@ -2680,3 +2680,107 @@
   reason: "Made after VR-1's first look. tests/test_vr1_findings.py is new: one strict xfail (kind finding) for each ledger finding F42-F46, stating behaviour v0.4.2 does not have, on fixed inputs (AGENTS.md, findings; review of #427). No existing test changes."
   second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-29"
   ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: src/external_bridge/orbitize_worker.py
+  hunk_header: "@@ -18,0 +19 @@ import sys"
+  class: code_changed
+  hunk_sha256: "47f4a70862954bd64fb2feab9aa4bc2b63fa4111a473c8d88a199c7296c4e5ac"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). src/external_bridge/orbitize_worker.py imports time, to time the sampler."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: src/external_bridge/orbitize_worker.py
+  hunk_header: "@@ -144,0 +147 @@ def posterior(task):"
+  class: code_changed
+  hunk_sha256: "7a4a0e985cdd0486609afbfadce7cb1b9cbe7f12dbea7c0fcf84a4532803111f"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). posterior(): reads the monotonic clock before the sampler is made. Sampler settings and random state are untouched."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: src/external_bridge/orbitize_worker.py
+  hunk_header: "@@ -153,0 +157 @@ def posterior(task):"
+  class: code_changed
+  hunk_sha256: "5ea1c1ba3e0bd94b4e37a7f3044656a3735600b642f812b24c8d46ff69465d71"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). posterior(): elapsed seconds after the sampler has run, before the samples are converted."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: src/external_bridge/orbitize_worker.py
+  hunk_header: "@@ -156,0 +161 @@ def posterior(task):"
+  class: code_changed
+  hunk_sha256: "bb1fd65af94568ce1a7275bac5644a764e3c6e15d5a3c65b070f07debf4deed6"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). posterior(): returns those seconds as sampler_seconds, a scalar the test records and never compares (it compares only the sample lists)."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -720,3 +757,8 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: "607feb8b06c7e687db9d79bd75961f5024c26de2e7cc9ad38aae5c25f685ebd2"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). num_threads is that value instead of 1; the worker's timeout rises from 48 h to 7 days, so that Slurm's limit (rerunnable once under N5) ends the job first, never a test failure; records seconds_orbitize and seconds_orbitize_sampler. The hunk against BASE also includes the change of V08e: num_temps, num_walkers, n, burn and thin come from design/orbitize_posterior.yml (20, 1000, 2e6, 5000, 10, as the former literals). Those values, the smoke values and the priors are unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -727,2 +769,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: "86d792e250c39d7266fb4d0890e70edb6d5c77ac0bfbbbee168c081d4b6b2e90"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). Starts the clock for virgil's NUTS part. The hunk against BASE also includes the change of V08e: warmup, draws and chains come from design/orbitize_posterior.yml (2000, 5000, 4, as the former literals). Those values, the smoke values, the model and the key (PRNGKey(2020)) are unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -730,0 +774 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: "7119fb82a5797b55ae0a9e2e995cb9752ecceffaf85d033dc17aac7a9e8ddef7"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). Records seconds_virgil_nuts (compilation, warm-up and draws). No assertion, tolerance or recorded comparison changes."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2026-12-31"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/_subprocess.py
+  hunk_header: "@@ -18,0 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]"
+  class: code_changed
+  hunk_sha256: "0b47349a9cf5d499b3be2e30244a0ee7724f58292d52306e184ca3bf99dea3c2"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). SINGLE_THREAD gains orbitize, so its worker runs one BLAS/OpenMP thread unless the caller sets the variables: orbitize! forks its own processes. The same hunk against BASE adds the constant itself with ehtim (fix of the VR-1 shard-5 hang, 2026-12-08: unpinned, the ehtim worker did not finish in 900 s; pinned, 58 to 117 s; test_ehtim_minimum_is_stationary_on_a_well_posed_problem[1]; runs 47954961608, 47978379017, 47980952836), whose ehtim behaviour is unchanged; that fix changed no test, tolerance, restart count or stop criterion. Supersedes the row of 77b3b1d6, which stays listed because main's history before this change carries that hunk."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/orbitize_bridge.py
+  hunk_header: "@@ -27,0 +28,2 @@ import math"
+  class: code_changed
+  hunk_sha256: "3ced9b240533a7a300731b2423252e1216cb05198907df433bb5fb498a2e6793"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). orbitize_bridge.py imports os and re, for the ORBITIZE_NUM_THREADS parser."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/orbitize_bridge.py
+  hunk_header: "@@ -41,0 +44,10 @@ def version():"
+  class: code_changed
+  hunk_sha256: "c31c62faea36c3edb1b2926ce4617cfbd4828030bee54098fc7d309605d68ac7"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). New num_threads_from_env(): ORBITIZE_NUM_THREADS, a positive integer, 1 if unset, else an error. Moved here from the test file so that the guard test of it imports no optional extra."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: src/external_bridge/orbitize_worker.py
+  hunk_header: "@@ -151 +154,5 @@ def posterior(task):"
+  class: code_changed
+  hunk_sha256: "f306e2cce3359282dcd78c3d6206c221419ce5ca696996b16411b1c879b09931"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). posterior(): keeps the sampler that run_sampler returns and closes and joins ptemcee's process pool, which nothing else closes, after sampling has finished. Arguments, draws and results are unchanged."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 03270efffba520018596595d2391d199200d1904
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -44,0 +45 @@ import os"
+  class: code_changed
+  hunk_sha256: "47f4a70862954bd64fb2feab9aa4bc2b63fa4111a473c8d88a199c7296c4e5ac"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). tests/test_orbitize.py imports time, for the elapsed seconds."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null
+- commit: 20d86cd30be4b2abbe96b31670fd7344f87570b4
+  file: tests/test_orbitize.py
+  hunk_header: "@@ -715,0 +740,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
+  class: code_changed
+  hunk_sha256: "df5c56b65b4f7a17ed919f699744a497624b5cca34b4471f7dbb04dbbb7e315c"
+  reason: "Made after VR-1's first look, so that the orbitize! posterior campaign can finish (run smoke-7161d1e: about 30 to 70 h on one thread against a 48 h limit). The posterior test takes num_threads from ob.num_threads_from_env() (ORBITIZE_NUM_THREADS), records it, and starts the orbitize! clock."
+  second_reader: "independent Sonnet subagent of the author session (read-only, wrote none of the change); confirmed 2027-01-02"
+  ledger: null

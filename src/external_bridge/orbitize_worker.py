@@ -16,6 +16,7 @@ of the period after ``tau_ref_epoch``), ``plx`` (mas) and ``mtot`` (M_sun).
 
 import json
 import sys
+import time
 import warnings
 
 import numpy as np
@@ -129,8 +130,9 @@ def posterior(task):
     replaced first, and the sampler made from it afterwards (not through
     Driver, which makes both at once).
 
-    Returns the samples of sma, ecc, inc, aop, pan, tau, plx and mtot, and
-    the priors the sampler used, by name."""
+    Returns the samples of sma, ecc, inc, aop, pan, tau, plx and mtot, the
+    priors the sampler used, by name, and the elapsed seconds of making and
+    running the sampler (``sampler_seconds``)."""
     from orbitize import priors, read_input, sampler
 
     data = read_input.read_file(task["path"])
@@ -142,18 +144,25 @@ def posterior(task):
     assert pr["ecc"][0] == "uniform"
     s.sys_priors[lab["ecc1"]] = priors.UniformPrior(*pr["ecc"][1:])
     names = ["sma1", "ecc1", "inc1", "aop1", "pan1", "tau1", "plx", "mtot"]
+    start = time.monotonic()
     if task["algorithm"] == "OFTI":
         smp = sampler.OFTI(s)
         samples = smp.run_sampler(int(task["n"]))
         used = s.sys_priors
     else:
         smp = sampler.MCMC(s, **(task.get("mcmc_kwargs") or {}))
-        smp.run_sampler(int(task["n"]), burn_steps=int(task.get("burn", 0)), thin=int(task.get("thin", 1)))
+        pt = smp.run_sampler(int(task["n"]), burn_steps=int(task.get("burn", 0)), thin=int(task.get("thin", 1)))
+        # ptemcee never closes the pool it makes for threads > 1
+        if getattr(pt, "pool", None) is not None:
+            pt.pool.close()
+            pt.pool.join()
         samples = smp.results.post
         used = smp.priors  # the sampler's own copy (fixed parameters dropped; none here)
+    seconds = time.monotonic() - start
     samples = np.asarray(samples)
     out = {k.rstrip("1"): samples[:, lab[k]].tolist() for k in names}
     out["priors"] = {k: f"{used[lab[k]]!r} {getattr(used[lab[k]], '__dict__', '')}" for k in names}
+    out["sampler_seconds"] = seconds
     return out
 
 
