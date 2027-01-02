@@ -71,10 +71,10 @@ def test_criteria_file_is_wired_like_the_other_gates():
 @pytest.mark.validates("evidence", roots=["self-consistency"], kind="guard")
 def test_orbitize_num_threads_from_environment():
     """ORBITIZE_NUM_THREADS, the posterior campaign's only runtime setting: a positive integer, 1 if unset."""
-    from test_orbitize import orbitize_num_threads
+    from external_bridge.orbitize_bridge import num_threads_from_env
 
-    assert orbitize_num_threads({}) == 1
-    assert orbitize_num_threads({"ORBITIZE_NUM_THREADS": "8"}) == 8
+    assert num_threads_from_env({}) == 1
+    assert num_threads_from_env({"ORBITIZE_NUM_THREADS": "8"}) == 8
     for bad in ("", "0", "-2", "1.5", "4 ", "all"):
         with pytest.raises(ValueError, match="positive integer"):
-            orbitize_num_threads({"ORBITIZE_NUM_THREADS": bad})
+            num_threads_from_env({"ORBITIZE_NUM_THREADS": bad})

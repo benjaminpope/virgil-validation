@@ -42,7 +42,6 @@ barycentre.
 
 import math
 import os
-import re
 import time
 
 import equinox as eqx
@@ -707,15 +706,6 @@ def posterior_criteria():
     return yaml.safe_load(path.read_bytes().decode())
 
 
-def orbitize_num_threads(environ=os.environ):
-    """orbitize!'s MCMC num_threads (the processes ptemcee evaluates the likelihood in), from ORBITIZE_NUM_THREADS:
-    a positive integer, 1 if unset. The job script sets it to the cores it asked for."""
-    value = environ.get("ORBITIZE_NUM_THREADS", "1")
-    if not re.fullmatch(r"[0-9]+", value) or int(value) < 1:
-        raise ValueError(f"ORBITIZE_NUM_THREADS must be a positive integer, got {value!r}")
-    return int(value)
-
-
 @pytest.mark.slow
 @pytest.mark.campaign
 @pytest.mark.skipif(os.environ.get("VALIDATION_CAMPAIGNS") not in ("1", "smoke"),
@@ -747,7 +737,7 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):
     crit = posterior_criteria()
     full_v, full_o = crit["full_run"]["virgil"], crit["full_run"]["orbitize"]
     path, pos = _beta_pic_positions(tmp_path)
-    num_threads = orbitize_num_threads()
+    num_threads = ob.num_threads_from_env()
     record("orbitize_num_threads", num_threads)
     start = time.monotonic()
     r = ob.run({

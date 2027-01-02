@@ -151,7 +151,11 @@ def posterior(task):
         used = s.sys_priors
     else:
         smp = sampler.MCMC(s, **(task.get("mcmc_kwargs") or {}))
-        smp.run_sampler(int(task["n"]), burn_steps=int(task.get("burn", 0)), thin=int(task.get("thin", 1)))
+        pt = smp.run_sampler(int(task["n"]), burn_steps=int(task.get("burn", 0)), thin=int(task.get("thin", 1)))
+        # ptemcee never closes the pool it makes for threads > 1
+        if getattr(pt, "pool", None) is not None:
+            pt.pool.close()
+            pt.pool.join()
         samples = smp.results.post
         used = smp.priors  # the sampler's own copy (fixed parameters dropped; none here)
     seconds = time.monotonic() - start

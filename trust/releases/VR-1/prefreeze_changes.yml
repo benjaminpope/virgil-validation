@@ -1199,22 +1199,6 @@
   ledger: null
 - commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
   file: tests/test_orbitize.py
-  hunk_header: "@@ -720,2 +731,3 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
-  class: code_changed
-  hunk_sha256: a115d2e38d417157b0e83d0e4e9ffcf268bc44cf84ce797a67c72d81c730f003
-  reason: "VR-1 V08e (criteria-commit rule, N4): orbitize! settings of the posterior test come from the criteria file instead of literals: num_temps 20, num_walkers 1000, n 2000000, burn 5000, thin 10 (smoke values unchanged, in the test). No value changes."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
-  ledger: null
-- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
-  file: tests/test_orbitize.py
-  hunk_header: "@@ -727,2 +739,2 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
-  class: code_changed
-  hunk_sha256: 72cdca05e8175ff8d42c305075d1372ea8e63e3fe2feb667dfb48ca2d9311775
-  reason: "VR-1 V08e (criteria-commit rule, N4): virgil NUTS settings come from the criteria file instead of literals: warmup 2000, draws 5000, chains 4 (smoke values unchanged). No value changes."
-  second_reader: "Claude Opus 5.5 (VR-1 coordinator), independent re-read 2026-12-07"
-  ledger: null
-- commit: 8116afd8a1d26f31c0b168a3eff41bb25efe0723
-  file: tests/test_orbitize.py
   hunk_header: "@@ -738 +750 @@ def test_beta_pic_posterior_matches_orbitize(tmp_path):"
   class: code_changed
   hunk_sha256: 7073d83aaa33afdce150089ebcb0f74b14f79f106207b50b5a58b6f414ea6b47
